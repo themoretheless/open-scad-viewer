@@ -137,7 +137,7 @@ mod periodic_cap;
 mod periodic_partition;
 pub(crate) use periodic_cap::disjoint as periodic_cap_disjoint;
 
-fn full_use(model: &Model, coedge: &crate::Coedge) -> bool {
+pub(super) fn full_use(model: &Model, coedge: &crate::Coedge) -> bool {
     coedge.trim().is_none_or(|trim| {
         trim.curve_parameter == model.edges[coedge.edge].curve.domain()
             && trim.pcurve_parameter == coedge.pcurve.domain()

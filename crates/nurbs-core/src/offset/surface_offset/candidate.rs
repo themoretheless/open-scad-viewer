@@ -1,6 +1,7 @@
 //! Continuous same-basis candidate verification. This proves pointwise normal
 //! displacement only, not injectivity, closest thickness, or solid topology.
 use crate::{Result, check, distance_bounds::Interval as I, surface::Surface};
+mod correlated;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CandidateStatus {
@@ -98,6 +99,19 @@ pub fn certify_candidate(
             });
         }
         cells += 1;
+        // This is another sufficient test of the same original rectangle.
+        // Overflow or an inconclusive bound leaves the interval path intact.
+        if depth == 0
+            && tolerance < distance.abs() * 0.01
+            && let Ok(Some(bound)) = correlated::bound(source, candidate, distance)
+            && bound <= tolerance
+        {
+            return Ok(CandidateCertificate {
+                status: CandidateStatus::Within,
+                error_upper: Some(bound),
+                cells,
+            });
+        }
         let normals = super::bounds(source, rect, 1., 4096)?.unit_normals;
         if let Some(normals) = normals {
             let displacement = crate::surface_distance::rectangle_bounds(&delta, rect)?;

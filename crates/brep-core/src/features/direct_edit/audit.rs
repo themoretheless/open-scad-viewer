@@ -287,7 +287,8 @@ pub fn validate_direct_edit(
         })
         .collect::<Vec<_>>();
 
-    let (region_model, local_faces) = extract_patch(result, &result_region)?;
+    let (mut region_model, local_faces) = extract_patch(result, &result_region)?;
+    crate::boundary_agreement::complete::use_material_contours(&mut region_model, 100_000)?;
     let local_geometry_error = crate::solid_audit::LocallyValidatedModel::new(region_model.clone())
         .err()
         .map(|error| format!("{}: {}", error.code, error.message));
@@ -386,12 +387,58 @@ pub fn complete_incremental_rebuild(
     seeds: &[usize],
     budget: &Budget,
 ) -> Result<IncrementalRebuildReport> {
+    finish_rebuild(source, staged, seeds, budget, None)
+}
+
+// A signed UV permutation can reverse a chart without changing any oriented
+// physical edge. Keep the public in-place contract strict. The replacement
+// path additionally proves the full boundary and keeps all other uses fixed.
+pub(super) fn complete_recharted_face(
+    source: &Model,
+    staged: Model,
+    face: usize,
+    budget: &Budget,
+) -> Result<IncrementalRebuildReport> {
+    let old = &source.faces[face];
+    let new = &staged.faces[face];
+    let same_rings = old.outer == new.outer
+        && old.holes == new.holes
+        && std::iter::once(&old.outer).chain(&old.holes).all(|&w| {
+            let a = &source.loops[w].coedges;
+            let b = &staged.loops[w].coedges;
+            a.len() == b.len()
+                && a.iter()
+                    .rev()
+                    .zip(b)
+                    .all(|(i, j)| i.edge == j.edge && i.reversed != j.reversed)
+        });
+    if !same_rings || source.edges != staged.edges || source.vertices != staged.vertices {
+        return Err(error(DIRTY_INVALID, "Rechart changed world incidence"));
+    }
+    let mut expected = source.shells.clone();
+    for entry in expected
+        .iter_mut()
+        .flat_map(|s| &mut s.faces)
+        .filter(|e| e.face == face)
+    {
+        entry.reversed = !entry.reversed;
+    }
+    finish_rebuild(source, staged, &[face], budget, Some(&expected))
+}
+
+fn finish_rebuild(
+    source: &Model,
+    staged: Model,
+    seeds: &[usize],
+    budget: &Budget,
+    reoriented: Option<&[crate::Shell]>,
+) -> Result<IncrementalRebuildReport> {
     let dirty = dirty_region_for_result(source, &staged, seeds, budget)?;
     let same_shape = source.faces.len() == staged.faces.len()
         && source.loops.len() == staged.loops.len()
         && source.edges.len() == staged.edges.len()
         && source.vertices.len() == staged.vertices.len()
-        && source.shells == staged.shells
+        && reoriented.unwrap_or(&source.shells) == staged.shells
         && source.bodies == staged.bodies
         && source.1 == staged.1;
     if !same_shape {

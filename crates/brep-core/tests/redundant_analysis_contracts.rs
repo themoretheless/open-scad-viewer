@@ -219,7 +219,8 @@ fn singular_or_nonfinite_transforms_refuse_atomically() {
 #[test]
 fn validation_rejects_corrupted_incidence_and_geometry_without_panicking() {
     let base = cuboid([0., 0., 0.], [2., 3., 4.]).unwrap();
-    let mut corruptions: Vec<(&str, Box<dyn Fn(&mut Model)>)> = Vec::new();
+    type Corruption<'a> = (&'a str, Box<dyn Fn(&mut Model)>);
+    let mut corruptions: Vec<Corruption<'_>> = Vec::new();
     corruptions.push((
         "nonfinite-vertex",
         Box::new(|m| m.vertices[0].point[0] = f64::NAN),

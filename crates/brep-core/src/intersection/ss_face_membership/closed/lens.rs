@@ -10,6 +10,20 @@ pub struct GraphLensLimits {
     pub tolerance_uv: f64,
     pub face: face::Limits,
 }
+impl Default for GraphLensLimits {
+    fn default() -> Self {
+        Self {
+            operations: 1_000_000,
+            tolerance_uv: 1e-8,
+            face: face::Limits {
+                pairs: 10_000,
+                region_cells: 100_000,
+                domain_cells: 100_000,
+                agreement_cells: 100_000,
+            },
+        }
+    }
+}
 pub struct ClosedGraphLens {
     boundary: shell::ClosedBoundary,
     /// Original intersection-edge identities, in assembled canonical order.

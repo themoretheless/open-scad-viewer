@@ -1,3 +1,4 @@
+import type { RetainedCadJob } from '../retainedCad'
 import type { ClosedSsBooleanRequest } from '../closedSsBoolean'
 import type { IsolatedSsContactRequest } from '../isolatedSsContact'
 import type { PeriodicBandRequest, PeriodicStockIntersectionRequest } from '../periodicBand'
@@ -74,6 +75,7 @@ import type { LighteningOptions } from '../solidLightening'
 import type { ResidentDocumentRef, ResidentDocumentOptions } from '../mainSolidProtocol'
 
 export type MainSolidJob =
+  | RetainedCadJob
   | { kind: 'offsetDeviation'; options: OffsetDeviationOptions }
   | { kind: 'profileBridgeChords'; options: ProfileBridgeChordOptions }
   | { kind: 'expressionShellInspect'; options: ExpressionInspectionOptions }
@@ -231,6 +233,19 @@ export type MainSolidJob =
   | { kind: 'animationSample'; document: DirectDocument; animation: AssemblyAnimation; time: number }
   | { kind: 'minkowski3d'; document: DirectDocument; options: SolidMinkowskiOptions; delta?: true }
 /** Exhaustive registry: adding a typed job must also admit it at the worker boundary. */
+const retainedJobs: Readonly<Record<RetainedCadJob['kind'], true>> = {
+  directHistory: true,
+  retainedFeature: true,
+  stepPmi: true,
+  surfaceBody: true,
+  surfaceAudit: true,
+  graphSnapshot: true,
+  stepExport: true,
+  stepImportSplines: true,
+  fullRoundExchange: true,
+}
+export const isRetainedCadJob = (job: MainSolidJob): job is RetainedCadJob => Object.hasOwn(retainedJobs, job.kind)
+
 export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> = {
   profileBridgeChords: true,
   expressionShellInspect: true,
@@ -296,6 +311,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   profilePrepare: true,
   profileEdit: true,
   bodyEdit: true,
+  ...retainedJobs,
   fullRound: true,
   partialAnnularPreview: true,
   revolve: true,

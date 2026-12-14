@@ -369,6 +369,7 @@ fn curve_surface_query_handles_incidence_and_boundary_curves() {
             curve,
             uv,
             surface_residual,
+            enclosure: None,
         } = component
         {
             assert!(surface_residual.abs() <= 1e-9);

@@ -20,7 +20,56 @@ pub fn wire_circle_on(
     center: [f64; 2],
     scale: f64,
 ) -> ss::OriginalSsRootWire {
-    circle(first, center, scale, false)
+    circle(first, center, scale, false, false)
+}
+/// Circle of radius 0.3125*scale about `center` on a paraboloid whose axis moves inside
+/// the carrier's own footprint, so both original parameter domains stay the unit cell.
+#[allow(dead_code)]
+pub fn wire_axis_shifted(
+    first: nurbs_core::surface::Surface,
+    center: [f64; 2],
+    scale: f64,
+) -> ss::OriginalSsRootWire {
+    circle(first, center, scale, false, true)
+}
+/// Second surface of `wire_axis_shifted`: the same patch domain with its apex moved and its
+/// level set shrunk to radius 0.3125*scale.
+pub fn paraboloid_at(
+    first: &nurbs_core::surface::Surface,
+    center: [f64; 2],
+    scale: f64,
+) -> nurbs_core::surface::Surface {
+    assert_eq!(
+        [first.degree_u, first.degree_v],
+        [1, 1],
+        "axis shift needs the same unit carrier cell"
+    );
+    let mut patch = fixture::tangent(true);
+    for row in &mut patch.control_points {
+        for p in row {
+            // (x - center)^2 from the (x - 1/2)^2 Bernstein values of the tangent patch.
+            p[2] += (1. - 2. * center[0]) * p[0]
+                + (1. - 2. * center[1]) * p[1]
+                + center[0] * center[0]
+                + center[1] * center[1]
+                - 0.5
+                - (0.3125 * scale).powi(2);
+        }
+    }
+    let origin = first.control_points[0][0].clone();
+    let u: [f64; 3] = std::array::from_fn(|k| first.control_points[1][0][k] - origin[k]);
+    let v: [f64; 3] = std::array::from_fn(|k| first.control_points[0][1][k] - origin[k]);
+    let normal: [f64; 3] =
+        std::array::from_fn(|k| u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]);
+    for row in &mut patch.control_points {
+        for p in row {
+            let old = p.clone();
+            for k in 0..3 {
+                p[k] = origin[k] + u[k] * old[0] + v[k] * old[1] + normal[k] * old[2];
+            }
+        }
+    }
+    patch
 }
 /// Exact single knot insertion at u = 1/2 of a clamped degree-2 Bezier patch.
 /// The geometry is unchanged; only the original span structure differs.
@@ -55,7 +104,7 @@ pub fn insert_half_knot_u(s: &nurbs_core::surface::Surface) -> nurbs_core::surfa
 /// wire has ten edges and two cross-carrier joints on the knot line.
 #[allow(dead_code)]
 pub fn wire_knotted() -> ss::OriginalSsRootWire {
-    circle(fixture::plane(0.), [0.5, 0.5], 1., true)
+    circle(fixture::plane(0.), [0.5, 0.5], 1., true, false)
 }
 /// The second (bowl) support of `wire_knotted`, before knot insertion.
 #[allow(dead_code)]
@@ -94,8 +143,13 @@ fn circle(
     center: [f64; 2],
     scale: f64,
     knotted: bool,
+    shifted: bool,
 ) -> ss::OriginalSsRootWire {
-    let mut bowl = bowl_on(&first, center, scale);
+    let mut bowl = if shifted {
+        paraboloid_at(&first, center, scale)
+    } else {
+        bowl_on(&first, center, scale)
+    };
     if knotted {
         assert_eq!((center, scale), ([0.5, 0.5], 1.));
         bowl = insert_half_knot_u(&bowl);
@@ -163,6 +217,15 @@ fn circle(
     let span_of =
         |c: &([f64; 2], [f64; 2], [[f64; 2]; 2])| usize::from(knotted && c.0[0].max(c.1[0]) > 0.5);
     let local = |span: usize, x: f64| if knotted { 2. * x - span as f64 } else { x };
+    // An axis-shifted patch keeps the carrier cell as its own domain, so its chart
+    // windows move with the contour instead of staying in the normalized cell.
+    let second = |slot: usize, x: f64| {
+        if shifted {
+            center[slot] + scale * (x - 0.5)
+        } else {
+            x
+        }
+    };
     let mut curves = Vec::new();
     for c in &charts {
         let (a, b, bx) = *c;
@@ -176,10 +239,13 @@ fn circle(
         let mut d = [
             bx[0].map(|x| center[0] + scale * (x - 0.5)),
             bx[1].map(|x| center[1] + scale * (x - 0.5)),
-            bx[0],
-            bx[1],
+            bx[0].map(|x| second(0, x)),
+            bx[1].map(|x| second(1, x)),
         ];
-        d[2 + k] = [a[k].min(b[k]) - 0.002, b[k].max(a[k]) + 0.002];
+        d[2 + k] = [
+            second(k, a[k].min(b[k])) - 0.002,
+            second(k, b[k].max(a[k])) + 0.002,
+        ];
         if knotted {
             d[2] = [
                 d[2][0].max(0.5 * span as f64),
@@ -199,9 +265,9 @@ fn circle(
         .map(|i| {
             let start = charts[i].0;
             let t = if curves[i].free_axis() == ss::FiberAxis::SecondV {
-                start[1]
+                second(1, start[1])
             } else {
-                local(span_of(&charts[i]), start[0])
+                local(span_of(&charts[i]), second(0, start[0]))
             };
             Arc::new(ss::OriginalSsRootPoint::new(curves[i].clone(), t).unwrap())
         })

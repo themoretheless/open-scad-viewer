@@ -1,0 +1,164 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef, toRaw, watch } from 'svet'
+import type { SurfaceBodyPreview, SurfaceBodyRequest, SurfaceBodyWire } from '../kernel/surfaceBodyPreview'
+import type { GraphOperation, GraphSnapshot } from '../kernel/retainedCad'
+import type { NurbsSurface } from '../kernel/nurbsSurface'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import { surfaceBodyPreview } from '../kernel/retainedCadClient'
+import { dimensionLabel, displayQuantity, lengthUnitText } from '../app/documentQuantity'
+import { download } from '../features/directModeler/helpers'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{
+  active:boolean; ru:boolean; unit:DocumentLengthUnit; revision:unknown
+  pair?:[NurbsSurface,NurbsSurface]|null; surface?:NurbsSurface
+  apply:(preview:SurfaceBodyPreview,name:string,signal:AbortSignal)=>Promise<boolean>
+}>()
+const emit=defineEmits<{display:[SurfaceBodyWire]}>()
+const label=(ru:string,en:string)=>dimensionLabel(props.ru?ru:en,props.unit)
+const opened=ref(false), busy=ref(false), error=ref(''), imported=ref(false)
+const operation=ref<GraphOperation>('intersection')
+const a=ref(0), b=ref(0), thickness=ref(1), tolerance=ref(0.001)
+const firstValid=ref(true),secondValid=ref(true)
+const preview=shallowRef<SurfaceBodyPreview|null>(null)
+const title=computed(()=>props.pair?label('Булевы операции под поверхностями','Boolean below surfaces'):
+  props.surface?label('Утолщение поверхности','Thicken surface'):label('Открыть операцию над поверхностями','Open surface Boolean'))
+const model=computed(()=>preview.value?.type==='graph'?preview.value.snapshot.model:preview.value?.skin.model)
+const graph=computed(()=>preview.value?.type==='graph'?preview.value.snapshot:null)
+const skin=computed(()=>preview.value?.type==='patch'?preview.value.skin:null)
+const length=(x:number)=>displayQuantity(x,'length',props.unit)+' '+lengthUnitText(props.unit,props.ru)
+const ready=computed(()=>props.active&&!busy.value&&firstValid.value&&secondValid.value&&
+    (props.pair?Number.isFinite(a.value)&&Number.isFinite(b.value):
+    props.surface&&Number.isFinite(thickness.value)&&thickness.value!==0&&Number.isFinite(tolerance.value)&&tolerance.value>0))
+let controller:AbortController|undefined
+function cancel(){
+  controller?.abort()
+  controller=undefined
+  busy.value=false
+  error.value=''
+  imported.value=false
+  preview.value=null
+  emit('display',[])
+}
+function floor(s:NurbsSurface){
+  let low=Infinity
+  for(const row of s.controlPoints)for(const p of row)low=Math.min(low,p[2]!)
+  return Math.min(0,low-1)
+}
+watch(()=>[props.surface,props.pair],()=>{
+  cancel()
+  firstValid.value=true
+  secondValid.value=true
+  if(props.pair){a.value=floor(props.pair[0]);b.value=floor(props.pair[1])}
+},{deep:true,immediate:true,flush:'sync'})
+watch(()=>[props.revision,props.active,props.unit,opened.value,a.value,b.value,operation.value,
+  thickness.value,tolerance.value,firstValid.value,secondValid.value],cancel,{flush:'sync'})
+onUnmounted(cancel)
+function request():SurfaceBodyRequest{
+  if(props.pair)return {action:'capture',first:{roof:toRaw(props.pair[0]),floorMm:a.value},
+    second:{roof:toRaw(props.pair[1]),floorMm:b.value},operation:operation.value}
+  if(!props.surface)throw Error(label('Выберите поверхность','Select a surface'))
+  return {action:'thicken',surface:toRaw(props.surface),thicknessMm:thickness.value,normalToleranceMm:tolerance.value}
+}
+async function run(file?:File){
+  if(!props.active||busy.value||(!file&&!ready.value))return
+  cancel()
+  const next=new AbortController()
+  controller=next
+  busy.value=true
+  try{
+    let source:SurfaceBodyRequest
+    if(file){
+      if(file.size>16*1024*1024)throw Error(label('Файл больше 16 МиБ','The file exceeds 16 MiB'))
+      const snapshot=JSON.parse(await file.text()) as GraphSnapshot
+      if(snapshot?.format!=='brep-graph-boolean/1')throw Error(label('Нужен файл операции B-rep','Expected a B-rep Boolean snapshot'))
+      source={action:'restore',snapshot}
+    }else source=request()
+    const value=await surfaceBodyPreview(source,next.signal)
+    if(controller!==next)return
+    imported.value=!!file
+    preview.value=value
+    emit('display',value.lines)
+  }catch(e){
+    if(controller===next)error.value=e instanceof Error?e.message:String(e)
+  }finally{if(controller===next){controller=undefined;busy.value=false}}
+}
+function openFile(event:Event){
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(file)void run(file)
+}
+function save(){
+  if(graph.value)download(JSON.stringify(graph.value),'surface-'+graph.value.operation+'.json','application/json')
+}
+async function apply(){
+  if(!preview.value?.mesh||busy.value||!props.active)return
+  const next=new AbortController()
+  controller=next
+  busy.value=true
+  error.value=''
+  try{
+    const name=graph.value?'B-rep · '+graph.value.operation:label('Утолщение','Thickened surface')
+    const saved=await props.apply(preview.value,name,next.signal)
+    if(controller===next){
+      cancel()
+      if(!saved)error.value=label('Документ изменился. Постройте снова.','The document changed. Rebuild the preview.')
+    }
+  }catch(e){if(controller===next)error.value=e instanceof Error?e.message:String(e)}
+  finally{if(controller===next){controller=undefined;busy.value=false}}
+}
+</script>
+<template>
+  <section class="surface-body-panel" :aria-label="title" @keydown.esc.stop="cancel">
+    <button type="button" :aria-expanded="opened" @click="opened=!opened" data-testid="surface-body-open">{{title}}</button>
+    <template v-if="opened">
+      <template v-if="pair">
+        <small>{{label('Две поверхности высоты над общей областью XY. Основания задаются по Z.','Choose two height surfaces over the same XY domain. Set each base along Z.')}}</small>
+        <label>{{label('Операция','Operation')}}
+          <select v-model="operation" data-testid="surface-body-operation">
+            <option value="intersection">{{label('Пересечение','Intersection')}}</option>
+            <option value="union">{{label('Объединение','Union')}}</option>
+            <option value="difference">{{label('Разность A − B','Difference A − B')}}</option>
+            <option value="xor">{{label('Исключающее ИЛИ','Symmetric difference')}}</option>
+          </select>
+        </label>
+        <label>{{label('Основание A, мм','Base A, mm')}}<CadQuantityInput v-model="a" :unit="unit" :locale="ru?'ru':'en'" aria-label="Z A" @validity="firstValid=$event"/></label>
+        <label>{{label('Основание B, мм','Base B, mm')}}<CadQuantityInput v-model="b" :unit="unit" :locale="ru?'ru':'en'" aria-label="Z B" @validity="secondValid=$event"/></label>
+      </template>
+      <template v-else-if="surface">
+        <small>{{label('Один лоскут Безье. Отрицательная толщина направлена против нормали.','For one Bézier patch. Negative thickness goes against the normal.')}}</small>
+        <label>{{label('Толщина, мм','Thickness, mm')}}<CadQuantityInput v-model="thickness" :unit="unit" :locale="ru?'ru':'en'" :aria-label="label('Толщина','Thickness')" @validity="firstValid=$event"/></label>
+        <label>{{label('Допуск смещения, мм','Offset error, mm')}}<CadQuantityInput v-model="tolerance" :unit="unit" :locale="ru?'ru':'en'" :aria-label="label('Допуск смещения','Offset error')" :min="1e-12" @validity="secondValid=$event"/></label>
+      </template>
+      <div class="actions">
+        <button type="button" v-if="pair||surface" :disabled="!ready" @click="run()" data-testid="surface-body-preview">{{label('Предпросмотр','Preview')}}</button>
+        <label v-if="pair||!surface" class="load">{{label('Открыть JSON','Load JSON')}}<input type="file" :disabled="!active||busy" accept=".json,application/json" @change="openFile"></label>
+        <button type="button" v-if="busy||preview" @click="cancel">{{label('Отмена','Cancel')}}</button>
+      </div>
+      <small v-if="busy" role="status">{{label('Ядро проверяет геометрию…','Checking geometry…')}}</small>
+      <small v-if="error" role="alert">{{error}}</small>
+      <output v-if="preview" data-testid="surface-body-result">
+        <span v-if="imported">{{label('Из файла','From file')}} · {{graph?.operation}}</span>
+        <span v-if="model?.bodies.length">{{label('Тел','Bodies')}} {{model.bodies.length}} · {{label('Граней','Faces')}} {{model.faces.length}}</span>
+        <span v-else-if="graph">{{label('Пустой результат','Empty result')}}</span>
+        <span v-if="skin?.solidGeometryCertified">{{label('Проверено по всему объёму','Whole volume verified')}} · {{label('Ошибка смещения','Offset error')}} ≤ {{length(skin.continuousThicknessErrorUpperMm!)}}</span>
+        <span v-else-if="skin">{{label('Тело не построено','No solid constructed')}} · {{skin.stop}}</span>
+      </output>
+      <div v-if="preview" class="actions">
+        <button type="button" v-if="graph" :disabled="busy" @click="save">{{label('Сохранить операцию','Save operation')}}</button>
+        <button type="button" class="primary" v-if="preview.mesh" :disabled="busy||!active" @click="apply" data-testid="surface-body-apply">{{label('Добавить тело','Add body')}}</button>
+      </div>
+    </template>
+  </section>
+</template>
+<style scoped>
+.surface-body-panel {display:grid;gap:7px;min-width:0}
+.surface-body-panel small, .surface-body-panel output {font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.surface-body-panel output {display:grid;gap:4px;border-inline-start:2px solid #269e95;padding-inline-start:8px}
+.surface-body-panel .actions {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.surface-body-panel .load {position:relative;overflow:hidden;text-decoration:underline;cursor:pointer}
+.surface-body-panel .load:focus-within {outline:2px solid currentColor}
+.surface-body-panel .load input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.surface-body-panel [role=alert]{color:var(--danger, #c34638)}
+</style>

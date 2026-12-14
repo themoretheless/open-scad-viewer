@@ -1,9 +1,8 @@
 //! Original-control proof that every pair contact stays in an owned-edge tube.
 //! Tolerance-qualified scope only: never upgrades exact embedding/volume flags.
 use crate::{Coedge, Model};
-use cad_predicates::{
-    AuthoredScalar, Limits, Outcome, PredicateContext, Sign, SourceArena, ToleranceContext,
-};
+use cad_predicates::Sign;
+mod plane_signs;
 use nurbs_core::{Error, Result, curve::Curve, surface_g2_pcurves};
 pub struct Certificate {
     pub plane_face: usize,
@@ -109,93 +108,7 @@ fn ordered(
     }
     let a = plane.control_points.iter().flatten().collect::<Vec<_>>();
     let b = sided.control_points.iter().flatten().collect::<Vec<_>>();
-    let values = a
-        .iter()
-        .chain(&b)
-        .flat_map(|p| p.iter())
-        .map(|v| AuthoredScalar::Binary64Bits(v.to_bits()))
-        .collect();
-    let arena = SourceArena::authored("original-plane-boundary-tube", 1, values).map_err(|_| {
-        Error::new(
-            "BREP_BOUNDARY_TUBE_INPUT",
-            "Invalid original coefficient arena",
-        )
-    })?;
-    let tolerance = ToleranceContext::default_valid();
-    let mut ctx = PredicateContext::new(
-        &arena,
-        &tolerance,
-        Limits {
-            max_work: max_work - *work,
-            ..Limits::default()
-        },
-        None,
-    );
-    let point = |i: usize| {
-        [
-            arena.leaf(3 * i).unwrap(),
-            arena.leaf(3 * i + 1).unwrap(),
-            arena.leaf(3 * i + 2).unwrap(),
-        ]
-    };
-    let signs = (|| -> Option<Vec<Sign>> {
-        let p1 = (1..a.len()).find(|&i| a[i] != a[0])?;
-        let mut p2 = None;
-        'search: for i in 1..a.len() {
-            for axes in [[0, 1], [0, 2], [1, 2]] {
-                if *cells == max {
-                    return None;
-                }
-                *cells += 1;
-                let p = |j: usize| axes.map(|k| arena.leaf(3 * j + k).unwrap());
-                if matches!(
-                    cad_predicates::orient2d(&mut ctx, p(0), p(p1), p(i))
-                        .ok()?
-                        .outcome,
-                    Outcome::Sign(Sign::Positive | Sign::Negative)
-                ) {
-                    p2 = Some(i);
-                    break 'search;
-                }
-            }
-        }
-        let p2 = p2?;
-        for i in 0..a.len() {
-            if *cells == max {
-                return None;
-            }
-            *cells += 1;
-            if cad_predicates::orient3d(&mut ctx, point(0), point(p1), point(p2), point(i))
-                .ok()?
-                .outcome
-                != Outcome::Sign(Sign::Zero)
-            {
-                return None;
-            }
-        }
-        let mut signs = Vec::new();
-        for i in 0..b.len() {
-            if *cells == max {
-                return None;
-            }
-            *cells += 1;
-            let Outcome::Sign(sign) = cad_predicates::orient3d(
-                &mut ctx,
-                point(0),
-                point(p1),
-                point(p2),
-                point(a.len() + i),
-            )
-            .ok()?
-            .outcome
-            else {
-                return None;
-            };
-            signs.push(sign);
-        }
-        Some(signs)
-    })();
-    *work += ctx.work_used();
+    let signs = plane_signs::inspect(&a, &b, cells, work, max, max_work)?;
     let Some(signs) = signs else {
         return Ok(None);
     };
@@ -350,6 +263,24 @@ pub fn inspect_pair(
             "BREP_BOUNDARY_TUBE_LIMITS",
             "Invalid pair or shared boundary-tube budget",
         ));
+    }
+    // Both proofs below use full curves to establish boundary ownership.
+    // A subinterval of a carrier cannot stand in for its discarded pieces.
+    for index in faces {
+        let face = &model.faces[index];
+        if face.surface.periodic_u
+            || face.surface.periodic_v
+            || std::iter::once(face.outer)
+                .chain(face.holes.iter().copied())
+                .flat_map(|w| &model.loops[w].coedges)
+                .any(|c| !crate::boundary_hull_contact::full_use(model, c))
+        {
+            return Ok(Attempt {
+                certificate: None,
+                cells: 0,
+                exact_work: 0,
+            });
+        }
     }
     let mut cells = 0;
     let mut exact_work = 0;

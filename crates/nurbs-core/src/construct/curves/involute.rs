@@ -27,7 +27,7 @@ pub fn approximate(
     check(range.is_finite(), "Involute angle range overflow")?;
     // ||P''''(theta)||=radius*sqrt(9+theta^2). Coordinate Hermite bounds
     // combined by hypot give sqrt(2)*radius*max||unit P''''||*h^4/384.
-    let derivative = radius * start.abs().max(end.abs()).hypot(3.);
+    let derivative = radius * libm::hypot(start.abs().max(end.abs()),3.);
     let mut choice = None;
     for n in 1..=85 {
         let h = range / n as f64;
@@ -47,7 +47,7 @@ pub fn approximate(
     for i in 0..=spans {
         let t = i as f64 / spans as f64;
         let theta = (1. - t) * start + t * end;
-        let (sin, cos) = theta.sin_cos();
+        let (sin, cos) = libm::sincos(theta);
         points.push([
             center[0] + radius * (cos + theta * sin),
             center[1] + radius * (sin - theta * cos),
@@ -145,7 +145,7 @@ pub fn approximate_quintic(
     check(range.is_finite(), "Involute angle range overflow")?;
     // ||P^(6)||=r*hypot(5,theta). Endpoint-Hermite remainder is
     // f^(6)(xi)*(theta-a)^3*(theta-b)^3/6!, bounded by M*h^6/46080.
-    let derivative = radius * start.abs().max(end.abs()).hypot(5.);
+    let derivative = radius * libm::hypot(start.abs().max(end.abs()),5.);
     let (spans, estimate) = (1..=51)
         .find_map(|count| {
             let h = range / count as f64;
@@ -158,7 +158,7 @@ pub fn approximate_quintic(
         })?;
     let h = range / spans as f64;
     let jet = |theta: f64| {
-        let (sin, cos) = theta.sin_cos();
+        let (sin, cos) = libm::sincos(theta);
         (
             [
                 center[0] + radius * (cos + theta * sin),

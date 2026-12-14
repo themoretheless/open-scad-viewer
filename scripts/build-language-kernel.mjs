@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process'
-import {mkdirSync} from 'node:fs'
+import {mkdirSync,writeFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
 import {packLanguageKernel} from './pack-language-kernel.mjs'
@@ -17,8 +17,15 @@ const languageSizeFlags = ['languages-bridge','rush-frontend','rush-runtime','op
   .flatMap(name => ['--config', `profile.release.package.${name}.opt-level="z"`])
 const result=spawnSync('cargo',['build','--locked','--release','--config','profile.release.strip="symbols"',...languageSizeFlags,...reproducible.args,'--target','wasm32-unknown-unknown','--manifest-path','crates/languages-wasm/Cargo.toml'],{cwd:root,stdio:'inherit',env:{...process.env,...reproducible.env,CARGO_TARGET_DIR:cargoTarget}})
 if(result.error)throw result.error;if(result.status!==0)process.exit(result.status??1)
-mkdirSync(output,{recursive:true})
-mkdirSync(publicWasm,{recursive:true})
 const built=resolve(cargoTarget,'wasm32-unknown-unknown/release/languages_wasm.wasm')
 const wasm=optimizeWasm(built)
-packLanguageKernel(wasm, output, publicWasm)
+if(process.argv.includes('--candidate-only')) {
+  if(!WebAssembly.validate(wasm)) throw new Error('Invalid language candidate')
+  const file=resolve(cargoTarget,'wasm32-unknown-unknown/release/language-candidate.wasm')
+  writeFileSync(file, wasm)
+  console.log('Unpublished language candidate', file)
+} else {
+  mkdirSync(output,{recursive:true})
+  mkdirSync(publicWasm,{recursive:true})
+  packLanguageKernel(wasm, output, publicWasm)
+}

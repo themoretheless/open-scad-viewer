@@ -90,7 +90,8 @@ fn assert_closed_result(model: &Model, expected_components: Option<usize>) {
 fn axis_aligned_box_booleans_match_the_interval_volume_oracle() {
     // A deterministic corpus that touches every arrangement class: disjoint,
     // face/edge/corner contact, partial overlap, containment and identity.
-    let corpus: [([f64; 3], [f64; 3], [f64; 3], [f64; 3]); 8] = [
+    type BoxCase = ([f64; 3], [f64; 3], [f64; 3], [f64; 3]);
+    let corpus: [BoxCase; 8] = [
         ([0., 0., 0.], [2., 2., 2.], [3., 0., 0.], [5., 2., 2.]),
         ([0., 0., 0.], [2., 2., 2.], [2., 0., 0.], [4., 2., 2.]),
         ([0., 0., 0.], [4., 4., 4.], [2., 2., 2.], [6., 6., 6.]),

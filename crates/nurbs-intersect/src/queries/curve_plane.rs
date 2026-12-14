@@ -96,14 +96,13 @@ fn record_span_endpoints(
                 let transverse = curve_tangents(curve, parameter)?
                     .iter()
                     .any(|d| dot(plane.normal, *d).abs() > distance_tolerance);
-                if parameter != curve.domain()[0]
-                    && parameter != curve.domain()[1]
-                    && !transverse
-                {
+                if parameter != curve.domain()[0] && parameter != curve.domain()[1] && !transverse {
                     report.unresolved(interval, UnresolvedReason::TangencyOrMultipleRoot);
-                } else if !report.components.iter().any(
-                    |c| matches!(c, CurvePlaneComponent::Point(p) if p.parameter == parameter),
-                ) {
+                } else if !report
+                    .components
+                    .iter()
+                    .any(|c| matches!(c, CurvePlaneComponent::Point(p) if p.parameter == parameter))
+                {
                     report
                         .components
                         .push(CurvePlaneComponent::Point(CurvePoint {
@@ -136,6 +135,7 @@ pub fn curve_plane(
     if curve.control_points[0].len() != 3 {
         return Err(invalid("Curve/plane requires a 3D curve"));
     }
+    let source_plane = plane;
     let plane = plane.normalized()?;
     let options = options.validate()?;
     let mut report = Report::default();
@@ -166,7 +166,14 @@ pub fn curve_plane(
             report.bernstein_excluded += 1;
             continue;
         }
-        record_span_endpoints(curve, plane, options.distance_tolerance, interval, &values, &mut report)?;
+        record_span_endpoints(
+            curve,
+            plane,
+            options.distance_tolerance,
+            interval,
+            &values,
+            &mut report,
+        )?;
         let variations = sign_variations(&values);
         if variations == 0 {
             // A root bitwise on a shared box face leaves no sign variation:
@@ -290,15 +297,17 @@ pub fn curve_plane(
         pending.push_back(([midpoint, interval[1]], Some(right), depth + 1));
     }
     merge_plane_points(&mut report);
-    report.components.sort_by(|a, b| {
-        let parameter = |c: &CurvePlaneComponent| match c {
-            CurvePlaneComponent::Point(p) => p.parameter,
-            CurvePlaneComponent::Overlap {
-                parameter_interval, ..
-            } => parameter_interval[0],
-        };
-        parameter(a).total_cmp(&parameter(b))
-    });
+    sort_events(&mut report);
+    finish_plane_events(report, curve, source_plane, plane, options)
+}
+
+fn finish_plane_events(
+    report: Report<CurvePlaneComponent>,
+    curve: &Curve,
+    source_plane: Plane,
+    plane: Plane,
+    options: Options,
+) -> Result<Report<CurvePlaneComponent>> {
     // Tangent or near-tangent contacts that subdivision could only refuse
     // are re-decided with exact Bernstein signs; if any span stays
     // ambiguous the typed refusal above is kept unchanged.
@@ -309,6 +318,7 @@ pub fn curve_plane(
         )
     }) && let Some(certified) = super::curve_plane_tangency::certify_tangencies(
         curve,
+        source_plane,
         plane,
         options,
         report.boxes_visited,
@@ -317,6 +327,18 @@ pub fn curve_plane(
     }
     Ok(report)
 }
+fn sort_events(report: &mut Report<CurvePlaneComponent>) {
+    report.components.sort_by(|a, b| {
+        let parameter = |c: &CurvePlaneComponent| match c {
+            CurvePlaneComponent::Point(p) => p.parameter,
+            CurvePlaneComponent::Overlap {
+                parameter_interval, ..
+            } => parameter_interval[0],
+        };
+        parameter(a).total_cmp(&parameter(b))
+    });
+}
+
 /// Merge curve/plane point events whose isolating intervals touch in
 /// parameter space — the same subdivision-tiling adjacency rule as
 /// merge_curve_points, never spatial proximity. The merged event keeps the

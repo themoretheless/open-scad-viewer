@@ -4,52 +4,35 @@ import { sourceBodyRecordOptions } from '../../kernel/sourceBodyArchive'
 import { type SourceWallResult } from '../../kernel/sourceWallTransport'
 import { type SourceWallCoverageResult } from '../../kernel/sourceWallCoverageTransport'
 import { type SourceWallScanResult } from '../../kernel/sourceWallScanTransport'
-import { download, type Pane } from './helpers'
-import { presentKernelError } from '../../i18n/kernelErrors'
-import { type DirectDocument, type Point2, type DirectBody } from '../../app/directModeling'
-import { computed, ref, shallowRef, watch, onUnmounted, type Ref, type ShallowRef, type ComputedRef } from 'svet'
+import type { Pane } from './helpers'
+import { useSolidStepTools, type StepToolsOptions } from './useSolidStepTools'
+import { type Point2 } from '../../app/directModeling'
+import { computed, ref, shallowRef, watch, onUnmounted, type ShallowRef } from 'svet'
 
-export interface SourceBodyToolsOptions {
-  document: ShallowRef<DirectDocument>
-  error: Ref<string>
-  label: (a: string, b: string) => string
+export interface SourceBodyToolsOptions extends StepToolsOptions {
   objectInView: (id: string) => boolean
   objectSelectable: (id: string) => boolean
   project: (p: ArrayLike<number>, pane: Pane) => Point2
-  props: Readonly<{ open: boolean }>
-  isRestoreDisposed: () => boolean
-  projectDownloadBusy: ComputedRef<boolean>
-  restoringDraft: Ref<boolean>
-  selectedBody: ComputedRef<DirectBody | undefined>
   sourceDisplayResults: ShallowRef<Record<string, SourceBodyResult>>
-  sourceEdgeSelection: Ref<string>
   isExpressionFaceHighlighted: (body: string, face: number) => boolean
 }
 
 export function useSourceBodyTools(options: SourceBodyToolsOptions) {
   const {
     document,
-    error,
     label,
     objectInView,
     objectSelectable,
     project,
     props,
     isRestoreDisposed,
-    projectDownloadBusy,
     restoringDraft,
-    selectedBody,
     sourceDisplayResults,
     sourceEdgeSelection,
     isExpressionFaceHighlighted,
   } = options
-  const sourceStepWorker = createSolidPreviewWorker(),
-    sourceStepPending = ref(false),
-    sourceStepError = ref(''),
-    sourceStepTolerance = ref(1e-7)
-  const selectedSourceBody = computed(() =>
-    (document.value.sourceBodies ?? []).find(record => sourceEdgeSelection.value.startsWith(record.id + ':')),
-  )
+  const step = useSolidStepTools(options)
+  const { selectedSourceBody } = step
   const sourceSeamWorker = createSolidPreviewWorker(),
     sourceSeamPending = ref(false),
     sourceSeamError = ref('')
@@ -455,109 +438,8 @@ export function useSourceBodyTools(options: SourceBodyToolsOptions) {
       if (generation === sourceWallGeneration) sourceWallPending.value = false
     }
   }
-  let sourceStepGeneration = 0
-  function cancelSourceStep() {
-    sourceStepGeneration++
-    sourceStepWorker.cancel()
-    sourceStepPending.value = false
-  }
-  watch(
-    () => [document.value, props.open, sourceEdgeSelection.value, sourceStepTolerance.value],
-    () => {
-      cancelSourceStep()
-      sourceStepError.value = ''
-    },
-    { flush: 'sync' },
-  )
-  onUnmounted(() => {
-    cancelSourceStep()
-    sourceStepWorker.dispose()
-  })
-  async function exportSourceStep() {
-    cancelSourceStep()
-    sourceStepError.value = ''
-    const record = selectedSourceBody.value,
-      source = document.value,
-      generation = sourceStepGeneration
-    if (!record || restoringDraft.value || !props.open) return
-    sourceStepPending.value = true
-    try {
-      const { faceDisplay: _faceDisplay, ...recordOptions } = sourceBodyRecordOptions(record)
-      const options = {
-        ...recordOptions,
-        displaySegments: 0,
-        stepExchange: {
-          toleranceMm: sourceStepTolerance.value,
-          trimWork: 10_000_000,
-          limits: {
-            rootChecks: 100000,
-            mappingCells: 100000,
-            replayMappingPerUse: 100000,
-            exactWork: 100_000_000,
-            driverCells: 100000,
-            spans: 100000,
-            endpoints: 100000,
-          },
-        },
-      }
-      const result = await sourceStepWorker.run({ kind: 'sourceBodyRestore', options })
-      if (
-        generation !== sourceStepGeneration ||
-        document.value !== source ||
-        selectedSourceBody.value !== record ||
-        !props.open ||
-        isRestoreDisposed()
-      )
-        return
-      if (!result.admitted) throw Error(result.diagnostics.reason)
-      const step = result.stepExchange
-      if (!step?.prepared) throw Error(step?.reason ?? 'source-step-preparation-unproven')
-      download(step.text, record.name.replace(/[^a-zA-Z0-9_-]/g, '_') + '.step')
-    } catch (e) {
-      if (generation === sourceStepGeneration) sourceStepError.value = e instanceof Error ? e.message : String(e)
-    } finally {
-      if (generation === sourceStepGeneration) sourceStepPending.value = false
-    }
-  }
-  async function exportStepCurrent() {
-    if (projectDownloadBusy.value) return
-    const body = selectedBody.value
-    if (!body) return
-    const snapshot = structuredClone(body)
-    error.value = ''
-    try {
-      const { exportSolidStepCurrent } = await import('../../kernel/solidStepExchange')
-      download(await exportSolidStepCurrent(snapshot), 'edited-body.step')
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
-    }
-  }
-  async function exportStepAssembly() {
-    if (projectDownloadBusy.value) return
-    const snapshot = structuredClone(document.value)
-    error.value = ''
-    try {
-      const { exportSolidStepAssembly } = await import('../../kernel/solidStepAssembly')
-      download(await exportSolidStepAssembly(snapshot), 'edited-scene.step')
-    } catch (e) {
-      error.value = presentKernelError(e, label('ru', 'en') === 'ru' ? 'ru' : 'en').message
-    }
-  }
-  async function exportStepOriginal() {
-    if (restoringDraft.value) return
-    error.value = ''
-    try {
-      const { exportSolidStepOriginal } = await import('../../kernel/solidStepExchange')
-      download(await exportSolidStepOriginal(), 'retained-model.step')
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
-    }
-  }
   return {
-    sourceStepPending,
-    sourceStepError,
-    sourceStepTolerance,
-    selectedSourceBody,
+    ...step,
     sourceSeamPending,
     sourceSeamError,
     sourceSeamResult,
@@ -587,10 +469,5 @@ export function useSourceBodyTools(options: SourceBodyToolsOptions) {
     sourceWallMessage,
     sourceWallInputError,
     qualifySourceWall,
-    cancelSourceStep,
-    exportSourceStep,
-    exportStepCurrent,
-    exportStepAssembly,
-    exportStepOriginal,
   }
 }

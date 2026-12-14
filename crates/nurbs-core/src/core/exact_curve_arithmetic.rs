@@ -216,7 +216,19 @@ pub(crate) fn clamp_curve_net(
     work: &mut Work,
 ) -> std::result::Result<(Vec<Vec<num_rational::BigRational>>, Vec<f64>), Refusal> {
     let degree = source.degree;
-    let (mut net, mut knots) = homogeneous(source, lo, 0, work)?;
+    let (net, knots) = homogeneous(source, lo, 0, work)?;
+    clamp_homogeneous_net(net, knots, degree, [lo, hi], work)
+}
+
+/// Both coordinates of a tensor crop must use the same homogeneous gauge.
+/// Keep all channels rational across the two passes.
+pub(crate) fn clamp_homogeneous_net(
+    mut net: Vec<Vec<Q>>,
+    mut knots: Vec<f64>,
+    degree: usize,
+    [lo, hi]: [f64; 2],
+    work: &mut Work,
+) -> std::result::Result<(Vec<Vec<Q>>, Vec<f64>), Refusal> {
     for end in [lo, hi] {
         let multiplicity = knots.iter().filter(|&&knot| knot == end).count();
         if multiplicity < degree {

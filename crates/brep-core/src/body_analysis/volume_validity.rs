@@ -13,6 +13,33 @@ pub struct Limits {
     pub orientation_domain_cells: usize,
     pub orientation_spans: usize,
 }
+impl Limits {
+    pub(crate) fn standard() -> Self {
+        use crate::face_contacts;
+        Self {
+            boundary: boundary_embedding::Limits {
+                exact_work: 1_000_000,
+                trim_pairs: 1000,
+                trim_cells: 10_000,
+                trim_domain_cells: 100_000,
+                spans: 8192,
+                contacts: face_contacts::Limits {
+                    pairs: 1000,
+                    cells: 100_000,
+                    domain_cells: 1_000_000,
+                    cells_per_pair: 1024,
+                    domain_cells_per_pair: 10_000,
+                },
+            },
+            nesting_pairs: 100,
+            nesting_cells: 10_000,
+            nesting_domain_cells: 100_000,
+            orientation_cells: 10_000,
+            orientation_domain_cells: 100_000,
+            orientation_spans: 8192,
+        }
+    }
+}
 pub struct ShellOrientation {
     pub shell: usize,
     pub expected_outward: bool,

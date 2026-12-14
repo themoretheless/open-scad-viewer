@@ -98,6 +98,11 @@ const STEP_FACE_TYPES = new Set([
   'ADVANCED_FACE',
   'FACE_SURFACE',
   'FACE',
+  'TRIANGULATED_FACE',
+  'COMPLEX_TRIANGULATED_FACE',
+  'TRIANGULATED_SURFACE_SET',
+  'COMPLEX_TRIANGULATED_SURFACE_SET',
+  'CURVE_BOUNDED_SURFACE',
   'TRIANGULATED_FACE_SET',
   'COMPLEX_TRIANGULATED_FACE_SET',
 ])
@@ -143,10 +148,15 @@ function tryStartStepEntity(
 export function scanStepPart21(
   text: string,
   budgets: ParserInputBudgets = DEFAULT_PARSER_INPUT_BUDGETS,
-): { stats: ParserPreflightStats; entities: ScannedStepEntity[] } {
+): { stats: ParserPreflightStats; entities: ScannedStepEntity[]; schemas: string[] } {
   const bytes = utf8ByteLength(text)
   charge('step', budgets, 'bytes', bytes)
   const entities: ScannedStepEntity[] = []
+  // Bounded routing hints only. The STEP reader validates the declaration,
+  // protocol identifier and complete header before interpreting the model.
+  const schemas: string[] = []
+  let schemaList = false,
+    schemaStart = -1
   const len = text.length
   let depth = 0,
     maxDepth = 0,
@@ -176,9 +186,25 @@ export function scanStepPart21(
     if (quote) {
       if (c === 39) {
         if (i + 1 < len && text.charCodeAt(i + 1) === 39) i++
-        else quote = false
+        else {
+          if (schemaStart >= 0 && i - schemaStart <= 512 && schemas.length < 16) {
+            schemas.push(text.slice(schemaStart, i).toUpperCase().split('{', 1)[0]!.trim())
+          }
+          schemaStart = -1
+          quote = false
+        }
       }
       continue
+    }
+    if (!depth && !entities.length && entStart < 0) {
+      if (c === 59) schemaList = false
+      else if (
+        (c === 70 || c === 102) &&
+        text.slice(i, i + 11).toUpperCase() === 'FILE_SCHEMA' &&
+        !isStepIdentChar(text.charCodeAt(i - 1)) &&
+        !isStepIdentChar(text.charCodeAt(i + 11))
+      )
+        schemaList = true
     }
     if (c === 47 && i + 1 < len && text.charCodeAt(i + 1) === 42) {
       if (waitingPostClose) resetCandidate()
@@ -189,6 +215,7 @@ export function scanStepPart21(
     if (c === 39) {
       if (waitingPostClose) resetCandidate()
       quote = true
+      if (schemaList && depth === 2) schemaStart = i + 1
       continue
     }
     if (c === 40) {
@@ -270,7 +297,11 @@ export function scanStepPart21(
   }
   charge('step', budgets, 'faces', faces)
   charge('step', budgets, 'controlPoints', controlPoints)
-  return { stats: stats('step', { bytes, entities: entities.length, depth: maxDepth, faces, controlPoints }), entities }
+  return {
+    stats: stats('step', { bytes, entities: entities.length, depth: maxDepth, faces, controlPoints }),
+    entities,
+    schemas,
+  }
 }
 
 export function preflightStepInput(

@@ -198,10 +198,28 @@ fn separate_spheres_are_empty_resolved() {
 }
 
 #[test]
-fn external_tangency_band_stays_unresolved() {
+fn external_support_resolves_only_the_exact_double_point() {
     let first = crate::analytic::sphere(2.).unwrap();
-    // Exact tangency and inside the outward classification band: no point.
-    for gap in [0., -3e-14] {
+    let touching = translated(&first, [4., 0., 0.]);
+    let report = intersect_sphere_sphere(&first, &touching, Options::default()).unwrap();
+    let [
+        SphereSphereComponent::Point {
+            point,
+            relation,
+            first_uv,
+            second_uv,
+            multiplicity,
+            ..
+        },
+    ] = &report.components[..]
+    else {
+        panic!("{report:?}")
+    };
+    assert_eq!(*point, [2., 0., 0.]);
+    assert_eq!(*relation, SupportRelation::External);
+    assert_eq!(*multiplicity, 2);
+    assert_eq!((first_uv.len(), second_uv.len()), (4, 4));
+    for gap in [-3e-14, 4_f64.next_up() - 4., 4_f64.next_down() - 4.] {
         let second = translated(&first, [4. + gap, 0., 0.]);
         let report = intersect_sphere_sphere(&first, &second, Options::default()).unwrap();
         assert!(report.components.is_empty(), "{gap} {report:?}");
@@ -233,14 +251,43 @@ fn external_tangency_band_stays_unresolved() {
 }
 
 #[test]
-fn internal_tangency_band_stays_unresolved() {
+fn internal_contact_requires_a_separating_sphere() {
     let small = crate::analytic::sphere(1.).unwrap();
     let large = translated(&crate::analytic::sphere(3.).unwrap(), [2., 0., 0.]);
     let report = intersect_sphere_sphere(&small, &large, Options::default()).unwrap();
-    assert!(report.components.is_empty(), "{report:?}");
-    assert_eq!(report.coverage, Coverage::Incomplete);
+    let [
+        SphereSphereComponent::Point {
+            point, relation, ..
+        },
+    ] = &report.components[..]
+    else {
+        panic!("{report:?}")
+    };
+    assert_eq!(*point, [-1., 0., 0.]);
+    assert_eq!(*relation, SupportRelation::FirstInsideSecond);
+    let reverse = intersect_sphere_sphere(&large, &small, Options::default()).unwrap();
+    assert!(matches!(
+        &reverse.components[..],
+        [SphereSphereComponent::Point {
+            relation: SupportRelation::SecondInsideFirst,
+            ..
+        }]
+    ));
+    let short = intersect_sphere_sphere(
+        &large,
+        &small,
+        Options {
+            max_boxes: 20,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert!(short.components.is_empty());
+    assert_eq!(short.unresolved[0].reason, UnresolvedReason::BudgetExceeded);
+    let almost = translated(&crate::analytic::sphere(3.).unwrap(), [2. + 1e-14, 0., 0.]);
+    let unresolved = intersect_sphere_sphere(&small, &almost, Options::default()).unwrap();
     assert_eq!(
-        report.unresolved[0].reason,
+        unresolved.unresolved[0].reason,
         UnresolvedReason::TangencyOrMultipleRoot
     );
     // Clearly inside the band boundary: d below |r1-r2| is containment

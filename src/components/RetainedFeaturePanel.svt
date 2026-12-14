@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef, toRaw, watch } from 'svet'
+import { dimensionLabel, displayQuantity, lengthUnitText } from '../app/documentQuantity'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import type { DirectBody } from '../app/directModeling'
+import { isFeatureHistory, reviseFeature, type DirectFeatureHistory } from '../app/directFeatureHistory'
+import { eligibleFeatureBody, cornerPreset, sleevePreset, spinnerPreset, roofStock, selectedBore, endPreset } from '../features/directModeler/featurePresets'
+import { download } from '../features/directModeler/helpers'
+import { presentKernelError } from '../i18n/kernelErrors'
+import type { BoreEnd, BorePlan, RidgeFillet } from '../kernel/geometry/brep'
+import type { RetainedFeaturePreview, RetainedFeatureRequest } from '../kernel/retainedFeature'
+import type { SurfaceBodyWire } from '../kernel/surfaceBodyPreview'
+import { retainedFeatureInWorker } from '../kernel/retainedCadClient'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{
+  active:boolean; ru:boolean; unit:DocumentLengthUnit; revision:unknown; body?:DirectBody
+  apply:(preview:RetainedFeaturePreview,name:string,signal:AbortSignal)=>Promise<boolean>
+}>()
+const emit=defineEmits<{display:[SurfaceBodyWire]}>()
+const label=(ru:string,en:string)=>dimensionLabel(props.ru?ru:en,props.unit)
+const locale=computed(()=>props.ru?'ru':'en')
+const length=(x:number)=>displayQuantity(Number(x.toPrecision(8)),'length',props.unit)+' '+lengthUnitText(props.unit,props.ru)
+const possible=computed(()=>eligibleFeatureBody(props.body))
+const previous=computed(()=>possible.value?props.body?.featureHistory:undefined)
+const opened=ref(false),busy=ref(false),error=ref(''),invalid=ref<string[]>([])
+const preview=shallowRef<RetainedFeaturePreview|null>(null)
+type Mode='ridge'|'spinner'|'sleeve'|'selected'|'edit'|'file'
+const mode=ref<Mode>('ridge')
+const source=shallowRef<DirectFeatureHistory>(cornerPreset())
+const ridge=ref<RidgeFillet>(cornerPreset().revisions[0]!)
+const bore=ref<BorePlan>(sleevePreset().revisions[0]!)
+const width=ref(12),apex=ref(18),rim=ref(6),sides=ref(4),teeth=ref(32)
+const kinds:BoreEnd['kind'][]=['sharp','round','chamfer','counterbore']
+const endName=(kind:BoreEnd['kind'])=>({
+  sharp:label('Без обработки','Sharp'), round:label('Скругление','Round'),
+  chamfer:label('Фаска','Chamfer'),counterbore:label('Цековка','Counterbore')
+})[kind]
+const ready=computed(()=>props.active&&!busy.value&&!invalid.value.length)
+let controller:AbortController|undefined
+function cancel(){
+  controller?.abort()
+  controller=undefined
+  busy.value=false
+  error.value=''
+  preview.value=null
+  emit('display',[])
+}
+function validity(key:string,ok:boolean){
+  if(ok===!invalid.value.includes(key))return
+  invalid.value=ok?invalid.value.filter(k=>k!==key):[...invalid.value,key]
+  cancel()
+}
+function update(history:DirectFeatureHistory){
+  cancel()
+  source.value=history
+  invalid.value=[]
+  if(history.kind==='ridge')ridge.value=structuredClone(history.revisions[history.cursor]!)
+  else bore.value=structuredClone(history.revisions[history.cursor]!)
+}
+function choose(next:Mode){
+  if(next==='edit'&&!previous.value||next==='selected'&&!possible.value)next='ridge'
+  mode.value=next
+  if(next==='edit')update(toRaw(previous.value!))
+  else if(next==='selected')update(selectedBore(toRaw(props.body!)))
+  else if(next==='sleeve')update(sleevePreset())
+  else if(next==='spinner'){teeth.value=32;update(spinnerPreset())}
+  else if(next==='ridge'){
+    width.value=12;apex.value=18;rim.value=6;sides.value=4
+    update(cornerPreset())
+  }
+}
+function reset(){ choose(previous.value?'edit':possible.value?'selected':'ridge') }
+function toggle(){
+  opened.value=!opened.value
+  if(opened.value)reset()
+  else cancel()
+}
+watch(()=>[props.body,props.revision],()=>{if(opened.value)reset()},{flush:'sync'})
+watch(()=>[props.active,props.unit],cancel,{flush:'sync'})
+watch(()=>[width.value,apex.value,rim.value,teeth.value,ridge.value,bore.value],cancel,{deep:true,flush:'sync'})
+watch(sides,n=>{
+  cancel()
+  if(n<3||n>16||!Number.isInteger(n))return
+  ridge.value.radiiMm=n===4?[7,1,8,.75]:Array(n).fill(1)
+},{flush:'sync'})
+onUnmounted(cancel)
+function changeEnd(index:number,kind:string){
+ const k=kinds.find(x=>x===kind)
+ if(k)bore.value.ends[index]=endPreset(k,bore.value.boreRadiusMm)
+}
+function crown(on:boolean){
+ if(on)ridge.value.crownRadiusMm=500
+ else delete ridge.value.crownRadiusMm
+}
+function channel(on:boolean){
+ if(!on){delete bore.value.channel;return}
+ const r=bore.value.boreRadiusMm
+ const s=source.value
+ const height=s.kind==='bore'&&'kind' in s.stock?s.stock.height:bore.value.cutHeightMm??10
+ bore.value.channel=mode.value==='spinner'?spinnerPreset().revisions[0]!.channel!:
+   {radiiMm:[r*1.3,r*1.5],zMm:[height*.1,height*.9]}
+}
+function toggleCut(on:boolean){
+ if(!on){delete bore.value.cutHeightMm;return}
+ const s=source.value
+ if(s.kind==='bore')bore.value.cutHeightMm='kind' in s.stock?s.stock.height:
+  s.stock.vertices.reduce((h,v)=>Math.max(h,v.point[2]),0)
+}
+function build():RetainedFeatureRequest{
+ const base=source.value, changing=mode.value==='edit'||mode.value==='file'
+ const plan=base.kind==='ridge'?toRaw(ridge.value):toRaw(bore.value)
+ const history=changing?reviseFeature(base,plan):{...base,revisions:[plan]}
+ if(mode.value==='ridge')history.stock=roofStock(sides.value,width.value,apex.value,rim.value)
+ if(mode.value==='spinner'&&'kind' in history.stock&&history.stock.kind==='gear')
+   history.stock={...history.stock,teeth:teeth.value}
+ if(!isFeatureHistory(history))throw Error(label('Проверьте размеры и порядок границ','Check lengths and boundary order'))
+ if(mode.value!=='selected'&&mode.value!=='edit')return {history}
+ const b=toRaw(props.body!)
+ const target={id:b.id,model:b.brep!}
+ return {history,target:mode.value==='edit'?{...target,previous:b.featureHistory!}:target}
+}
+function step(index:number){
+ const h=source.value
+ if(index>=0&&index<h.revisions.length)update({...h,cursor:index})
+}
+function message(e:unknown){
+ if(e&&typeof e==='object'&&'code' in e)return presentKernelError(e,locale.value).message
+ return e instanceof Error?e.message:String(e)
+}
+async function run(){
+ if(!ready.value)return
+ cancel()
+ const task=new AbortController()
+ controller=task
+ busy.value=true
+ try{
+  const result=await retainedFeatureInWorker(build(),task.signal)
+  if(controller!==task)return
+  preview.value=result
+  emit('display',result.lines)
+ }catch(e){if(controller===task)error.value=message(e)}
+ finally{if(controller===task){controller=undefined;busy.value=false}}
+}
+async function apply(){
+ const result=preview.value
+ if(!result||!ready.value)return
+ const task=new AbortController()
+ controller=task
+ busy.value=true
+ error.value=''
+ try {
+  const name=result.kind==='ridge'?label('Скруглённая вершина','Rounded corner'):
+   'kind' in result.history.stock&&result.history.stock.kind==='gear'?label('Солнечная шестерня','Sun gear'):label('Втулка','Sleeve')
+  const saved=await props.apply(result,name,task.signal)
+  if(controller===task){
+   cancel()
+   if(!saved)error.value=label('Документ изменился. Постройте заново.','The document changed. Rebuild the preview.')
+  }
+ }catch(e){if(controller===task)error.value=message(e)}
+ finally{if(controller===task){controller=undefined;busy.value=false}}
+}
+async function openFile(event:Event){
+ const input=event.target as HTMLInputElement,file=input.files?.[0]
+ input.value=''
+ if(!file||busy.value||!props.active)return
+ cancel()
+ const task=new AbortController()
+ controller=task
+ busy.value=true
+ try{
+  if(file.size>16*1024*1024)throw Error(label('Файл больше 16 МиБ','File exceeds 16 MiB'))
+  const data=JSON.parse(await file.text())
+  if(controller!==task)return
+  if(!isFeatureHistory(data))throw Error(label('Некорректный журнал B-rep','Invalid B-rep feature history'))
+  mode.value='file'
+  update(data)
+ }catch(e){if(controller===task)error.value=message(e)}
+ finally{if(controller===task){controller=undefined;busy.value=false}}
+}
+function save(){
+ if(preview.value)download(JSON.stringify(preview.value.history),'brep-'+preview.value.kind+'.json','application/json')
+}
+</script>
+<template>
+ <section class="feature-panel" :aria-label="label('Операции B-rep','B-rep features')" @keydown.esc.stop="cancel">
+  <button type="button" :aria-expanded="opened" @click="toggle" data-testid="feature-open">
+   {{ label('Скругление вершины и отверстия','Corner blends and bores') }}
+  </button>
+  <template v-if="opened">
+   <label>{{label('Деталь','Part')}}
+    <select :value="mode" :disabled="busy" @change="choose(($event.target as HTMLSelectElement).value as Mode)" data-testid="feature-mode">
+     <option v-if="previous" value="edit">{{label('Изменить операцию','Edit feature')}} · {{body?.name}}</option>
+     <option v-if="possible" value="selected">{{label('Отверстие в детали','Bore in')}} · {{body?.name}}</option>
+     <option value="ridge">{{label('Новая вершина','New corner')}}</option>
+     <option value="sleeve">{{label('Новая втулка','New sleeve')}}</option>
+     <option value="spinner">{{label('Спиннер · шестерня','Spinner · gear')}} {{length(42)}} → {{length(44)}}</option>
+     <option value="file" v-if="mode==='file'">{{label('Из журнала','From history')}}</option>
+    </select>
+   </label>
+   <div v-if="mode==='edit'||mode==='file'" class="actions">
+    <button type="button" :disabled="busy||source.cursor===0" data-testid="feature-prev" @click="step(source.cursor-1)">{{label('Назад','Previous')}}</button>
+    <span>{{ label('Версия','Revision') }} {{source.cursor+1}} / {{source.revisions.length}}</span>
+    <button type="button" :disabled="busy||source.cursor+1>=source.revisions.length" data-testid="feature-next" @click="step(source.cursor+1)">{{label('Вперёд','Next')}}</button>
+   </div>
+   <small>{{label('Единицы','Units')}} · {{lengthUnitText(unit,ru)}}</small>
+   <small v-if="source.placement">{{label('Размеры и отчёт указаны в локальной системе заготовки.','Dimensions and report use the local stock frame.')}}</small>
+   <fieldset :disabled="busy" v-if="source.kind==='ridge'" :key="'ridge-'+source.cursor">
+    <legend>{{label('Сопряжение рёбер','Ridge blend')}}</legend>
+    <div class="fields" v-if="mode==='ridge'">
+     <label>{{label('Число рёбер','Ridges')}}<select v-model.number="sides" data-testid="feature-sides"><option v-for="n in 14" :key="n" :value="n+2">{{n+2}}</option></select></label>
+     <label>{{label('Апофема','Apothem')}}<CadQuantityInput v-model="width" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('width',$event)" /></label>
+     <label>{{label('Высота стенки','Wall height')}}<CadQuantityInput v-model="rim" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('rim',$event)" /></label>
+     <label>{{label('Высота вершины','Apex height')}}<CadQuantityInput v-model="apex" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('apex',$event)" /></label>
+    </div>
+    <small>{{label('Радиусы рёбер против часовой стрелки при виде сверху','Ridge radii counterclockwise in top view')}}</small>
+    <div class="fields">
+     <label v-for="(_,i) in ridge.radiiMm" :key="i">R{{i+1}}<CadQuantityInput v-model="ridge.radiiMm[i]" :unit="unit" :locale="locale" :min="1e-6" :data-testid="'feature-radius-'+i" @validity="validity('r'+i,$event)" /></label>
+     <label v-for="(_,i) in ridge.transitionMm" :key="'t'+i">{{i?label('Конец от вершины','End drop'):label('Начало от вершины','Start drop')}}<CadQuantityInput v-model="ridge.transitionMm[i]" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('t'+i,$event)" /></label>
+    </div>
+    <label class="check"><input type="checkbox" v-model="ridge.trimToWalls">{{label('Обрезать по стенкам','Trim to side walls')}}</label>
+    <label class="check"><input type="checkbox" :checked="ridge.crownRadiusMm!==undefined" @change="crown(($event.target as HTMLInputElement).checked)">{{label('Задать радиус вершины','Specify crown radius')}}</label>
+    <label v-if="ridge.crownRadiusMm!==undefined">{{label('Радиус вершины','Crown radius')}}<CadQuantityInput v-model="ridge.crownRadiusMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('crown',$event)"/></label>
+   </fieldset>
+   <fieldset :disabled="busy" v-else :key="'bore-'+mode+'-'+source.cursor">
+    <legend>{{label('Сквозное отверстие по Z','Through bore along Z')}}</legend>
+    <label v-if="mode==='spinner'">{{label('Число зубьев','Teeth')}}<CadQuantityInput kind="scalar" v-model="teeth" :min="32" :max="128" :locale="locale" @validity="validity('teeth',$event)" data-testid="feature-teeth"/></label>
+    <small v-if="mode==='selected'">{{label('Нужны два плоских торца с одним соосным отверстием. Нижний торец на Z = 0.','Use two planar caps with one coaxial hole. The lower cap must be at Z = 0.')}}</small>
+    <label class="check"><input type="checkbox" :checked="bore.cutHeightMm!==undefined" @change="toggleCut(($event.target as HTMLInputElement).checked)">{{label('Расточить цилиндром','Enlarge with a cylinder')}}</label>
+    <div class="fields">
+     <label>{{bore.cutHeightMm===undefined?label('Текущий радиус','Existing radius'):label('Новый радиус','New radius')}}<CadQuantityInput v-model="bore.boreRadiusMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('bore',$event)" data-testid="feature-bore-radius"/></label>
+     <label v-if="bore.cutHeightMm!==undefined">{{label('Высота реза','Cut height')}}<CadQuantityInput v-model="bore.cutHeightMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('cut',$event)" /></label>
+    </div>
+    <div v-for="(end,i) in bore.ends" :key="i">
+     <label>{{i?label('Верхний торец','Upper end'):label('Нижний торец','Lower end')}}
+      <select :value="end.kind" @change="changeEnd(i,($event.target as HTMLSelectElement).value)" :data-testid="'feature-end-'+i">
+       <option v-for="k in kinds" :key="k" :value="k">{{endName(k)}}</option>
+      </select>
+     </label>
+     <div class="fields" :key="end.kind">
+      <label v-if="'radiusMm' in end">{{label('Радиус','Radius')}}<CadQuantityInput v-model="end.radiusMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('r'+i,$event)" :data-testid="'feature-end-radius-'+i"/></label>
+      <label v-if="'widthMm' in end">{{label('Ширина','Width')}}<CadQuantityInput v-model="end.widthMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('w'+i,$event)" /></label>
+      <label v-if="'depthMm' in end">{{label('Глубина','Depth')}}<CadQuantityInput v-model="end.depthMm" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('d'+i,$event)" /></label>
+     </div>
+    </div>
+    <label class="check"><input type="checkbox" :checked="!!bore.channel" @change="channel(($event.target as HTMLInputElement).checked)" data-testid="feature-channel">{{label('Кольцевая полость','Enclosed annular channel')}}</label>
+    <div class="fields" v-if="bore.channel">
+     <label v-for="(_,i) in bore.channel.radiiMm" :key="'c'+i">{{i?label('Наружный R','Outer R'):label('Внутренний R','Inner R')}}<CadQuantityInput v-model="bore.channel.radiiMm[i]" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('c'+i,$event)" /></label>
+     <label v-for="(_,i) in bore.channel.zMm" :key="'z'+i">{{i?'Z max':'Z min'}}<CadQuantityInput v-model="bore.channel.zMm[i]" :unit="unit" :locale="locale" :min="1e-6" @validity="validity('z'+i,$event)" /></label>
+    </div>
+   </fieldset>
+   <div class="actions">
+    <button type="button" :disabled="!ready" @click="run" data-testid="feature-preview">{{label('Предпросмотр','Preview')}}</button>
+    <label class="load">{{label('Открыть JSON','Load JSON')}}<input type="file" :disabled="busy||!active" accept=".json,application/json" @change="openFile" data-testid="feature-load"></label>
+    <button type="button" v-if="busy||preview" @click="cancel" data-testid="feature-cancel">{{label('Отмена','Cancel')}}</button>
+   </div>
+   <small role="status" v-if="busy">{{label('Проверка тела…','Checking solid…')}}</small>
+   <small role="alert" v-if="error">{{error}}</small>
+   <output v-if="preview" data-testid="feature-report">
+    <span>{{preview.model.faces.length}} {{label('граней','faces')}} · {{preview.mesh.report.triangleCount}} {{label('треугольников','triangles')}}</span>
+    <template v-if="preview.kind==='ridge'">
+     <span>{{label('Гладкие стыки','Smooth joins')}} · {{preview.report.smoothEdges.length}}</span>
+     <span>{{label('Радиус вершины','Crown radius')}} · {{length(preview.report.cornerRadiusMm)}}</span>
+     <span v-if="preview.report.clippedEnds.length">{{label('Обрезаны','Trimmed')}} · {{preview.report.clippedEnds.map(i=>'R'+(i+1)).join(', ')}}</span>
+    </template>
+    <template v-else>
+     <span>{{label('Радиальный зазор не менее','Radial clearance at least')}} {{length(preview.report.radialClearanceLowerMm)}}</span>
+     <span v-if="preview.mesh.edgeSampling">{{label('Отклонение рёбер в пределах','Edge tolerance')}} {{length(preview.mesh.edgeSampling.requestedToleranceMm)}}</span>
+     <small>{{label('Для внутренних точек граней сетка приближённая.','Face interiors use a sampled mesh.')}}</small>
+     <span>{{label('Оболочки','Shells')}} · {{preview.report.resultShells}}</span>
+    </template>
+   </output>
+   <div v-if="preview" class="actions">
+    <button type="button" :disabled="busy" @click="save" data-testid="feature-save">{{label('Сохранить журнал','Save history')}}</button>
+    <button type="button" :disabled="!ready" @click="apply" data-testid="feature-apply">{{preview.targetId?label('Изменить тело','Update body'):label('Добавить тело','Add body')}}</button>
+   </div>
+  </template>
+ </section>
+</template>
+<style scoped>
+.feature-panel,.feature-panel fieldset,.feature-panel output{display:grid;gap:7px;min-width:0}
+.feature-panel{padding:5px 0;line-height:1.35}
+.feature-panel fieldset{margin:0;border:1px solid var(--line,#8093ac59);border-radius:6px;padding:8px}
+.feature-panel legend{padding:0 4px;font-weight:600}
+.feature-panel .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.feature-panel label:not(.check){display:grid;gap:3px;min-width:0}
+.feature-panel select,.feature-panel :deep(input[type=text]){width:100%;min-width:0;box-sizing:border-box}
+.feature-panel .check,.feature-panel .actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.feature-panel .actions{justify-content:space-between}
+.feature-panel .load{position:relative;overflow:hidden;cursor:pointer}
+.feature-panel .load input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.feature-panel .load:focus-within{outline:2px solid currentColor}
+.feature-panel small,.feature-panel output{font-size:12px;overflow-wrap:anywhere}
+.feature-panel [role=alert]{color:var(--danger,#df6056)}
+.feature-panel output{padding:8px;border-inline-start:3px solid #14b8a6}
+</style>

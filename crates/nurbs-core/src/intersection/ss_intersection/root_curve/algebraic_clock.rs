@@ -153,27 +153,7 @@ impl QualifiedSsAlgebraicClock {
         for x in &d {
             w.keep(x.clone())?;
         }
-        for _ in 0..bisections {
-            if d[0] == d[1] {
-                break;
-            }
-            let sum = w.keep(&d[0] + &d[1])?;
-            let mid = w.keep(sum / Q::from_integer(2.into()))?;
-            if evaluate(&self.polynomial, &mid, &mut w)?.is_zero() {
-                d = [mid.clone(), mid];
-                break;
-            }
-            let left = [d[0].clone(), mid.clone()];
-            match count(&self.chain, &left, &mut w)? {
-                1 => d = left,
-                0 => d[0] = mid,
-                _ => {
-                    return Err(crate::input(
-                        "Clock refinement contradicts unique-root ownership",
-                    ))
-                }
-            }
-        }
+        polynomial::refine(&self.chain, &mut d, bisections, &mut w)?;
         Ok(SsAlgebraicClockEnclosure {
             bounds: d,
             operations: w.used,

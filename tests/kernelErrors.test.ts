@@ -36,7 +36,8 @@ function crateErrorCodes(): string[] {
       continue
     }
     for (const file of rustSources(src))
-      for (const match of readFileSync(file, 'utf8').matchAll(/Error::new\("([A-Z][A-Z0-9_]+)"/g)) codes.add(match[1])
+      for (const match of readFileSync(file, 'utf8').matchAll(/Error::new\(\s*"([A-Z][A-Z0-9_]+)"/g))
+        codes.add(match[1])
   }
   return [...codes].sort()
 }
@@ -168,6 +169,17 @@ const FREQUENT_KERNEL_CODES = [
   'BREP_NURBS_STEP_REFUSED',
   'BREP_ANALYSIS_INDETERMINATE',
   'BREP_VALENCE3_CORNER_BLEND_REFUSED',
+  'BREP_RIDGE_CORNER_REFUSED',
+  'BREP_EDGE_CHORD_UNPROVEN',
+  'BREP_DIRECT_HISTORY_STALE',
+  'BREP_DIRECT_HISTORY_INVALID',
+  'BREP_DIRECT_SELECTION_STALE',
+  'BREP_CARRIER_EDIT_REFUSED',
+  'BREP_FEATURE_REORDER_CONFLICT',
+  'BREP_DELETE_DIVERGENT',
+  'BREP_SUPPRESS_DIVERGENT',
+  'BREP_BORE_FINISH_REFUSED',
+  'BREP_ANALYTIC_SHELL_TRANSITION_REFUSED',
   'BREP_OFFSET_CAP_REFUSED',
   'BREP_INVALID_TOPOLOGY',
 ] as const

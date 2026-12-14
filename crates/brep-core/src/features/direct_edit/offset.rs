@@ -160,7 +160,7 @@ struct CylinderOffsetPlan {
     axis: Axis,
     linear: f64,
     auto_expanded: bool,
-    height: f64,
+    axial_extent: [f64; 2],
     group_faces: BTreeSet<usize>,
     plan: Vec<(f64, f64, Vec<usize>)>,
 }
@@ -260,7 +260,6 @@ fn plan_cylinder_offset(
             ));
         }
     }
-    let height = target_extent[1] - target_extent[0];
 
     // 3. Blend guard: a tangent neighbor outside the groups is a
     //    fixed-radius blend whose contact would tear — refuse, naming it.
@@ -307,7 +306,7 @@ fn plan_cylinder_offset(
         axis,
         linear,
         auto_expanded,
-        height,
+        axial_extent: target_extent,
         group_faces,
         plan,
     })
@@ -422,7 +421,7 @@ fn retrim_cap_faces(
     offset_plan: &CylinderOffsetPlan,
     changed_edges: &BTreeSet<usize>,
     guard: &mut BudgetGuard,
-) -> Result<usize> {
+) -> Result<(usize, bool)> {
     let CylinderOffsetPlan {
         axis,
         linear,
@@ -432,6 +431,8 @@ fn retrim_cap_faces(
     } = offset_plan;
     let linear = *linear;
     let mut recomputed_pcurves = 0usize;
+    let mut inner_wall = false;
+    let mut clearance_cells = 100_000usize;
     let factors: Vec<f64> = plan.iter().map(|(old_r, new_r, _)| new_r / old_r).collect();
     for f in 0..staged.faces.len() {
         guard.tick()?;
@@ -488,64 +489,80 @@ fn retrim_cap_faces(
                 format!("Cap face {f} shares no rim edge with the offset group"),
             ));
         }
-        let outer_group = *face_groups.iter().next_back().expect("nonempty");
-        let max_old = plan[outer_group].0;
-        for p in staged.faces[f].surface.control_points.iter_mut().flatten() {
-            if p.len() != 3 {
-                return Err(error(
-                    OFFSET_UNSUPPORTED,
-                    format!("Cap face {f} has non-3D control points"),
-                ));
-            }
-            let d = radial_distance(axis, [p[0], p[1], p[2]]);
-            let on = face_groups
-                .iter()
-                .find(|&&g| (d - plan[g].0).abs() <= linear);
-            let factor = match on {
-                Some(&g) => factors[g],
-                None if d >= max_old => factors[outer_group],
-                None => {
+        // Moving a hole does not move the cap or any other loop on it. Scaling its
+        // support would also relocate every unchanged outer-edge pcurve.
+        let moves_outer = staged.loops[source_face.outer]
+            .coedges
+            .iter()
+            .any(|c| changed_edges.contains(&c.edge));
+        if moves_outer {
+            let outer_group = *face_groups.iter().next_back().expect("nonempty");
+            let max_old = plan[outer_group].0;
+            for p in staged.faces[f].surface.control_points.iter_mut().flatten() {
+                if p.len() != 3 {
                     return Err(error(
                         OFFSET_UNSUPPORTED,
-                        format!(
-                            "Cap face {f} has a control point at radius {d} that matches no offset rim; re-trim is out of scope"
-                        ),
+                        format!("Cap face {f} has non-3D control points"),
                     ));
                 }
-            };
-            let scaled = radial_scale(axis, 1., factor, [p[0], p[1], p[2]]);
-            p.copy_from_slice(&scaled);
+                let d = radial_distance(axis, [p[0], p[1], p[2]]);
+                let on = face_groups
+                    .iter()
+                    .find(|&&g| (d - plan[g].0).abs() <= linear);
+                let factor = match on {
+                    Some(&g) => factors[g],
+                    None if d >= max_old => factors[outer_group],
+                    None => {
+                        return Err(error(
+                            OFFSET_UNSUPPORTED,
+                            format!(
+                                "Cap face {f} has a control point at radius {d} that matches no offset rim; re-trim is out of scope"
+                            ),
+                        ));
+                    }
+                };
+                let scaled = radial_scale(axis, 1., factor, [p[0], p[1], p[2]]);
+                p.copy_from_slice(&scaled);
+            }
+        } else {
+            // Never admit a through hole on its UV bounding rectangle alone.
+            // Every fixed trim must clear the full swept radius, including a
+            // second hole that would be swallowed by the larger circle.
+            inner_wall = true;
+            let [a, b] = offset_plan
+                .axial_extent
+                .map(|t| add(axis.point, mul(axis.direction, t)).to_vec());
+            let centerline = crate::line(a, b);
+            let radius = plan[0].0.max(plan[0].1) + linear;
+            for c in std::iter::once(&source_face.outer)
+                .chain(&source_face.holes)
+                .flat_map(|&ring| &model.loops[ring].coedges)
+                .filter(|c| !changed_edges.contains(&c.edge))
+            {
+                guard.tick()?;
+                let proof = nurbs_core::curve_distance::distance(
+                    &centerline,
+                    &model.edges[c.edge].curve,
+                    linear,
+                    clearance_cells.min(4096),
+                )?;
+                clearance_cells -= proof.cells;
+                if proof.distance_interval_mm[0] <= radius {
+                    return Err(error(
+                        OFFSET_UNSUPPORTED,
+                        format!("Offset cannot clear fixed edge {} of cap {f}", c.edge),
+                    ));
+                }
+            }
         }
-        let s = &staged.faces[f].surface;
-        let origin = [
-            s.control_points[0][0][0],
-            s.control_points[0][0][1],
-            s.control_points[0][0][2],
-        ];
-        let du = sub(
-            [
-                s.control_points[1][0][0],
-                s.control_points[1][0][1],
-                s.control_points[1][0][2],
-            ],
-            origin,
-        );
-        let dv = sub(
-            [
-                s.control_points[0][1][0],
-                s.control_points[0][1][1],
-                s.control_points[0][1][2],
-            ],
-            origin,
-        );
-        let (len_u, len_v) = (norm(du), norm(dv));
-        if len_u <= linear || len_v <= linear {
-            return Err(error(
-                OFFSET_UNSUPPORTED,
-                format!("Cap face {f} has a degenerate UV frame"),
-            ));
-        }
-        let (u, v) = (mul(du, 1. / len_u), mul(dv, 1. / len_v));
+        let frame = replace::plane_frame(&staged.faces[f].surface)
+            .filter(|frame| frame.len_u > linear && frame.len_v > linear)
+            .ok_or_else(|| {
+                error(
+                    OFFSET_UNSUPPORTED,
+                    format!("Cap face {f} has a degenerate UV frame"),
+                )
+            })?;
         for &ring in std::iter::once(&source_face.outer).chain(&source_face.holes) {
             for ci in 0..staged.loops[ring].coedges.len() {
                 let coedge = &staged.loops[ring].coedges[ci];
@@ -556,13 +573,16 @@ fn retrim_cap_faces(
                 if coedge.reversed {
                     curve = curve.reverse()?;
                 }
-                staged.loops[ring].coedges[ci].pcurve =
-                    curve_to_uv(&curve, origin, u, v, len_u, len_v)?;
+                let mapped = replace::frame_pcurve(&curve, &frame, |uv| {
+                    format!("Edge {} leaves cap {f} at {uv:?}", coedge.edge)
+                })
+                .map_err(|e| error(OFFSET_UNSUPPORTED, e.message))?;
+                staged.loops[ring].coedges[ci].pcurve = mapped;
                 recomputed_pcurves += 1;
             }
         }
     }
-    Ok(recomputed_pcurves)
+    Ok((recomputed_pcurves, inner_wall))
 }
 
 /// Radial offset of a cylindrical face, with concentric-pair handling.
@@ -592,7 +612,7 @@ pub(super) fn offset_cylinder(
         .filter_map(|(e, edge)| (edge.curve != model.edges[e].curve).then_some(e))
         .collect();
     let recomputed_edges = changed_edges.len();
-    let recomputed_pcurves =
+    let (recomputed_pcurves, inner_wall) =
         retrim_cap_faces(model, &mut staged, aag, &offset_plan, &changed_edges, guard)?;
 
     // Contour: validate → audit → measure. Failure discards the clone.
@@ -602,16 +622,17 @@ pub(super) fn offset_cylinder(
     let volume_after = volume_of(&staged)?;
     let CylinderOffsetPlan {
         auto_expanded,
-        height,
+        axial_extent,
         group_faces,
         plan,
         ..
     } = offset_plan;
+    let height = axial_extent[1] - axial_extent[0];
     let mut estimate = 0.;
     for (old_r, new_r, _) in &plan {
         estimate += std::f64::consts::PI * height * (new_r * new_r - old_r * old_r);
     }
-    if plan.len() == 2 {
+    if plan.len() == 2 || inner_wall {
         let (old_r, new_r, _) = plan[0];
         estimate -= 2. * std::f64::consts::PI * height * (new_r * new_r - old_r * old_r);
     }

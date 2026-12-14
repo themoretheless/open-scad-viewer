@@ -1,7 +1,7 @@
 import { sceneMeshesToSolidDocument } from '../solidBridge'
 import { evaluateExactSolids } from '../geometryBuildEngine'
 import { stringifyMeshJson } from '../../exchange/meshJson'
-import { buildExactSolidBodies } from './brepBuild'
+import { exactSolidDocumentText } from './brepBuild'
 import { codedError, errorCode } from '../../i18n/kernelErrors'
 import { EXACT_SOLID_MAX_DOCUMENT_CHARACTERS, isExactSolidRequest, type ExactSolidResponse } from './exactSolidProtocol'
 
@@ -13,18 +13,16 @@ export async function runExactSolidRequest(request: unknown): Promise<ExactSolid
     const plan = evaluated.exactSolids
     if (plan && plan.roots.length > 200)
       throw codedError('EXACT_SOLID_BODY_LIMIT', 'An exact-solid group is limited to 200 bodies.')
-    let bodies
-    if (plan) bodies = buildExactSolidBodies(plan.nodes, plan.roots)
+    let document: string
+    if (plan) document = exactSolidDocumentText(plan.nodes, plan.roots)
     else {
       if (evaluated.meshes.length > 200)
         throw codedError('EXACT_SOLID_BODY_LIMIT', 'An exact-solid group is limited to 200 bodies.')
       if (evaluated.meshes.some(mesh => mesh.nativeGeometry?.kind !== 'brep'))
         throw codedError('EXACT_SOLID_NOT_BREP', 'Solid source requires native B-rep bodies.')
-      bodies = sceneMeshesToSolidDocument(evaluated.meshes).bodies
+      const bodies = sceneMeshesToSolidDocument(evaluated.meshes).bodies
+      document = stringifyMeshJson({ version: 1, sketches: [], bodies })
     }
-    if (bodies.length > 200)
-      throw codedError('EXACT_SOLID_BODY_LIMIT', 'An exact-solid group is limited to 200 bodies.')
-    const document = stringifyMeshJson({ version: 1, sketches: [], bodies })
     if (document.length > EXACT_SOLID_MAX_DOCUMENT_CHARACTERS)
       throw codedError('EXACT_SOLID_DOCUMENT_LIMIT', 'Document exceeds 64 MB.')
     return { kind: 'exact-solid', version: 1, ok: true, document }

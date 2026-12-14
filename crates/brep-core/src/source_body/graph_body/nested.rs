@@ -5,8 +5,8 @@
 //! other over the whole footprint, so the lower column is a subset of the upper
 //! one. Union and intersection then return an original source unchanged and no
 //! SS curve, sampled point or result triangulation takes part. Crossing roofs
-//! stay with the closed-graph SS Boolean; a strict upper-minus-lower slab is
-//! refused here because it needs new boundary construction.
+//! stay with the closed-graph SS Boolean; a strictly separated upper-minus-lower slab
+//! reuses the original roofs and constructs four common-footprint strips.
 use super::{GraphBooleanOperation, QualifiedGraphBody, error, require};
 use crate::{Model, Result};
 use nurbs_core::ss_intersection::{GraphOrderLimits, prove_polynomial_graph_boundary_side};
@@ -16,6 +16,8 @@ pub enum NestedGraphResult {
     /// The result is the unchanged original source of this operand.
     Operand(usize),
     Empty,
+    /// Strictly separated curved roofs and four planar boundary strips.
+    Slab,
 }
 
 pub struct NestedGraphBoolean {
@@ -79,7 +81,7 @@ pub fn nested_graph_column_boolean(
     )?;
     let first_below = roof_below(bodies, 0, limits);
     let second_below = roof_below(bodies, 1, limits);
-    let (upper, coincident, cells) = match (first_below, second_below) {
+    let (upper, coincident, mut cells) = match (first_below, second_below) {
         (Some(a), Some(b)) => (1, true, a + b),
         (Some(a), None) => (1, false, a),
         (None, Some(b)) => (0, false, b),
@@ -96,14 +98,24 @@ pub fn nested_graph_column_boolean(
         GraphBooleanOperation::Difference { minuend } if minuend == lower || coincident => {
             NestedGraphResult::Empty
         }
-        GraphBooleanOperation::Difference { .. } => {
-            return Err(error(
-                "Upper-minus-lower graph slab needs new boundary construction",
-            ));
-        }
+        GraphBooleanOperation::Difference { .. } => NestedGraphResult::Slab,
     };
     let model = match result {
         NestedGraphResult::Operand(side) => bodies[side].source().clone(),
+        NestedGraphResult::Slab => {
+            let roof = |i: usize| bodies[i].equivalences()[bodies[i].roof()].polynomial();
+            let tol = bodies[0]
+                .source()
+                .tolerance_mm
+                .max(bodies[1].source().tolerance_mm);
+            cells += nurbs_core::ss_intersection::prove_polynomial_graph_clearance(
+                roof(lower),
+                roof(upper),
+                4. * tol,
+                limits,
+            )?;
+            super::partition::separated_slab(bodies, upper, tol)?
+        }
         NestedGraphResult::Empty => Model::empty(
             bodies[0]
                 .source()
@@ -185,7 +197,17 @@ mod tests {
             for op in ops() {
                 let r = nested_graph_column_boolean([&a, &b], op, GraphOrderLimits::default());
                 if op == (GraphBooleanOperation::Difference { minuend: upper }) {
-                    assert!(r.is_err(), "{op:?}");
+                    let r = r.unwrap();
+                    assert_eq!(r.result(), NestedGraphResult::Slab);
+                    assert_eq!(r.model().faces.len(), 6);
+                    assert_eq!(r.model().edges.len(), 12);
+                    assert_eq!(r.model().vertices.len(), 8);
+                    assert_eq!(r.model().bodies.len(), 1);
+                    for (side, model) in models.iter().enumerate() {
+                        assert_eq!(r.model().faces[side].surface, model.faces[0].surface);
+                    }
+                    let props = crate::analysis::mass_properties(r.model(), 1e-8, 100_000).unwrap();
+                    assert!((props.signed_volume_mm3 - 0.5).abs() < 1e-8);
                     continue;
                 }
                 let r = r.unwrap();
@@ -201,6 +223,7 @@ mod tests {
                 match expected {
                     NestedGraphResult::Operand(side) => assert_eq!(r.model(), models[side]),
                     NestedGraphResult::Empty => assert!(r.model().faces.is_empty()),
+                    NestedGraphResult::Slab => unreachable!("slab checked above"),
                 }
             }
         }

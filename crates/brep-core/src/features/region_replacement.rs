@@ -713,7 +713,7 @@ pub use open_rim_frame::{
     OpenRimFrame, RimSupport, open_rim_frame, open_rim_g2_strip, open_rim_g2_strip_with_setbacks,
 };
 
-#[path = "region_replacement/open_rim_body.rs"]
+pub mod ridge_corner;
 mod open_rim_body;
 pub use open_rim_body::sew_open_rim_g2;
 

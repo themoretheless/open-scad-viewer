@@ -10,7 +10,6 @@ import type { WebGPURenderer } from '../../render/webgpuRenderer'
 import { createViewportRenderer } from '../../render/viewportRendererFactory'
 import { getDisplayBudget, subscribeDisplayBudget } from '../../render/displayBudgetSetting'
 import { getAntiAliasingMode, subscribeAntiAliasingMode } from '../../render/antiAliasing'
-import { buildSources } from '../../appHelpers'
 import type { RendererRecoveryNavigationSnapshot } from '../useBuildAndRendererLifecycle'
 import type { RendererOperationsContext } from './rendererOperationsContext'
 export function createRendererOperations(context: RendererOperationsContext) {
@@ -236,12 +235,15 @@ export function createRendererOperations(context: RendererOperationsContext) {
     // Never publish an older build during that window, even if the coordinator
     // has not seen the replacement job yet.
     if (response.documentRevision !== context.buildGeneration) return
+    const snapshot = context.buildSnapshot
+    if (
+      snapshot?.documentRevision !== response.documentRevision ||
+      snapshot.projectKey !== context.options.projectKey.value
+    )
+      return
+    const { source, projectKey } = snapshot
     context.clearSweepViewportPreview()
     context.options.renderDuration.value = response.durationMs
-    const source = buildSources.get(response.documentRevision) ?? context.options.code.value
-    for (const revision of buildSources.keys()) {
-      if (revision < response.documentRevision) buildSources.delete(revision)
-    }
 
     if (response.status === 'failed') {
       context.options.error.value =
@@ -270,7 +272,9 @@ export function createRendererOperations(context: RendererOperationsContext) {
       const displayMeshes = response.meshes.map(withSelectionSurfaces)
       context.options.mainSelectedIndices.value = []
       const sameSourceSnapshot =
-        context.options.renderedSource.value !== '' && context.options.renderedSource.value === source
+        context.options.renderedSource.value !== '' &&
+        context.options.renderedSource.value === source &&
+        context.options.renderedProjectKey.value === projectKey
       const previousFaceHit = context.renderer?.currentHit
       const previousMeshes = context.options.sceneMeshes.value
       const previousVisibility = context.options.meshVisibility.value
@@ -335,6 +339,7 @@ export function createRendererOperations(context: RendererOperationsContext) {
       context.options.surfaceArea.value = response.surfaceArea
       context.options.warnings.value = response.warnings
       if (context.options.measurements) context.options.measurements.value = response.measurements ?? []
+      context.options.renderedProjectKey.value = projectKey
       context.options.renderedSource.value = source
       context.options.renderedQuality.value = effectiveQuality
       context.options.syncSourceHighlightFromEditor()

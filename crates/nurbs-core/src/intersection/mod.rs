@@ -13,7 +13,7 @@ pub use serialization::resource_boundary_probe;
 pub(crate) use serialization::tolerance_evidence;
 #[path = "../intersection/plane.rs"]
 mod plane;
-use plane::{invert_plane_uv, plane_of};
+use plane::plane_of;
 #[path = "../intersection/serialization.rs"]
 #[cfg(feature = "codec")]
 mod serialization;

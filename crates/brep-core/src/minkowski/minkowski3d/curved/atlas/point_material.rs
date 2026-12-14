@@ -31,8 +31,9 @@ impl MaterialOracle {
         ];
         let net = vec![vec![h]];
         let stationary = [net.clone(), net];
+        let point_hull = separation::Hull::new(&stationary);
         for patch in &self.patches {
-            if !disjoint(&stationary, &patch.motion, 0, work)? {
+            if !separation::disjoint(&point_hull, &separation::Hull::new(&patch.motion), 0, work)? {
                 return Err(fail(
                     "material seed is not separated from the FULL source homotopy",
                 ));

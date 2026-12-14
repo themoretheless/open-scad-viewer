@@ -8,6 +8,7 @@ import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/se
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { createCodeModeMcpServer } from '../src/mcp/codeMode/createCodeModeServer'
+import { executeCodeModeScript } from '../src/mcp/codeMode/executeSandbox'
 import { parseCodeModeCliArgs } from '../src/mcp/codeModeServer'
 import { DuckDbModelStore } from '../src/mcp/duckdbModelStore'
 import { createRushGraphHttpServer } from '../src/mcp/rushGraphHttp'
@@ -89,6 +90,21 @@ async function connectCodeMode() {
 }
 
 describe('Standalone Code Mode server, sandbox isolation, HTTP /codemode, and plugin packager', () => {
+  it('distinguishes sandbox deadlines from caller cancellation', async () => {
+    const { callTool, codeMode } = await connectCodeMode()
+    const code = 'await new Promise(() => {})'
+    const expired = await callTool('cad_code_execute', { code, timeout_ms: 250 })
+    expect(expired).toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: 'deadline_exceeded', details: { deadline_ms: 250 } } },
+    })
+
+    const controller = new AbortController()
+    const pending = executeCodeModeScript(codeMode.bridge, { code, signal: controller.signal })
+    setImmediate(() => controller.abort())
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('exposes exactly 2 compact tools (~90% smaller tool surface), resource guide, and validates Ajv outputSchemas', async () => {
     const { request, callTool, codeMode } = await connectCodeMode()
     const listed = (await request('tools/list')) as {

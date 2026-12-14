@@ -33,6 +33,8 @@ export interface GeometryExportCandidate {
   renderedQuality: GeometryQuality | null
   renderedSource: string
   currentSource: string
+  renderedProjectKey?: string
+  currentProjectKey?: string
 }
 
 export interface GeometryExportEligibility {
@@ -49,7 +51,11 @@ export function geometryExportEligibility(candidate: GeometryExportCandidate): G
   if (candidate.rendering) {
     return { allowed: false, state: 'building', interaction: 'read-only' }
   }
-  if (candidate.hasError || candidate.renderedSource !== candidate.currentSource) {
+  if (
+    candidate.hasError ||
+    candidate.renderedSource !== candidate.currentSource ||
+    candidate.renderedProjectKey !== candidate.currentProjectKey
+  ) {
     return { allowed: false, state: 'last-known-good-stale', interaction: 'read-only' }
   }
   if (candidate.renderedQuality !== 'full') {

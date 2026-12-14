@@ -291,3 +291,77 @@ fn convex_overlap_keeps_exact_vertices_on_a_tilted_plane() {
     let concave = [[0., 0.], [2., 0.], [1., 0.5], [2., 1.], [0., 1.]].map(lift);
     assert!(exact_convex_coplanar_overlap(&first, &concave, 100).is_err());
 }
+
+#[test]
+fn analytic_and_equivalent_routes_include_the_material_sense_and_measured_separation() {
+    let a = cuboid([0.; 3], [1.; 3]).unwrap();
+    let mut b = a.clone();
+    for usage in &mut b.shells[0].faces {
+        usage.reversed = !usage.reversed;
+    }
+    b.rebuild_topology_ids();
+    for i in 0..a.faces.len() {
+        assert!(matches!(
+            classify_carrier_coincidence(&a, i, &b, i).unwrap(),
+            CarrierCoincidence::Coincident {
+                kind: CarrierKind::SameNurbs,
+                opposite_normals: true,
+                deviation_mm: 0.
+            }
+        ));
+    }
+    let xface = |m: &Model, x: f64| {
+        m.faces
+            .iter()
+            .position(|face| {
+                face.surface
+                    .control_points
+                    .iter()
+                    .flatten()
+                    .all(|p| p[0] == x)
+            })
+            .unwrap()
+    };
+    for d in [a.tolerance_mm / 2., a.tolerance_mm * 2.] {
+        let b = cuboid([1. + d, 0., 0.], [2., 2., 1.]).unwrap();
+        let i = xface(&a, 1.);
+        let j = xface(&b, 1. + d);
+        let p = classify_carrier_coincidence(&a, i, &b, j).unwrap();
+        assert_eq!(p, classify_carrier_coincidence(&b, j, &a, i).unwrap());
+        let delta = match p {
+            CarrierCoincidence::Coincident {
+                kind: CarrierKind::Plane,
+                opposite_normals: true,
+                deviation_mm,
+            } if d < a.tolerance_mm => deviation_mm,
+            CarrierCoincidence::NearCoincident {
+                kind: CarrierKind::Plane,
+                deviation_mm,
+            } if d > a.tolerance_mm => deviation_mm,
+            _ => panic!("unexpected measured route {p:?}"),
+        };
+        assert!((delta - d).abs() < f64::EPSILON);
+        assert!(!route_face_pairs(&a, &b).unwrap().marching.contains(&(i, j)));
+    }
+}
+#[test]
+fn nearly_parallel_long_faces_need_bounds_over_their_entire_support() {
+    let a = cuboid([0.; 3], [1000., 1., 1.]).unwrap();
+    let b = map_points(&a, |q| q[2] += q[0] * 1e-7);
+    let i = a
+        .faces
+        .iter()
+        .position(|f| {
+            f.surface
+                .control_points
+                .iter()
+                .flatten()
+                .all(|p| p[2] == 0.)
+        })
+        .unwrap();
+    assert_eq!(
+        classify_carrier_coincidence(&a, i, &b, i).unwrap(),
+        CarrierCoincidence::Distinct
+    );
+    assert!(route_face_pairs(&a, &b).unwrap().marching.contains(&(i, i)));
+}

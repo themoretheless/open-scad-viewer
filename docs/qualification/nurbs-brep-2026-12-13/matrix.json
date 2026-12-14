@@ -1,0 +1,1686 @@
+{
+  "version": 1,
+  "date": "2026-12-13",
+  "scope": "Independent local runs on different snapshots. See README.md for chronology, limits and outstanding checks.",
+  "catalog": {
+    "reference": {
+      "entries": 51,
+      "examples": 52,
+      "items": 56,
+      "poles": 1019,
+      "occtSamples": 5966,
+      "samples": 1080,
+      "maxDistanceMm": 1.4210854715202004e-14,
+      "maxScaledNativeError": 3.426327299250173e-16,
+      "hashes": {
+        "geometry": "ae27cd016da0f55ead660eb177df9c59165ba67003fcced21c06ad5b2702e9d5",
+        "language": "33d8ee3b60ce9af0f01223853efbad805690e68a46f8ef1b80f6099d4773ff46",
+        "native": "0bae5430ccab699c1559816632d27be29d61ff65b1fcd87a73d97ca91bc7794a"
+      }
+    },
+    "construction": {
+      "entries": 46,
+      "examples": 55,
+      "items": 197,
+      "poles": 9823,
+      "occtSamples": 138521,
+      "samples": 4545,
+      "maxDistanceMm": 3.015885647235032e-14,
+      "maxScaledNativeError": 9.992007221626409e-16,
+      "hashes": {
+        "geometry": "95759bfecbdae21a5a1fd2bbf849236ff83d8f0c062a44c42ad32eecbe2ded4b",
+        "language": "ca8c73082e9a53ae4119c71560ef55b15e62345a240af795c5f46c49a6873b0b",
+        "native": "7b74a369e75ab15558a89008e0b55d77e19046b5df8854105612b84f8552e89f"
+      }
+    }
+  },
+  "rustWorkspace": {
+    "testBinaries": 1172,
+    "totals": {
+      "passed": 13328,
+      "failed": 0,
+      "ignored": 15
+    },
+    "docTests": {
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0
+    },
+    "byPackage": {
+      "brep-core": {
+        "passed": 4165,
+        "failed": 0,
+        "ignored": 12
+      },
+      "brep-intersect": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "brep-topology": {
+        "passed": 47,
+        "failed": 0,
+        "ignored": 0
+      },
+      "bridge-analysis": {
+        "passed": 24,
+        "failed": 0,
+        "ignored": 0
+      },
+      "bridge-cad": {
+        "passed": 22,
+        "failed": 0,
+        "ignored": 0
+      },
+      "bridge-cam": {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0
+      },
+      "bridge-codec": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "bridge-svg": {
+        "passed": 76,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cad-predicates": {
+        "passed": 258,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cad-step": {
+        "passed": 379,
+        "failed": 0,
+        "ignored": 0
+      },
+      "gcode-core": {
+        "passed": 94,
+        "failed": 0,
+        "ignored": 0
+      },
+      "gcode-optimize": {
+        "passed": 13,
+        "failed": 0,
+        "ignored": 0
+      },
+      "geometry-bridge": {
+        "passed": 733,
+        "failed": 0,
+        "ignored": 1
+      },
+      "geometry-ops": {
+        "passed": 53,
+        "failed": 0,
+        "ignored": 0
+      },
+      "geometry-wasm": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "languages-bridge": {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0
+      },
+      "languages-wasm": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "laser-core": {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0
+      },
+      "manifold-core": {
+        "passed": 75,
+        "failed": 0,
+        "ignored": 0
+      },
+      "manifold-ops": {
+        "passed": 34,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mechanical-core": {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mechanics-core": {
+        "passed": 130,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mesh-io": {
+        "passed": 16,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mesh-query": {
+        "passed": 33,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mesh-section": {
+        "passed": 9,
+        "failed": 0,
+        "ignored": 0
+      },
+      "mesh-topology": {
+        "passed": 23,
+        "failed": 0,
+        "ignored": 0
+      },
+      "nurbs-core": {
+        "passed": 5404,
+        "failed": 0,
+        "ignored": 1
+      },
+      "nurbs-foundation": {
+        "passed": 348,
+        "failed": 0,
+        "ignored": 0
+      },
+      "nurbs-geometry": {
+        "passed": 154,
+        "failed": 0,
+        "ignored": 0
+      },
+      "nurbs-intersect": {
+        "passed": 260,
+        "failed": 0,
+        "ignored": 0
+      },
+      "nurbs-numerics": {
+        "passed": 128,
+        "failed": 0,
+        "ignored": 0
+      },
+      "openscad-core": {
+        "passed": 75,
+        "failed": 0,
+        "ignored": 0
+      },
+      "photogrammetry-core": {
+        "passed": 130,
+        "failed": 0,
+        "ignored": 0
+      },
+      "photogrammetry-ffi": {
+        "passed": 16,
+        "failed": 0,
+        "ignored": 1
+      },
+      "photogrammetry-wasm": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      "planar-geometry": {
+        "passed": 206,
+        "failed": 0,
+        "ignored": 0
+      },
+      "polygon-core": {
+        "passed": 115,
+        "failed": 0,
+        "ignored": 0
+      },
+      "printer-cli": {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "printer-core": {
+        "passed": 28,
+        "failed": 0,
+        "ignored": 0
+      },
+      "rush-frontend": {
+        "passed": 63,
+        "failed": 0,
+        "ignored": 0
+      },
+      "rush-runtime": {
+        "passed": 63,
+        "failed": 0,
+        "ignored": 0
+      },
+      "sdf-core": {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0
+      },
+      "sketch-core": {
+        "passed": 30,
+        "failed": 0,
+        "ignored": 0
+      },
+      "slicer-core": {
+        "passed": 30,
+        "failed": 0,
+        "ignored": 0
+      },
+      "subdivision-core": {
+        "passed": 27,
+        "failed": 0,
+        "ignored": 0
+      },
+      "value-codec": {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0
+      },
+      "vr-core": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      },
+      "wasm-brotli": {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      }
+    }
+  },
+  "targeted": {
+    "nurbs-intersect": {
+      "passed": 276,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruled_boolean_and_stack": {
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "patch_charts": {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "mesh-io": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledStackWithRationalSeams": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledPartitionAndSlice": {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledNestedConics": {
+      "passed": 12,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledNativeDomains": {
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledCompositeSlice": {
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledConics": {
+      "passed": 18,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ruledQuadratic": {
+      "passed": 20,
+      "failed": 0,
+      "ignored": 0
+    },
+    "lensOverBudget": {
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "lensMesh": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "finiteFootprints": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "finiteCutter": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "ellipticFootprints": {
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "wholeSheetOrientation": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "rotationalReduction": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "periodicSnap": {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "rechartInitial": {
+      "passed": 4,
+      "failed": 1,
+      "ignored": 0
+    },
+    "rechartAxes": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "canonicalAreaInitial": {
+      "passed": 5,
+      "failed": 1,
+      "ignored": 0
+    },
+    "canonicalWithWindowsInitial": {
+      "passed": 6,
+      "failed": 1,
+      "ignored": 0
+    },
+    "canonicalWithWindows": {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "rechartGeneral": {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    "linkedRings": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "clearanceInitial": {
+      "passed": 4,
+      "failed": 1,
+      "ignored": 0
+    },
+    "clearance": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "assembly": {
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "assemblyBooleansInitial": {
+      "passed": 9,
+      "failed": 1,
+      "ignored": 0
+    },
+    "radialInitial": {
+      "passed": 10,
+      "failed": 1,
+      "ignored": 0
+    },
+    "radial": {
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0
+    },
+    "translation": {
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "vitest": {
+    "initial": {
+      "summary": "80 failed | 8128 passed | 7 skipped (8215)",
+      "failedFiles": [
+        "tests/bezierFollowupCertificates.test.ts",
+        "tests/boxGenerator.test.ts",
+        "tests/brepAnalytic.test.ts",
+        "tests/brepRationalSweep.test.ts",
+        "tests/commandDisabledReasons.test.ts",
+        "tests/exactFullRoundHistoryScene.test.ts",
+        "tests/exactSolidWorker.test.ts",
+        "tests/exactSolidsFromSource.test.ts",
+        "tests/g0ToolchainFingerprints.test.ts",
+        "tests/kernelErrors.test.ts",
+        "tests/mcpCodeMode.test.ts",
+        "tests/mcpDomainExpansion.test.ts",
+        "tests/mcpFullCoverageMatrix.test.ts",
+        "tests/mcpOpenCliAndBridge.test.ts",
+        "tests/mcpProductionIsolationContract.test.ts",
+        "tests/nativeBodyBoolean.test.ts",
+        "tests/nativeBodyHole.test.ts",
+        "tests/nurbsClosedContactBody.test.ts",
+        "tests/nurbsClosedCorrectedRegularBody.test.ts",
+        "tests/nurbsClosedPlanarRmfSweep.test.ts",
+        "tests/nurbsCorrectedCircleCaps.test.ts",
+        "tests/nurbsPrimitiveGraph.test.ts",
+        "tests/nurbsProgressiveBodyBoundary.test.ts",
+        "tests/nurbsProgressiveCircleRush.test.ts",
+        "tests/nurbsProgressiveMiter.test.ts",
+        "tests/nurbsRoundPolyline.test.ts",
+        "tests/nurbsSpatialRmfError.test.ts",
+        "tests/nurbsStraightBodyCancellationWorkload.test.ts",
+        "tests/nurbsSweepEmbedding.test.ts",
+        "tests/rushGraphCadOperations.test.ts",
+        "tests/rushGraphHttp.test.ts",
+        "tests/rushPeriodicSourceFaces.test.ts",
+        "tests/rushRackBevel.test.ts",
+        "tests/rushWormGears.test.ts",
+        "tests/selectionStates.test.ts",
+        "tests/skadisVoronoiBox.test.ts",
+        "tests/solidMeasurements.test.ts",
+        "tests/sweepAffineLattice.test.ts",
+        "tests/webgpuRendererLifecycle.test.ts"
+      ]
+    },
+    "initialFailuresRetried": {
+      "summary": "49 failed | 742 passed (791)",
+      "failedFiles": [
+        "tests/bezierFollowupCertificates.test.ts",
+        "tests/boxGenerator.test.ts",
+        "tests/brepAnalytic.test.ts",
+        "tests/brepRationalSweep.test.ts",
+        "tests/commandDisabledReasons.test.ts",
+        "tests/exactFullRoundHistoryScene.test.ts",
+        "tests/g0ToolchainFingerprints.test.ts",
+        "tests/kernelErrors.test.ts",
+        "tests/mcpCodeMode.test.ts",
+        "tests/mcpDomainExpansion.test.ts",
+        "tests/mcpFullCoverageMatrix.test.ts",
+        "tests/mcpProductionIsolationContract.test.ts",
+        "tests/nativeBodyBoolean.test.ts",
+        "tests/nativeBodyHole.test.ts",
+        "tests/nurbsClosedContactBody.test.ts",
+        "tests/nurbsCorrectedCircleCaps.test.ts",
+        "tests/nurbsProgressiveCircleRush.test.ts",
+        "tests/nurbsRoundPolyline.test.ts",
+        "tests/nurbsSpatialRmfError.test.ts",
+        "tests/nurbsStraightBodyCancellationWorkload.test.ts",
+        "tests/rushGraphCadOperations.test.ts",
+        "tests/rushGraphHttp.test.ts",
+        "tests/rushWormGears.test.ts",
+        "tests/selectionStates.test.ts",
+        "tests/skadisVoronoiBox.test.ts",
+        "tests/solidMeasurements.test.ts",
+        "tests/sweepAffineLattice.test.ts",
+        "tests/webgpuRendererLifecycle.test.ts"
+      ]
+    },
+    "intermediate": {
+      "summary": "90 failed | 8221 passed | 5 skipped (8316)",
+      "failedFiles": [
+        "tests/bezierRegionCertificates.test.ts",
+        "tests/boxGenerator.test.ts",
+        "tests/brepAnalytic.test.ts",
+        "tests/brepDiagnosticExecutor.test.ts",
+        "tests/brepRationalSweep.test.ts",
+        "tests/brepRushGraph.test.ts",
+        "tests/commandDisabledReasons.test.ts",
+        "tests/directModelerUi.test.ts",
+        "tests/exactFullRoundHistory.test.ts",
+        "tests/exactFullRoundHistoryScene.test.ts",
+        "tests/exactFullRoundScene.test.ts",
+        "tests/exactFullRoundSnapshot.test.ts",
+        "tests/exactSolidsFromSource.test.ts",
+        "tests/g0ToolchainFingerprints.test.ts",
+        "tests/g1GithubActionsQualification.test.ts",
+        "tests/geometryWorkerRealBoundary.test.ts",
+        "tests/kernelErrors.test.ts",
+        "tests/mcpCli.test.ts",
+        "tests/mcpFullCoverageMatrix.test.ts",
+        "tests/mcpManifoldPlanMemorySlope.test.ts",
+        "tests/nativeBodyBoolean.test.ts",
+        "tests/nurbsAntipodalBody.test.ts",
+        "tests/nurbsClosedCorrectedRegularBody.test.ts",
+        "tests/nurbsClosedPlanarRmfSweep.test.ts",
+        "tests/nurbsProgressiveCircleRush.test.ts",
+        "tests/nurbsProgressiveMiter.test.ts",
+        "tests/nurbsSpatialRmfError.test.ts",
+        "tests/rushGraphCadOperations.test.ts",
+        "tests/rushGraphNurbs.test.ts",
+        "tests/rushGraphNurbsMcp.test.ts",
+        "tests/rushGraphProfiles.test.ts",
+        "tests/rushPeriodicSourceFaces.test.ts",
+        "tests/rushRackBevel.test.ts",
+        "tests/rushSpinnerBoreBooleans.test.ts",
+        "tests/rushWormGears.test.ts",
+        "tests/selectionStates.test.ts",
+        "tests/skadisVoronoiBox.test.ts",
+        "tests/solidMeasurements.test.ts",
+        "tests/sourceBodyArchive.test.ts",
+        "tests/sourceBodyWorker.test.ts",
+        "tests/webgpuRendererLifecycle.test.ts"
+      ]
+    },
+    "patchAndRetained": {
+      "summary": "123 passed (123)",
+      "failedFiles": []
+    },
+    "candidate38": {
+      "summary": "1 failed | 242 passed (243)",
+      "failedFiles": [
+        "tests/patchCharts.cad-candidate.ts"
+      ]
+    },
+    "candidate38Ui": {
+      "summary": "16 passed | 464 skipped (480)",
+      "failedFiles": []
+    },
+    "candidate38StlRetry": {
+      "summary": "1 failed | 2 passed (3)",
+      "failedFiles": [
+        "tests/patchCharts.cad-candidate.ts"
+      ]
+    },
+    "ruledAndMcp": {
+      "summary": "42 passed (42)",
+      "failedFiles": []
+    },
+    "candidate40": {
+      "summary": "5 passed (5)",
+      "failedFiles": [],
+      "geometrySha256": "050d16858e5a8c7ec2ac0fc05ac87c703b1d48c005a5ad73e910df4a9ff61166",
+      "languageSha256": "07e7703a65fbc31d173c52227206c2de72c16088aff171c8a4d92b25d0c36108"
+    },
+    "ruledCutter": {
+      "summary": "3 passed (3)",
+      "failedFiles": [],
+      "nativeSha256": "64b06c30bbbcc122c6e4ba2b51b37322d067a8a6d47cb0fc4670ca479a214f6e"
+    },
+    "candidate42BeforeLanguageFix": {
+      "summary": "1 failed | 6 passed (7)",
+      "failedFiles": [
+        "tests/ruled.cad-candidate.ts"
+      ],
+      "geometrySha256": "95600f5f9a532db40b7e7ccb85dd29d81bf177cdd3267551dfbc44160748c1e1",
+      "languageSha256": "7cc275c401ab6c0ebaf7ddbf4270fdb3c4a429a0281d8159f81e7715e71cab24"
+    },
+    "candidate42": {
+      "summary": "7 passed (7)",
+      "failedFiles": [],
+      "geometrySha256": "95600f5f9a532db40b7e7ccb85dd29d81bf177cdd3267551dfbc44160748c1e1",
+      "languageSha256": "1a09c8179cab6e006188ef6d12fc5c3cd4293351be1b958d70c89316b811e437"
+    },
+    "ruledRegions": {
+      "summary": "4 passed (4)",
+      "failedFiles": [],
+      "nativeSha256": "5d31c4883560bbbd05b1de21a5e621497c0a28a7b859ea7aff85ddabc76fe7f8"
+    },
+    "ruledRegionSlice": {
+      "summary": "5 passed (5)",
+      "failedFiles": [],
+      "nativeSha256": "9131a3d39c75a41b4a83cf8dde2d132c30d69b09709868738b385618d64479f7"
+    },
+    "candidate43": {
+      "summary": "1 failed | 7 passed (8)",
+      "failedFiles": [
+        "tests/ruled.cad-candidate.ts"
+      ],
+      "geometrySha256": "ab0f28a25ff2b01a2a5d562606b3beede610462f3f01408e8e656343a2c54e18",
+      "languageSha256": "1a09c8179cab6e006188ef6d12fc5c3cd4293351be1b958d70c89316b811e437"
+    },
+    "candidate43Lens": {
+      "summary": "1 failed | 4 passed (5)",
+      "failedFiles": [
+        "tests/ruled.cad-candidate.ts"
+      ],
+      "geometrySha256": "ab0f28a25ff2b01a2a5d562606b3beede610462f3f01408e8e656343a2c54e18",
+      "languageSha256": "1a09c8179cab6e006188ef6d12fc5c3cd4293351be1b958d70c89316b811e437"
+    },
+    "ruledFrameSyntax": {
+      "summary": "1 passed | 5 skipped (6)",
+      "failedFiles": [],
+      "geometrySha256": "009baa3be4b44b9e4f1b8f82b1ef0c67d61dbd0b24bcc2f84d6acd36b2f23ec3",
+      "languageSha256": "f2e34d5ea4f774110e7c4cdf6391db3a0e9221ceccac6cfe66149bfe171b946b"
+    },
+    "ruledFrames": {
+      "summary": "6 passed (6)",
+      "failedFiles": [],
+      "nativeSha256": "130312c6172587b0145cdac4a322a6fd41d28c1243869a23407e7884bf7f40e7"
+    },
+    "ruledCounterbore": {
+      "summary": "7 passed (7)",
+      "failedFiles": [],
+      "nativeSha256": "85c6d73fe76532f946ae5e86febc87134f4aa12b7d8ad5ac42b402f51e25f4a9"
+    },
+    "candidate45": {
+      "summary": "9 passed (9)",
+      "failedFiles": [],
+      "geometrySha256": "c715f623d0f3b9d4329a9bcdc9159d62a6369242eada66b634e6165ca7f4093c",
+      "languageSha256": "bec1952119cbea927e8e3af34f3ce72fbcaf7c2a37c9192afd35615c45b931d4"
+    },
+    "rotationalTools": {
+      "summary": "1 passed | 11 skipped (12)",
+      "failedFiles": [],
+      "nativeSha256": "f31a7d3d20a07bf70cd0435e2179851408a77b5cccfdabcdfd10068df0267f1d"
+    },
+    "candidate46": {
+      "summary": "9 passed (9)",
+      "failedFiles": [],
+      "geometrySha256": "6daa467d4b4ae13bc14c98ba0d92d4d4e295f72995695f998c9232ae5de42c1c",
+      "languageSha256": "0c07415d0b459bcde81e486bfa1803374f248d10a67575b1fa5cb206fb64d5a9"
+    },
+    "canonicalInterfaces": {
+      "summary": "1 passed | 11 skipped (12)",
+      "failedFiles": [],
+      "nativeSha256": "9819967f90b3d6bec728ee40a4bfc39b238e5761fcd872a8b7680f688746b5fb"
+    },
+    "rechartInterfaces": {
+      "summary": "2 passed | 11 skipped (13)",
+      "failedFiles": [],
+      "nativeSha256": "95abfb93763d30993da5e5ff7f835e2a76df827bc7dcd1020e91ae14d2205e56"
+    },
+    "candidate47Initial": {
+      "summary": "3 failed | 1 passed | 1 skipped (5)",
+      "failedFiles": [
+        "tests/rotational.cad-candidate.ts"
+      ],
+      "geometrySha256": "7209ee18f3727aadc536b3d36bc76634428f1cf8b3e88b25794fedaf051e1f53",
+      "languageSha256": "e9a439af725d1e2247b24a3cab72132ffe022c78aae249302306e4e3ba319387"
+    },
+    "candidate47": {
+      "summary": "4 passed | 1 skipped (5)",
+      "failedFiles": [],
+      "geometrySha256": "7209ee18f3727aadc536b3d36bc76634428f1cf8b3e88b25794fedaf051e1f53",
+      "languageSha256": "e9a439af725d1e2247b24a3cab72132ffe022c78aae249302306e4e3ba319387"
+    },
+    "clearanceSyntax": {
+      "summary": "1 passed | 2 skipped (3)",
+      "failedFiles": [],
+      "geometrySha256": "7209ee18f3727aadc536b3d36bc76634428f1cf8b3e88b25794fedaf051e1f53",
+      "languageSha256": "be9a451869fbfff3534454049cfda23d347e0b9a123bd09826443d15c9678018"
+    },
+    "clearanceInterfaces": {
+      "summary": "2 passed (2)",
+      "failedFiles": [],
+      "nativeSha256": "035750f0206983881adb7b45fe99863e46c386b257cc6787053e3ff5f22b7b9d"
+    },
+    "assemblySyntax": {
+      "summary": "1 passed | 1 skipped (2)",
+      "failedFiles": [],
+      "geometrySha256": "7209ee18f3727aadc536b3d36bc76634428f1cf8b3e88b25794fedaf051e1f53",
+      "languageSha256": "055ffef95e1567234ccc9d40253dc64bc3526c9f59f6b3b1fde4f373660e32a4"
+    },
+    "assemblyInterfaces": {
+      "summary": "3 passed (3)",
+      "failedFiles": [],
+      "nativeSha256": "d256111816661ed4c34a4550cefd7aca5ec565de909380ccd482159131942a11"
+    },
+    "candidate48": {
+      "summary": "8 passed (8)",
+      "failedFiles": [],
+      "geometrySha256": "be1fe6b4cc6b39799ebe68902e44dfa0d303ec7c74c075b975f03c2fe1978b6d",
+      "languageSha256": "055ffef95e1567234ccc9d40253dc64bc3526c9f59f6b3b1fde4f373660e32a4"
+    },
+    "radialInterfaces": {
+      "summary": "5 passed (5)",
+      "failedFiles": [],
+      "nativeSha256": "6f356edfc78e2c9b4c4799fb1508eb800d59eeda4f93586f7ec365b27091ace6"
+    },
+    "translationSyntax": {
+      "summary": "2 passed | 6 skipped (8)",
+      "failedFiles": [],
+      "geometrySha256": "be1fe6b4cc6b39799ebe68902e44dfa0d303ec7c74c075b975f03c2fe1978b6d",
+      "languageSha256": "9d96bbad9b52c64fdc265f4bb37dbea64cf3d9786d0b6baa0eafee9b6635a77d"
+    },
+    "translationInterfaces": {
+      "summary": "6 passed (6)",
+      "failedFiles": [],
+      "nativeSha256": "8f0fc6653859178775d62e821fad5ec426aa8f1d3346677858f68198490332dd"
+    },
+    "candidate49": {
+      "summary": "11 passed (11)",
+      "failedFiles": [],
+      "geometrySha256": "3ecc5112abb6fd21b5d8d866c705bc8fa06bd9c48c060f32fd60b72c92edd787",
+      "languageSha256": "9d96bbad9b52c64fdc265f4bb37dbea64cf3d9786d0b6baa0eafee9b6635a77d",
+      "files": [
+        "tests/solidAssembly.cad-candidate.ts",
+        "tests/clearance.cad-candidate.ts"
+      ]
+    }
+  },
+  "abi": [
+    {
+      "sha256": "95759bfecbdae21a5a1fd2bbf849236ff83d8f0c062a44c42ad32eecbe2ded4b",
+      "calls": 477,
+      "operations": [
+        "nurbs_quadratic_contacts",
+        "brep_intersect_surface_surface",
+        "brep_graph_snapshot",
+        "brep_exchange_export",
+        "brep_exchange_import",
+        "brep_mass_bounds",
+        "brep_nurbs_import_step_lod0",
+        "brep_nurbs_export_step_lod0",
+        "brep_nurbs_step_lod0_hausdorff_estimate",
+        "brep_step_pmi",
+        "brep_ridge_corner",
+        "brep_feature_history",
+        "brep_make_primitive",
+        "brep_edge_chords",
+        "brep_finish_bore",
+        "brep_validate_continuous",
+        "brep_export_step_assembly",
+        "brep_import_step_assembly",
+        "nurbs_export_step_splines",
+        "nurbs_import_step_splines",
+        "nurbs_derivatives",
+        "nurbs_patches_tessellate",
+        "brep_make_uv_sheet",
+        "brep_intersect_plane_cone",
+        "brep_intersect_plane_cylinder",
+        "brep_intersect_plane_sphere",
+        "brep_intersect_plane_torus",
+        "brep_intersect_sphere_sphere",
+        "brep_solid_boolean",
+        "brep_intersect_sphere_cylinder",
+        "brep_intersect_sphere_cone",
+        "brep_direct_history",
+        "brep_merge_faces",
+        "nurbs_extract_bezier",
+        "brep_direct_edit",
+        "brep_make_box",
+        "brep_miter_shell",
+        "brep_thicken_surface",
+        "nurbs_ruled_volume",
+        "nurbs_normal_margin",
+        "brep_sample_loop",
+        "nurbs_recognize_surface",
+        "brep_full_round",
+        "brep_graph_boolean",
+        "brep_intersect_curve_plane",
+        "brep_intersection_trace_curve",
+        "brep_intersection_trace_curve_segments",
+        "brep_intersection_trace_evaluate",
+        "nurbs_affine_chart",
+        "nurbs_extend_curve",
+        "nurbs_extend_surface",
+        "brep_sheet_compound",
+        "brep_free_edges",
+        "brep_split_edge",
+        "brep_sew_free_edges",
+        "brep_verify_sewn_chain",
+        "brep_qualify_closed",
+        "brep_rebuild_material",
+        "brep_classify_point",
+        "brep_ray_material",
+        "nurbs_analytic_section",
+        "brep_partition_face",
+        "brep_route_face_pairs",
+        "brep_intersect_revolution_walls",
+        "brep_inspect_defects",
+        "brep_sew",
+        "brep_sheet_boolean",
+        "brep_repair_surface_seams",
+        "nurbs_compare_surfaces",
+        "nurbs_lift_pcurve",
+        "nurbs_verify_edge",
+        "brep_make_graph_solid",
+        "brep_support_contact",
+        "nurbs_partition_surface",
+        "brep_intersect_curve_surface",
+        "nurbs_restrict_surface",
+        "nurbs_graph_section",
+        "nurbs_graph_clearance",
+        "nurbs_trimmed_moments",
+        "brep_extract_body"
+      ],
+      "maxScaledError": 2.0317081350640365e-14
+    },
+    {
+      "sha256": "19878b8fad151e81006c48d61c7821aff1ee27e5420e5d1cecf68941f7d96117",
+      "calls": 487,
+      "operations": [
+        "nurbs_quadratic_contacts",
+        "brep_intersect_surface_surface",
+        "brep_graph_snapshot",
+        "brep_exchange_export",
+        "brep_exchange_import",
+        "brep_mass_bounds",
+        "brep_nurbs_import_step_lod0",
+        "brep_nurbs_export_step_lod0",
+        "brep_nurbs_step_lod0_hausdorff_estimate",
+        "brep_step_pmi",
+        "brep_ridge_corner",
+        "brep_feature_history",
+        "brep_make_primitive",
+        "brep_edge_chords",
+        "brep_finish_bore",
+        "brep_validate_continuous",
+        "brep_export_step_assembly",
+        "brep_import_step_assembly",
+        "nurbs_export_step_splines",
+        "nurbs_import_step_splines",
+        "nurbs_derivatives",
+        "nurbs_patches_tessellate",
+        "brep_intersection_trace_evaluate",
+        "brep_make_uv_sheet",
+        "brep_intersect_plane_cone",
+        "brep_intersect_plane_cylinder",
+        "brep_intersect_plane_sphere",
+        "brep_intersect_plane_torus",
+        "brep_intersect_sphere_sphere",
+        "brep_solid_boolean",
+        "brep_intersect_sphere_cylinder",
+        "brep_intersect_sphere_cone",
+        "brep_direct_history",
+        "brep_merge_faces",
+        "nurbs_extract_bezier",
+        "brep_direct_edit",
+        "brep_make_box",
+        "brep_miter_shell",
+        "brep_thicken_surface",
+        "nurbs_ruled_volume",
+        "nurbs_normal_margin",
+        "brep_sample_loop",
+        "nurbs_recognize_surface",
+        "brep_full_round",
+        "brep_graph_boolean",
+        "brep_intersect_curve_plane",
+        "brep_intersection_trace_curve",
+        "brep_intersection_trace_curve_segments",
+        "nurbs_affine_chart",
+        "nurbs_extend_curve",
+        "nurbs_extend_surface",
+        "brep_sheet_compound",
+        "brep_free_edges",
+        "brep_split_edge",
+        "brep_sew_free_edges",
+        "brep_verify_sewn_chain",
+        "brep_qualify_closed",
+        "brep_rebuild_material",
+        "brep_classify_point",
+        "brep_ray_material",
+        "nurbs_analytic_section",
+        "brep_partition_face",
+        "brep_route_face_pairs",
+        "brep_intersect_revolution_walls",
+        "brep_inspect_defects",
+        "brep_sew",
+        "brep_sheet_boolean",
+        "brep_repair_surface_seams",
+        "nurbs_compare_surfaces",
+        "nurbs_lift_pcurve",
+        "nurbs_verify_edge",
+        "brep_make_graph_solid",
+        "brep_support_contact",
+        "nurbs_partition_surface",
+        "brep_intersect_curve_surface",
+        "nurbs_restrict_surface",
+        "nurbs_graph_section",
+        "nurbs_graph_clearance",
+        "nurbs_trimmed_moments",
+        "brep_extract_body"
+      ],
+      "maxScaledError": 2.0317081350640365e-14
+    },
+    {
+      "sha256": "93357801fb656efda81810d8b96bd10701a99bd2b2e14af35e775025b4c1b556",
+      "calls": 487,
+      "operations": [
+        "nurbs_quadratic_contacts",
+        "brep_intersect_surface_surface",
+        "brep_graph_snapshot",
+        "brep_exchange_export",
+        "brep_exchange_import",
+        "brep_mass_bounds",
+        "brep_nurbs_import_step_lod0",
+        "brep_nurbs_export_step_lod0",
+        "brep_nurbs_step_lod0_hausdorff_estimate",
+        "brep_step_pmi",
+        "brep_ridge_corner",
+        "brep_feature_history",
+        "brep_make_primitive",
+        "brep_edge_chords",
+        "brep_finish_bore",
+        "brep_validate_continuous",
+        "brep_export_step_assembly",
+        "brep_import_step_assembly",
+        "nurbs_export_step_splines",
+        "nurbs_import_step_splines",
+        "nurbs_derivatives",
+        "nurbs_patches_tessellate",
+        "brep_intersection_trace_evaluate",
+        "brep_make_uv_sheet",
+        "brep_intersect_plane_cone",
+        "brep_intersect_plane_cylinder",
+        "brep_intersect_plane_sphere",
+        "brep_intersect_plane_torus",
+        "brep_intersect_sphere_sphere",
+        "brep_solid_boolean",
+        "brep_intersect_sphere_cylinder",
+        "brep_intersect_sphere_cone",
+        "brep_direct_history",
+        "brep_merge_faces",
+        "nurbs_extract_bezier",
+        "brep_direct_edit",
+        "brep_make_box",
+        "brep_miter_shell",
+        "brep_thicken_surface",
+        "nurbs_ruled_volume",
+        "nurbs_normal_margin",
+        "brep_sample_loop",
+        "nurbs_recognize_surface",
+        "brep_full_round",
+        "brep_graph_boolean",
+        "brep_intersect_curve_plane",
+        "brep_intersection_trace_curve",
+        "brep_intersection_trace_curve_segments",
+        "nurbs_affine_chart",
+        "nurbs_extend_curve",
+        "nurbs_extend_surface",
+        "brep_sheet_compound",
+        "brep_free_edges",
+        "brep_split_edge",
+        "brep_sew_free_edges",
+        "brep_verify_sewn_chain",
+        "brep_qualify_closed",
+        "brep_rebuild_material",
+        "brep_classify_point",
+        "brep_ray_material",
+        "nurbs_analytic_section",
+        "brep_partition_face",
+        "brep_route_face_pairs",
+        "brep_intersect_revolution_walls",
+        "brep_inspect_defects",
+        "brep_sew",
+        "brep_sheet_boolean",
+        "brep_repair_surface_seams",
+        "nurbs_compare_surfaces",
+        "nurbs_lift_pcurve",
+        "nurbs_verify_edge",
+        "brep_make_graph_solid",
+        "brep_support_contact",
+        "nurbs_partition_surface",
+        "brep_intersect_curve_surface",
+        "nurbs_restrict_surface",
+        "nurbs_graph_section",
+        "nurbs_graph_clearance",
+        "nurbs_trimmed_moments",
+        "brep_extract_body"
+      ],
+      "maxScaledError": 2.0317081350640365e-14
+    }
+  ],
+  "occt": {
+    "ocp": "8.0.1.0",
+    "results": {
+      "generatorArcToOcctMm": {
+        "comparisons": 475,
+        "maximum": 6.046507164362011e-08,
+        "limit": 3e-06
+      },
+      "occtToAnalyticChartMm": {
+        "comparisons": 352,
+        "maximum": 8.90827662659691e-06,
+        "limit": 2e-05
+      },
+      "revolutionArcToOcctMm": {
+        "comparisons": 600,
+        "maximum": 5.9034644659150066e-08,
+        "limit": 3e-06
+      },
+      "circularVolumeMm3": {
+        "comparisons": 13,
+        "maximum": 9.164693892671494e-09,
+        "limit": 1e-06
+      },
+      "circularAreaMm2": {
+        "comparisons": 13,
+        "maximum": 9.562995728629176e-09,
+        "limit": 1e-06
+      },
+      "circularCentroidMm": {
+        "comparisons": 13,
+        "maximum": 7.13406948300274e-11,
+        "limit": 1e-06
+      },
+      "emptySubtractions": {
+        "comparisons": 2,
+        "maximum": 0.0,
+        "limit": 0.0
+      },
+      "tracedVolumeMm3": {
+        "comparisons": 10,
+        "maximum": 2.288430707153566e-07,
+        "limit": 5e-05
+      },
+      "tracedAreaMm2": {
+        "comparisons": 10,
+        "maximum": 7.305737739216056e-07,
+        "limit": 5e-05
+      },
+      "tracedCentroidMm": {
+        "comparisons": 10,
+        "maximum": 8.63562545840077e-08,
+        "limit": 5e-06
+      },
+      "skewWallsVolumeMm3": {
+        "comparisons": 20,
+        "maximum": 8.425942610301718e-08,
+        "limit": 5e-05
+      },
+      "skewWallsAreaMm2": {
+        "comparisons": 20,
+        "maximum": 2.2173618674514728e-07,
+        "limit": 5e-05
+      },
+      "skewWallsCentroidMm": {
+        "comparisons": 20,
+        "maximum": 4.392438561420411e-09,
+        "limit": 5e-06
+      },
+      "stepVolumeMm3": {
+        "comparisons": 4,
+        "maximum": 5.684341886080802e-14,
+        "limit": 2e-07
+      },
+      "stepCentroidMm": {
+        "comparisons": 4,
+        "maximum": 3.552713678800501e-15,
+        "limit": 2e-08
+      },
+      "igesVolumeMm3": {
+        "comparisons": 10,
+        "maximum": 5.684341886080802e-14,
+        "limit": 2e-07
+      },
+      "igesCentroidMm": {
+        "comparisons": 10,
+        "maximum": 3.552713678800501e-15,
+        "limit": 2e-08
+      },
+      "stepAssemblyVolumeMm3": {
+        "comparisons": 8,
+        "maximum": 5.684341886080802e-14,
+        "limit": 2e-07
+      },
+      "stepAssemblyCentroidMm": {
+        "comparisons": 8,
+        "maximum": 3.552713678800501e-15,
+        "limit": 2e-08
+      },
+      "columnVolumeMm3": {
+        "comparisons": 29,
+        "maximum": 1.1832146207257921e-08,
+        "limit": 2e-07
+      },
+      "columnCentroidMm": {
+        "comparisons": 29,
+        "maximum": 2.2997263145154595e-08,
+        "limit": 2e-06
+      },
+      "columnAreaMm2": {
+        "comparisons": 29,
+        "maximum": 1.8400111545524567e-07,
+        "limit": 2e-06
+      },
+      "columnInertiaMm5": {
+        "comparisons": 261,
+        "maximum": 1.772613189565675e-08,
+        "limit": 2e-07
+      },
+      "contactPositionMm": {
+        "comparisons": 1,
+        "maximum": 1.232595164407831e-32,
+        "limit": 1e-12
+      },
+      "contactFirstDerivative": {
+        "comparisons": 1,
+        "maximum": 6.661338147750939e-16,
+        "limit": 1e-12
+      },
+      "contactSecondDerivative": {
+        "comparisons": 1,
+        "maximum": 0.0,
+        "limit": 1e-12
+      },
+      "solidVolumeMm3": {
+        "comparisons": 12,
+        "maximum": 9.992007221626409e-16,
+        "limit": 1e-09
+      },
+      "solidCentroidMm": {
+        "comparisons": 12,
+        "maximum": 4.80740671595891e-16,
+        "limit": 1e-09
+      },
+      "graphSolidVolumeMm3": {
+        "comparisons": 6,
+        "maximum": 6.661338147750939e-16,
+        "limit": 2e-07
+      },
+      "graphSolidCentroidMm": {
+        "comparisons": 6,
+        "maximum": 2.5438405243138006e-16,
+        "limit": 2e-07
+      },
+      "restrictedSurfaceMm": {
+        "comparisons": 486,
+        "maximum": 1.3509297595735111e-15,
+        "limit": 1e-10
+      },
+      "ellipseSeamMm": {
+        "comparisons": 8,
+        "maximum": 0.0,
+        "limit": 1e-08
+      },
+      "closedSectionMm": {
+        "comparisons": 104,
+        "maximum": 6.489799917398755e-08,
+        "limit": 2e-06
+      },
+      "ellipseProjectedRadius": {
+        "comparisons": 104,
+        "maximum": 4.163336342344337e-16,
+        "limit": 1e-08
+      },
+      "ellipseHeightMm": {
+        "comparisons": 104,
+        "maximum": 2.636779683484747e-16,
+        "limit": 1e-08
+      },
+      "trimmedSheetAreaMm2": {
+        "comparisons": 10,
+        "maximum": 1.7763568394002505e-15,
+        "limit": 1e-08
+      },
+      "sheetAreaConservationMm2": {
+        "comparisons": 5,
+        "maximum": 0.0,
+        "limit": 1e-08
+      },
+      "curveSurfacePointMm": {
+        "comparisons": 24,
+        "maximum": 8.882055243408597e-16,
+        "limit": 2e-06
+      },
+      "curveSurfaceParameter": {
+        "comparisons": 72,
+        "maximum": 4.440892098500626e-16,
+        "limit": 2e-06
+      },
+      "curveSurfaceReplayMm": {
+        "comparisons": 24,
+        "maximum": 8.08254562088053e-16,
+        "limit": 1e-09
+      },
+      "sectionEndpointMm": {
+        "comparisons": 24,
+        "maximum": 1.3981845580968236e-10,
+        "limit": 2e-06
+      },
+      "pairedTraceMm": {
+        "comparisons": 204,
+        "maximum": 8.890488345542042e-11,
+        "limit": 1e-08
+      },
+      "sectionDistanceMm": {
+        "comparisons": 204,
+        "maximum": 3.2368170132948753e-07,
+        "limit": 2e-06
+      },
+      "surfaceContinuationMm": {
+        "comparisons": 648,
+        "maximum": 1.7798229048217483e-15,
+        "limit": 1e-10
+      }
+    }
+  },
+  "gridExchange": {
+    "gridInputVolumeMm3": {
+      "comparisons": 14,
+      "maximum": 4.781568918588164e-09,
+      "limit": 1e-06
+    },
+    "gridInputAreaMm2": {
+      "comparisons": 14,
+      "maximum": 4.78166839457117e-09,
+      "limit": 1e-06
+    },
+    "gridInputCentroidMm": {
+      "comparisons": 14,
+      "maximum": 1.4268319859264946e-10,
+      "limit": 1e-07
+    },
+    "protocolEdgeSampleMm": {
+      "comparisons": 1256,
+      "maximum": 1.88411095042053e-15,
+      "limit": 1e-06
+    },
+    "gridGKError": {
+      "comparisons": 56,
+      "maximum": 5.05359960348711e-09,
+      "limit": 1e-06
+    },
+    "gridStepVolumeMm3": {
+      "comparisons": 28,
+      "maximum": 2.2737367544323206e-13,
+      "limit": 1e-06
+    },
+    "gridStepAreaMm2": {
+      "comparisons": 28,
+      "maximum": 8.990703292965918e-09,
+      "limit": 1e-06
+    },
+    "gridStepCentreMm": {
+      "comparisons": 28,
+      "maximum": 2.723659416193047e-15,
+      "limit": 1e-07
+    },
+    "gridStepBackVolumeMm3": {
+      "comparisons": 28,
+      "maximum": 4.781497864314588e-09,
+      "limit": 1e-06
+    },
+    "gridStepBackAreaMm2": {
+      "comparisons": 28,
+      "maximum": 4.78166839457117e-09,
+      "limit": 1e-06
+    },
+    "gridStepBackCentroidMm": {
+      "comparisons": 28,
+      "maximum": 1.4268786152940847e-10,
+      "limit": 1e-07
+    },
+    "gridIgesVolumeMm3": {
+      "comparisons": 28,
+      "maximum": 2.2737367544323206e-13,
+      "limit": 1e-06
+    },
+    "gridIgesAreaMm2": {
+      "comparisons": 28,
+      "maximum": 8.990831190658355e-09,
+      "limit": 1e-06
+    },
+    "gridIgesCentreMm": {
+      "comparisons": 28,
+      "maximum": 2.723659416193047e-15,
+      "limit": 1e-07
+    },
+    "gridIgesBackVolumeMm3": {
+      "comparisons": 28,
+      "maximum": 4.781625762007025e-09,
+      "limit": 1e-06
+    },
+    "gridIgesBackAreaMm2": {
+      "comparisons": 28,
+      "maximum": 4.781725237990031e-09,
+      "limit": 1e-06
+    },
+    "gridIgesBackCentroidMm": {
+      "comparisons": 28,
+      "maximum": 1.4268430881586842e-10,
+      "limit": 1e-07
+    }
+  },
+  "spinner": {
+    "hashes": {
+      "geometry": "533acdfa765186a3c0ae87a600673951ede5c633d18722a6b6cd9a1d4a5b3c52",
+      "language": "33d8ee3b60ce9af0f01223853efbad805690e68a46f8ef1b80f6099d4773ff46",
+      "source": "b9bbebe095493b1207390adac70ac309ecee3ab89973d933e750c5bd05ea059f"
+    },
+    "measurements": {
+      "stock": {
+        "sourceMs": 3746.553334,
+        "buildMs": 959.0877080000009,
+        "openMs": 1527.5035830000015,
+        "nodes": 57,
+        "roots": 20,
+        "bytes": 5721135,
+        "meshObjects": 20,
+        "sourceVertices": 67816,
+        "sourceTriangles": 99688,
+        "worstMm": 1.0658141036401503e-14,
+        "coordinates": 392160,
+        "individualMs": 3772.08425,
+        "expandedBytes": 17371851,
+        "vertices": 2460,
+        "edges": 4100,
+        "faces": 1680,
+        "meshVertices": 68132,
+        "triangles": 136192,
+        "exportMs": 3081.575249999998,
+        "stepBytes": 5451452,
+        "stepEntities": 52623
+      },
+      "recount": {
+        "sourceMs": 1497.0851249999978,
+        "buildMs": 776.0090420000015,
+        "openMs": 1506.6159579999985,
+        "nodes": 57,
+        "roots": 20,
+        "bytes": 6409127,
+        "meshObjects": 20,
+        "sourceVertices": 82709,
+        "sourceTriangles": 124526,
+        "worstMm": 2.1316282072803006e-14,
+        "coordinates": 475680,
+        "individualMs": 5440.346125,
+        "expandedBytes": 20989032,
+        "vertices": 2835,
+        "edges": 4725,
+        "faces": 1930,
+        "meshVertices": 85141,
+        "triangles": 170210,
+        "exportMs": 1829.9812910000037,
+        "stepBytes": 6210488,
+        "stepEntities": 59221
+      },
+      "edited": {
+        "sourceMs": 527.7733329999974,
+        "buildMs": 719.4978750000009,
+        "openMs": 1124.2015840000022,
+        "nodes": 57,
+        "roots": 20,
+        "bytes": 5721135,
+        "meshObjects": 20,
+        "sourceVertices": 67816,
+        "sourceTriangles": 99688,
+        "editMs": 3118.149875000003,
+        "savedBytes": 8385473,
+        "changed": 187,
+        "beforeMm": [
+          22.28942319812028,
+          -5.846747445900345
+        ],
+        "afterMm": [
+          22.29042319812028,
+          -5.8472474459003445
+        ],
+        "residualBytesBefore": 5261,
+        "residualBytesAfter": 5268,
+        "vertices": 2460,
+        "edges": 4100,
+        "faces": 1680,
+        "meshVertices": 68132,
+        "triangles": 136192,
+        "exportMs": 2109.0496669999993,
+        "stepBytes": 5451452,
+        "stepEntities": 52623
+      }
+    },
+    "occt": {
+      "version": "8.0.1.0.0",
+      "cases": {
+        "stock": {
+          "occurrences": 20,
+          "colours": 20,
+          "definitions": [
+            {
+              "faces": 418,
+              "edges": 1040,
+              "vertices": 624,
+              "volumeMm3": 2794.470274121916
+            },
+            {
+              "faces": 362,
+              "edges": 900,
+              "vertices": 540,
+              "volumeMm3": 3741.043059881672
+            },
+            {
+              "faces": 50,
+              "edges": 120,
+              "vertices": 72,
+              "volumeMm3": 275.25504437673754
+            }
+          ],
+          "verticesCompared": 2460,
+          "maxVertexErrorMm": 5.0242958677880805e-15,
+          "bottomFlanks": 64,
+          "poles": 704,
+          "maxPoleErrorMm": 0,
+          "bytes": 5451452
+        },
+        "recount": {
+          "occurrences": 20,
+          "colours": 20,
+          "definitions": [
+            {
+              "faces": 362,
+              "edges": 900,
+              "vertices": 540,
+              "volumeMm3": 12981.29042831883
+            },
+            {
+              "faces": 452,
+              "edges": 1125,
+              "vertices": 675,
+              "volumeMm3": 8454.61681608043
+            },
+            {
+              "faces": 62,
+              "edges": 150,
+              "vertices": 90,
+              "volumeMm3": 425.4920673688381
+            }
+          ],
+          "verticesCompared": 2835,
+          "maxVertexErrorMm": 1.4210854715202004e-14,
+          "bottomFlanks": 80,
+          "poles": 880,
+          "maxPoleErrorMm": 0,
+          "bytes": 6210488
+        },
+        "edited": {
+          "occurrences": 20,
+          "colours": 20,
+          "definitions": [
+            {
+              "faces": 418,
+              "edges": 1040,
+              "vertices": 624,
+              "volumeMm3": 2794.471029188884
+            },
+            {
+              "faces": 362,
+              "edges": 900,
+              "vertices": 540,
+              "volumeMm3": 3741.043059881672
+            },
+            {
+              "faces": 50,
+              "edges": 120,
+              "vertices": 72,
+              "volumeMm3": 275.25504437673754
+            }
+          ],
+          "verticesCompared": 2460,
+          "maxVertexErrorMm": 5.0242958677880805e-15,
+          "bottomFlanks": 64,
+          "poles": 704,
+          "maxPoleErrorMm": 0,
+          "bytes": 5451452,
+          "sunVolumeChangeMm3": 0.0007550669679403654
+        }
+      }
+    }
+  },
+  "dist": {
+    "files": 356,
+    "assets": 16446704,
+    "rawWasm": 27727126,
+    "geometrySha256": "ab072420b634412ea42130f4e2ab5460da949908a16926876a01edd5a058311b"
+  },
+  "interrupted": [
+    {
+      "suite": "ruled_partition",
+      "reason": "SIGKILL (signal 9)",
+      "retry": {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    {
+      "suite": "linked_rings",
+      "reason": "SIGINT during stale component CSG run",
+      "passed": 8,
+      "unfinished": 2,
+      "retry": {
+        "passed": 9,
+        "failed": 1,
+        "ignored": 0
+      }
+    },
+    {
+      "suite": "geometry-candidate-49",
+      "reason": "Codex desktop restart during compilation",
+      "retry": "candidate49"
+    }
+  ],
+  "targetedTypes": {
+    "scope": "selected TypeScript files only",
+    "initial": "10 requested files, 2 diagnostics",
+    "retry": "10 requested files, 0 diagnostics",
+    "footprints": "11 requested files, 0 diagnostics",
+    "rotational": {
+      "summary": "11 requested files, 30 diagnostics",
+      "diagnostics": [
+        "tests/mcpServer.test.ts(44,42): error TS2379: Argument of type '{ store: ModelStore; geometry: McpGeometryService | undefined; onRequestSettled: (requestId: RequestId) => void; onRequestCancelled: (requestId: RequestId) => void; }' is not assignable to parameter of type 'CreateOpenScadMcpServerOptions' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.",
+        "tests/mcpServer.test.ts(347,29): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(429,29): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(433,37): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(471,41): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(505,35): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(712,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(713,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(729,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(731,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(733,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(747,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(765,14): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(777,14): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1068,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1069,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1094,23): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1104,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1192,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1193,24): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1226,23): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1233,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1279,33): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1298,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1299,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1313,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1322,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1330,12): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1387,23): error TS2532: Object is possibly 'undefined'.",
+        "tests/mcpServer.test.ts(1425,26): error TS2532: Object is possibly 'undefined'."
+      ]
+    },
+    "canonicalize": "12 requested files, 0 diagnostics",
+    "rechart": "12 requested files, 0 diagnostics",
+    "clearance": "12 requested files, 0 diagnostics",
+    "assembly": "12 requested files, 0 diagnostics",
+    "radial": "12 requested files, 0 diagnostics",
+    "translation": "12 requested files, 0 diagnostics"
+  },
+  "lensMesh": [
+    {
+      "segments": 2,
+      "triangles": 32,
+      "volumeMm3": 0.26999999999999974,
+      "analyticVolumeMm3": 0.39269908169872414
+    },
+    {
+      "segments": 7,
+      "triangles": 296,
+      "volumeMm3": 0.3672625155505831,
+      "analyticVolumeMm3": 0.39269908169872414
+    },
+    {
+      "segments": 24,
+      "triangles": 3860,
+      "volumeMm3": 0.3892445161880808,
+      "analyticVolumeMm3": 0.39269908169872414
+    },
+    {
+      "segments": 32,
+      "triangles": 6176,
+      "volumeMm3": 0.3908499002597916,
+      "analyticVolumeMm3": 0.39269908169872414
+    },
+    {
+      "segments": 2,
+      "triangles": 80,
+      "volumeMm3": 191.73,
+      "analyticVolumeMm3": 191.60730091830126
+    },
+    {
+      "segments": 7,
+      "triangles": 688,
+      "volumeMm3": 191.63273748444942,
+      "analyticVolumeMm3": 191.60730091830126
+    },
+    {
+      "segments": 24,
+      "triangles": 11600,
+      "volumeMm3": 191.61076227952844,
+      "analyticVolumeMm3": 191.60730091830126
+    },
+    {
+      "segments": 32,
+      "triangles": 16128,
+      "volumeMm3": 191.60915009974028,
+      "analyticVolumeMm3": 191.60730091830126
+    }
+  ],
+  "candidate49Build": {
+    "limitBytes": 20971520,
+    "failedSizeCheck": {
+      "geometrySha256": "e80502741d72b864d0eb40799dbef02289b95c05cc491b5da6aa8f11205d8cd9",
+      "bytes": 20975738,
+      "headroomBytes": -4218,
+      "outlineBytes": [
+        21141224,
+        20975738
+      ]
+    },
+    "success": {
+      "geometrySha256": "3ecc5112abb6fd21b5d8d866c705bc8fa06bd9c48c060f32fd60b72c92edd787",
+      "bytes": 20971446,
+      "headroomBytes": 74,
+      "outlineBytes": [
+        21141224,
+        20975738,
+        20971446
+      ]
+    },
+    "outlineTests": {
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0
+    },
+    "published": false
+  }
+}

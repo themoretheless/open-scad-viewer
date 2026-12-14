@@ -1,85 +1,85 @@
 # Незакрытые замечания архитектурного аудита
 
-После блока локальных матриц и STEP (`f2c3a7a89`), выделения операций редактирования NURBS-поверхностей и разделения подсказок для двух вариантов спиннера остаётся 305 замечаний. Актуальное состояние проверяется командой `node scripts/audit-architecture.mjs`.
+После блока локальных матриц и STEP (`f2c3a7a89`), выделения операций редактирования NURBS-поверхностей и разделения подсказок для двух вариантов спиннера было 305 замечаний. На 2026-12-12 в рабочем дереве по фактическому размеру файлов закрыто 57 из них (отмечены [x]). Остальные записи отражают исходный срез, а не число текущих ошибок. Актуальное состояние проверяется командой `node scripts/audit-architecture.mjs`.
 
 ```text
-crates/brep-core/src/body_analysis/analysis/exact_polyhedral_volume.rs: 1012 lines exceeds limit 800; split it
-crates/brep-core/src/body_analysis/analysis/exact_polyhedral_volume/spatial_clip.rs: 4917 lines exceeds limit 800; split it
-crates/brep-core/src/contact/face_contacts.rs: 987 lines exceeds limit 800; split it
-crates/brep-core/src/features/direct_edit/replace.rs: 1042 lines exceeds limit 800; split it
-crates/brep-core/src/features/healing/edge_sew.rs: 910 lines exceeds limit 800; split it
+[x] crates/brep-core/src/body_analysis/analysis/exact_polyhedral_volume.rs: 1012 lines exceeds limit 800; split it — 764 строк
+[x] crates/brep-core/src/body_analysis/analysis/exact_polyhedral_volume/spatial_clip.rs: 4917 lines exceeds limit 800; split it — 552 строк
+[x] crates/brep-core/src/contact/face_contacts.rs: 987 lines exceeds limit 800; split it — 632 строк
+[x] crates/brep-core/src/features/direct_edit/replace.rs: 1042 lines exceeds limit 800; split it — 630 строк
+[x] crates/brep-core/src/features/healing/edge_sew.rs: 910 lines exceeds limit 800; split it — 594 строк
 crates/brep-core/src/features/region_replacement/central_graph.rs: grew to 943 lines (pinned at 920); oversized files may only shrink
-crates/brep-core/src/features/region_replacement/patch_set.rs: 868 lines exceeds limit 800; split it
-crates/brep-core/src/model/mixed_root_model/closed_cut/jordan/census/sew.rs: 1082 lines exceeds limit 800; split it
-crates/brep-core/src/model/root_model/shell_charts.rs: 1302 lines exceeds limit 800; split it
-crates/brep-core/src/parts/thread.rs: 870 lines exceeds limit 800; split it
-crates/brep-core/src/parts/thread/sewing.rs: 913 lines exceeds limit 800; split it
-crates/brep-core/src/profile/prism.rs: 875 lines exceeds limit 800; split it
-crates/brep-intersect/src/sphere_torus/boolean.rs: 814 lines exceeds limit 800; split it
+[x] crates/brep-core/src/features/region_replacement/patch_set.rs: 868 lines exceeds limit 800; split it — 676 строк
+[x] crates/brep-core/src/model/mixed_root_model/closed_cut/jordan/census/sew.rs: 1082 lines exceeds limit 800; split it — 744 строк
+[x] crates/brep-core/src/model/root_model/shell_charts.rs: 1302 lines exceeds limit 800; split it — 786 строк
+[x] crates/brep-core/src/parts/thread.rs: 870 lines exceeds limit 800; split it — 642 строк
+[x] crates/brep-core/src/parts/thread/sewing.rs: 913 lines exceeds limit 800; split it — 718 строк
+[x] crates/brep-core/src/profile/prism.rs: 875 lines exceeds limit 800; split it — 432 строк
+[x] crates/brep-intersect/src/sphere_torus/boolean.rs: 814 lines exceeds limit 800; split it — 683 строк
 crates/brep-intersect/src/sphere_torus/completeness.rs: grew to 1261 lines (pinned at 995); oversized files may only shrink
-crates/brep-intersect/src/sphere_torus/tests.rs: 929 lines exceeds limit 800; split it
+[x] crates/brep-intersect/src/sphere_torus/tests.rs: 929 lines exceeds limit 800; split it — 618 строк
 crates/cad-step/src/iges_interchange_v2.rs: grew to 2848 lines (pinned at 2688); oversized files may only shrink
 crates/cad-step/src/step_interchange_v3.rs: grew to 2915 lines (pinned at 2806); oversized files may only shrink
-crates/cad-step/src/step_interchange_v3/import_routes.rs: 2748 lines exceeds limit 800; split it
-crates/geometry-bridge/src/abi.rs: 818 lines exceeds limit 800; split it
-crates/geometry-bridge/src/brep/nurbs.rs: 1894 lines exceeds limit 800; split it
-crates/geometry-bridge/src/brep/tessellation.rs: 805 lines exceeds limit 800; split it
+[x] crates/cad-step/src/step_interchange_v3/import_routes.rs: 2748 lines exceeds limit 800; split it — 454 строк
+[x] crates/geometry-bridge/src/abi.rs: 818 lines exceeds limit 800; split it — 648 строк
+[x] crates/geometry-bridge/src/brep/nurbs.rs: 1894 lines exceeds limit 800; split it — 692 строк
+[x] crates/geometry-bridge/src/brep/tessellation.rs: 805 lines exceeds limit 800; split it — 741 строк
 crates/geometry-bridge/src/mesh.rs: 952 lines exceeds limit 800; split it
-crates/manifold-core/src/repair.rs: 1288 lines exceeds limit 800; split it
-crates/nurbs-core/src/analysis/curve_measure.rs: 8729 lines exceeds limit 800; split it
-crates/nurbs-core/src/analysis/surface_injectivity.rs: 827 lines exceeds limit 800; split it
-crates/nurbs-core/src/analysis/surface_measure.rs: 2652 lines exceeds limit 800; split it
-crates/nurbs-core/src/construct/curves/involute/gear_parameters.rs: 848 lines exceeds limit 800; split it
-crates/nurbs-core/src/editing/exact_curve_merge.rs: 1715 lines exceeds limit 800; split it
-crates/nurbs-core/src/editing/exact_periodic_surface.rs: 6360 lines exceeds limit 800; split it
-crates/nurbs-core/src/intersection/ss_intersection/fiber_coverage/mixed/graph_reduction.rs: 883 lines exceeds limit 800; split it
-crates/nurbs-core/src/transport/parametric_primitives.rs: 993 lines exceeds limit 800; split it
-crates/planar-geometry/src/monotone.rs: 1022 lines exceeds limit 800; split it
-crates/rush-frontend/src/lower/signatures.rs: 985 lines exceeds limit 800; split it
+[x] crates/manifold-core/src/repair.rs: 1288 lines exceeds limit 800; split it — 800 строк
+[x] crates/nurbs-core/src/analysis/curve_measure.rs: 8729 lines exceeds limit 800; split it — 790 строк
+[x] crates/nurbs-core/src/analysis/surface_injectivity.rs: 827 lines exceeds limit 800; split it — 590 строк
+[x] crates/nurbs-core/src/analysis/surface_measure.rs: 2652 lines exceeds limit 800; split it — 774 строк
+[x] crates/nurbs-core/src/construct/curves/involute/gear_parameters.rs: 848 lines exceeds limit 800; split it — 769 строк
+[x] crates/nurbs-core/src/editing/exact_curve_merge.rs: 1715 lines exceeds limit 800; split it — 562 строк
+[x] crates/nurbs-core/src/editing/exact_periodic_surface.rs: 6360 lines exceeds limit 800; split it — 40 строк
+[x] crates/nurbs-core/src/intersection/ss_intersection/fiber_coverage/mixed/graph_reduction.rs: 883 lines exceeds limit 800; split it — 661 строк
+[x] crates/nurbs-core/src/transport/parametric_primitives.rs: 993 lines exceeds limit 800; split it — 577 строк
+[x] crates/planar-geometry/src/monotone.rs: 1022 lines exceeds limit 800; split it — 675 строк
+[x] crates/rush-frontend/src/lower/signatures.rs: 985 lines exceeds limit 800; split it — 21 строк
 crates/value-codec/src/lib.rs: grew to 979 lines (pinned at 958); oversized files may only shrink
-scripts/check-browser-smoke.mjs: 1005 lines exceeds limit 500; split it
-scripts/check-solid-palette-navigation-browser.mjs: 720 lines exceeds limit 500; split it
-scripts/check-sweep-miter-matrix-browser.mjs: 899 lines exceeds limit 500; split it
-scripts/qualificationPathRenamesV106.mjs: 2267 lines exceeds limit 500; split it
+[x] scripts/check-browser-smoke.mjs: 1005 lines exceeds limit 500; split it — 413 строк
+[x] scripts/check-solid-palette-navigation-browser.mjs: 720 lines exceeds limit 500; split it — 389 строк
+[x] scripts/check-sweep-miter-matrix-browser.mjs: 899 lines exceeds limit 500; split it — 445 строк
+[x] scripts/qualificationPathRenamesV106.mjs: 2267 lines exceeds limit 500; split it — 5 строк
 src/App.svt: grew to 1069 lines (pinned at 894); oversized files may only shrink
 src/app/buildCoordinator.ts: grew to 1020 lines (pinned at 911); oversized files may only shrink
 src/app/directModeling.ts: 1086 lines exceeds limit 500; split it
 src/app/skadisVoronoiBox/skadisScad.ts: 1409 lines exceeds limit 500; split it
 src/app/skadisVoronoiBox/validation.ts: 511 lines exceeds limit 500; split it
-src/components/InspectPanel.svt: 422 lines exceeds limit 400; split it
-src/components/ViewCube.svt: 438 lines exceeds limit 400; split it
-src/composables/useViewportDisplayControls.ts: 509 lines exceeds limit 500; split it
-src/core/geometryExecution.ts: 3897 lines exceeds limit 500; split it
-src/core/openScad2021Contract.ts: 555 lines exceeds limit 500; split it
+[x] src/components/InspectPanel.svt: 422 lines exceeds limit 400; split it — 392 строк
+[x] src/components/ViewCube.svt: 438 lines exceeds limit 400; split it — 294 строк
+[x] src/composables/useViewportDisplayControls.ts: 509 lines exceeds limit 500; split it — 394 строк
+[x] src/core/geometryExecution.ts: 3897 lines exceeds limit 500; split it — 459 строк
+[x] src/core/openScad2021Contract.ts: 555 lines exceeds limit 500; split it — 463 строк
 src/features/DirectModeler.svt: grew to 3843 lines (pinned at 3112); oversized files may only shrink
 src/features/MeshModeler/useMeshModeler.ts: 945 lines exceeds limit 500; split it
-src/features/SkadisVoronoiGenerator.svt: 407 lines exceeds limit 400; split it
+[x] src/features/SkadisVoronoiGenerator.svt: 407 lines exceeds limit 400; split it — 387 строк
 src/features/directModeler/useAdvancedPreview.ts: 572 lines exceeds limit 500; split it
 src/features/directModeler/useCommandPalette.ts: 1334 lines exceeds limit 500; split it
 src/features/directModeler/useMeasurements.ts: 592 lines exceeds limit 500; split it
 src/features/directModeler/useNurbsMatching.ts: 816 lines exceeds limit 500; split it
 src/features/directModeler/useSourceBodyTools.ts: 596 lines exceeds limit 500; split it
 src/features/directModeler/useViewportLayerAndPolygons.ts: 633 lines exceeds limit 500; split it
-src/forma/svet-props.ts: 508 lines exceeds limit 500; split it
-src/forma/svet-vnode.ts: 538 lines exceeds limit 500; split it
-src/forma/svet.ts: 603 lines exceeds limit 500; split it
-src/kernel/geometricG2.ts: 563 lines exceeds limit 500; split it
-src/kernel/geometry/brep/core.ts: 716 lines exceeds limit 500; split it
-src/kernel/geometry/brepProfile.ts: 651 lines exceeds limit 500; split it
-src/kernel/geometry/manifoldAnalysis.ts: 557 lines exceeds limit 500; split it
+[x] src/forma/svet-props.ts: 508 lines exceeds limit 500; split it — 370 строк
+[x] src/forma/svet-vnode.ts: 538 lines exceeds limit 500; split it — 470 строк
+[x] src/forma/svet.ts: 603 lines exceeds limit 500; split it — 417 строк
+[x] src/kernel/geometricG2.ts: 563 lines exceeds limit 500; split it — 237 строк
+[x] src/kernel/geometry/brep/core.ts: 716 lines exceeds limit 500; split it — 472 строк
+[x] src/kernel/geometry/brepProfile.ts: 651 lines exceeds limit 500; split it — 306 строк
+[x] src/kernel/geometry/manifoldAnalysis.ts: 557 lines exceeds limit 500; split it — 366 строк
 src/kernel/geometryBuildEngine.ts: grew to 731 lines (pinned at 657); oversized files may only shrink
-src/kernel/geometryWorkerProtocol/isGeometryEvaluationResultPayload.ts: 722 lines exceeds limit 500; split it
-src/kernel/mainSolidProtocol.ts: 769 lines exceeds limit 500; split it
+[x] src/kernel/geometryWorkerProtocol/isGeometryEvaluationResultPayload.ts: 722 lines exceeds limit 500; split it — 432 строк
+[x] src/kernel/mainSolidProtocol.ts: 769 lines exceeds limit 500; split it — 52 строк
 src/kernel/manifoldPlanBackend.ts: 535 lines exceeds limit 500; split it
-src/kernel/nurbsConstructors.ts: 1424 lines exceeds limit 500; split it
-src/kernel/solidFaceContacts.ts: 637 lines exceeds limit 500; split it
-src/kernel/solidGpuView.ts: 678 lines exceeds limit 500; split it
-src/kernel/solidSelfIntersection.ts: 585 lines exceeds limit 500; split it
+[x] src/kernel/nurbsConstructors.ts: 1424 lines exceeds limit 500; split it — 20 строк
+[x] src/kernel/solidFaceContacts.ts: 637 lines exceeds limit 500; split it — 495 строк
+[x] src/kernel/solidGpuView.ts: 678 lines exceeds limit 500; split it — 496 строк
+[x] src/kernel/solidSelfIntersection.ts: 585 lines exceeds limit 500; split it — 396 строк
 src/kernel/sourceBody.ts: 584 lines exceeds limit 500; split it
-src/kernel/sourceWallCoverageTransport.ts: 576 lines exceeds limit 500; split it
+[x] src/kernel/sourceWallCoverageTransport.ts: 576 lines exceeds limit 500; split it — 184 строк
 src/kernel/sweep/construction/extendedBrep.ts: 801 lines exceeds limit 500; split it
-src/kernel/sweep/viewport/boundaryEvidence.ts: 520 lines exceeds limit 500; split it
-src/language/directionalTravelSummary.ts: 1383 lines exceeds limit 500; split it
+[x] src/kernel/sweep/viewport/boundaryEvidence.ts: 520 lines exceeds limit 500; split it — 348 строк
+[x] src/language/directionalTravelSummary.ts: 1383 lines exceeds limit 500; split it — 104 строк
 src/language/openscadCompiler.ts: grew to 987 lines (pinned at 911); oversized files may only shrink
 src/language/openscadParser.ts: grew to 1392 lines (pinned at 1120); oversized files may only shrink
 src/language/openscadViewerExtensions.ts: 706 lines exceeds limit 500; split it
@@ -94,11 +94,11 @@ src/language/trabecularLattice.ts: 1703 lines exceeds limit 500; split it
 src/mcp/directGeometryProtocol/isDirectGeometryBuildRequest.ts: 516 lines exceeds limit 500; split it
 src/mcp/manifoldPlanQualificationSupervisor.ts: 503 lines exceeds limit 500; split it
 src/render/framePassEncoder/encodeAndSubmitFrame.ts: 548 lines exceeds limit 500; split it
-src/render/gpuCsgPrimitives.ts: 573 lines exceeds limit 500; split it
-src/render/gpuPicker.ts: 527 lines exceeds limit 500; split it
+[x] src/render/gpuCsgPrimitives.ts: 573 lines exceeds limit 500; split it — 438 строк
+[x] src/render/gpuPicker.ts: 527 lines exceeds limit 500; split it — 434 строк
 src/render/recordingRenderer.ts: 693 lines exceeds limit 500; split it
 src/render/webgpuRenderer.ts: grew to 2405 lines (pinned at 2274); oversized files may only shrink
-src/workers/geometry.worker.ts: 521 lines exceeds limit 500; split it
+[x] src/workers/geometry.worker.ts: 521 lines exceeds limit 500; split it — 449 строк
 crates/brep-core/src/body_analysis/shell_distance.rs::distance_between_face_sets@1: function grew to 277 lines (pinned at 274); long functions may only shrink
 crates/brep-core/src/body_analysis/shell_thickness/network.rs::construct@1: function grew to 158 lines (pinned at 156); long functions may only shrink
 crates/brep-core/src/body_analysis/shell_thickness/planar_network/topology.rs::discover@1: function grew to 171 lines (pinned at 164); long functions may only shrink

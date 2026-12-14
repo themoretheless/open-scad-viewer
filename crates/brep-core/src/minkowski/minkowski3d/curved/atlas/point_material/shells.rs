@@ -97,15 +97,19 @@ pub(super) fn analyze(m: &Model, depth: u8) -> Result<Forest> {
         });
     }
     let n = shells.len();
+    let hulls = shells
+        .iter()
+        .map(|s| separation::hulls(&s.patches))
+        .collect::<Vec<_>>();
     let mut contains = vec![vec![false; n]; n];
     let mut work = Work::default();
     for i in 0..n {
         for j in i + 1..n {
             // Separate ENTIRE independent homotopies before using nominal points.
             // Two individually valid atlases alone do not preserve nesting.
-            for p in &shells[i].patches {
-                for q in &shells[j].patches {
-                    if !disjoint(&p.motion, &q.motion, 0, &mut work)? {
+            for p in &hulls[i] {
+                for q in &hulls[j] {
+                    if !separation::disjoint(p, q, 0, &mut work)? {
                         return Err(fail(
                             "joint shell homotopies do not prove original separation",
                         ));

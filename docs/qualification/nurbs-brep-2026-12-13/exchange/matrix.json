@@ -1,0 +1,1398 @@
+{
+  "date": "2026-12-13",
+  "languageSha256": "9d96bbad9b52c64fdc265f4bb37dbea64cf3d9786d0b6baa0eafee9b6635a77d",
+  "ocpVersion": "8.0.1.0",
+  "archives": [
+    {
+      "id": "nist",
+      "url": "https://www.nist.gov/document/nist-pmi-step-files",
+      "sha256": "8fa78429e6d8d9b0d7681d223b6aa9ec98c3772185c55b1a0e3679b21c181911",
+      "files": [
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp",
+          "sha256": "e081d518484d5c708c6729353237f94a7d97da2b74a10d60d4c0d146d67a5855"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_02_asme1_rc.stp",
+          "sha256": "e6df6d0ed68fd8a91bd3f8360c7047f2af3d61068b89050d84423fe8ddb93bcf"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_03_asme1_rc.stp",
+          "sha256": "95a775b1acdbc34de11319cb83b4cf6c6fdd7de8cbfc4af2d0afe5d3565cfdf8"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp",
+          "sha256": "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_05_asme1_rd.stp",
+          "sha256": "5140b8f41fa1d0a069ea978e28c92a597f47220d0a11e667b79ff5f7c7243b86"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp",
+          "sha256": "5e30f0903f9470c14a98e70395ca005fe90bcd3fb704c381a80a69958838f169"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_07_asme1_rd.stp",
+          "sha256": "a0bc551656780b26d7a0ee1beedbc07d43f41efa092f74f3c2d8383417f04481"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_08_asme1_rc.stp",
+          "sha256": "4b7011b0b86cf6301058aa954b76a9587d23478b6dee2660f4a80caf0dfe8b73"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_09_asme1_rd.stp",
+          "sha256": "e29c09bd2d454601ff1a0d77c4c4ffaf2ed78eee71031ce49f7b7bb5a6d1d4e8"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_10_asme1_rb.stp",
+          "sha256": "2bd726f9fe86aeb96ab517ce876e5696e7951310df5c4fbca36276d65879067b"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_11_asme1_rb.stp",
+          "sha256": "a5abfea460499dc31bc812aca68917948a117565fea4f5a080e36eb32f39650d"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_01_asme1_ap203.stp",
+          "sha256": "a3058f47323c7e0e24249eeaa19939867e66b243058805f67cd1b93c41f6c806"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp",
+          "sha256": "ae0049980cb11cb224447e1738b499d8e1c79423782b7a8e8489a4d5316660cc"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_03_asme1_ap203.stp",
+          "sha256": "294444aadbe1b427013250cd07ece07d9e6b6c718ebd570622deccf5702178de"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_04_asme1_ap203.stp",
+          "sha256": "d6d8f9b3439bb334b85b5c94edd613c02ccea2694407d9e79588991b068f1ebf"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp",
+          "sha256": "9df8bf141d5e5b50856021b7c209dea93393dd5406bf0e85ccc70bb15f7d70a2"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ctc_01_asme1_ap242-e1.stp",
+          "sha256": "85a5752da05f53c456ca3a9e038c90358e1d5a3141d1f0d6e5f0970f2356e821"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ctc_02_asme1_ap242-e2.stp",
+          "sha256": "99a0a2079ddeb64d05c2432cbe931fa17c89da60d8b0bcb0b11bd0ed94fa2e68"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ctc_03_asme1_ap242-e2.stp",
+          "sha256": "196b665776e759282f80fc8fb27d7bceb995df77cf78b7ce48347535a4d6cb5f"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp",
+          "sha256": "20b43b54ce25d4ed17cff794084c406e831c687f5b62471d3371eef33669e355"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ctc_05_asme1_ap242-e1.stp",
+          "sha256": "59bbc09a34621c03106e4c1b2a5bc909fdb67463117c16c4965ee7a6fe5c1521"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_06_asme1_ap242-e2.stp",
+          "sha256": "b87afb7f25adc0d44d12e182209d50f0b085b533c0742fb8ffd58f4c87403447"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp",
+          "sha256": "aa8115c12e12a99cc439477cbfd222916f9ec629fbb3c9002b18e0c264c9a892"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_08_asme1_ap242-e1-tg.stp",
+          "sha256": "841a9ac51a32fe25b872f283b0b8770c77fee4e34adc8499f88a6e1bafd8e578"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_08_asme1_ap242-e2.stp",
+          "sha256": "7b9283b4288d152fd181d76c39285d7c79fbba34fda1e14a41ac4a983f6d68b3"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_09_asme1_ap242-e1.stp",
+          "sha256": "f1215fe15a78085a9fa78dd81714caf774b59071be92580b04ebfdc19f52a1bd"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_10_asme1_ap242-e2.stp",
+          "sha256": "9d7711f48e81831c5d1838fdac5c11c0de1aa9b61f3c1d67930a7638b3b25e69"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp",
+          "sha256": "20a92edf514ae0989d556f9c7b9f065aed741cfbb361b7fe4cb7938a1eb5c232"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp",
+          "sha256": "71777c28da76da0e8a667e4cbe792d5f72c09b5c56440c9744d3d50ca96ecc8d"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_stc_07_asme1_ap242-e3.stp",
+          "sha256": "2dddf9b8894bc241f7ffddf3dc4502baa3d49c374e8784039d14b86473d54832"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_stc_08_asme1_ap242-e3.stp",
+          "sha256": "64f24b914910ce8e20c9e4bd59637b4fd155715c7c7b51689466534ed7db1442"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_stc_09_asme1_ap242-e3.stp",
+          "sha256": "737423afcb223b87d92a4ea7646a97d8d55fb21cc24ba2fb72b952336bcf1fad"
+        },
+        {
+          "member": "NIST-PMI-STEP-Files/nist_stc_10_asme1_ap242-e2.stp",
+          "sha256": "fba4f46cab1ce1402362038036884631b4a41afe1c9efc5681d358c39db7ed5f"
+        }
+      ]
+    },
+    {
+      "id": "test7",
+      "url": "https://www.mbx-if.org/home/wp-content/uploads/2026/03/PID_Trace_TEST7.zip",
+      "sha256": "1644a1b2756e7815a66d048ee92c149b93846e896accf532fc38abf8bf0af5b9",
+      "files": [
+        {
+          "member": "pdi_0_e5-242.stp",
+          "sha256": "1364eff92f36506a85555a300623d583b3648746d71cf66e342278b666f73642"
+        }
+      ]
+    },
+    {
+      "id": "test8",
+      "url": "https://www.mbx-if.org/home/wp-content/uploads/2026/02/PID_trace_TEST8.zip",
+      "sha256": "7b8c12187decd2d1aaa5fb110ab8ac87bceadbb535573a25a066db2c9b425aa1",
+      "files": [
+        {
+          "member": "pdi_0_e5-242.stp",
+          "sha256": "1364eff92f36506a85555a300623d583b3648746d71cf66e342278b666f73642"
+        }
+      ]
+    }
+  ],
+  "parser": {
+    "sources": 3,
+    "downloadedSources": 3,
+    "unavailableSources": 0,
+    "files": 40,
+    "admitted": 40,
+    "refused": 0,
+    "bytes": 54397921,
+    "entities": 426918,
+    "faces": 9450,
+    "controlPoints": 26259
+  },
+  "geometrySha256": "3ecc5112abb6fd21b5d8d866c705bc8fa06bd9c48c060f32fd60b72c92edd787",
+  "semantics": "Local import only. No external conformance, presentation, edit or export claim.",
+  "controls": [
+    {
+      "name": "sphere-ap203.step",
+      "bytes": 3558,
+      "sha256": "195662536ab7083ff6af36833fb3e80a3c6466a669a047370ae1842d20f6bb0d",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "read",
+      "retained": true,
+      "bodies": 1,
+      "faces": 1,
+      "displayBodies": 1,
+      "semanticConformance": "not-checked",
+      "pmi": null,
+      "metadataLoss": [
+        "topology.occurrence_instance_ids_created",
+        "presentation_style",
+        "ap203.geometry_only"
+      ]
+    },
+    {
+      "name": "torus-ap214.step",
+      "bytes": 4135,
+      "sha256": "ea2ccd4580152c514131afc4496875bec7f07648ba6087b5d4c1f9f67f8eb33c",
+      "format": "step",
+      "route": "retained-ap214-brep",
+      "status": "read",
+      "retained": true,
+      "bodies": 1,
+      "faces": 1,
+      "displayBodies": 1,
+      "semanticConformance": "not-checked",
+      "pmi": null,
+      "metadataLoss": [
+        "topology.occurrence_instance_ids_created",
+        "presentation_style",
+        "ap214.geometry_only"
+      ]
+    },
+    {
+      "name": "inclined-bore-ap242.step",
+      "bytes": 22259,
+      "sha256": "81c48f6c829bf6a8247083ee69e1cd4c0ad612688c2ea2eab14296b3a497fa62",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "read",
+      "retained": true,
+      "bodies": 1,
+      "faces": 7,
+      "displayBodies": 1,
+      "semanticConformance": "not-checked",
+      "pmi": "empty",
+      "metadataLoss": [
+        "topology.occurrence_instance_ids_created",
+        "presentation_style"
+      ]
+    },
+    {
+      "name": "boundary-pair.igs",
+      "bytes": 5265,
+      "sha256": "17a8150d7b5569d1e15257b2dc9d162374bcde56fa970b347920d115944185d9",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "read",
+      "bodies": 0,
+      "faces": 1,
+      "ignoredMetadata": []
+    },
+    {
+      "name": "split-rational-edge.igs",
+      "bytes": 59049,
+      "sha256": "4ba47734aee5d10d251ae49e2ab90151ebebdb5af5d80abfe8305e140a7a685c",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "read",
+      "bodies": 1,
+      "faces": 6,
+      "ignoredMetadata": [
+        "entity-406"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_01_asme1_ap203.stp",
+      "bytes": 1190836,
+      "sha256": "a3058f47323c7e0e24249eeaa19939867e66b243058805f67cd1b93c41f6c806",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 139
+      },
+      "schemaOid": "1 0 10303 403 3 1 4"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_01_asme1_ap242-e1.stp",
+      "bytes": 396445,
+      "sha256": "85a5752da05f53c456ca3a9e038c90358e1d5a3141d1f0d6e5f0970f2356e821",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #1725 on surface #3509: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 117
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_01_asme1_rd.stp",
+      "bytes": 235171,
+      "sha256": "e081d518484d5c708c6729353237f94a7d97da2b74a10d60d4c0d146d67a5855",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 139
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_02_asme1_ap203.stp",
+      "bytes": 3361535,
+      "sha256": "ae0049980cb11cb224447e1738b499d8e1c79423782b7a8e8489a4d5316660cc",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 487
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_02_asme1_ap242-e2.stp",
+      "bytes": 1981342,
+      "sha256": "99a0a2079ddeb64d05c2432cbe931fa17c89da60d8b0bcb0b11bd0ed94fa2e68",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #7205 on surface #14752: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 637
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_02_asme1_rc.stp",
+      "bytes": 1154600,
+      "sha256": "e6df6d0ed68fd8a91bd3f8360c7047f2af3d61068b89050d84423fe8ddb93bcf",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 664
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_03_asme1_ap203.stp",
+      "bytes": 2020297,
+      "sha256": "294444aadbe1b427013250cd07ece07d9e6b6c718ebd570622deccf5702178de",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 139
+      },
+      "schemaOid": "1 0 10303 403 3 1 4"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_03_asme1_ap242-e2.stp",
+      "bytes": 673846,
+      "sha256": "196b665776e759282f80fc8fb27d7bceb995df77cf78b7ce48347535a4d6cb5f",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #2424 on surface #4485: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 120
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_03_asme1_rc.stp",
+      "bytes": 252128,
+      "sha256": "95a775b1acdbc34de11319cb83b4cf6c6fdd7de8cbfc4af2d0afe5d3565cfdf8",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 139
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_04_asme1_ap203.stp",
+      "bytes": 1388915,
+      "sha256": "d6d8f9b3439bb334b85b5c94edd613c02ccea2694407d9e79588991b068f1ebf",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 406
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_04_asme1_ap242-e1.stp",
+      "bytes": 1287291,
+      "sha256": "20b43b54ce25d4ed17cff794084c406e831c687f5b62471d3371eef33669e355",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE must use SURFACE_CURVE or SEAM_CURVE",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 484
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_04_asme1_rd.stp",
+      "bytes": 793048,
+      "sha256": "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 518
+      },
+      "schemaOid": "1 0 10303 403 3 1 4"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_05_asme1_ap203.stp",
+      "bytes": 1069563,
+      "sha256": "9df8bf141d5e5b50856021b7c209dea93393dd5406bf0e85ccc70bb15f7d70a2",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 156
+      },
+      "schemaOid": "1 0 10303 403 3 1 4"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_05_asme1_ap242-e1.stp",
+      "bytes": 878030,
+      "sha256": "59bbc09a34621c03106e4c1b2a5bc909fdb67463117c16c4965ee7a6fe5c1521",
+      "format": "step",
+      "route": "unsupported-product",
+      "status": "failed",
+      "stage": "import",
+      "code": "STEP_UNSUPPORTED_ROOT",
+      "error": "STEP product root is outside retained B-rep, faceted B-rep, tessellated shape, and recognized semantic CSG routes.",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 156
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ctc_05_asme1_rd.stp",
+      "bytes": 326817,
+      "sha256": "5140b8f41fa1d0a069ea978e28c92a597f47220d0a11e667b79ff5f7c7243b86",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 209
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_06_asme1_ap242-e2.stp",
+      "bytes": 1971192,
+      "sha256": "b87afb7f25adc0d44d12e182209d50f0b085b533c0742fb8ffd58f4c87403447",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #4726 on surface #7427: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 187
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_06_asme1_rd.stp",
+      "bytes": 222799,
+      "sha256": "5e30f0903f9470c14a98e70395ca005fe90bcd3fb704c381a80a69958838f169",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 144
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_07_asme1_ap242-e2.stp",
+      "bytes": 1478375,
+      "sha256": "aa8115c12e12a99cc439477cbfd222916f9ec629fbb3c9002b18e0c264c9a892",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 306
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_07_asme1_rd.stp",
+      "bytes": 402531,
+      "sha256": "a0bc551656780b26d7a0ee1beedbc07d43f41efa092f74f3c2d8383417f04481",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Empty product assembly container",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 269
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_08_asme1_ap242-e1-tg.stp",
+      "bytes": 2120356,
+      "sha256": "841a9ac51a32fe25b872f283b0b8770c77fee4e34adc8499f88a6e1bafd8e578",
+      "format": "step",
+      "route": "tessellated-shape",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_TESSELLATED_REFUSED",
+      "error": "Topologically degenerate STEP triangle",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": false,
+        "solids": 1,
+        "faces": 273
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_08_asme1_ap242-e2.stp",
+      "bytes": 4722264,
+      "sha256": "7b9283b4288d152fd181d76c39285d7c79fbba34fda1e14a41ac4a983f6d68b3",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Unnamed STEP face boundaries require a complete UV nesting proof: Exact knot-span budget exceeded",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 247
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_08_asme1_rc.stp",
+      "bytes": 450741,
+      "sha256": "4b7011b0b86cf6301058aa954b76a9587d23478b6dee2660f4a80caf0dfe8b73",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 270
+      },
+      "schemaOid": "1 0 10303 403 3 1 4"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_09_asme1_ap242-e1.stp",
+      "bytes": 6109836,
+      "sha256": "f1215fe15a78085a9fa78dd81714caf774b59071be92580b04ebfdc19f52a1bd",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #55 on surface #81: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 4,
+        "valid": true,
+        "solids": 1,
+        "faces": 163
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_09_asme1_rd.stp",
+      "bytes": 263916,
+      "sha256": "e29c09bd2d454601ff1a0d77c4c4ffaf2ed78eee71031ce49f7b7bb5a6d1d4e8",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "STEP schema and application protocol number disagree",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 158
+      },
+      "schemaOid": "1 0 10303 403 2 1 2"
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_10_asme1_ap242-e2.stp",
+      "bytes": 1879881,
+      "sha256": "9d7711f48e81831c5d1838fdac5c11c0de1aa9b61f3c1d67930a7638b3b25e69",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE must use SURFACE_CURVE or SEAM_CURVE",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 282
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_10_asme1_rb.stp",
+      "bytes": 323601,
+      "sha256": "2bd726f9fe86aeb96ab517ce876e5696e7951310df5c4fbca36276d65879067b",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Empty product assembly container",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 214
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_11_asme1_ap242-e2.stp",
+      "bytes": 1946454,
+      "sha256": "20a92edf514ae0989d556f9c7b9f065aed741cfbb361b7fe4cb7938a1eb5c232",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE must use SURFACE_CURVE or SEAM_CURVE",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 42
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_ftc_11_asme1_rb.stp",
+      "bytes": 7634,
+      "sha256": "a5abfea460499dc31bc812aca68917948a117565fea4f5a080e36eb32f39650d",
+      "format": "step",
+      "route": "retained-ap203-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Empty product assembly container",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 6
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_stc_06_asme1_ap242-e3.stp",
+      "bytes": 1006401,
+      "sha256": "71777c28da76da0e8a667e4cbe792d5f72c09b5c56440c9744d3d50ca96ecc8d",
+      "format": "step",
+      "route": "tessellated-shape",
+      "status": "failed",
+      "stage": "import",
+      "code": null,
+      "error": "TESSELLATED_SHAPE_REPRESENTATION contains no supported triangulated face set.",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 144
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_stc_07_asme1_ap242-e3.stp",
+      "bytes": 1945387,
+      "sha256": "2dddf9b8894bc241f7ffddf3dc4502baa3d49c374e8784039d14b86473d54832",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Unreachable entity SHAPE_REPRESENTATION is not presentation metadata allowlisted by /3",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 306
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_stc_08_asme1_ap242-e3.stp",
+      "bytes": 2251152,
+      "sha256": "64f24b914910ce8e20c9e4bd59637b4fd155715c7c7b51689466534ed7db1442",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Unreachable entity ANNOTATION_PLACEHOLDER_OCCURRENCE_WITH_LEADER_LINE is not presentation metadata allowlisted by /3",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 271
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_stc_09_asme1_ap242-e3.stp",
+      "bytes": 5287678,
+      "sha256": "737423afcb223b87d92a4ea7646a97d8d55fb21cc24ba2fb72b952336bcf1fad",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "EDGE_CURVE #89 on surface #2446: AP242 direct EDGE_CURVE surface pullback was not certified",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 125
+      }
+    },
+    {
+      "source": "nist",
+      "preflight": "admitted",
+      "name": "nist_stc_10_asme1_ap242-e2.stp",
+      "bytes": 4875056,
+      "sha256": "fba4f46cab1ce1402362038036884631b4a41afe1c9efc5681d358c39db7ed5f",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "AP242 direct CIRCLE vertex is not on the authored circle",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 256
+      }
+    },
+    {
+      "source": "cax-if",
+      "preflight": "admitted",
+      "name": "pdi_0_e5-242.stp",
+      "bytes": 73393,
+      "sha256": "1364eff92f36506a85555a300623d583b3648746d71cf66e342278b666f73642",
+      "format": "step",
+      "route": "retained-ap242-brep",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_STEP_V3_REFUSED",
+      "error": "Unreachable entity ANNOTATION_PLACEHOLDER_OCCURRENCE_WITH_LEADER_LINE is not presentation metadata allowlisted by /3",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 8
+      }
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "box-0.igs",
+      "bytes": 12393,
+      "sha256": "746c7ba133a6e8fcfdd8b00afe0de3dfa97432eecd81ee2a811f99eb84b76841",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 0,
+        "faces": 6
+      },
+      "directoryEntryTypes": [
+        102,
+        108,
+        110,
+        142,
+        144,
+        402
+      ]
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "box-1.igs",
+      "bytes": 13365,
+      "sha256": "391f6fc4a6bcb5af5b6c6f2164fe05dc19782773ed478632ceaf152f53e1a9db",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "Malformed IGES DE 15 loop",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 6
+      },
+      "directoryEntryTypes": [
+        110,
+        116,
+        123,
+        186,
+        190,
+        502,
+        504,
+        508,
+        510,
+        514
+      ]
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "cylinder-0.igs",
+      "bytes": 7047,
+      "sha256": "0fa763b947d06fc333c7512425ea6f8bdb1bd0f6202bd8b4d0bd050979504b11",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 0,
+        "faces": 3
+      },
+      "directoryEntryTypes": [
+        100,
+        102,
+        108,
+        110,
+        120,
+        124,
+        142,
+        144,
+        402
+      ]
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "cylinder-1.igs",
+      "bytes": 7857,
+      "sha256": "78f6b3fb8725f8efa46b86941d130eb5261b1773720e1d6f870d004d6308e47a",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "Malformed IGES DE 47 loop",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 3
+      },
+      "directoryEntryTypes": [
+        100,
+        110,
+        116,
+        123,
+        124,
+        186,
+        190,
+        192,
+        502,
+        504,
+        508,
+        510,
+        514
+      ]
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "sphere-0.igs",
+      "bytes": 4131,
+      "sha256": "50bef04a1511d4e7ece54dcc4db38cf0d5f19a130c1160d147c182a090aff8a8",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "IGES entity 120 is outside the finite direct subset",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 0,
+        "faces": 1
+      },
+      "directoryEntryTypes": [
+        100,
+        102,
+        110,
+        120,
+        124,
+        142,
+        144
+      ]
+    },
+    {
+      "source": "occt-iges",
+      "preflight": "admitted",
+      "name": "sphere-1.igs",
+      "bytes": 4617,
+      "sha256": "ee9595ea45abca67622b6ae295ea902a4d5ebc290b033bf746f2ae8e235fe9d7",
+      "format": "iges",
+      "route": "iges-interchange/2",
+      "status": "failed",
+      "stage": "import",
+      "code": "BREP_IGES_V2_REFUSED",
+      "error": "IGES entity 196 is outside the finite direct subset",
+      "occt": {
+        "read": true,
+        "nonEmpty": true,
+        "transferred": 1,
+        "valid": true,
+        "solids": 1,
+        "faces": 1
+      },
+      "directoryEntryTypes": [
+        100,
+        110,
+        116,
+        123,
+        124,
+        186,
+        196,
+        502,
+        504,
+        508,
+        510,
+        514
+      ]
+    }
+  ],
+  "summary": {
+    "nist": {
+      "files": 33,
+      "admitted": 33,
+      "opened": 0,
+      "occtNonEmpty": 33,
+      "occtValid": 32
+    },
+    "cax-if": {
+      "files": 1,
+      "admitted": 1,
+      "opened": 0,
+      "occtNonEmpty": 1,
+      "occtValid": 1
+    },
+    "occt-iges": {
+      "files": 6,
+      "admitted": 6,
+      "opened": 0,
+      "occtNonEmpty": 6,
+      "occtValid": 6
+    }
+  },
+  "diagnosticOnly": {
+    "change": "AP203 MIM LF numeric suffix removed on separate copies, DATA bytes unchanged. Not counted as source cases.",
+    "files": [
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_01_asme1_ap203.stp",
+        "bytes": 1190812,
+        "sha256": "e082eadb55809b960ab4178c50509c16b7ddc98df4bb8da978ead13fce0135d8",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unreachable entity REPRESENTATION_RELATIONSHIP is not presentation metadata allowlisted by /3",
+        "originalSha256": "a3058f47323c7e0e24249eeaa19939867e66b243058805f67cd1b93c41f6c806"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_01_asme1_rd.stp",
+        "bytes": 235148,
+        "sha256": "d13650823b0bfff6e348c571c1c169fa51ef8d51da665170694a64edcf1bc5f1",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
+        "originalSha256": "e081d518484d5c708c6729353237f94a7d97da2b74a10d60d4c0d146d67a5855"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_02_asme1_ap203.stp",
+        "bytes": 3361512,
+        "sha256": "900e44df527155b5f29697566b4ffa1f7b2b57f67e969b151254263cc90b522c",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unreachable entity REPRESENTATION_RELATIONSHIP is not presentation metadata allowlisted by /3",
+        "originalSha256": "ae0049980cb11cb224447e1738b499d8e1c79423782b7a8e8489a4d5316660cc"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_02_asme1_rc.stp",
+        "bytes": 1154576,
+        "sha256": "5344a0b0517a9706e2c2dfeb009b9cdce03ea94588d8d8dfef8faee5bd481345",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
+        "originalSha256": "e6df6d0ed68fd8a91bd3f8360c7047f2af3d61068b89050d84423fe8ddb93bcf"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_03_asme1_ap203.stp",
+        "bytes": 2020273,
+        "sha256": "0aade98ba7861c398ee4afa48f40ea9d1eddf128f25f2cfa602cbb68b948aae2",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unreachable entity REPRESENTATION_RELATIONSHIP is not presentation metadata allowlisted by /3",
+        "originalSha256": "294444aadbe1b427013250cd07ece07d9e6b6c718ebd570622deccf5702178de"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_03_asme1_rc.stp",
+        "bytes": 252105,
+        "sha256": "5e2cab17bb9f44b0c8f56098b993854fa545d7e8a9a6bad952b3ee5234e22f72",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "AP242 direct EDGE_CURVE vertex is not uniquely on LINE: outside its support",
+        "originalSha256": "95a775b1acdbc34de11319cb83b4cf6c6fdd7de8cbfc4af2d0afe5d3565cfdf8"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_04_asme1_ap203.stp",
+        "bytes": 1388892,
+        "sha256": "37afdbae3fd53bc0d5ec249b69ba1ad183d7cf97afa03e515d9e99a8342c36ea",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unreachable entity REPRESENTATION_RELATIONSHIP is not presentation metadata allowlisted by /3",
+        "originalSha256": "d6d8f9b3439bb334b85b5c94edd613c02ccea2694407d9e79588991b068f1ebf"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_04_asme1_rd.stp",
+        "bytes": 793024,
+        "sha256": "9491782290a48c0dac24bb717d4567451abb3235de97d131b3adb5652c9aa153",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "EDGE_CURVE #54 on surface #38: AP242 direct EDGE_CURVE surface pullback was not certified",
+        "originalSha256": "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_05_asme1_ap203.stp",
+        "bytes": 1069539,
+        "sha256": "7ee2dd4696176a9da7bf1db6fe70fd861f400e0a37daf522237f21ffffb7dcd0",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unreachable entity REPRESENTATION_RELATIONSHIP is not presentation metadata allowlisted by /3",
+        "originalSha256": "9df8bf141d5e5b50856021b7c209dea93393dd5406bf0e85ccc70bb15f7d70a2"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ctc_05_asme1_rd.stp",
+        "bytes": 326793,
+        "sha256": "dd3aa1da8dd1c5557c98393513a876daa6a01448430c332df30832e48d283ed5",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
+        "originalSha256": "5140b8f41fa1d0a069ea978e28c92a597f47220d0a11e667b79ff5f7c7243b86"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ftc_06_asme1_rd.stp",
+        "bytes": 222776,
+        "sha256": "9b8b7c4cec1f56c84014cf34058235375815bec2b69c40a79898a0df661f930c",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "Unnamed STEP face boundaries require a complete UV nesting proof: Exact subdivision certificate exceeds its piece budget",
+        "originalSha256": "5e30f0903f9470c14a98e70395ca005fe90bcd3fb704c381a80a69958838f169"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ftc_08_asme1_rc.stp",
+        "bytes": 450717,
+        "sha256": "2beb1b1906b5802afa10b2f0ed4a2c5e397cfff50866eb9f77e576d70fe7a95f",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "AXIS2 directions are parallel",
+        "originalSha256": "4b7011b0b86cf6301058aa954b76a9587d23478b6dee2660f4a80caf0dfe8b73"
+      },
+      {
+        "source": "derived-ap203-header",
+        "preflight": "admitted",
+        "name": "nist_ftc_09_asme1_rd.stp",
+        "bytes": 263892,
+        "sha256": "7baf74815afd3ddeafb36479c4de887a0e30072528f5940000e151daad19e007",
+        "format": "step",
+        "route": "retained-ap203-brep",
+        "status": "failed",
+        "stage": "import",
+        "code": "BREP_STEP_V3_REFUSED",
+        "error": "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
+        "originalSha256": "e29c09bd2d454601ff1a0d77c4c4ffaf2ed78eee71031ce49f7b7bb5a6d1d4e8"
+      }
+    ]
+  }
+}

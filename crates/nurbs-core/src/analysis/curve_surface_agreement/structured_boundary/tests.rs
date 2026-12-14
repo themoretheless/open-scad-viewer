@@ -141,3 +141,59 @@ fn literal_constant_pole_and_zero_work_are_distinct() {
             .is_some_and(|r| r.outcome == B::Equal)
     );
 }
+
+#[test]
+fn full_border_requires_both_original_bases_and_the_whole_uv_clock() {
+    let (_, _, mut s) = partial();
+    s.knots_u[3] = 2.5;
+    s.knots_u[4] = 2.5;
+    let mut c = Curve {
+        degree: 2,
+        knots: s.knots_u.clone(),
+        control_points: s.control_points.iter().map(|r| r[0].clone()).collect(),
+        weights: s.weights.iter().map(|r| r[0]).collect(),
+        periodic: false,
+    };
+    let p = Curve::from_polyline(vec![vec![2., 0.], vec![5., 0.]]).unwrap();
+    for reverse in [false, true] {
+        if reverse {
+            c = c.reverse().unwrap();
+        }
+        for uv_reverse in [false, true] {
+            let pc = if uv_reverse {
+                p.reverse().unwrap()
+            } else {
+                p.clone()
+            };
+            let sense = reverse ^ uv_reverse;
+            assert!(same_full_border(&c, &pc, &s, sense));
+            assert!(!same_full_border(&c, &pc, &s, !sense));
+            let proof = super::super::verify(&c, &pc, &s, sense, 1e-18, 1).unwrap();
+            assert_eq!(proof.status, Status::WithinTolerance);
+            let mut bad = c.clone();
+            bad.knots[3] = bad.knots[3].next_down();
+            assert!(!same_full_border(&bad, &pc, &s, sense));
+            let mut bad = c.clone();
+            bad.weights[3] = bad.weights[3].next_up();
+            assert!(!same_full_border(&bad, &pc, &s, sense));
+            let mut bad = pc.clone();
+            bad.weights[1] = 2.;
+            assert!(!same_full_border(&c, &bad, &s, sense));
+            let mut bad = pc.clone();
+            bad.control_points[0][1] = f64::EPSILON;
+            assert!(!same_full_border(&c, &bad, &s, sense));
+        }
+    }
+}
+
+#[test]
+fn normalized_bernstein_border_permits_constant_rescaling_without_rounding() {
+    let (_, _, s) = partial();
+    let p = Curve::from_polyline(vec![vec![5., 1.], vec![5., 0.]]).unwrap();
+    let mut c = Curve::from_polyline(s.control_points.last().unwrap().clone()).unwrap();
+    c.weights = vec![3.; 2];
+    c.knots = vec![4., 4., 19., 19.];
+    assert!(same_full_border(&c, &p, &s, true));
+    c.weights[0] = 3.01;
+    assert!(!same_full_border(&c, &p, &s, true));
+}

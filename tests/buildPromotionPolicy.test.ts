@@ -54,6 +54,13 @@ describe('last-known-good export policy', () => {
     currentSource: 'cube(1);',
   }
 
+  it('blocks a retained full mesh after include edits until rebuilt or reverted', () => {
+    const source = 'include <part.scad>'
+    const snapshot = { ...full, renderedSource: source, currentSource: source, renderedProjectKey: 'cube(1);' }
+    expect(geometryExportEligibility({ ...snapshot, currentProjectKey: 'cube(2);' }).allowed).toBe(false)
+    expect(geometryExportEligibility({ ...snapshot, currentProjectKey: 'cube(1);' }).allowed).toBe(true)
+  })
+
   it('exports only a current error-free full result', () => {
     expect(geometryExportEligibility(full)).toEqual({
       allowed: true,

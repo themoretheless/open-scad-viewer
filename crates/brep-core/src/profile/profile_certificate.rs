@@ -140,7 +140,7 @@ pub use minkowski::{
     ExactRegionRings, MinkowskiRegionCertificate, VerifiedMinkowskiRegion,
     certify_minkowski_disk_offset, certify_minkowski_sum, verify_minkowski_region,
 };
-pub(crate) use offset_regions::arrangement::intersection_rings;
+pub(crate) use offset_regions::arrangement::{intersection_rings, select_uv_rings};
 mod offset_wire;
 pub use contact::{
     EndpointContactCertificate, VerifiedEndpointContacts, certify_endpoint_contacts,
@@ -193,6 +193,7 @@ mod producer;
 pub(crate) mod topology_prisms;
 mod winding;
 pub use linear_arrangement::{LinearWindingArrangement, regularize_linear_winding_arrangement};
+pub(crate) use point_winding::check_open_cut;
 pub use point_winding::{
     PointWindingCertificate, RayCellWitness, RayRootWitness, VerifiedPointWinding,
     certify_point_winding, certify_rational_point_winding, verify_point_winding,

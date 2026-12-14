@@ -13,6 +13,12 @@ use brep_topology::{
 use std::collections::BTreeMap;
 
 type M = Model<(), (), ()>;
+type MutationCase = (&'static str, Box<dyn Fn(&mut M)>);
+type ErrorCase<'a> = (
+    &'static str,
+    Box<dyn Fn() -> Result<M, brep_topology::Error> + 'a>,
+);
+type ScopedEdit = fn(&mut M) -> brep_topology::Result<EditScope>;
 
 fn tetrahedron() -> M {
     Model {
@@ -300,7 +306,7 @@ fn mef_and_kef_roundtrip_and_composed_edits_preserve_chi() {
 fn euler_operators_refuse_invalid_inputs_without_publishing_partial_edits() {
     let original = tetrahedron();
     let before = format!("{original:?}");
-    let rejections: Vec<(&str, Box<dyn Fn() -> Result<M, brep_topology::Error>>)> = vec![
+    let rejections: Vec<ErrorCase<'_>> = vec![
         (
             "unknown-edge",
             Box::new(|| original.make_edge_vertex(usize::MAX, [0.5, 0., 0.], (), ())),
@@ -399,10 +405,10 @@ fn revision_store_history_cap_undo_redo_and_stale_checkout_contracts() {
         })
         .unwrap();
     let revision = store.commit(fresh_tx).unwrap();
-    let error = store
-        .commit(stale.prepare(|_| Ok(())).unwrap())
-        .err()
-        .expect("stale transaction must be refused");
+    let error = match store.commit(stale.prepare(|_| Ok(())).unwrap()) {
+        Err(error) => error,
+        Ok(_) => panic!("stale transaction must be refused"),
+    };
     assert_eq!(error.code, "BREP_STALE_TRANSACTION");
     assert_eq!(store.revision(), revision);
 
@@ -410,10 +416,10 @@ fn revision_store_history_cap_undo_redo_and_stale_checkout_contracts() {
         TopologySnapshot::new(tetrahedron(), |_point: &[f64; 3]| Ok(())).unwrap(),
     );
     let foreign_tx = foreign_store.checkout().prepare(_noop).unwrap();
-    let error = store
-        .commit(foreign_tx)
-        .err()
-        .expect("foreign transaction must be refused");
+    let error = match store.commit(foreign_tx) {
+        Err(error) => error,
+        Ok(_) => panic!("foreign transaction must be refused"),
+    };
     assert_eq!(error.code, "BREP_FOREIGN_TRANSACTION");
     assert_eq!(store.revision(), revision);
     assert_eq!(foreign_store.history_lengths(), (0, 0));
@@ -459,7 +465,7 @@ fn history_restore_rejects_over_budget_or_mixed_admission_policy() {
 fn scoped_edit_admission_matches_full_admission_for_valid_and_invalid_edits() {
     let base = tetrahedron();
     let snapshot = TopologySnapshot::new(base.clone(), |_point: &[f64; 3]| Ok(())).unwrap();
-    let candidates: [(&str, fn(&mut M) -> brep_topology::Result<EditScope>); 4] = [
+    let candidates: [(&str, ScopedEdit); 4] = [
         ("tolerance", |model| {
             model.tolerance_mm = 2e-7;
             Ok(EditScope::none())
@@ -654,7 +660,7 @@ fn topology_wire_roundtrip_is_exact_and_rejects_structural_tampering() {
 
     // The versioned tolerance context and the legacy scalar must agree when
     // both are present.
-    let mut conflicting = value_codec::to_value(&tetrahedron()).unwrap();
+    let mut conflicting = value_codec::to_value(tetrahedron()).unwrap();
     *conflicting.get_mut("toleranceMm").unwrap() = value_codec::json!(2e-6);
     assert!(
         <M as value_codec::Deserialize>::from_value(conflicting).is_err(),
@@ -663,7 +669,7 @@ fn topology_wire_roundtrip_is_exact_and_rejects_structural_tampering() {
 
     // Removing the context leaves the legacy field readable, and the
     // canonical re-encoding restores the context.
-    let mut legacy = value_codec::to_value(&tetrahedron()).unwrap();
+    let mut legacy = value_codec::to_value(tetrahedron()).unwrap();
     legacy.as_object_mut().unwrap().remove("toleranceContext");
     let restored: M = value_codec::Deserialize::from_value(legacy).unwrap();
     assert_eq!(restored, tetrahedron());
@@ -831,7 +837,7 @@ fn coedge_trim_validation_and_codec_are_strict() {
 #[test]
 fn validation_refuses_duplicate_ownership_and_bad_vertices() {
     let base = tetrahedron();
-    let cases: Vec<(&str, Box<dyn Fn(&mut M)>)> = vec![
+    let cases: Vec<MutationCase> = vec![
         (
             "nan-vertex",
             Box::new(|m| m.vertices[0].point = [f64::NAN, 0., 0.]),
@@ -1027,15 +1033,15 @@ fn revision_store_history_edges_and_redo_reset_contracts() {
         .unwrap();
     let revision = store.revision();
     let history = store.history_lengths();
-    let error = store
-        .commit_with_check(cancelled, |_| {
-            Err(brep_topology::Error::new(
-                "OPERATION_CANCELLED",
-                "cancelled before publication",
-            ))
-        })
-        .err()
-        .expect("cancelled commit must fail");
+    let error = match store.commit_with_check(cancelled, |_| {
+        Err(brep_topology::Error::new(
+            "OPERATION_CANCELLED",
+            "cancelled before publication",
+        ))
+    }) {
+        Err(error) => error,
+        Ok(_) => panic!("cancelled commit must fail"),
+    };
     assert_eq!(error.code, "OPERATION_CANCELLED");
     assert_eq!(store.revision(), revision);
     assert_eq!(store.history_lengths(), history);

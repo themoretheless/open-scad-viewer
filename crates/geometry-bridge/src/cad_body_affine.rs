@@ -1,6 +1,8 @@
 //! Atomic affine operations on body records and their retained B-rep.
 use super::{Result, Value, encode, field, input};
 use polygon_core::Mesh;
+mod retained;
+pub(super) use retained::check_edit_history;
 /// Decode one source once and derive its placements in one transport call.
 pub fn instances(v: Value) -> Result<Value> {
     let mesh: Mesh = field(&v, "mesh")?;
@@ -214,20 +216,14 @@ pub fn mirror(v: Value) -> Result<Value> {
     apply(bodies, meshes, matrix)
 }
 pub(super) fn apply(bodies: Vec<Value>, meshes: Vec<Mesh>, matrix: [[f64; 4]; 4]) -> Result<Value> {
+    if bodies.len() != meshes.len() {
+        return Err(input("Each selected body needs its display mesh"));
+    }
     let mut result = Vec::with_capacity(bodies.len());
     for (body, mesh) in bodies.into_iter().zip(meshes) {
-        let mut object = body
-            .as_object()
-            .ok_or_else(|| input("Expected body record"))?
-            .clone();
-        object.insert("mesh".into(), encode(mesh.transform(matrix)?)?);
-        if body.get("brep").is_some() {
-            let model = brep_core::transform::affine(&field(&body, "brep")?, matrix)?;
-            object.insert("brep".into(), encode(model)?);
-        }
-        result.push(Value::Object(object));
+        result.push(retained::place(body, mesh, matrix)?);
     }
-    encode(result)
+    Ok(Value::Array(result))
 }
 
 #[cfg(test)]

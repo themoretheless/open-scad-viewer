@@ -6,6 +6,59 @@ import { callGeometryRust } from '../src/kernel/geometry/kernel'
 import { prepareGraphRust } from '../src/language/languages/kernel'
 
 describe('dependency-free WASM boundary', () => {
+  it('round-trips compact numeric arrays (tags 9/10) and refuses non-finite floats', () => {
+    const floats = new Float64Array(Array.from({ length: 64 }, (_, i) => i * 0.25 - 3.5))
+    const ids = new Uint32Array(Array.from({ length: 40 }, (_, i) => i * 7919))
+    const bytes = encodeBinary({ floats, ids }, { denseArrays: true })
+    // One dense payload instead of per-element tags: far smaller than 9 bytes
+    // per value.
+    expect(bytes.length).toBeLessThan(64 * 8 + 40 * 4 + 64)
+    const back = decodeBinary(bytes) as { floats: number[]; ids: number[] }
+    expect(back.floats).toHaveLength(floats.length)
+    expect(back.ids).toHaveLength(ids.length)
+    for (let i = 0; i < floats.length; i++) expect(back.floats[i]).toBe(floats[i])
+    for (let i = 0; i < ids.length; i++) expect(back.ids[i]).toBe(ids[i])
+    expect(() => encodeBinary(new Float64Array([NaN, 1, 2, 3, 4, 5, 6, 7]), { denseArrays: true })).toThrow('Nonfinite')
+  })
+
+  it.each([Infinity, -Infinity, NaN])('rejects non-finite dense input %s', value => {
+    const bytes = encodeBinary(new Float64Array(8), { denseArrays: true })
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    view.setFloat64(bytes.length - 8, value, true)
+    expect(() => decodeBinary(bytes)).toThrow('Invalid binary number')
+  })
+
+  it('writes the same scalar bytes for typed views, subarrays and plain arrays', () => {
+    const coords = [0, -0, 0.25, -4, 2 ** 32, Number.MAX_SAFE_INTEGER, Number.MIN_VALUE, 1e100]
+    for (const view of [
+      new Float64Array([99, ...coords]).subarray(1),
+      new Float32Array(coords.slice(0, 6)),
+      new Uint32Array([0, 2 ** 31, 2 ** 32 - 1]),
+      new Int32Array([-(2 ** 31), -1, 0, 2 ** 31 - 1]),
+    ]) {
+      expect(encodeBinary(view)).toEqual(encodeBinary(Array.from(view)))
+    }
+    expect(() => encodeBinary(new Float32Array([Infinity]))).toThrow('Nonfinite')
+  })
+
+  it('resumes decoding after a numeric prefix and validates every element', () => {
+    const coords = [0, -0, -1, 1.25, 2 ** 35, Number.MAX_SAFE_INTEGER, -2.5, 8]
+    const mesh = [coords, { points: [...coords, { face: 3 }, ...coords] }, 'end']
+    expect(decodeBinary(encodeBinary(mesh))).toEqual(mesh)
+    const invalid = encodeBinary(coords)
+    invalid[invalid.length - 1] = 255
+    expect(() => decodeBinary(invalid)).toThrow('Invalid binary number')
+    expect(() => decodeBinary(encodeBinary(coords).slice(0, -1))).toThrow('Truncated binary value')
+  })
+
+  it('keeps published MGV1 array tags for consumers without dense-array support', () => {
+    for (const values of [new Float64Array(8), new Float32Array(8), new Uint32Array(8)]) {
+      const bytes = encodeBinary(values)
+      expect(bytes[4]).toBe(5)
+      expect(decodeBinary(bytes)).toEqual(Array.from(values))
+    }
+  })
+
   it('preserves safe signed/unsigned 64-bit boundaries and refuses unsafe integers', () => {
     const bytes = new Uint8Array(13),
       view = new DataView(bytes.buffer)

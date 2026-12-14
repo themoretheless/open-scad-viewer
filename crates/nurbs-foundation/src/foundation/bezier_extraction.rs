@@ -4,26 +4,18 @@
 //!
 //! For each nonempty knot span (element) `e`, the extraction operator `C^e`
 //! is the `(p+1) x n` matrix mapping the global control vector to the local
-//! Bernstein coefficients of element `e`. We build it by composing the row
-//! operations of repeated single-knot insertion (each interior knot raised
-//! to multiplicity `p`), starting from the identity: the final insertion
-//! matrix *is* the stacked operator, and its per-element row blocks are the
-//! `C^e`. Degrees are bounded by the crate-wide budget (`<= 25`, controls
-//! `<= 256`), so the dense representation is at most `26 x 256` per element.
+//! Bernstein coefficients of element `e`. The positive Cox–de Boor recurrence
+//! runs in the local Bernstein basis. It works directly on an active interval,
+//! including non-clamped ends and periodic seams. The dense representation
+//! is at most 26 × 256 per span. Compact blocks have at most 26 × 26 entries.
 //!
 //! Recovery identity used in the tests: with `B_e` the local Bernstein basis
 //! of element `e` restricted to its span, the global B-spline basis satisfies
 //! `N = sum_e (C^e)^T B_e`; equivalently, evaluating the extracted rational
 //! Bézier segment of the element owning `u` reproduces `curve.evaluate(u)`.
 //! A discrete shadow of the identity is the partition-of-unity check: every
-//! row of every `C^e` sums to one (knot insertion preserves affine
-//! combinations).
-use crate::{
-    Result, check,
-    curve::{Curve, find_span, validate_basis},
-    foundation::guards::Budget,
-    surface::Surface,
-};
+//! row of every `C^e` sums to one.
+use crate::{Result, check, curve::Curve, foundation::guards::Budget, surface::Surface};
 
 /// Per-element extraction operator: `matrix[i][j]` is the coefficient of the
 /// global control point `j` inside the local Bernstein coefficient `i`.
@@ -50,11 +42,23 @@ impl BezierSegment {
     pub fn evaluate(&self, u: f64) -> Result<Vec<f64>> {
         let [a, b] = self.domain;
         check(
-            u.is_finite() && a <= u && u <= b,
+            a.is_finite() && b.is_finite() && a < b && u.is_finite() && a <= u && u <= b,
             "Bézier segment evaluation lies outside its span",
         )?;
         let t = if b > a { (u - a) / (b - a) } else { 0. };
-        let dim = self.control_points[0].len();
+        let dim = self.control_points.first().map_or(0, Vec::len);
+        check(
+            (1..=25).contains(&self.degree)
+                && (2..=3).contains(&dim)
+                && self.control_points.len() == self.degree + 1
+                && self.weights.len() == self.degree + 1
+                && self
+                    .control_points
+                    .iter()
+                    .all(|p| p.len() == dim && p.iter().all(|x| x.is_finite()))
+                && self.weights.iter().all(|w| w.is_finite() && *w > 0.),
+            "Invalid Bézier segment control net",
+        )?;
         // Homogeneous de Casteljau.
         let mut work: Vec<Vec<f64>> = self
             .control_points
@@ -74,7 +78,10 @@ impl BezierSegment {
             }
         }
         let w = work[0][dim];
-        check(w != 0., "Bézier segment weight vanished during evaluation")?;
+        check(
+            w > 0. && work[0].iter().all(|x| x.is_finite()),
+            "Invalid rational Bézier segment value",
+        )?;
         Ok(work[0][..dim].iter().map(|&x| x / w).collect())
     }
 }
@@ -101,6 +108,25 @@ impl BezierPatch {
         )?;
         let s = if u1 > u0 { (u - u0) / (u1 - u0) } else { 0. };
         let t = if v1 > v0 { (v - v0) / (v1 - v0) } else { 0. };
+        check(
+            u0.is_finite()
+                && u1.is_finite()
+                && u0 < u1
+                && v0.is_finite()
+                && v1.is_finite()
+                && v0 < v1
+                && (1..=25).contains(&self.degree_u)
+                && (1..=25).contains(&self.degree_v)
+                && self.control_points.len() == self.degree_u + 1
+                && self.weights.len() == self.degree_u + 1
+                && self.control_points.iter().all(|r| {
+                    r.len() == self.degree_v + 1 && r.iter().flatten().all(|x| x.is_finite())
+                })
+                && self.weights.iter().all(|r| {
+                    r.len() == self.degree_v + 1 && r.iter().all(|w| w.is_finite() && *w > 0.)
+                }),
+            "Invalid Bézier patch control net",
+        )?;
         // Homogeneous grid.
         let mut work: Vec<Vec<[f64; 4]>> = self
             .control_points
@@ -131,249 +157,26 @@ impl BezierPatch {
             }
         }
         let h = work[0][0];
-        check(h[3] != 0., "Bézier patch weight vanished during evaluation")?;
+        check(
+            h[3] > 0. && h.iter().all(|x| x.is_finite()),
+            "Invalid rational Bézier patch value",
+        )?;
         Ok([h[0] / h[3], h[1] / h[3], h[2] / h[3]])
     }
 }
 
-/// Knot-insertion row operation on the operator matrix (and knot vector):
-/// inserting `u` into the span `s` of a degree-`p` vector with current
-/// controls represented by rows of `m`.
-fn insert_row(p: usize, knots: &mut Vec<f64>, m: &mut Vec<Vec<f64>>, s: usize, u: f64) {
-    let n = m.len();
-    let mut next: Vec<Vec<f64>> = Vec::with_capacity(n + 1);
-    for row in m.iter().take(s + 1 - p) {
-        next.push(row.clone());
-    }
-    for i in s + 1 - p..=s {
-        let alpha = (u - knots[i]) / (knots[i + p] - knots[i]);
-        let row: Vec<f64> = m[i]
-            .iter()
-            .zip(&m[i - 1])
-            .map(|(&a, &b)| alpha * a + (1. - alpha) * b)
-            .collect();
-        next.push(row);
-    }
-    for row in m.iter().skip(s).take(n - s) {
-        next.push(row.clone());
-    }
-    knots.insert(s + 1, u);
-    *m = next;
-}
+mod operators;
+mod patches;
+pub use operators::{LocalOperator, extraction_operators, local_operators};
+pub use patches::{BezierGrid, extract_bezier_patches};
 
-/// Extraction operators of every nonempty span of the knot vector
-/// (checklist 591). `n_controls` must match the knot vector
-/// (`knots.len() == n_controls + degree + 1`). Interior knots already at
-/// multiplicity `degree` (C0 joints) need no insertion. Disconnected
-/// curves are rejected by basis validation and require separate nodes.
-pub fn extraction_operators(
-    degree: usize,
-    knots: &[f64],
-    n_controls: usize,
-) -> Result<Vec<ExtractionOperator>> {
-    let [a, b] = validate_basis(degree, knots, n_controls)?;
-    // Unique interior knot values and their required insertion counts.
-    let mut interior: Vec<f64> = Vec::new();
-    for &t in knots {
-        if t > a && t < b && interior.last() != Some(&t) {
-            interior.push(t);
-        }
-    }
-    let mut k = knots.to_vec();
-    let mut m: Vec<Vec<f64>> = (0..n_controls)
-        .map(|i| {
-            (0..n_controls)
-                .map(|j| if i == j { 1. } else { 0. })
-                .collect()
-        })
-        .collect();
-    for u in interior {
-        let multiplicity = k.iter().filter(|&&x| x == u).count();
-        for _ in multiplicity..degree {
-            let s = find_span(degree, &k, m.len(), u)?;
-            insert_row(degree, &mut k, &mut m, s, u);
-        }
-    }
-    // Element boundaries: unique knots in [a, b].
-    let mut breaks: Vec<f64> = k.iter().copied().filter(|&t| a <= t && t <= b).collect();
-    breaks.dedup();
-    check(breaks.len() >= 2, "Knot vector has no nonempty span")?;
-    // Block starts: consecutive elements share the boundary control row when
-    // the separating knot has multiplicity `degree`; a knot at multiplicity
-    // `degree + 1` disconnects the blocks (extra row).
-    let mut operators = Vec::with_capacity(breaks.len() - 1);
-    let mut start = 0usize;
-    for e in 0..breaks.len() - 1 {
-        let (t0, t1) = (breaks[e], breaks[e + 1]);
-        if t1 <= t0 {
-            continue;
-        }
-        check(
-            start + degree < m.len(),
-            "Extraction block exceeds the Bézier control count",
-        )?;
-        operators.push(ExtractionOperator {
-            span: [t0, t1],
-            matrix: m[start..=start + degree].to_vec(),
-        });
-        if e + 1 < breaks.len() - 1 {
-            let sep_multiplicity = k.iter().filter(|&&x| x == t1).count();
-            start += degree + usize::from(sep_multiplicity > degree);
-        }
-    }
-    check(
-        start + degree + 1 == m.len(),
-        "Extraction operators do not partition the Bézier control net",
-    )?;
-    Ok(operators)
-}
+mod chain;
+pub use chain::{BezierChain, extract_bezier_segments};
 
-/// Homogeneous 4D image of a weighted control point of any dimension.
-fn homogeneous(point: &[f64], w: f64) -> Vec<f64> {
-    let mut h: Vec<f64> = point.iter().map(|&x| w * x).collect();
-    h.push(w);
-    h
-}
-
-/// Apply an operator to a homogeneous control vector.
-fn apply_operator(op: &ExtractionOperator, h: &[Vec<f64>]) -> Result<Vec<Vec<f64>>> {
-    let dim = h[0].len();
-    op.matrix
-        .iter()
-        .map(|row| {
-            let mut out = vec![0.; dim];
-            for (j, &c) in row.iter().enumerate() {
-                if c == 0. {
-                    continue;
-                }
-                for k in 0..dim {
-                    out[k] += c * h[j][k];
-                }
-            }
-            Ok(out)
-        })
-        .collect()
-}
-
-/// Dehomogenize local homogeneous coefficients into points + weights.
-fn split_homogeneous(local: Vec<Vec<f64>>) -> Result<(Vec<Vec<f64>>, Vec<f64>)> {
-    let dim = local[0].len() - 1;
-    let mut points = Vec::with_capacity(local.len());
-    let mut weights = Vec::with_capacity(local.len());
-    for h in local {
-        let w = h[dim];
-        check(
-            w > 0.,
-            "Extracted Bézier coefficient has a nonpositive weight",
-        )?;
-        points.push(h[..dim].iter().map(|&x| x / w).collect());
-        weights.push(w);
-    }
-    Ok((points, weights))
-}
-
-/// Every element of `curve` as a rational Bézier segment (checklist 593).
-/// Periodic curves are rejected: clamp them first (`Curve::insert` at the
-/// natural-domain endpoints up to multiplicity `degree + 1`).
-pub fn extract_bezier_segments(curve: &Curve) -> Result<Vec<BezierSegment>> {
-    curve.validate()?;
-    check(
-        !curve.periodic,
-        "Bézier extraction requires a clamped (non-periodic) curve",
-    )?;
-    let ops = extraction_operators(curve.degree, &curve.knots, curve.control_points.len())?;
-    let h: Vec<Vec<f64>> = curve
-        .control_points
-        .iter()
-        .zip(&curve.weights)
-        .map(|(p, &w)| homogeneous(p, w))
-        .collect();
-    ops.iter()
-        .map(|op| {
-            let (control_points, weights) = split_homogeneous(apply_operator(op, &h)?)?;
-            Ok(BezierSegment {
-                degree: curve.degree,
-                domain: op.span,
-                control_points,
-                weights,
-            })
-        })
-        .collect()
-}
-
-/// Every element of `surface` as a rational Bézier patch: the tensor product
-/// `C^e_u ⊗ C^e_v` applied to the homogeneous control grid (checklist 592).
-pub fn extract_bezier_patches(surface: &Surface) -> Result<Vec<BezierPatch>> {
-    surface.validate()?;
-    check(
-        !surface.periodic_u && !surface.periodic_v,
-        "Bézier extraction requires clamped (non-periodic) surfaces",
-    )?;
-    let nu = surface.control_points.len();
-    let nv = surface.control_points[0].len();
-    let ops_u = extraction_operators(surface.degree_u, &surface.knots_u, nu)?;
-    let ops_v = extraction_operators(surface.degree_v, &surface.knots_v, nv)?;
-    // Homogeneous grid h[i][j][0..4].
-    let h: Vec<Vec<[f64; 4]>> = surface
-        .control_points
-        .iter()
-        .zip(&surface.weights)
-        .map(|(row, wrow)| {
-            row.iter()
-                .zip(wrow)
-                .map(|(p, &w)| [w * p[0], w * p[1], w * p[2], w])
-                .collect()
-        })
-        .collect();
-    let mut patches = Vec::with_capacity(ops_u.len() * ops_v.len());
-    for ou in &ops_u {
-        for ov in &ops_v {
-            // local[i][j] = sum_a sum_b Cu[i][a] Cv[j][b] h[a][b].
-            let mut local = vec![vec![[0.; 4]; ov.matrix.len()]; ou.matrix.len()];
-            for (i, cu) in ou.matrix.iter().enumerate() {
-                for (j, cv) in ov.matrix.iter().enumerate() {
-                    for (a, &ca) in cu.iter().enumerate() {
-                        if ca == 0. {
-                            continue;
-                        }
-                        for (b, &cb) in cv.iter().enumerate() {
-                            if cb == 0. {
-                                continue;
-                            }
-                            let c = ca * cb;
-                            for k in 0..4 {
-                                local[i][j][k] += c * h[a][b][k];
-                            }
-                        }
-                    }
-                }
-            }
-            let mut control_points = Vec::with_capacity(local.len());
-            let mut weights = Vec::with_capacity(local.len());
-            for row in local {
-                let mut points = Vec::with_capacity(row.len());
-                let mut ws = Vec::with_capacity(row.len());
-                for h in row {
-                    check(
-                        h[3] > 0.,
-                        "Extracted Bézier coefficient has a nonpositive weight",
-                    )?;
-                    points.push([h[0] / h[3], h[1] / h[3], h[2] / h[3]]);
-                    ws.push(h[3]);
-                }
-                control_points.push(points);
-                weights.push(ws);
-            }
-            patches.push(BezierPatch {
-                degree_u: surface.degree_u,
-                degree_v: surface.degree_v,
-                domain: [ou.span[0], ou.span[1], ov.span[0], ov.span[1]],
-                control_points,
-                weights,
-            });
-        }
-    }
-    Ok(patches)
+// Positive extraction rows are convex. Roundoff at a legal weight or
+// coordinate limit must not make an extracted definition invalid.
+fn weight_range<'a>(weights: impl Iterator<Item = &'a f64>) -> [f64; 2] {
+    weights.fold([f64::INFINITY, 0.], |[lo, hi], &w| [lo.min(w), hi.max(w)])
 }
 
 /// Gauss-Legendre nodes and weights on `[-1, 1]` (Newton on the Legendre
@@ -426,16 +229,17 @@ pub fn gauss_quadrature_over_curve(
 ) -> Result<f64> {
     let segments = extract_bezier_segments(curve)?;
     let rule = gauss_legendre(n_gauss)?;
-    let mut sum = 0.;
+    let mut sum = crate::curve::CompensatedSum::new();
     for seg in &segments {
         let [a, b] = seg.domain;
         let (half, mid) = ((b - a) / 2., (a + b) / 2.);
         for &(x, w) in &rule {
-            let u = mid + half * x;
-            sum += w * half * f(u, &seg.evaluate(u)?);
+            let u = (mid + half * x).clamp(a, b);
+            sum.add(w * half * f(u, &seg.evaluate(u)?));
         }
     }
-    Ok(sum)
+    crate::numeric(sum.value().is_finite(), "Non-finite Bézier integral")?;
+    Ok(sum.value())
 }
 
 #[cfg(test)]

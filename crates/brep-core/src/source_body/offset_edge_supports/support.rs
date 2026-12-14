@@ -276,7 +276,7 @@ pub fn propose_section(
                 &prepared.supports[0].face.face().surface,
                 &prepared.supports[1].face.face().surface,
             ],
-            distances: distances,
+            distances,
         },
         seeds,
         axis,

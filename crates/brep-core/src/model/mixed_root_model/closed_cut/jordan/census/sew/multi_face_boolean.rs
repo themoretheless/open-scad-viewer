@@ -218,8 +218,9 @@ impl QualifiedInteriorSsCensus {
                     .extend(census.loops.iter().map(|component| (&component.cuts[side], side)));
             }
         }
-        // Loops from different pairs on the same face cannot meet: their
-        // opposing loops lie strictly inside distinct embedded operand faces.
+        // Cut-face pairs that were never censused together must stay apart. Loops of
+        // matched pairs sharing one face are subdivided jointly below, and a crossing
+        // pair of them receives the arrangement regions of their shared vertices.
         let faces = groups.each_ref().map(|group| group.keys().copied().collect::<Vec<_>>());
         let tolerance_uv = censuses.iter().flat_map(|census| &census.loops[0].cuts)
             .map(|cut| cut.limits.tolerance_uv).fold(f64::INFINITY, f64::min);
@@ -286,10 +287,10 @@ impl QualifiedInteriorSsCensus {
                 [solids[side], solids[1 - side]], |face| groups[side].contains_key(&face),
                 tolerance_uv, operation, role, directions, limits.material, &mut budget,
             )?;
-            for ((&face, cuts), (parents, faces)) in groups[side].iter().zip(layouts) {
+            for ((&face, cuts), regions) in groups[side].iter().zip(layouts) {
                 selected[side].extend(arrangement::discover_network_face_material(
                     crate::closed_solid::BooleanFace { solids, operation, side: role, face },
-                    side, cuts, &parents, &faces, directions, limits.material, limits.cells_per_support,
+                    side, cuts, &regions, directions, limits.material, limits.cells_per_support,
                 )?);
             }
         }

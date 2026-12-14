@@ -8,69 +8,132 @@ pub fn curve_affine_error_upper(
     ends: [[f64; 3]; 2],
     max_spans: usize,
 ) -> Result<(Option<f64>, usize)> {
-    curve.validate()?;
-    let natural = curve.domain();
-    check(
-        curve.control_points[0].len() == 3
-            && max_spans <= 100000
-            && domain.iter().all(|v| v.is_finite())
-            && domain[0] < domain[1]
-            && domain[0] >= natural[0]
-            && domain[1] <= natural[1]
-            && ends.iter().flatten().all(|v| v.is_finite()),
-        "Use a finite 3D curve segment and bounded work",
-    )?;
-    let width = I::point(domain[1]).sub(I::point(domain[0]))?;
-    let mut used = 0;
+    AffineChordBound::new(curve)?.enclose(domain, ends, max_spans)
+}
+
+/// Reuse validation and work storage when checking adjacent subintervals.
+pub struct AffineChordBound<'a> {
+    curve: &'a Curve,
+    row: Vec<[I; 4]>,
+}
+impl<'a> AffineChordBound<'a> {
+    pub fn new(curve: &'a Curve) -> Result<Self> {
+        curve.validate()?;
+        check(curve.control_points[0].len() == 3, "Use a spatial curve")?;
+        Ok(Self {
+            curve,
+            row: Vec::with_capacity(curve.degree + 2),
+        })
+    }
+    pub fn enclose(
+        &mut self,
+        domain: [f64; 2],
+        ends: [[f64; 3]; 2],
+        max_spans: usize,
+    ) -> Result<(Option<f64>, usize)> {
+        let curve = self.curve;
+        let natural = curve.domain();
+        check(
+            max_spans <= 100000
+                && domain.iter().all(|v| v.is_finite())
+                && domain[0] < domain[1]
+                && domain[0] >= natural[0]
+                && domain[1] <= natural[1]
+                && ends.iter().flatten().all(|v| v.is_finite()),
+            "Use a finite 3D curve segment and bounded work",
+        )?;
+        let width = I::point(domain[1]).sub(I::point(domain[0]))?;
+        let mut used = 0;
+        let mut upper = 0_f64;
+        let first = curve
+            .knots
+            .partition_point(|&u| u <= domain[0])
+            .saturating_sub(1)
+            .max(curve.degree);
+        let last = curve
+            .knots
+            .partition_point(|&u| u < domain[1])
+            .min(curve.control_points.len());
+        for span in first..last {
+            let lo = curve.knots[span].max(domain[0]);
+            let hi = curve.knots[span + 1].min(domain[1]);
+            if lo >= hi {
+                continue;
+            }
+            if used == max_spans {
+                return Ok((None, used));
+            }
+            used += 1;
+            let controls =
+                crate::curve_distance::restricted_controls(curve, span, I::new(lo, hi)?)?;
+            let n = curve.degree + 1;
+            let origin = &curve.control_points[span - curve.degree];
+            let mut line = [[I::point(0.); 3]; 2];
+            for (end, t) in [lo, hi].into_iter().enumerate() {
+                let alpha = I::point(t).sub(I::point(domain[0]))?.div(width)?;
+                for axis in 0..3 {
+                    line[end][axis] = I::point(ends[0][axis])
+                        .sub(I::point(origin[axis]))?
+                        .add(alpha.mul(I::point(ends[1][axis]).sub(I::point(ends[0][axis]))?)?)?;
+                }
+            }
+            // Elevate H and W to degree p+1. W*L has the same degree. Positive
+            // elevated weights make the residual a rational convex combination.
+            self.row.clear();
+            for k in 0..=n {
+                let a = I::point(k as f64).div(I::point(n as f64))?;
+                let b = I::point(1.).sub(a)?;
+                let left = if k > 0 { Some(&controls[k - 1]) } else { None };
+                let right = if k < n { Some(&controls[k]) } else { None };
+                let weight = left
+                    .map_or(Ok(I::point(0.)), |h| a.mul(h[3]))?
+                    .add(right.map_or(Ok(I::point(0.)), |h| b.mul(h[3]))?)?;
+                let mut row = [weight; 4];
+                for axis in 0..3 {
+                    row[axis] = left
+                        .map_or(Ok(I::point(0.)), |h| {
+                            a.mul(h[axis].sub(h[3].mul(line[1][axis])?)?)
+                        })?
+                        .add(right.map_or(Ok(I::point(0.)), |h| {
+                            b.mul(h[axis].sub(h[3].mul(line[0][axis])?)?)
+                        })?)?;
+                }
+                self.row.push(row);
+            }
+            upper = upper.max(half_hulls(&mut self.row)?);
+        }
+        check(used > 0, "Missing active curve span")?;
+        Ok((Some(upper), used))
+    }
+}
+
+// One exact parameter bisection of the homogeneous residual tightens
+// the two convex hulls, especially on shallow circular arcs. Their first
+// and last controls are the two diagonals of the de Casteljau triangle.
+fn half_hulls(row: &mut [[I; 4]]) -> Result<f64> {
     let mut upper = 0_f64;
-    for span in curve.degree..curve.control_points.len() {
-        let lo = curve.knots[span].max(domain[0]);
-        let hi = curve.knots[span + 1].min(domain[1]);
-        if lo >= hi {
-            continue;
-        }
-        if used == max_spans {
-            return Ok((None, used));
-        }
-        used += 1;
-        let controls = crate::curve_distance::restricted_controls(curve, span, I::new(lo, hi)?)?;
-        let n = curve.degree + 1;
-        let origin = &curve.control_points[span - curve.degree];
-        let mut line = [[I::point(0.); 3]; 2];
-        for (end, t) in [lo, hi].into_iter().enumerate() {
-            let alpha = I::point(t).sub(I::point(domain[0]))?.div(width)?;
-            for axis in 0..3 {
-                line[end][axis] = I::point(ends[0][axis])
-                    .sub(I::point(origin[axis]))?
-                    .add(alpha.mul(I::point(ends[1][axis]).sub(I::point(ends[0][axis]))?)?)?;
+    for n in (1..=row.len()).rev() {
+        for idx in [0, n - 1].into_iter().take(n) {
+            let p = &row[idx];
+            check(p[3].lo > 0., "Positive residual weights required")?;
+            let mut squared = 0_f64;
+            for c in &p[..3] {
+                let a = (c.lo.abs().max(c.hi.abs()) / p[3].lo).next_up();
+                squared = (squared + (a * a).next_up()).next_up();
             }
+            upper = upper.max(squared);
         }
-        // Elevate H and W to degree p+1. W*L has the same degree. Positive
-        // elevated weights make the residual a rational convex combination.
-        for k in 0..=n {
-            let a = I::point(k as f64).div(I::point(n as f64))?;
-            let b = I::point(1.).sub(a)?;
-            let left = if k > 0 { Some(&controls[k - 1]) } else { None };
-            let right = if k < n { Some(&controls[k]) } else { None };
-            let weight = left
-                .map_or(Ok(I::point(0.)), |h| a.mul(h[3]))?
-                .add(right.map_or(Ok(I::point(0.)), |h| b.mul(h[3]))?)?;
-            let mut norm = I::point(0.);
-            for axis in 0..3 {
-                let residual = left
-                    .map_or(Ok(I::point(0.)), |h| {
-                        a.mul(h[axis].sub(h[3].mul(line[1][axis])?)?)
-                    })?
-                    .add(right.map_or(Ok(I::point(0.)), |h| {
-                        b.mul(h[axis].sub(h[3].mul(line[0][axis])?)?)
-                    })?)?
-                    .div(weight)?;
-                norm = norm.add(I::point(residual.lo.abs().max(residual.hi.abs())))?;
+        for i in 0..n - 1 {
+            for k in 0..4 {
+                let a = row[i][k];
+                let b = row[i + 1][k];
+                let sum = a.add(b)?;
+                row[i][k] = I::new((sum.lo * 0.5).next_down(), (sum.hi * 0.5).next_up())?;
             }
-            upper = upper.max(norm.hi);
         }
     }
-    Ok((Some(upper), used))
+    check(upper.is_finite(), "Edge residual overflow")?;
+    Ok(upper.sqrt().next_up())
 }
 #[cfg(test)]
 mod tests {

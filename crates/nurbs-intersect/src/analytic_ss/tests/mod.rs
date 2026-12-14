@@ -66,7 +66,7 @@ fn plane_sphere_equator_is_complete_circle() {
 }
 
 #[test]
-fn skewed_cylinders_refuse_out_of_matrix() {
+fn perpendicular_cylinders_cover_both_quarter_branches() {
     let report = cylinder_cylinder(
         FiniteCylinder {
             origin: [0., 0., 0.],
@@ -83,7 +83,14 @@ fn skewed_cylinders_refuse_out_of_matrix() {
         Options::default(),
     )
     .unwrap();
-    verify_incomplete_refusal(&report).unwrap();
+    verify_complete_report(&report,false).unwrap();
+    assert_eq!(report.components.iter().filter(|c|matches!(c,AnalyticSsComponent::CrossedCylinderArc(_))).count(),1);
+    for c in &report.components {
+        for k in 0..=8{
+            let [x,y,z]=c.evaluate(f64::from(k)/8.).unwrap();
+            assert!(x>=0. && z>=0. && (x.hypot(y)-1.).abs()<1e-12 && (y.hypot(z)-1.).abs()<1e-12);
+        }
+    }
 }
 
 #[test]
@@ -117,7 +124,7 @@ fn sphere_sphere_transverse_circle_is_complete() {
 }
 
 #[test]
-fn plane_torus_equator_is_complete_circle() {
+fn plane_torus_equator_has_both_profile_intersections() {
     let report = plane_torus(
         Plane {
             normal: [0., 0., 1.],
@@ -131,9 +138,14 @@ fn plane_torus_equator_is_complete_circle() {
     )
     .unwrap();
     verify_complete_report(&report, false).unwrap();
-    match &report.components[0] {
-        AnalyticSsComponent::Circle { radius, .. } => assert!((radius - 4.).abs() < 1e-12),
-        other => panic!("{other:?}"),
+    assert_eq!(report.components.len(),2);
+    for (component,expected) in report.components.iter().zip([3.,5.]) {
+        let AnalyticSsComponent::Circle{radius,..}=component else {panic!("{component:?}")};
+        assert_eq!(*radius,expected);
+        for j in 0..=16 {
+            let [x,y,z]=component.evaluate(f64::from(j)/16.).unwrap();
+            assert!(z.abs()<1e-12 && ((x.hypot(y)-4.).abs()-1.).abs()<1e-12);
+        }
     }
 }
 
@@ -215,13 +227,12 @@ fn plane_sphere_near_tangency_is_decided_by_exact_sign() {
 }
 
 #[test]
-fn plane_sphere_overflowing_discriminant_refuses_typed() {
+fn plane_sphere_overflowing_binary64_discriminant_has_an_exact_contact() {
     let report = plane_sphere(z_plane(1e300), [0., 0., 0.], 1e300, Options::default()).unwrap();
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::TangencyOrMultipleRoot
-    );
+    verify_complete_report(&report,false).unwrap();
+    assert_eq!(tangent_point(&report),[0.,0.,1e300]);
+    let clear=plane_sphere(z_plane(1e300_f64.next_up()),[0.;3],1e300,Options::default()).unwrap();
+    assert!(matches!(clear.components.as_slice(),[AnalyticSsComponent::Empty]));
 }
 
 #[test]
@@ -253,8 +264,12 @@ fn sphere_sphere_near_tangency_and_degenerate_centres() {
     let report = sphere_sphere([1., 1., 1.], 2., [1., 1., 1.], 3., Options::default()).unwrap();
     verify_complete_report(&report, true).unwrap();
     let report = sphere_sphere([1., 1., 1.], 2., [1., 1., 1.], 2., Options::default()).unwrap();
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert_eq!(report.unresolved[0].reason, UnresolvedReason::NearCoincidence);
+    verify_complete_report(&report,false).unwrap();
+    assert!(matches!(report.components.as_slice(),[AnalyticSsComponent::CoincidentSphere{radius:2.,..}]));
+    for h in [0.,0.2,0.5,1.]{
+        let p=report.components[0].evaluate_at(0.27,h).unwrap();
+        assert!((norm(sub(p,[1.;3]))-2.).abs()<1e-14);
+    }
 }
 
 #[test]
@@ -302,7 +317,7 @@ fn plane_parallel_to_cylinder_axis_tangent_generator_is_certified() {
 }
 
 #[test]
-fn nearly_parallel_plane_cylinder_refuses_typed() {
+fn nearly_parallel_plane_cylinder_keeps_two_clipped_branches() {
     let report = plane_cylinder(
         Plane {
             normal: [1., 0., 1e-14],
@@ -315,8 +330,15 @@ fn nearly_parallel_plane_cylinder_refuses_typed() {
         Options::default(),
     )
     .unwrap();
-    verify_incomplete_refusal(&report).unwrap();
-    assert_eq!(report.unresolved[0].reason, UnresolvedReason::NearCoincidence);
+    verify_complete_report(&report,false).unwrap();
+    assert!(matches!(report.components.as_slice(),[AnalyticSsComponent::AxialArc(_),AnalyticSsComponent::AxialArc(_)]));
+    for component in &report.components {
+        for i in 0..=16 {
+            let [x,y,z]=component.evaluate(f64::from(i)/16.).unwrap();
+            assert!((x.hypot(y)-2.).abs()<1e-12 && (x+1e-14*z-2.).abs()<1e-12);
+            assert!((0. ..=4.).contains(&z));
+        }
+    }
 }
 
 #[test]
@@ -370,5 +392,13 @@ fn nearly_parallel_cylinders_refuse_out_of_matrix() {
     b.direction = [1e-17, 0., 1.];
     let report = cylinder_cylinder(cyl([0., 0., 0.], 1.), b, Options::default()).unwrap();
     verify_incomplete_refusal(&report).unwrap();
-    assert_eq!(report.unresolved[0].reason, UnresolvedReason::UnsupportedSurface);
+    assert_eq!(report.unresolved[0].reason, UnresolvedReason::NearCoincidence);
 }
+
+mod revolved;
+mod cylinders;
+mod cones;
+mod revolution;
+
+mod planes;
+mod generators;

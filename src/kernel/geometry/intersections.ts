@@ -1,3 +1,4 @@
+export { normalMargin, type NormalMarginReport } from './normalMargin'
 import { callGeometryRust } from './kernel'
 import type { Vec3 } from './math3d'
 import type { NurbsCurve } from '../nurbsCurve'
@@ -28,9 +29,9 @@ export interface IntersectionReport<T> {
   }[]
   boxesVisited: number
   bernsteinExcluded: number
-  coverage: 'numerically_resolved' | 'incomplete'
+  coverage: 'complete' | 'numerically_resolved' | 'incomplete'
   permitsTopologyChange: false
-  evidence: 'numerical_uncertified'
+  evidence: 'analytic_coverage_certified' | 'numerical_uncertified' | 'incomplete'
 }
 export interface IntersectionCurvePoint {
   parameter: number
@@ -48,6 +49,13 @@ export interface IntersectionSurfacePoint {
 }
 /** Retained procedural geometry, never a fit through the report's samples. */
 export type IntersectionSurfaceTrace =
+  | {
+      kind: 'pcurve'
+      surface: NurbsSurface
+      plane: IntersectionPlane | null
+      uvCurve: NurbsCurve
+      multiplicity: number | null
+    }
   | { kind: 'line'; surface: NurbsSurface; plane: IntersectionPlane; start: Vec2; end: Vec2 }
   | { kind: 'ruled_u'; surface: NurbsSurface; plane: IntersectionPlane; vInterval: Vec2 }
   | { kind: 'ruled'; surface: NurbsSurface; plane: IntersectionPlane; uInterval: Vec2 }
@@ -65,10 +73,19 @@ export type SurfacePlaneIntersection =
   | { kind: 'point'; surface: IntersectionSurfacePoint }
   | { kind: 'overlap'; parameterBox: [number, number, number, number]; controlResidual: number }
 export type CurveSurfaceIntersection =
-  | { kind: 'point'; curve: IntersectionCurvePoint; uv: Vec2; surfaceResidual: number }
+  | {
+      kind: 'point'
+      curve: IntersectionCurvePoint
+      uv: Vec2
+      surfaceResidual: number
+      proof?: 'original_interval_krawczyk' | 'original_quadric_graph'
+      uvBox?: [number, number, number, number]
+      positionBounds?: [Vec2, Vec2, Vec2]
+      crossingSign?: -1 | 1 | null
+    }
   | { kind: 'overlap'; curveInterval: Vec2 }
 
-/** Bounded Bernstein root isolation. Tangencies and exhausted budgets remain unresolved. */
+/** Retains root multiplicities where proved and reports unresolved intervals when proof or work runs out. */
 export const intersectNurbsCurvePlane = (
   curve: NurbsCurve,
   plane: IntersectionPlane,
@@ -160,7 +177,7 @@ export type SurfaceSurfaceIntersection =
   | { kind: 'overlap'; firstBoundary: Vec2[]; secondBoundary: Vec2[]; points: Vec3[]; maxSampleResidual: number }
   | { kind: 'point'; first: IntersectionSurfacePoint; second: IntersectionSurfacePoint; residual: number }
   | { kind: 'curve'; first: IntersectionSurfaceTrace; second: IntersectionSurfaceTrace; maxSampleResidual: number }
-/** Finite affine patches; paired traces use the same fraction. Curved pairs remain unresolved. */
+/** Finite patches with paired traces on a shared fraction. Check coverage for each carrier pair. */
 export const intersectNurbsSurfaceSurface = (
   first: NurbsSurface,
   second: NurbsSurface,
@@ -169,3 +186,5 @@ export const intersectNurbsSurfaceSurface = (
   callGeometryRust('brep_intersect_surface_surface', { first, second, options })
 
 export * from './analyticIntersections'
+export * from './analyticRecognition'
+export * from './quadraticContacts'

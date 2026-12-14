@@ -22,7 +22,9 @@ let sharedBuf = new Uint8Array(65536)
 let sharedView = new DataView(sharedBuf.buffer)
 let sharedBusy = false
 
-export function encodeBinary(value: unknown): Uint8Array {
+// Published MGV1 readers only support scalar tags. Use dense arrays only
+// when the receiving decoder is known to support tags 9 and 10.
+export function encodeBinary(value: unknown, { denseArrays = false } = {}): Uint8Array {
   // Repeated schema keys dominate CAD packets; cache only bounded keys for this call.
   const encodedKeys = new Map<string, Uint8Array>()
   const useShared = !sharedBusy
@@ -62,13 +64,11 @@ export function encodeBinary(value: unknown): Uint8Array {
     if (!Number.isFinite(v)) throw new Error('Nonfinite binary number')
     const integer = Number.isSafeInteger(v) && !Object.is(v, -0)
     if (!integer) {
-      reserve(9)
       data[offset] = 3
       view.setFloat64(offset + 1, v, true)
       offset += 9
       return
     }
-    reserve(9)
     data[offset] = v >= 0 ? 7 : 8
     const high = Math.floor(v / 4294967296)
     const low = v - high * 4294967296
@@ -91,6 +91,7 @@ export function encodeBinary(value: unknown): Uint8Array {
       return
     }
     if (typeof v === 'number') {
+      reserve(9)
       putNumber(v)
       return
     }
@@ -107,36 +108,35 @@ export function encodeBinary(value: unknown): Uint8Array {
       offset += 5 + bytes.length
       return
     }
-    if (isUnsignedIntView(v)) {
+    const floats = v instanceof Float32Array || v instanceof Float64Array
+    const unsigned = isUnsignedIntView(v)
+    if (unsigned || floats || isSignedIntView(v)) {
       const len = v.length
       if (len > 0 && (depth + 1 > 128 || nodes + len > 4_000_000)) throw new Error('Binary nesting or item limit')
       nodes += len
-      reserve(5 + len * 9)
-      data[offset] = 5
+      const dense = denseArrays && len >= 8 && (unsigned || floats)
+      const stride = dense ? (unsigned ? 4 : 8) : 9
+      reserve(5 + len * stride)
+      data[offset] = dense ? (unsigned ? 10 : 9) : 5
       view.setUint32(offset + 1, len, true)
       offset += 5
-      for (let i = 0; i < len; i++) {
-        data[offset] = 7
-        view.setUint32(offset + 1, v[i] ?? 0, true)
-        view.setUint32(offset + 5, 0, true)
-        offset += 9
-      }
-      return
-    }
-    if (isSignedIntView(v)) {
-      const len = v.length
-      if (len > 0 && (depth + 1 > 128 || nodes + len > 4_000_000)) throw new Error('Binary nesting or item limit')
-      nodes += len
-      reserve(5 + len * 9)
-      data[offset] = 5
-      view.setUint32(offset + 1, len, true)
-      offset += 5
-      for (let i = 0; i < len; i++) {
-        const x = v[i] ?? 0
-        data[offset] = x >= 0 ? 7 : 8
-        view.setInt32(offset + 1, x, true)
-        view.setInt32(offset + 5, x >= 0 ? 0 : -1, true)
-        offset += 9
+      if (dense && unsigned) {
+        for (let i = 0; i < len; i++, offset += 4) view.setUint32(offset, v[i] ?? 0, true)
+      } else if (dense) {
+        for (let i = 0; i < len; i++, offset += 8) {
+          const x = v[i] ?? 0
+          if (!Number.isFinite(x)) throw new Error('Nonfinite binary number')
+          view.setFloat64(offset, x, true)
+        }
+      } else if (floats) {
+        for (let i = 0; i < len; i++) putNumber(v[i] ?? 0)
+      } else {
+        for (let i = 0; i < len; i++, offset += 9) {
+          const x = v[i] ?? 0
+          data[offset] = x >= 0 ? 7 : 8
+          view.setUint32(offset + 1, x, true)
+          view.setInt32(offset + 5, x >= 0 ? 0 : -1, true)
+        }
       }
       return
     }
@@ -239,6 +239,17 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
     nodes += n * 4
     return out
   }
+  const readNumber = (tag: number) => {
+    need(8)
+    const n =
+      tag === 3
+        ? view.getFloat64(offset, true)
+        : view.getUint32(offset, true) +
+          (tag === 7 ? view.getUint32(offset + 4, true) : view.getInt32(offset + 4, true)) * 4294967296
+    offset += 8
+    if (!Number.isFinite(n) || (tag !== 3 && !Number.isSafeInteger(n))) throw new Error('Invalid binary number')
+    return n
+  }
   const get = (depth: number, hint?: 'f64' | 'u8' | 'u32'): unknown => {
     if (depth > 128 || ++nodes > 4_000_000) throw new Error('Binary nesting or item limit')
     need(1)
@@ -246,23 +257,39 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
     if (tag === 0) return null
     if (tag === 1) return false
     if (tag === 2) return true
-    if (tag === 3 || tag === 7 || tag === 8) {
-      need(8)
-      const n =
-        tag === 3
-          ? view.getFloat64(offset, true)
-          : view.getUint32(offset, true) +
-            (tag === 7 ? view.getUint32(offset + 4, true) : view.getInt32(offset + 4, true)) * 4294967296
-      offset += 8
-      if (!Number.isFinite(n) || (tag !== 3 && !Number.isSafeInteger(n))) throw new Error('Invalid binary number')
-      return n
-    }
+    if (tag === 3 || tag === 7 || tag === 8) return readNumber(tag)
     if (tag === 4) {
       const n = count()
       need(n)
       const s = decoder.decode(data.subarray(offset, offset + n))
       offset += n
       return s
+    }
+    // Compact numeric arrays (writer tags 9/10): dense float/id payloads carry
+    // no per-element tags, so one tight loop replaces the generic element walk.
+    if (tag === 9) {
+      const n = count()
+      need(n * 8)
+      if (n > 4_000_000 - nodes) throw new Error('Binary item limit')
+      const out = new Array<number>(n)
+      for (let i = 0; i < n; i++) {
+        const value = view.getFloat64(offset + i * 8, true)
+        if (!Number.isFinite(value)) throw new Error('Invalid binary number')
+        out[i] = value
+      }
+      offset += n * 8
+      nodes += n
+      return out
+    }
+    if (tag === 10) {
+      const n = count()
+      need(n * 4)
+      if (n > 4_000_000 - nodes) throw new Error('Binary item limit')
+      const out = new Array<number>(n)
+      for (let i = 0; i < n; i++) out[i] = view.getUint32(offset + i * 4, true)
+      offset += n * 4
+      nodes += n
+      return out
     }
     if (tag === 5 || tag === 6) {
       const n = count()
@@ -273,7 +300,19 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
           if (flat) return flat
         }
         const out = new Array<unknown>(n)
-        for (let i = 0; i < n; i++) out[i] = get(depth + 1)
+        // A numeric prefix has a fixed stride. Commit its node count before
+        // returning to recursive decoding at the first non-numeric element.
+        let i = 0
+        if (depth < 128 && n >= 8 && n * 9 <= data.length - offset) {
+          for (; i < n; i++) {
+            const item = data[offset]
+            if (item !== 3 && item !== 7 && item !== 8) break
+            offset++
+            out[i] = readNumber(item)
+          }
+          nodes += i
+        }
+        for (; i < n; i++) out[i] = get(depth + 1)
         return out
       }
       const out: Record<string, unknown> = {}

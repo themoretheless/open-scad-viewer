@@ -368,6 +368,23 @@ pub fn prove_graph_projection_inside(barrier: &Surface, face: &Surface) -> Resul
     }
     Ok(())
 }
+/// Certify a strictly positive vertical gap at every XY on the complete lower
+/// graph, including its boundary. Subtract the requested clearance in Q, so
+/// a small gap on a large common offset cannot round up to the threshold.
+pub fn prove_polynomial_graph_clearance(
+    lower: &Surface,
+    upper: &Surface,
+    clearance: f64,
+    limits: GraphOrderLimits,
+) -> Result<usize> {
+    check(clearance.is_finite() && clearance > 0., "Need a finite positive graph clearance")?;
+    inverse_xy(lower)?;
+    prove_graph_projection_inside(upper, lower)?;
+    let mut p = gap(lower, upper)?;
+    add(&mut p, [0, 0], -q(clearance)?);
+    prove(&p, limits).map(|r| r.0)
+}
+
 /// Every point of an ORIGINAL full face must lie below/above the chosen graph.
 /// Positive-weight polynomial identities and exact sign certificates authorize
 /// the claim; face samples or result triangulations do not participate.

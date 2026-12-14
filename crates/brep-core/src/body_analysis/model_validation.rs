@@ -21,7 +21,7 @@ fn distance3(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 // Preserve independent authored UV clocks during legacy sampled checks too.
 // Geometric admission still requires the continuous/exact boundary owners.
-fn resolve_coedge_uv_window(
+pub(crate) fn resolve_coedge_uv_window(
     c: &crate::Coedge,
     pcurve: &CurveSampler<'_>,
     world_domain: [f64; 2],
@@ -44,7 +44,7 @@ fn resolve_coedge_uv_window(
 }
 
 #[inline]
-fn sample_pcurve_uv(
+pub(crate) fn sample_pcurve_uv(
     pcurve: &CurveSampler<'_>,
     uv_window: Option<[f64; 2]>,
     fraction: f64,
@@ -79,17 +79,32 @@ struct CoedgeSampleCtx<'a> {
     tol: f64,
 }
 
+type CachedSurfacePoint = Option<([f64; 2], [f64; 3])>;
+
 fn check_coedge_sampled_agreement(
     ctx: &CoedgeSampleCtx<'_>,
     uv_ring: &mut Vec<[f64; 2]>,
+    surface_point_cache: &mut CachedSurfacePoint,
 ) -> Result<()> {
-    let check_pair = |raw_uv: [f64; 2], q: [f64; 3]| -> Result<()> {
+    let mut check_pair = |raw_uv: [f64; 2], q: [f64; 3]| -> Result<()> {
         let uv = if ctx.surface_periodic {
             nurbs_core::periodic_trim::wrapped_surface_parameters(ctx.raw_surface, raw_uv)?
         } else {
             raw_uv
         };
-        let p = ctx.surface.point(uv[0], uv[1])?;
+        let p = match *surface_point_cache {
+            Some((cached_uv, cached_point))
+                if cached_uv[0].to_bits() == uv[0].to_bits()
+                    && cached_uv[1].to_bits() == uv[1].to_bits() =>
+            {
+                cached_point
+            }
+            _ => {
+                let point = ctx.surface.point(uv[0], uv[1])?;
+                *surface_point_cache = Some((uv, point));
+                point
+            }
+        };
         require(
             distance3(p, q) <= ctx.tol,
             "pcurve/surface and 3D edge disagree at sampled parameters",
@@ -119,21 +134,30 @@ fn signed_uv_ring_area(uv: &[[f64; 2]]) -> f64 {
 }
 
 impl Model {
+    /// Evaluate a directed face use in its authored UV chart. The fraction
+    /// is local to the coedge, including on a reversed use or a subrange
+    /// of a longer pcurve. A partial world proof window is not a trim.
+    pub fn coedge_uv_sampler<'a>(
+        &'a self,
+        c: &'a crate::Coedge,
+    ) -> Result<impl Fn(f64) -> Result<[f64; 2]> + 'a> {
+        let pcurve = CurveSampler::new(&c.pcurve)?;
+        require(pcurve.dimension() == 2, "pcurve must be 2D")?;
+        let edge = self.edges.get(c.edge).ok_or_else(|| invalid("Unknown coedge edge"))?;
+        let window = resolve_coedge_uv_window(c, &pcurve, edge.curve.domain())?;
+        Ok(move |t| {
+            require((0.0..=1.0).contains(&t), "Coedge fraction must be in [0,1]")?;
+            sample_pcurve_uv(&pcurve, window, t)
+        })
+    }
     pub fn loop_uv(&self, id: usize, segments: usize) -> Result<Vec<[f64; 2]>> {
         require((1..=64).contains(&segments), "Edge sampling must be 1..64")?;
         let wire = self.loops.get(id).ok_or_else(|| invalid("Unknown loop"))?;
         let mut uv = Vec::with_capacity(wire.coedges.len() * segments);
         for c in &wire.coedges {
-            let pcurve = CurveSampler::new(&c.pcurve)?;
-            require(pcurve.dimension() == 2, "pcurve must be 2D")?;
-            let world_domain = self.edges[c.edge].curve.domain();
-            let window = resolve_coedge_uv_window(c, &pcurve, world_domain)?;
+            let sample = self.coedge_uv_sampler(c)?;
             for i in 0..segments {
-                uv.push(sample_pcurve_uv(
-                    &pcurve,
-                    window,
-                    i as f64 / segments as f64,
-                )?);
+                uv.push(sample(i as f64 / segments as f64)?);
             }
         }
         Ok(uv)
@@ -142,12 +166,22 @@ impl Model {
         self.validate_impl(true)
     }
 
+    /// Every structural admission of [`Model::validate`] except the sampled
+    /// pcurve/surface agreement: callers that emit an estimated display mesh
+    /// and separately verify boundary incidence use this to avoid resampling
+    /// every coedge. Exact/certified paths keep the full agreement check.
+    pub fn validate_structural(&self) -> Result<Report> {
+        self.validate_impl(false)
+    }
+
     /// Validate every edge/pcurve lift over its complete authored interval.
     /// Unlike sampled validation, exhaustion is inconclusive rather than a
     /// successful admission. The model and its legacy report status are unchanged.
     pub fn validate_continuous(&self, max_cells: usize) -> Result<Report> {
         let mut report = self.validate_boundary_diagnostic_inputs()?;
-        let agreement = boundary_agreement::verify(self, max_cells)?;
+        // Topology and definitions were checked by the preceding call.
+        let agreement = boundary_agreement::verify_for_defects(self, max_cells)?;
+        let agreement = boundary_agreement::complete::cover_windows(self, agreement, max_cells)?;
         for entry in &agreement.uses {
             match entry.status {
                 nurbs_core::curve_surface_agreement::Status::WithinTolerance => {}
@@ -232,7 +266,7 @@ impl Model {
         })
     }
 
-    fn validate_ids_and_tolerances(&self, count: usize) -> Result<()> {
+    pub(crate) fn validate_ids_and_tolerances(&self, count: usize) -> Result<()> {
         require(
             self.1.vertices.len() == self.vertices.len()
                 && self.1.edges.len() == self.edges.len()
@@ -356,6 +390,9 @@ impl Model {
             // Borrowed sampler validates the face control net once without cloning it.
             let surface = SurfaceRefSampler::new(&f.surface)?;
             let surface_periodic = f.surface.periodic_u || f.surface.periodic_v;
+            // Adjacent coedges repeat one UV endpoint; reuse that exact surface
+            // evaluation within this face while keeping the cache per surface.
+            let mut surface_point_cache: CachedSurfacePoint = None;
             for (li, &l) in std::iter::once(&f.outer).chain(&f.holes).enumerate() {
                 let wire = self
                     .loops
@@ -420,6 +457,7 @@ impl Model {
                                 tol,
                             },
                             &mut uv_ring,
+                            &mut surface_point_cache,
                         )?;
                     }
                 }

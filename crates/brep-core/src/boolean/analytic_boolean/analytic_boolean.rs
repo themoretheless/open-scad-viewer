@@ -47,85 +47,18 @@ pub fn analytic_boolean(
     if class_a == AnalyticClass::FiniteCylinder && class_b == AnalyticClass::FiniteCylinder {
         return cylinder_pair_boolean(a, b, operation);
     }
+    if operation != "xor"
+        && let Some(outcome) = contact::try_wall_support(a, b, class_a, class_b, operation)?
+    {
+        return Ok(outcome);
+    }
     if let Some(outcome) = try_dedicated_curved_pair(a, b, class_a, class_b, operation)? {
         return Ok(outcome);
     }
 
-    // Mixed cylinder/sphere: Complete empty → empty algebra; else frozen refuse.
-    let options = Options::default();
-    let report = match (class_a, class_b) {
-        (AnalyticClass::FiniteCylinder, AnalyticClass::Sphere)
-        | (AnalyticClass::Sphere, AnalyticClass::FiniteCylinder) => {
-            let (cyl, sph) = if class_a == AnalyticClass::FiniteCylinder {
-                (a, b)
-            } else {
-                (b, a)
-            };
-            let (co, cd, cr, ch) = cylinder_envelope(cyl)?;
-            let (sc, sr) = sphere_envelope(sph)?;
-            cylinder_sphere(co, cd, cr, ch, sc, sr, options)?
-        }
-        (AnalyticClass::Sphere, AnalyticClass::Sphere) => unreachable!(),
-        (AnalyticClass::Cone, AnalyticClass::Cone) => {
-            let ((aa, ad, ar, ah), (ba, bd, br, bh)) = (cone_envelope(a)?, cone_envelope(b)?);
-            cone_cone(
-                FiniteCone {
-                    apex: aa,
-                    axis: ad,
-                    radius: ar,
-                    height: ah,
-                },
-                FiniteCone {
-                    apex: ba,
-                    axis: bd,
-                    radius: br,
-                    height: bh,
-                },
-                options,
-            )?
-        }
-        (AnalyticClass::Torus, AnalyticClass::Torus) => {
-            let ((ac, amaj, amin), (bc, bmaj, bmin)) = (torus_envelope(a)?, torus_envelope(b)?);
-            torus_torus(ac, amaj, amin, bc, bmaj, bmin, options)?
-        }
-        (AnalyticClass::Cone, _)
-        | (_, AnalyticClass::Cone)
-        | (AnalyticClass::Torus, _)
-        | (_, AnalyticClass::Torus) => {
-            let ((amin, amax), (bmin, bmax)) = (model_bounds(a), model_bounds(b));
-            return if (0..3).any(|i| amax[i] < bmin[i] - 1e-9 || bmax[i] < amin[i] - 1e-9) {
-                empty_algebra_pair(
-                    a,
-                    b,
-                    operation,
-                    SpatialRelation::Disjoint,
-                    vec![Coverage::Complete],
-                )
-            } else {
-                Err(refuse(
-                    "Mixed cone/torus Boolean contact is schema-frozen refuse until dedicated imprint",
-                ))
-            };
-        }
-        _ => {
-            return Err(unsupported(
-                "Analytic Boolean pair is outside the full matrix walking slice",
-            ));
-        }
-    };
-
-    if report.coverage != Coverage::Complete {
-        return Err(refuse(
-            "Analytic pair contact is not Complete; schema-frozen refuse (no prism authorship)",
-        ));
-    }
-    verify_complete_report(&report, true)?;
-    let only_empty = report
-        .components
-        .iter()
-        .all(|c| matches!(c, AnalyticSsComponent::Empty))
-        || report.components.is_empty();
-    if only_empty {
+    // Empty wall sections do not distinguish nested solids, cap contact
+    // and true separation. Only an enclosure proof permits empty algebra.
+    if control_boxes_separated(a, b) {
         return empty_algebra_pair(
             a,
             b,
@@ -134,24 +67,8 @@ pub fn analytic_boolean(
             vec![Coverage::Complete],
         );
     }
-    // Complete non-empty mixed sections remain out of the frozen matrix until
-    // their own shared UV split/assembly path is qualified. Complete SS alone
-    // must never be reinterpreted as disjoint empty algebra.
-    if matches!(
-        (class_a, class_b),
-        (AnalyticClass::FiniteCylinder, AnalyticClass::Sphere)
-            | (AnalyticClass::Sphere, AnalyticClass::FiniteCylinder)
-    ) && report
-        .components
-        .iter()
-        .any(|c| matches!(c, AnalyticSsComponent::Circle { .. }))
-    {
-        return Err(refuse(
-            "Sphere×cylinder non-empty contact lacks a qualified shared imprint assembly",
-        ));
-    }
     Err(refuse(
-        "Complete non-empty analytic section without certified imprint for this pair",
+        "The analytic pair lacks a certified retained boundary assembly",
     ))
 }
 
@@ -271,6 +188,13 @@ fn try_dedicated_curved_pair(
         return certified_circle_boolean(operation, result, true).map(Some);
     }
 
+    if (class_a == AnalyticClass::Torus || class_b == AnalyticClass::Torus)
+        && crate::intersection::pairs::separate_ring_pair(a, b)?
+    {
+        return empty_algebra_pair(a, b, operation, SpatialRelation::Disjoint, vec![Coverage::Complete])
+            .map(Some);
+    }
+
     // Cones and tori: provably disjoint operands (separated control-net
     // boxes) take the empty algebra; any possible contact is refused.
     if matches!(class_a, AnalyticClass::Cone | AnalyticClass::Torus)
@@ -320,67 +244,4 @@ pub fn analytic_boolean_audited(
     let (model, certificate) = analytic_boolean(a, b, operation)?;
     let audited = crate::solid_audit::LocallyValidatedModel::new(model)?.audit()?;
     Ok((audited, certificate))
-}
-
-pub(super) fn cylinder_pair_boolean(
-    a: &Model,
-    b: &Model,
-    operation: &str,
-) -> Result<(Model, BooleanCertificate)> {
-    let hint = relation_hint(a, b)?;
-    if matches!(hint, "tangent" | "coincident") {
-        return Err(refuse(
-            "Tangent/coincident contacts are not certified for analytic Boolean",
-        ));
-    }
-
-    let reports = imprint_reports(a, b)?;
-    let coverages: Vec<_> = reports.iter().map(|r| r.coverage).collect();
-    if coverages.iter().any(|c| *c != Coverage::Complete) {
-        return Err(refuse(
-            "Intersection reports were not all Complete; refuse topology change",
-        ));
-    }
-
-    let (classification, uv_arrangement_certified) =
-        classification_from_imprint(a, &reports, hint)?;
-    let relation = hint_to_relation(hint)?;
-    let result = if relation == SpatialRelation::WallIntersect {
-        if operation == "xor" {
-            return Err(refuse(
-                "Cylinder wall-intersect xor is outside the certified walking slice",
-            ));
-        }
-        let (ao, ad, ar, ah) = cylinder_envelope(a)?;
-        let (bo, bd, br, bh) = cylinder_envelope(b)?;
-        let events = wall_imprint_events(&reports)?;
-        imprint_pipeline::parallel_cylinder_wall_imprint(
-            a,
-            b,
-            operation,
-            &events,
-            imprint_pipeline::CylinderEnvelope {
-                origin: ao,
-                axis: ad,
-                radius: ar,
-                height: ah,
-            },
-            imprint_pipeline::CylinderEnvelope {
-                origin: bo,
-                axis: bd,
-                radius: br,
-                height: bh,
-            },
-        )?
-    } else {
-        imprint_pipeline::regularized_empty_algebra(a, b, operation, relation)?
-    };
-    let certificate = certificate_for(
-        operation,
-        coverages,
-        classification,
-        uv_arrangement_certified,
-        &result,
-    )?;
-    Ok((result, certificate))
 }

@@ -1,5 +1,44 @@
 use super::*;
 
+pub(super) fn relationship_components(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+) -> Result<Option<(usize, usize, usize)>> {
+    // AP242 also permits a plain representation relationship. It carries no
+    // placement operator and therefore means identity, not a missing transform.
+    if let Some(entity) = entities.get(&id)
+        && let Value::Call(name, args) = &entity.value
+        && name == "SHAPE_REPRESENTATION_RELATIONSHIP"
+    {
+        if args.len() != 4 {
+            return Err(refuse("Malformed SHAPE_REPRESENTATION_RELATIONSHIP"));
+        }
+        return Ok(Some((
+            one_ref(&args[2], "relationship source representation")?,
+            one_ref(&args[3], "relationship target representation")?,
+            0,
+        )));
+    }
+    let parts = components(entities, id)?;
+    let Some(base) = component(&parts, "REPRESENTATION_RELATIONSHIP") else {
+        return Ok(None);
+    };
+    let Some(with_transform) = component(&parts, "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
+    else {
+        return Ok(None);
+    };
+    if base.len() != 4 || with_transform.len() != 1 {
+        return Err(refuse(
+            "Malformed REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION complex",
+        ));
+    }
+    Ok(Some((
+        one_ref(&base[2], "relationship source representation")?,
+        one_ref(&base[3], "relationship target representation")?,
+        one_ref(&with_transform[0], "relationship transformation operator")?,
+    )))
+}
+
 pub(super) struct AssemblyGraph<'a> {
     entities: &'a BTreeMap<usize, Entity>,
     outgoing: &'a BTreeMap<usize, Vec<(usize, usize, usize, bool)>>,
@@ -225,12 +264,14 @@ fn validate_shape_representation_container(
     rep: usize,
     args: &[Value],
     is_child: bool,
+    allow_open_shells: bool,
 ) -> Result<()> {
     let items = list(&args[1], "assembly placement items")?;
     let has_direct_body = items.iter().any(|item| {
         one_ref(item, "assembly item").is_ok_and(|item| {
             call(entities, item)
-                .is_ok_and(|(ty, _)| matches!(ty, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS"))
+                .is_ok_and(|(ty, _)| matches!(ty, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS")
+                    || allow_open_shells && bounded::item(ty))
         })
     });
     // A nested, frame-only product represents an empty group.
@@ -240,8 +281,10 @@ fn validate_shape_representation_container(
         return Err(refuse("Empty product assembly container"));
     }
     for item in items {
+        let kind = call(entities, one_ref(item, "assembly item")?)?.0;
+        if allow_open_shells && bounded::item(kind) { continue; }
         if !matches!(
-            call(entities, one_ref(item, "assembly item")?)?.0,
+            kind,
             "AXIS2_PLACEMENT_3D"
                 | "MANIFOLD_SOLID_BREP"
                 | "BREP_WITH_VOIDS"
@@ -340,7 +383,7 @@ fn walk(
     let (ty, args) = call(entities, rep)?;
     if ty != "ADVANCED_BREP_SHAPE_REPRESENTATION"
         && !(general_affine && ty == "SHAPE_REPRESENTATION")
-        && !(allow_open_shells && ty == "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+        && !(allow_open_shells && matches!(ty, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION" | bounded::REPRESENTATION))
     {
         return Err(refuse(
             "Placement graph reaches an unsupported representation",
@@ -350,7 +393,15 @@ fn walk(
         return Err(refuse("Shape representation argument count mismatch"));
     }
     if ty == "SHAPE_REPRESENTATION" {
-        validate_shape_representation_container(entities, outgoing, rep, args, depth > 0)?;
+        validate_shape_representation_container(entities, outgoing, rep, args, depth > 0, allow_open_shells)?;
+    }
+    if ty == bounded::REPRESENTATION {
+        for item in list(&args[1], "bounded STEP representation items")? {
+            let name = call(entities, one_ref(item, "bounded surface item")?)?.0;
+            if name != "AXIS2_PLACEMENT_3D" && !bounded::item(name) {
+                return Err(refuse("Unsupported item in bounded STEP representation"));
+            }
+        }
     }
     let linked = reachable(entities, &[rep])?;
     let scale = length_scale(entities, &linked, false)?;
@@ -359,7 +410,7 @@ fn walk(
         .filter_map(|value| match value {
             Value::Ref(id) => call(entities, *id).ok().and_then(|(name, _)| {
                 (matches!(name, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS")
-                    || allow_open_shells && name == "SHELL_BASED_SURFACE_MODEL")
+                    || allow_open_shells && (name == "SHELL_BASED_SURFACE_MODEL" || bounded::item(name)))
                     .then_some(*id)
             }),
             _ => None,

@@ -1,7 +1,9 @@
+import { separateOperands } from './wasm-compaction/operands.mjs'
+import { restoreOperands } from '../src/kernel/wasmOperands.mjs'
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads'
-import { brotliCompressSync, constants } from 'node:zlib'
+import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
 import { wasmArtifactIdentityModule } from './wasm-artifact-identity.mjs'
 import { encodeSeptBase118 } from './wasm-base91.mjs'
 import { packStampHit, writePackStamp } from './wasm-pack-stamp.mjs'
@@ -58,13 +60,20 @@ function compressBatchSync(slices) {
     const { port2 } = channels[index]
     return new Worker(WORKER_SOURCE, {
       eval: true,
+      // This is a self-contained CommonJS program. Inheriting a caller's
+      // --input-type=module can fail before it signals the blocked thread.
+      execArgv: [],
       workerData: { chunks: [copy], signal: signals[index], port: port2 },
       transferList: [port2],
     })
   })
   try {
+    const deadline = performance.now() + 15 * 60_000
     for (const signal of signals) {
-      while (Atomics.load(signal, 0) === 0) Atomics.wait(signal, 0, 0, 250)
+      while (Atomics.load(signal, 0) === 0) {
+        if (performance.now() >= deadline) throw new Error('Parallel Brotli worker did not finish')
+        Atomics.wait(signal, 0, 0, 250)
+      }
     }
     return channels.map(({ port1 }) => {
       try {
@@ -116,6 +125,26 @@ function compressBoundedSlices(initialChunks) {
   return roots.flatMap(collect)
 }
 
+// A flagged compressed length includes a 12-byte, little-endian
+// operand directory. Expanded sizes and every existing limit stay fixed.
+function filterCode(streams, wasm, codeEnd) {
+  const selected = streams.filter(
+    ({ chunk }) => chunk.byteOffset - wasm.byteOffset < codeEnd && chunk.length >= PARALLEL_BYTE_THRESHOLD,
+  )
+  const parts = selected.map(({ chunk }) => separateOperands(chunk))
+  const packed = compressBatchSync(parts.map(p => p.bytes))
+  for (const [i, stream] of selected.entries()) {
+    const { header } = parts[i]
+    const compressed = packed[i]
+    if (compressed.length + header.length >= stream.compressed.length) continue
+    const result = Buffer.alloc(stream.chunk.length)
+    restoreOperands(brotliDecompressSync(compressed, { maxOutputLength: result.length }), header, result)
+    if (!result.equals(stream.chunk)) throw new Error('WASM operand filter changed module bytes')
+    stream.filtered = true
+    stream.compressed = Buffer.concat([header, compressed])
+  }
+}
+
 // Separate packing from compilation so an existing optimized artifact can be
 // repackaged without changing its byte identity or re-running wasm-opt.
 export function packGeometryKernel(wasm, output, publicWasm) {
@@ -155,12 +184,14 @@ export function packGeometryKernel(wasm, output, publicWasm) {
   const chunks = split < wasm.length ? [wasm.subarray(0, split), wasm.subarray(split)] : [wasm]
   const streams = compressBoundedSlices(chunks)
   if (streams.length > 8) throw new Error('Geometry WASM requires too many compressed streams')
+  const inputSize = streams.reduce((n, s) => n + 8 + s.compressed.length, 1)
+  if (inputSize > 8 * 1024 * 1024) filterCode(streams, wasm, split)
   const header = Buffer.alloc(5 + 8 * streams.length)
   header.writeUInt32LE(wasm.length + 0x80000000)
   header[4] = streams.length
   streams.forEach(({ chunk, compressed }, i) => {
     header.writeUInt32LE(chunk.length, 5 + 8 * i)
-    header.writeUInt32LE(compressed.length, 9 + 8 * i)
+    header.writeUInt32LE(compressed.length + (streams[i].filtered ? 0x80000000 : 0), 9 + 8 * i)
   })
   const packed = Buffer.concat([header, ...streams.map(stream => stream.compressed)])
   if (packed.length - 4 > 8 * 1024 * 1024) throw new Error('Geometry WASM exceeds compressed input limit')

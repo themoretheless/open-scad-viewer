@@ -739,6 +739,9 @@ pub fn offset_preserving_basis(surface:&Surface,distance:f64)->Result<OffsetRepo
     Ok(OffsetReport{surface:result,max_deviation,degenerate_regions:degenerate,exceeds_fold_free_bound:!validity.requested_ok,exact:false})
 }
 
+mod volume;
+pub use volume::{RuledVolumeReport, inspect_ruled_volume};
+
 mod candidate;
 pub use candidate::{CandidateCertificate, CandidateStatus, certify_candidate};
 

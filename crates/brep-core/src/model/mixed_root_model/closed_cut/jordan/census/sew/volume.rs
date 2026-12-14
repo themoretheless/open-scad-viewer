@@ -172,6 +172,7 @@ pub(super) fn shell_volume(
     };
     let Some(mut domains) =
         domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)?
+            .map(domain::Domains::for_flux)
     else {
         return Ok(out);
     };

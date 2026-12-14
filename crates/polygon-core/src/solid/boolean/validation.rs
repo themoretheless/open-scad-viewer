@@ -170,9 +170,14 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
         report.complete=true;return Ok(report);
     }
     let root = build(&mut ids, &bounds, &mut nodes);
+    // Traversal buffers are reused across triangles: allocating both per
+    // triangle dominated the audit on densely sampled inputs.
+    let mut stack: Vec<usize> = Vec::new();
+    let mut candidates: Vec<usize> = Vec::new();
     for a in 0..triangles.len() {
-        let mut stack = vec![root];
-        let mut candidates = vec![];
+        stack.clear();
+        stack.push(root);
+        candidates.clear();
         while let Some(i) = stack.pop() {
             if let Err(error)=budget.tick(1) {
                 if max_contacts.is_none(){return Err(error);}
@@ -196,7 +201,7 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
         // `sort_unstable` iteration produced; track the minimum instead of
         // sorting every triangle's list.
         let mut failure: Option<(usize, Point, usize)> = None;
-        for b in candidates {
+        for &b in &candidates {
             if let Err(error)=budget.tick(1) {
                 if max_contacts.is_none(){return Err(error);}
                 report.stop_reason=Some("work-limit");return Ok(report);
@@ -275,10 +280,22 @@ pub(super) fn orientation(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<
     if mesh.indices.is_empty() {
         return Ok(());
     }
-    let mut by_vertex = BTreeMap::<usize, Vec<usize>>::new();
+    // One CSR adjacency table replaces a BTreeMap of per-vertex Vecs: densely
+    // sampled inputs used to pay ~3 inserts and a BTree node walk per vertex.
+    let vertex_count = mesh.positions.len() / 3;
+    let mut offsets = vec![0usize; vertex_count + 1];
+    for &index in &mesh.indices {
+        offsets[index + 1] += 1;
+    }
+    for index in 0..vertex_count {
+        offsets[index + 1] += offsets[index];
+    }
+    let mut adjacent = vec![0usize; mesh.indices.len()];
+    let mut cursor = offsets.clone();
     for (i, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         for v in t {
-            by_vertex.entry(*v).or_default().push(i);
+            adjacent[cursor[*v]] = i;
+            cursor[*v] += 1;
         }
     }
     let mut seen = vec![false; mesh.indices.len() / 3];
@@ -304,7 +321,7 @@ pub(super) fn orientation(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<
                 best = i;
             }
             for v in t {
-                stack.extend(&by_vertex[v]);
+                stack.extend_from_slice(&adjacent[offsets[*v]..offsets[*v + 1]]);
             }
         }
         let t = &mesh.indices[3 * best..3 * best + 3];

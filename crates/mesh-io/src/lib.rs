@@ -3,8 +3,8 @@
 //! Algorithms borrow buffers and do not depend on polygon-core or transport.
 pub mod dxf;
 pub mod export_file;
-pub mod import;
 pub mod export_prepare;
+pub mod import;
 pub mod mesh_export;
 pub mod model_3mf;
 pub mod package_3mf;
@@ -33,6 +33,7 @@ pub fn export_stl(mesh: &MeshView<'_>) -> Result<String> {
         report.closed && report.signed_volume_mm3 > 0.,
         "STL export requires a closed, consistently oriented mesh with positive volume.",
     )?;
+    const FOOTER: &str = "endsolid rush_nurbs_sampled\n";
     let mut output = String::from("solid rush_nurbs_sampled\n");
     for t in mesh.indices.as_chunks::<3>().0 {
         let a = mesh.point(t[0])?;
@@ -49,11 +50,15 @@ pub fn export_stl(mesh: &MeshView<'_>) -> Result<String> {
         )
         .expect("writing to a String cannot fail");
         for p in [a, b, c] {
-            writeln!(output, "      vertex {} {} {}", p[0], p[1], p[2]).expect("writing to a String cannot fail");
+            writeln!(output, "      vertex {} {} {}", p[0], p[1], p[2])
+                .expect("writing to a String cannot fail");
         }
         output.push_str("    endloop\n  endfacet\n");
-        check(output.len() <= 4 * 1024 * 1024, "STL export exceeds 4 MiB.")?;
+        check(
+            output.len() + FOOTER.len() <= mesh_export::MAX_BYTES,
+            "STL export exceeds 4 MiB.",
+        )?;
     }
-    output.push_str("endsolid rush_nurbs_sampled\n");
+    output.push_str(FOOTER);
     Ok(output)
 }

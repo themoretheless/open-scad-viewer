@@ -5,6 +5,8 @@
 //! inspection are shared with the existing auditors. Face/shell intersection
 //! classes are explicitly unchecked rather than inferred from absent evidence.
 
+mod admission;
+
 use crate::{Model, TopoId};
 use nurbs_core::{Error, Result, curve_surface_agreement::Status};
 use std::collections::BTreeSet;
@@ -306,23 +308,7 @@ fn push(defects: &mut Vec<Defect>, defect: Defect, budget: DefectBudget) -> Resu
     Ok(())
 }
 
-/// Classify defects without changing the input model. Unsupported intersection
-/// detection is reported only in `unchecked`, never as a false clean verdict.
-pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectReport> {
-    if budget.max_cells == 0 || budget.max_cells > 1_000_000 {
-        return Err(Error::new(
-            DEFECT_CLASSIFY_BUDGET,
-            "Defect classification cells must be in 1..1000000",
-        ));
-    }
-    if !model.tolerance_mm.is_finite() || model.tolerance_mm <= 0. {
-        return Err(Error::new(
-            DEFECT_CLASSIFY_INVALID,
-            "Model tolerance must be finite and positive",
-        ));
-    }
-    let mut defects = Vec::new();
-
+fn classify_endpoint_gaps(model:&Model, budget:DefectBudget, defects:&mut Vec<Defect>)->Result<()> {
     // Existing curve evaluation and distance primitives measure endpoint gaps
     // even when ordinary model admission would reject those same gaps.
     for (edge_index, edge) in model.edges.iter().enumerate() {
@@ -340,7 +326,7 @@ pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectRep
         }
         if maximum > model.tolerance_mm {
             push(
-                &mut defects,
+                defects,
                 make_defect(
                     DefectKind::GapEdges,
                     entities,
@@ -352,6 +338,28 @@ pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectRep
         }
     }
 
+    Ok(())
+}
+
+/// Classify defects without changing the input model. Unsupported intersection
+/// detection is reported only in `unchecked`, never as a false clean verdict.
+pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectReport> {
+    if budget.max_cells == 0 || budget.max_cells > 1_000_000 {
+        return Err(Error::new(
+            DEFECT_CLASSIFY_BUDGET,
+            "Defect classification cells must be in 1..1000000",
+        ));
+    }
+    if !model.tolerance_mm.is_finite() || model.tolerance_mm <= 0. {
+        return Err(Error::new(
+            DEFECT_CLASSIFY_INVALID,
+            "Model tolerance must be finite and positive",
+        ));
+    }
+    admission::check(model)?;
+    let mut defects = Vec::new();
+
+    classify_endpoint_gaps(model, budget, &mut defects)?;
     let agreement = crate::boundary_agreement::verify_for_defects(model, budget.max_cells)?;
     for use_ in &agreement.uses {
         if use_.status == Status::Mismatch {

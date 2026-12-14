@@ -77,6 +77,9 @@ pub(super) fn boolean_impl(
     if let Some(result) = crate::boolean_support::simplify(a, b, operation)? {
         return Ok(result);
     }
+    if let Some(result) = crate::boolean::box_torus::boolean(a, b, operation)? {
+        return Ok(result);
+    }
     if operation != "xor"
         && (crate::tolerant_boolean::polyhedron_clears_torus(a, b)?
             || crate::tolerant_boolean::polyhedron_clears_torus(b, a)?)
@@ -87,6 +90,10 @@ pub(super) fn boolean_impl(
             operation,
             crate::imprint_pipeline::SpatialRelation::Disjoint,
         );
+    }
+    // Bilinear caps can exchange order too, even with straight edges.
+    if let Some(result) = crate::ruled::try_ruled(a, b, operation) {
+        return Ok(result);
     }
     let has_curved_geometry = a
         .edges
@@ -100,6 +107,16 @@ pub(super) fn boolean_impl(
     // Curved operands are fail-closed: a rejected analytic certificate must
     // never fall through to prism recognition, polygonal CSG, or Manifold.
     if has_curved_geometry {
+        if crate::intersection::pairs::separated_radially(a, b)? {
+            return crate::imprint_pipeline::regularized_empty_algebra(
+                a, b, operation, crate::imprint_pipeline::SpatialRelation::Disjoint,
+            );
+        }
+        if (a.bodies.len() > 1 || b.bodies.len() > 1)
+            && let Some(result) = super::components::combine(a, b, operation, retry_seams)?
+        {
+            return Ok(result);
+        }
         return curved_boolean_with_proofs(a, b, operation, retry_seams);
     }
     // Convex planar CSG is built directly from clipped boundary polygons,
@@ -196,6 +213,12 @@ fn curved_boolean_with_proofs(
     operation: &str,
     retry_seams: bool,
 ) -> Result<Model> {
+    // A flat graph roof can also look like an extruded planar profile.
+    // Prove the two complete columns first to retain their original clocks,
+    // gauge, floor and tolerance instead of rebuilding a default-tolerance prism.
+    if let Some(result) = crate::graph_columns::try_columns(a, b, operation) {
+        return Ok(result);
+    }
     match curved_boolean_exact(a, b, operation) {
         Ok(model) => Ok(model),
         Err(error) if proof_refusal(error.code) => {
@@ -288,13 +311,21 @@ fn tolerant_boolean_fallback(
     analytic_error: Error,
 ) -> Result<Model> {
     // A refused exact certificate may be replaced by a numerical surface/surface
-    // trace with an explicit result tolerance. Hard errors and xor retain their
-    // original failure semantics.
+    // trace with an explicit result tolerance. Hard errors stay terminal.
     if !matches!(
         analytic_error.code,
         "BREP_UNSUPPORTED_OPERATION" | "BREP_ANALYTIC_BOOLEAN_REFUSED" | "BREP_SOLID_AUDIT_REFUSED"
-    ) || operation == "xor"
+    ) {
+        return Err(analytic_error);
+    }
+    // Reuse the certified pair network before the general numerical
+    // fallback. This path is identical for library and bridge consumers.
+    if let Ok(Some(result)) = crate::intersection::pairs::retained::try_boolean(a, b, operation)
+        && validate_boolean_tolerance(a, b, &result).is_ok()
     {
+        return Ok(result);
+    }
+    if operation == "xor" {
         return Err(analytic_error);
     }
     let result =

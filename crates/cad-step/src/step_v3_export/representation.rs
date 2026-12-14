@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) struct RepresentationItems<'a> {
+    pub geometry_type: Option<&'static str>,
     pub faces: &'a [usize],
     pub bodies: &'a [usize],
     pub surface_models: &'a [usize],
@@ -15,6 +16,7 @@ pub(super) fn write_representation(
     assembly: Option<AssemblyExport<'_>>,
 ) -> Result<()> {
     let RepresentationItems {
+        geometry_type,
         faces: face_entities,
         bodies: body_entities,
         surface_models,
@@ -30,7 +32,9 @@ pub(super) fn write_representation(
     } else {
         items.extend(surface_models.iter().copied());
     }
-    let representation_type = if body_entities.is_empty() {
+    let representation_type = if let Some(kind)=geometry_type {
+        kind
+    } else if body_entities.is_empty() {
         "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
     } else {
         "ADVANCED_BREP_SHAPE_REPRESENTATION"
@@ -165,7 +169,7 @@ fn context_for(
     *contexts.entry(tolerance.to_bits()).or_insert_with(|| {
             let uncertainty = writer.emit(format!(
                 "UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{unit},'distance_accuracy_value','')",
-                floats(&[tolerance])
+                floats(&[tolerance / writer.unit.millimetres()])
             ));
             writer.emit(format!(
                 "(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{uncertainty}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#{unit}))REPRESENTATION_CONTEXT('','3D'))"

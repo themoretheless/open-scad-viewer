@@ -1,3 +1,5 @@
+import type { SurfaceInspection } from '../surfaceInspection'
+import type { GraphOperation } from '../retainedCad'
 import type { closedSsNetworkBooleanExpectation } from '../closedSsBoolean'
 import type { FrozenGraphExpectation } from '../frozenGraphBody'
 import type { OffsetDeviationOptions } from '../nurbsOffsetDeviation'
@@ -156,6 +158,15 @@ export type MainSolidExpectation =
         | 'periodicBand'
         | 'periodicStockIntersection'
         | 'closedSsNetworkBoolean'
+        | 'directHistory'
+        | 'retainedFeature'
+        | 'stepPmi'
+        | 'surfaceBody'
+        | 'surfaceAudit'
+        | 'graphSnapshot'
+        | 'fullRoundExchange'
+        | 'stepExport'
+        | 'stepImportSplines'
         | 'frozenGraphBodyDisplay'
         | 'frozenGraphBodyRestore'
         | 'sourceGraphG2Preview'
@@ -226,6 +237,19 @@ export type MainSolidExpectation =
   | { kind: 'periodicBand'; sourceKey: string }
   | { kind: 'periodicStockIntersection'; sourceKey: string }
   | ({ kind: 'closedSsNetworkBoolean' } & ReturnType<typeof closedSsNetworkBooleanExpectation>)
+  | { kind: 'directHistory'; request: import('../directEditPreview').DirectEditRequest }
+  | {
+      kind: 'retainedFeature'
+      history: import('../../app/directFeatureHistory').DirectFeatureHistory
+      targetId: string | null
+    }
+  | { kind: 'stepPmi'; request: import('../cadStepPmi').StepPmiRequest }
+  | { kind: 'surfaceBody'; operation: GraphOperation | 1 | -1; tolerance: number }
+  | { kind: 'surfaceAudit'; query: SurfaceInspection }
+  | { kind: 'graphSnapshot'; operation: GraphOperation }
+  | { kind: 'fullRoundExchange'; cursor: number }
+  | { kind: 'stepExport'; scope: 'body' | 'assembly' | 'curves' | 'surfaces' }
+  | { kind: 'stepImportSplines'; family: 'curves' | 'surfaces' }
   | { kind: 'frozenGraphBodyDisplay'; expected: FrozenGraphExpectation; segments: number }
   | { kind: 'frozenGraphBodyRestore'; expected: FrozenGraphExpectation }
   | { kind: 'sourceGraphG2Preview'; options: SourceGraphPreviewOptions & { maxWork: number } }

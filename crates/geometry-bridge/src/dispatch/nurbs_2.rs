@@ -149,10 +149,22 @@ fn handle(mut v: Value) -> Result<Value> {
         "brep_nurbs_inspect" => {
             encode(take_field::<brep_core::Model>(&mut v, "model")?.validate()?)
         }
-        "brep_nurbs_tessellate" => encode(brep::nurbs(
-            &take_field(&mut v, "model")?,
-            field(&v, "segments")?,
-        )?),
+        "brep_nurbs_tessellate" => {
+            let model = take_field(&mut v, "model")?;
+            let n = field(&v, "segments")?;
+            if v.get("edgeToleranceMm").is_some() {
+                let tol = field(&v, "edgeToleranceMm")?;
+                let max = if v.get("maxCells").is_some() {field(&v,"maxCells")?} else {1_000_000};
+                let (t, plan) = brep::nurbs_bounded_edges(&model, n, tol, max)?;
+                let mut mesh = encode(t)?;
+                mesh["edgeSampling"] = bridge_cad::edge_chord_report(&model,&plan,tol,false)?;
+                Ok(mesh)
+            } else if v.get("maxCells").is_some() {
+                Err(input("Specify edgeToleranceMm with maxCells"))
+            } else {
+                encode(brep::nurbs(&model, n)?)
+            }
+        },
         "brep_nurbs_certified_tessellate" => encode(brep::certified_nurbs(
             &take_field(&mut v, "model")?,
             field(&v, "chordToleranceMm")?,

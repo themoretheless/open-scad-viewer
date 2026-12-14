@@ -240,6 +240,7 @@ impl FaceReplacement<'_> {
     ) -> Result<PcurveTally> {
         let source = self.source;
         let mut tally = PcurveTally {
+            rounded_uv_poles: None,
             recomputed: 0,
             correspondences: Vec::new(),
             max_residual: 0.,

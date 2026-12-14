@@ -42,6 +42,7 @@ pub use pcurve_gap_bands::{
 mod pcurve_lift;
 pub use pcurve_lift::{PcurveLiftReport, lift_pcurve_to_surface};
 mod pcurve_mobius;
+pub(crate) use pcurve_mobius::certify_chart_range;
 pub use pcurve_mobius::{
     PcurveChartCertificate, PcurvePullback, PcurvePullbackRefusal, certify_pcurve_chart_domain,
     pullback_mobius_pcurve,

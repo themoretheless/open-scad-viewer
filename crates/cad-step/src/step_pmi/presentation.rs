@@ -196,6 +196,13 @@ pub fn export_step_pmi_presentation(
             "character_height must be finite and positive",
         ));
     }
+    if layouts.len() > model.datum_features.len() + model.tolerances.len() {
+        return Err(PmiError::new(
+            PmiErrorKind::InvalidPresentation,
+            None,
+            "Extraneous PMI presentation layouts",
+        ));
+    }
     let mut polylines = Vec::new();
     for tolerance in &model.tolerances {
         let layout = layouts.get(&tolerance.entity).ok_or_else(|| {
@@ -214,7 +221,7 @@ pub fn export_step_pmi_presentation(
                 .as_step_entity()
                 .trim_end_matches("_TOLERANCE")
                 .replace('_', " "),
-            canonical_real(tolerance.magnitude)
+            tolerance.magnitude
         );
         for modifier in &tolerance.modifiers {
             label.push('|');
@@ -226,7 +233,16 @@ pub fn export_step_pmi_presentation(
                 &reference
                     .datums
                     .iter()
-                    .map(|d| d.label.as_str())
+                    .map(|d| {
+                        format!(
+                            "{}{}",
+                            d.label,
+                            d.modifiers
+                                .iter()
+                                .map(PmiModifier::symbol)
+                                .collect::<String>()
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join("-"),
             );
@@ -242,7 +258,7 @@ pub fn export_step_pmi_presentation(
             layout,
             &label,
             character_height,
-        );
+        )?;
     }
     for datum in &model.datum_features {
         let layout = layouts.get(&datum.entity).ok_or_else(|| {
@@ -261,13 +277,20 @@ pub fn export_step_pmi_presentation(
             layout,
             &datum.label,
             character_height,
-        );
+        )?;
     }
     polylines.sort_by_key(|line| (line.semantic_entity, line.role));
     for line in &polylines {
         validate_line(line)?;
     }
-    let part21 = presentation_part21(&polylines);
+    if polylines.is_empty() {
+        return Err(PmiError::new(
+            PmiErrorKind::MissingLayout,
+            None,
+            "No semantic annotations to draw",
+        ));
+    }
+    let part21 = presentation_part21(&polylines)?;
     Ok(PmiPresentation { polylines, part21 })
 }
 
@@ -278,7 +301,14 @@ fn emit_frame(
     layout: &PmiPresentationLayout,
     label: &str,
     height: f64,
-) {
+) -> PmiResult<()> {
+    if out.len() + 2 + label.chars().count() > 4096 {
+        return Err(PmiError::new(
+            PmiErrorKind::InvalidPresentation,
+            Some(entity),
+            "PMI vector output exceeds 4096 paths",
+        ));
+    }
     let source = out.len() + 1;
     let width = (label.chars().count() as f64 * 0.8 + 0.4) * height;
     let o = layout.frame_origin;
@@ -328,20 +358,44 @@ fn emit_frame(
         source_entity += 1;
         x += 0.8 * height;
     }
+    Ok(())
 }
 
 fn step_string(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-fn canonical_real(value: f64) -> String {
+pub(super) fn canonical_real(value: f64) -> String {
     let value = if value == 0.0 { 0.0 } else { value };
     format!("{value:.17e}").replace('e', "E")
 }
 
-fn presentation_part21(lines: &[PmiPolyline]) -> String {
-    let mut next = 1usize;
-    let mut body = String::new();
+/// Emit a self-contained millimetre drawing, optionally retaining explicit
+/// back-links when this block is appended to an existing semantic document.
+pub(crate) fn drawing_block(
+    lines: &[PmiPolyline],
+    start: usize,
+    attached: bool,
+) -> PmiResult<String> {
+    if start > usize::MAX - 100_000 || lines.len() > 4096 {
+        return Err(PmiError::new(
+            PmiErrorKind::InvalidPresentation,
+            None,
+            "PMI drawing entity limit",
+        ));
+    }
+    let [mm, rad, sr, ctx, font, colour, style, assignment] = std::array::from_fn(|i| start + i);
+    let mut next = start + 8;
+    let mut body=format!("#{mm}=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#{rad}=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));
+#{sr}=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());
+#{ctx}=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{mm},#{rad},#{sr})) REPRESENTATION_CONTEXT('PMI','3D'));
+#{font}=DRAUGHTING_PRE_DEFINED_CURVE_FONT('continuous');
+#{colour}=COLOUR_RGB('black',0.,0.,0.);
+#{style}=CURVE_STYLE('PMI',#{font},POSITIVE_LENGTH_MEASURE(0.18),#{colour});
+#{assignment}=PRESENTATION_STYLE_ASSIGNMENT((#{style}));
+");
+    let mut items = Vec::new();
     for line in lines {
         let mut point_ids = Vec::new();
         for point in &line.points {
@@ -366,8 +420,9 @@ fn presentation_part21(lines: &[PmiPolyline]) -> String {
                 .collect::<Vec<_>>()
                 .join(",")
         ));
+        items.push((next, line.semantic_entity));
         body.push_str(&format!(
-            "#{}=ANNOTATION_CURVE_OCCURRENCE({},'',#{});\n",
+            "#{}=ANNOTATION_CURVE_OCCURRENCE({},(#{assignment}),#{});\n",
             next,
             step_string(&format!(
                 "PMI semantic #{}",
@@ -377,237 +432,37 @@ fn presentation_part21(lines: &[PmiPolyline]) -> String {
         ));
         next += 1;
     }
-    format!(
-        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('DETERMINISTIC PMI PRESENTATION'),'2;1');\nFILE_NAME('pmi-presentation.step','1970-01-01T00:00:00',(''),(''),'open-scad-viewer','open-scad-viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n{body}ENDSEC;\nEND-ISO-10303-21;\n"
-    )
-}
-
-// Minimal canonical JSON tree. BTreeMap fixes key order; arrays retain the
-// importer's STEP-id order. No serde or codec feature is required.
-#[derive(Clone, Debug)]
-pub(super) enum Json {
-    Null,
-    Number(String),
-    String(String),
-    Array(Vec<Json>),
-    Object(BTreeMap<String, Json>),
-}
-
-impl Json {
-    fn string(value: impl Into<String>) -> Self {
-        Self::String(value.into())
-    }
-    fn usize(value: usize) -> Self {
-        Self::Number(value.to_string())
-    }
-    fn real(value: f64) -> Self {
-        Self::Number(canonical_real(value))
-    }
-    fn array<T>(values: impl IntoIterator<Item = T>, convert: impl FnMut(T) -> Json) -> Self {
-        Self::Array(values.into_iter().map(convert).collect())
-    }
-    fn object(fields: impl IntoIterator<Item = (&'static str, Json)>) -> Self {
-        Self::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
-                .collect(),
-        )
-    }
-
-    pub(super) fn stringify(&self) -> String {
-        match self {
-            Self::Null => "null".into(),
-            Self::Number(value) => value.clone(),
-            Self::String(value) => {
-                let mut out = String::from("\"");
-                for c in value.chars() {
-                    match c {
-                        '\"' => out.push_str("\\\""),
-                        '\\' => out.push_str("\\\\"),
-                        '\n' => out.push_str("\\n"),
-                        '\r' => out.push_str("\\r"),
-                        '\t' => out.push_str("\\t"),
-                        c if c <= '\u{1f}' => out.push_str(&format!("\\u{:04x}", c as u32)),
-                        c => out.push(c),
-                    }
-                }
-                out.push('\"');
-                out
-            }
-            Self::Array(values) => format!(
-                "[{}]",
-                values
-                    .iter()
-                    .map(Self::stringify)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
-            Self::Object(values) => format!(
-                "{{{}}}",
-                values
-                    .iter()
-                    .map(|(key, value)| format!(
-                        "{}:{}",
-                        Self::string(key).stringify(),
-                        value.stringify()
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+    let model = next;
+    let refs = items
+        .iter()
+        .map(|(id, _)| format!("#{id}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    body.push_str(&format!(
+        "#{model}=DRAUGHTING_MODEL('PMI',({refs}),#{ctx});\n"
+    ));
+    if attached {
+        for (item, semantic) in items {
+            let Some(id) = semantic else { continue };
+            next += 1;
+            body.push_str(&format!(
+                "#{next}=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#{id},#{model},#{item});\n"
+            ));
         }
     }
-}
-
-fn modifiers_json(modifiers: &[PmiModifier]) -> Json {
-    Json::array(modifiers, |m| Json::string(m.symbol()))
-}
-
-fn precedence_json(precedence: DatumPrecedence) -> Json {
-    Json::string(match precedence {
-        DatumPrecedence::Primary => "primary".into(),
-        DatumPrecedence::Secondary => "secondary".into(),
-        DatumPrecedence::Tertiary => "tertiary".into(),
-        DatumPrecedence::Subsequent(n) => format!("subsequent:{n}"),
-        DatumPrecedence::Unspecified => "unspecified".into(),
-    })
-}
-
-impl From<&StepPmiModel> for Json {
-    fn from(model: &StepPmiModel) -> Self {
-        Self::object([
-            ("capability", Self::string(STEP_PMI_CAPABILITY)),
-            (
-                "datumFeatures",
-                Self::array(&model.datum_features, |datum| {
-                    Self::object([
-                        (
-                            "datumEntity",
-                            datum.datum_entity.map_or(Self::Null, Self::usize),
-                        ),
-                        ("entity", Self::usize(datum.entity)),
-                        ("faceId", Self::string(datum.face_id.to_string())),
-                        ("label", Self::string(&datum.label)),
-                        ("shapeAspect", Self::usize(datum.shape_aspect)),
-                    ])
-                }),
-            ),
-            (
-                "diagnostics",
-                Self::array(&model.diagnostics, |diagnostic| {
-                    Self::object([
-                        ("entity", diagnostic.entity.map_or(Self::Null, Self::usize)),
-                        ("kind", Self::string(format!("{:?}", diagnostic.kind))),
-                        ("message", Self::string(&diagnostic.message)),
-                    ])
-                }),
-            ),
-            (
-                "presentationPolylines",
-                Self::array(&model.presentation_polylines, |line| {
-                    Self::object([
-                        (
-                            "points",
-                            Self::array(&line.points, |point| {
-                                Self::array(point, |x| Self::real(*x))
-                            }),
-                        ),
-                        ("role", Self::string(format!("{:?}", line.role))),
-                        (
-                            "semanticEntity",
-                            line.semantic_entity.map_or(Self::Null, Self::usize),
-                        ),
-                        ("sourceEntity", Self::usize(line.source_entity)),
-                    ])
-                }),
-            ),
-            ("schema", Self::string(STEP_PMI_JSON_SCHEMA)),
-            (
-                "shapeAspectRelationships",
-                Self::array(&model.shape_aspect_relationships, |r| {
-                    Self::object([
-                        ("description", Self::string(&r.description)),
-                        ("entity", Self::usize(r.entity)),
-                        ("name", Self::string(&r.name)),
-                        ("related", Self::usize(r.related)),
-                        ("relating", Self::usize(r.relating)),
-                    ])
-                }),
-            ),
-            (
-                "shapeAspectToFace",
-                Self::Object(
-                    model
-                        .shape_aspect_to_face
-                        .iter()
-                        .map(|(aspect, face)| (aspect.to_string(), Self::string(face.to_string())))
-                        .collect(),
-                ),
-            ),
-            (
-                "shapeAspects",
-                Self::array(&model.shape_aspects, |aspect| {
-                    Self::object([
-                        (
-                            "candidateFaceIds",
-                            Self::array(&aspect.candidate_face_ids, |id| {
-                                Self::string(id.to_string())
-                            }),
-                        ),
-                        ("description", Self::string(&aspect.description)),
-                        ("entity", Self::usize(aspect.entity)),
-                        (
-                            "faceId",
-                            aspect
-                                .face_id
-                                .map_or(Self::Null, |id| Self::string(id.to_string())),
-                        ),
-                        ("name", Self::string(&aspect.name)),
-                        (
-                            "relatedAspects",
-                            Self::array(&aspect.related_aspects, |id| Self::usize(*id)),
-                        ),
-                    ])
-                }),
-            ),
-            (
-                "tolerances",
-                Self::array(&model.tolerances, |tolerance| {
-                    Self::object([
-                        (
-                            "datumReferences",
-                            Self::array(&tolerance.datum_references, |reference| {
-                                Self::object([
-                                    (
-                                        "datums",
-                                        Self::array(&reference.datums, |datum| {
-                                            Self::object([
-                                                ("entity", Self::usize(datum.entity)),
-                                                ("faceId", Self::string(datum.face_id.to_string())),
-                                                (
-                                                    "featureEntity",
-                                                    Self::usize(datum.feature_entity),
-                                                ),
-                                                ("label", Self::string(&datum.label)),
-                                            ])
-                                        }),
-                                    ),
-                                    ("modifiers", modifiers_json(&reference.modifiers)),
-                                    ("precedence", precedence_json(reference.precedence)),
-                                ])
-                            }),
-                        ),
-                        ("description", Self::string(&tolerance.description)),
-                        ("entity", Self::usize(tolerance.entity)),
-                        ("faceId", Self::string(tolerance.face_id.to_string())),
-                        ("kind", Self::string(tolerance.kind.as_step_entity())),
-                        ("magnitude", Self::real(tolerance.magnitude)),
-                        ("modifiers", modifiers_json(&tolerance.modifiers)),
-                        ("name", Self::string(&tolerance.name)),
-                        ("shapeAspect", Self::usize(tolerance.shape_aspect)),
-                    ])
-                }),
-            ),
-        ])
+    if body.len() > 4 * 1024 * 1024 {
+        return Err(PmiError::new(
+            PmiErrorKind::InvalidPresentation,
+            None,
+            "PMI drawing exceeds 4 MiB",
+        ));
     }
+    Ok(body)
+}
+
+fn presentation_part21(lines: &[PmiPolyline]) -> PmiResult<String> {
+    let body = drawing_block(lines, 1, false)?;
+    Ok(format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('DETERMINISTIC PMI PRESENTATION'),'2;1');\nFILE_NAME('pmi-presentation.step','1970-01-01T00:00:00',(''),(''),'open-scad-viewer','open-scad-viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n{body}ENDSEC;\nEND-ISO-10303-21;\n"
+    ))
 }

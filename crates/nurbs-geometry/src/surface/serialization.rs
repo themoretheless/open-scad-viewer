@@ -42,10 +42,10 @@ impl value_codec::Serialize for Surface {
 
 impl<'de> value_codec::Deserialize<'de> for Surface {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let degree_u: usize = value_codec::Deserialize::from_value(
             object
                 .remove("degreeU")

@@ -1,0 +1,53 @@
+//! Defect evidence and an explicitly authorized, all-or-nothing endpoint snap.
+use brep_core::{
+    Model,
+    defects::{DefectBudget, classify_defects},
+    healing::SewingBudget,
+    healing_report::HealingStatus,
+    operation_contracts::contracted_sew,
+};
+use bridge_codec::{Result, Value, field, input, json, take_field};
+
+fn limits(v: &Value) -> Result<DefectBudget> {
+    let max_defects = field(v, "maxDefects")?;
+    if !(1..=4096).contains(&max_defects) {
+        return Err(input("maxDefects must be in 1..4096"));
+    }
+    Ok(DefectBudget {
+        max_cells: field(v, "maxCells")?,
+        max_defects,
+    })
+}
+
+pub(super) fn diagnostics(mut v: Value) -> Result<Value> {
+    let model: Model = take_field(&mut v, "model")?;
+    let report = classify_defects(&model, limits(&v)?)?;
+    report.validate()?;
+    Ok(json!({"report":report}))
+}
+
+pub(super) fn sew(mut v: Value) -> Result<Value> {
+    let model: Model = take_field(&mut v, "model")?;
+    if model.bodies.is_empty() || model.shells.iter().any(|shell| !shell.closed) {
+        return Err(input(
+            "Endpoint sewing requires a solid with closed shell incidence",
+        ));
+    }
+    let certified = contracted_sew(
+        &model,
+        SewingBudget {
+            defects: limits(&v)?,
+            user_cap_mm: field(&v, "userCapMm")?,
+            cumulative_cap_mm: field(&v, "cumulativeCapMm")?,
+            max_candidates: field(&v, "maxCandidates")?,
+        },
+    )?;
+    let run = certified.run;
+    let complete = run.report.status == HealingStatus::Complete;
+    let changed = complete && run.report.input_hash != run.report.output_hash;
+    Ok(
+        json!({"model": run.model, "report": run.report, "complete":complete, "changed":changed,
+        "inputToleranceMm":model.tolerance_mm,"outputToleranceMm":run.model.tolerance_mm,
+        "measuredOutputMm":certified.tolerance_handoff.measured_output_mm}),
+    )
+}

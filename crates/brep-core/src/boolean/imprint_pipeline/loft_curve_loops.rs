@@ -11,21 +11,48 @@ pub(super) fn loft_curve_loops(
     tolerance: f64,
     sources: &[&Model],
 ) -> Result<Model> {
-    let n = bottom_curves.len();
-    if n < 2 || z1 <= z0 || top_curves.len() != n {
+    loft_bernstein_rows(&[bottom_curves, top_curves], z0, z1, tolerance, sources)
+}
+
+/// Each row is a Bernstein control section, not an interpolation station.
+/// Common transverse weights make every longitudinal rail polynomial. Both
+/// incident faces and their shared edge use exactly the same parameter.
+pub(crate) fn loft_bernstein_rows(
+    rows: &[&[Curve]],
+    z0: f64,
+    z1: f64,
+    tolerance: f64,
+    sources: &[&Model],
+) -> Result<Model> {
+    if !(2..=8).contains(&rows.len()) || !z0.is_finite() || !z1.is_finite() || z1 <= z0 {
         return Err(refuse(
-            "Curve-loop loft requires homologous closed loops and positive height",
+            "Curve-loop loft requires 2..8 control rows and positive height",
         ));
     }
-    for (bottom, top) in bottom_curves.iter().zip(top_curves) {
-        if bottom.degree != top.degree
-            || bottom.knots != top.knots
-            || bottom.weights != top.weights
-            || bottom.control_points.len() != top.control_points.len()
-        {
-            return Err(refuse(
-                "Curve-loop loft requires matching span structure on bottom and top",
-            ));
+    let degree = rows.len() - 1;
+    let knots = [vec![0.; rows.len()], vec![1.; rows.len()]].concat();
+    let (bottom_curves, top_curves) = (rows[0], rows[degree]);
+    let n = bottom_curves.len();
+    if n < 2 || rows.iter().any(|row| row.len() != n) {
+        return Err(refuse("Curve-loop loft requires homologous closed loops"));
+    }
+    for (r, row) in rows.iter().enumerate() {
+        let z = z0 + (z1 - z0) * (r as f64 / degree as f64);
+        for (base, curve) in bottom_curves.iter().zip(row.iter()) {
+            if base.degree != curve.degree
+                || base.knots != curve.knots
+                || base.weights != curve.weights
+                || base.control_points.len() != curve.control_points.len()
+                || curve.control_points.is_empty()
+                || curve
+                    .control_points
+                    .iter()
+                    .any(|p| p.len() != 3 || (p[2] - z).abs() > tolerance)
+            {
+                return Err(refuse(
+                    "Curve-loop loft requires homologous horizontal spans with identical weights",
+                ));
+            }
         }
     }
     let bottom_points: Vec<[f64; 3]> = bottom_curves
@@ -65,7 +92,16 @@ pub(super) fn loft_curve_loops(
         edges.push(Edge {
             degenerate: false,
             vertices: [i, n + i],
-            curve: crate::line(bottom_points[i].to_vec(), top_points[i].to_vec()),
+            curve: Curve {
+                degree,
+                knots: knots.clone(),
+                control_points: rows
+                    .iter()
+                    .map(|row| row[i].control_points[0].clone())
+                    .collect(),
+                weights: vec![1.; rows.len()],
+                periodic: false,
+            },
         });
     }
     let mut loops = Vec::new();
@@ -74,7 +110,7 @@ pub(super) fn loft_curve_loops(
     for i in 0..n {
         let j = (i + 1) % n;
         let bottom_curve = &bottom_curves[i];
-        let top_curve = &top_curves[i];
+
         let outer = loops.len();
         loops.push(Loop {
             coedges: vec![
@@ -100,21 +136,20 @@ pub(super) fn loft_curve_loops(
         faces.push(Face {
             surface: Surface {
                 degree_u: bottom_curve.degree,
-                degree_v: 1,
+                degree_v: degree,
                 knots_u: bottom_curve.knots.clone(),
-                knots_v: vec![0., 0., 1., 1.],
+                knots_v: knots.clone(),
                 control_points: (0..bottom_curve.control_points.len())
                     .map(|k| {
-                        vec![
-                            bottom_curve.control_points[k].clone(),
-                            top_curve.control_points[k].clone(),
-                        ]
+                        rows.iter()
+                            .map(|row| row[i].control_points[k].clone())
+                            .collect()
                     })
                     .collect(),
                 weights: bottom_curve
                     .weights
                     .iter()
-                    .map(|weight| vec![*weight, *weight])
+                    .map(|weight| vec![*weight; rows.len()])
                     .collect(),
                 periodic_u: false,
                 periodic_v: false,
@@ -348,6 +383,5 @@ pub(crate) fn independent_radius_cuboid_vertical_edges(
     )
 }
 
-/// Equal-radius valence-3 blend at the axis-aligned cuboid max corner:
-
+/// Equal-radius valence-3 blend at the axis-aligned cuboid max corner.
 pub(super) const ARC_WEIGHT: f64 = std::f64::consts::FRAC_1_SQRT_2;

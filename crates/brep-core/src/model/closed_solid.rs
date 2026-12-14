@@ -14,6 +14,12 @@ pub struct QualifiedClosedSolid {
     geometry: Arc<volume_validity::Report>,
     policy: AdmissionPolicy,
 }
+/// Entry and exit *parameters* on the complete forward ray, plus physical
+/// material length clipped to the requested finite end parameter.
+pub struct MaterialRay {
+    pub intervals: Vec<[[f64; 2]; 2]>,
+    pub segment_length_mm: [f64; 2],
+}
 pub struct ClosedSolidAdmission {
     model: Arc<Model>,
     geometry: Arc<volume_validity::Report>,
@@ -104,6 +110,19 @@ impl QualifiedClosedSolid {
         max_cells: usize,
         max_domain_cells: usize,
     ) -> Result<[f64; 2]> {
+        self.measure_material_ray(origin,direction,max_parameter,max_cells,max_domain_cells)
+            .map(|report|report.segment_length_mm)
+    }
+
+    /// Use the very same isolated crossings for both outputs.
+    pub fn measure_material_ray(
+        &self,
+        origin: [f64; 3],
+        direction: [f64; 3],
+        max_parameter: f64,
+        max_cells: usize,
+        max_domain_cells: usize,
+    ) -> Result<MaterialRay> {
         if !max_parameter.is_finite() || max_parameter < 0. {
             return Err(Error::new(
                 "BREP_INVALID_INPUT",
@@ -113,7 +132,7 @@ impl QualifiedClosedSolid {
         let intervals =
             self.ray_material_intervals(origin, direction, max_cells, max_domain_cells)?;
         let (mut lower, mut upper) = (0_f64, 0_f64);
-        for [entry, exit] in intervals {
+        for [entry, exit] in &intervals {
             let latest_entry = entry[1].min(max_parameter);
             let earliest_entry = entry[0].min(max_parameter);
             let earliest_exit = exit[0].min(max_parameter);
@@ -126,7 +145,7 @@ impl QualifiedClosedSolid {
             }
         }
         if upper == 0. {
-            return Ok([0.; 2]);
+            return Ok(MaterialRay{intervals,segment_length_mm:[0.; 2]});
         }
         let scale = direction.iter().map(|value| value.abs()).fold(0., f64::max);
         let mut norm2 = [0_f64; 2];
@@ -152,7 +171,7 @@ impl QualifiedClosedSolid {
                 "Material ray length exceeds finite millimetres",
             ));
         }
-        Ok([lo, hi])
+        Ok(MaterialRay{intervals,segment_length_mm:[lo,hi]})
     }
 
     /// The owned closed embedded material boundary establishes the precondition
@@ -207,6 +226,7 @@ pub use healing::{
     GeometricHealing, GeometricHealingStatus, heal_and_qualify, heal_and_rebuild_shells,
     sew_gaps_and_rebuild_shells,
 };
+mod policy;
 mod shell_repair;
 pub use shell_repair::{ShellRepair, ShellRepairPolicy, rebuild_even_odd_shells};
 mod material_seed;

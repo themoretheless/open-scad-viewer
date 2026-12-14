@@ -119,7 +119,7 @@ it('retains a complete bottom face and survives source/parser round-trip', async
     b = lightenSolid(bodies[0], o)
   let bottomArea = 0
   for (let t = 0; t < b.mesh.indices.length; t += 3) {
-    const p = b.mesh.indices.slice(t, t + 3).map(i => b.mesh.positions.slice(i * 3, i * 3 + 3))
+    const p = Array.from(b.mesh.indices.slice(t, t + 3)).map(i => Array.from(b.mesh.positions.slice(i * 3, i * 3 + 3)))
     if (p.every(p => Math.abs(p[2]) < 1e-6))
       bottomArea += Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) / 2
   }

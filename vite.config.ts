@@ -1,3 +1,4 @@
+import { packFormaSolid } from './scripts/pack-forma-solid.mjs'
 import { compactRuntimeChunks } from './scripts/compact-runtime-chunks.mjs'
 import { defineConfig } from 'vite'
 import { svetPlugin } from './scripts/svet-vite-plugin.mjs'
@@ -5,10 +6,15 @@ import { compactWgslPlugin } from './scripts/compact-wgsl.mjs'
 import { localEditorBridge } from './scripts/local-editor-bridge.ts'
 import { pwaBuildPlugin } from './scripts/pwa-build.mjs'
 
+// The same node factories serve standalone Rush graphs and mixed mesh scenes.
+// Keep them independent of the graph traversal and its per-document cache.
+const nurbsNodes =
+  /src[\\/]language[\\/]rushGraphNurbsKernel[\\/](directEdits|retainedEdits|approximateEdits|buildNativePrimitive|selectBrepEdges|buildDirectMiterNode|buildProgressiveSweepNode)\.ts$/
+
 // Keep readable names for budgeted payloads and workers; content hashes identify
 // smaller lazy chunks without repeating long module names in every import URL.
 function runtimeChunkFileName(chunk: { name: string }) {
-  return /bytes|\.worker$|^(index|renderer|DirectModeler|MainModelingTools|codemirrorView|geometryBuildEngine|profileIntersections|wasmStreaming|workerHandlerRuntime)$/.test(
+  return /bytes|\.worker$|^(index|renderer|DirectModeler|MainModelingTools|codemirrorView|geometryBuildEngine|profileIntersections|wasmStreaming|workerHandlerRuntime|parser|geometryExecution|rushGraphNurbsKernel|meshTopology)$/.test(
     chunk.name,
   )
     ? 'assets/[name]-[hash].js'
@@ -22,16 +28,30 @@ function runtimeChunkFileName(chunk: { name: string }) {
 // entry preload list.
 export default defineConfig({
   define: { __G1_SHARED_GEOMETRY_MODULE__: 'false' },
-  plugins: [compactWgslPlugin(), svetPlugin(), compactRuntimeChunks(), pwaBuildPlugin(), localEditorBridge()],
+  plugins: [
+    packFormaSolid(),
+    compactWgslPlugin(),
+    svetPlugin(),
+    compactRuntimeChunks(),
+    pwaBuildPlugin(),
+    localEditorBridge(),
+  ],
   worker: {
-    plugins: () => [compactRuntimeChunks()],
+    plugins: () => [packFormaSolid(), compactRuntimeChunks()],
     format: 'es',
     rollupOptions: {
       output: {
-        chunkFileNames: runtimeChunkFileName,
+        chunkFileNames(chunk) {
+          if (/^(geometryBuildEngine|rushGraphNurbsKernel)$/.test(chunk.name)) return 'assets/worker-[name]-[hash].js'
+          return runtimeChunkFileName(chunk)
+        },
         manualChunks(id) {
+          if (nurbsNodes.test(id)) return 'worker-nurbs-nodes'
+          // The assembly exporter and the modeler worker use the same STEP
+          // writer. Keep its unit conversion and record encoding together.
+          if (/src[\\/]kernel[\\/](cadNurbsStep|stepExportUnits)\.ts$/.test(id)) return 'worker-step-exchange'
           // Share decoder code on disk; each worker still owns its runtime state.
-          if (/src[\\/]services[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id))
+          if (/src[\\/]kernel[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id))
             return 'worker-wasm-packing'
           if (id.includes('/src/forma/paletteKernelBytes.mjs')) return 'forma-palette-bytes'
           if (id.includes('/src/generated/geometry-kernels/bytes')) return 'geometry-kernel-bytes'
@@ -62,6 +82,13 @@ export default defineConfig({
         chunkFileNames: runtimeChunkFileName,
         codeSplitting: {
           groups: [
+            // Cache the immutable runtime records separately from routing.
+            {
+              name: 'geometryExecution',
+              test: /src[\\/]core[\\/](?:geometryExecution[\\/]runtimeEvidenceByVersion|runtimeGeometryEvidenceV\d+)\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            { name: 'nurbs-nodes', test: nurbsNodes, includeDependenciesRecursively: false },
             // Shared project data must initialize before both the shell and lazy CAD panels.
             {
               name: 'solid-project',
@@ -100,14 +127,14 @@ export default defineConfig({
             // the entry preload list.
             {
               name: 'binary-codec',
-              test: /(src[\\/]core[\\/]sha256\.ts|src[\\/]services[\\/](wasmPacking|wasmBase91|valueBinaryCodec)\.ts)$/,
+              test: /(src[\\/]core[\\/](sha256|valueBinaryCodec)\.ts|src[\\/]kernel[\\/](wasmPacking|wasmBase91)\.ts)$/,
             },
             // The entry graph needs only this regex; keep it out of the lazy
             // compiler chunk so the geometry kernel is not preloaded.
             { name: 'detect', test: /src[\\/]services[\\/]rushFrontendDetect\.ts$/ },
             // WASM host plumbing is shared by every kernel. Grouped with the
             // compiler it would pull the language kernel into the entry preload.
-            { name: 'wasm-host', test: /src[\\/]services[\\/](wasmHost|wasmBrotliPacking)\.ts$/ },
+            { name: 'wasm-host', test: /src[\\/]kernel[\\/](wasmHost|wasmBrotliPacking|readExactWasmResponse)\.ts$/ },
             // Keep the two worker result protocols as separate shared contracts.
             {
               name: 'cad-result-protocol',
@@ -119,11 +146,23 @@ export default defineConfig({
               test: /src[\\/](?:services|kernel)[\\/]geometryWorkerProtocol(?:[\\/]|\.ts$)/,
               includeDependenciesRecursively: false,
             },
+            // Reconstruction and implicit fields have independent entry
+            // points and share the polygon transport with other consumers.
+            {
+              name: 'surface-reconstruction',
+              test: /src[\\/]kernel[\\/]geometry[\\/](sdf|subdivision|reconstruction)\.ts$/,
+              includeDependenciesRecursively: false,
+            },
             // Cache the viewport state owner and its pure helpers together.
             // Their dependencies keep their existing kernel/runtime groups.
             {
               name: 'direct-viewport',
               test: /src[\\/]features[\\/]directModeler[\\/](useViewportLayerAndPolygons(?:[\\/]|\.ts$)|helpers\.ts$)/,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'direct-step',
+              test: /src[\\/]features[\\/]directModeler[\\/]use(SolidStepTools|StepImport)\.ts$/,
               includeDependenciesRecursively: false,
             },
             {
@@ -199,15 +238,17 @@ export default defineConfig({
             // Keep independent GPU preview and compute passes out of renderer control code.
             {
               name: 'renderer-gpu-passes',
-              test: /src[\\/]services[\\/](gpu[A-Z][A-Za-z]*|webgpuRenderer[\\/]gpuPasses)\.ts$|crates[\\/]compute-core[\\/]shaders[\\/]/,
+              priority: 30,
+              test: /src[\\/]render[\\/](gpu[A-Z][A-Za-z]*|webgpuRenderer[\\/]gpuPasses)\.ts$|crates[\\/]compute-core[\\/]shaders[\\/]/,
               includeDependenciesRecursively: false,
             },
             {
               name: 'renderer-resources',
-              test: /src[\\/]services[\\/](pipelineFactory|textureResources|uniformFill)\.ts$/,
+              priority: 30,
+              test: /src[\\/]render[\\/](pipelineFactory|textureResources|uniformFill)\.ts$/,
               includeDependenciesRecursively: false,
             },
-            { name: 'renderer', test: /src[\\/]services[\\/]webgpuRenderer|src[\\/]renderer[\\/]/ },
+            { name: 'renderer', test: /src[\\/]render[\\/]webgpuRenderer/, includeDependenciesRecursively: false },
             { name: 'zod', test: /node_modules[\\/]zod/ },
             { name: 'svet', test: /src[\\/]forma[\\/]svet/ },
           ],

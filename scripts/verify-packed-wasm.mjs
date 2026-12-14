@@ -1,3 +1,4 @@
+import { restoreOperands, operandHeaderSize } from '../src/kernel/wasmOperands.mjs'
 import {brotliDecompressSync, inflateRawSync} from 'node:zlib'
 import {decodeBase91} from './wasm-base91.mjs'
 import {decodeBase85} from './wasm-base85.mjs'
@@ -40,10 +41,12 @@ export function verifyPackedWasmChunk(source, expected, label, compression = 'br
     if(compression!=='brotli'||!count||count>8||packed.length<=5+8*count)throw new Error(`${label}: invalid stream table`)
     let at=5+8*count,total=0
     for(let i=0;i<count;i++){
-      const length=packed.readUInt32LE(5+8*i),compressed=packed.readUInt32LE(9+8*i)
+      const length=packed.readUInt32LE(5+8*i),field=packed.readUInt32LE(9+8*i)
+      const compressed=field&0x7fffffff, extra=(field&0x80000000)?operandHeaderSize:0
       total+=length
-      if(!length||!compressed||total>size||at+compressed>packed.length)throw new Error(`${label}: invalid stream size`)
-      streams.push({size:length,bytes:packed.subarray(at,at+compressed)});at+=compressed
+      if(!length||compressed<=extra||compressed>4*1024*1024||total>size||at+compressed>packed.length)throw new Error(`${label}: invalid stream size`)
+      streams.push({size:length,header:extra?packed.subarray(at,at+extra):undefined,
+        bytes:packed.subarray(at+extra,at+compressed)});at+=compressed
     }
     if(total!==size||at!==packed.length)throw new Error(`${label}: package size mismatch`)
   }else streams.push({size,bytes:packed.subarray(4)})
@@ -52,6 +55,11 @@ export function verifyPackedWasmChunk(source, expected, label, compression = 'br
     const {buffer,engine}=unpack(stream.bytes,{maxOutputLength:16*1024*1024,info:true})
     if(engine.bytesWritten!==stream.bytes.length)throw new Error(`${label}: trailing compressed data`)
     if(buffer.length!==stream.size)throw new Error(`${label}: decoded size mismatch`)
+    if(stream.header){
+      const decoded=Buffer.alloc(stream.size)
+      restoreOperands(buffer,stream.header,decoded)
+      return decoded
+    }
     return buffer
   }))
   if (!decoded.subarray(0, 8).equals(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]))) throw new Error(`${label}: invalid WASM header`)

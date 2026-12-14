@@ -854,6 +854,13 @@ summary:focus-visible,
   touch-action: none;
   outline: 0;
 }
+/* The desktop dock occupies the right edge. Camera fit, picking and
+   screenshot bounds all use the canvas's actual client dimensions. */
+@media (min-width: 801px) {
+  .canvas-panel.with-dock > .gpu-canvas {
+    width: max(16px, calc(100% - var(--dock-w)));
+  }
+}
 .gpu-canvas:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;

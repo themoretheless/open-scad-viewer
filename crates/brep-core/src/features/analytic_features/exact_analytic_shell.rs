@@ -1,4 +1,6 @@
 use super::*;
+mod transitions;
+pub use transitions::{MITER_SHELL_CAPABILITY, miter_shell};
 
 /// Analytic tube topology: 10 faces (2 holed planar caps + 8 quarter cylinders), 16 vertices.
 const TUBE_FACES: usize = 10;
@@ -27,11 +29,11 @@ struct TubeFrame {
 }
 
 /// Geometric tolerance for certifying a tube of the given outer radius and height.
-pub(super) fn tube_tolerance(outer: f64, height: f64) -> f64 {
+pub(crate) fn tube_tolerance(outer: f64, height: f64) -> f64 {
     (outer.max(height) * TUBE_RELATIVE_TOLERANCE).max(TUBE_ABSOLUTE_TOLERANCE)
 }
 
-pub(super) fn recognize_analytic_tube(model: &Model) -> Option<AnalyticTube> {
+pub(crate) fn recognize_analytic_tube(model: &Model) -> Option<AnalyticTube> {
     model.validate().ok()?;
     if model.bodies.len() != 1
         || model.shells.len() != 1

@@ -297,8 +297,9 @@ export async function executeCodeModeScript(
       const onCancel = () => reject(new DOMException('Cancelled', 'AbortError'))
       controller.signal.addEventListener('abort', onCancel, { once: true })
       deadlineTimer = setTimeout(() => {
-        controller.abort()
+        // Abort synchronously invokes onCancel, so settle the deadline first.
         reject(new GeometryDeadlineExceededError(timeoutMs))
+        controller.abort()
       }, timeoutMs)
       worker.on('message', (raw: WorkerOutboundMessage) => {
         if (raw?.kind === 'rpc') void dispatchWorkerRpc(dispatchCtx, raw)

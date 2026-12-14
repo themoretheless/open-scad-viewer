@@ -50,6 +50,17 @@ pub(crate) fn face_plane(model: &Model, face_id: usize) -> Result<Plane> {
     Ok(Plane { normal, offset })
 }
 
+/// A STEP face may use a carrier whose normal is opposite to the
+/// material orientation. All cuts and bisectors use the shell convention.
+pub(super) fn outward_plane(model: &Model, face_use: &FaceUse) -> Result<Plane> {
+    let mut plane = face_plane(model, face_use.face)?;
+    if face_use.reversed {
+        plane.normal = mul(plane.normal, -1.);
+        plane.offset = -plane.offset;
+    }
+    Ok(plane)
+}
+
 pub(crate) fn convex_planes(model: &Model) -> Result<Vec<Plane>> {
     model.validate()?;
     if model.bodies.len() != 1
@@ -66,12 +77,7 @@ pub(crate) fn convex_planes(model: &Model) -> Result<Vec<Plane>> {
         if !model.faces[face_use.face].holes.is_empty() {
             return Err(unsupported("Convex operations do not accept face holes"));
         }
-        let mut plane = face_plane(model, face_use.face)?;
-        if face_use.reversed {
-            plane.normal = mul(plane.normal, -1.);
-            plane.offset = -plane.offset;
-        }
-        planes.push(plane);
+        planes.push(outward_plane(model, face_use)?);
     }
     if model.vertices.iter().any(|v| {
         planes

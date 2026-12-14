@@ -83,6 +83,8 @@ use crate::boolean::coaxial_revolution_boolean;
 use crate::boolean::cone_sphere_boolean;
 use crate::boolean::cylinder_sphere_boolean;
 pub use crate::boolean::face_cut;
+pub use crate::boolean::graph_columns;
+pub use crate::boolean::ruled;
 pub use crate::boolean::imprint_pipeline;
 pub use crate::boolean::operations;
 use crate::boolean::revolution_section;
@@ -137,6 +139,7 @@ pub use crate::body_analysis::shell_relation;
 pub use crate::body_analysis::shell_thickness;
 pub use crate::body_analysis::solid_audit;
 pub use crate::body_analysis::solid_distance;
+pub use crate::body_analysis::clearance;
 pub use crate::body_analysis::volume_validity;
 use crate::boolean::profile_imprint;
 use crate::boolean::sphere_boolean;
@@ -209,7 +212,7 @@ pub use analytic_features::{
     audited_multi_edge_fillet, audited_multi_section_loft, audited_parallel_frame_sweep,
     exact_analytic_shell, exact_annular_fillet, exact_convex_chamfer, exact_convex_prism_fillet,
     exact_layered_prism_fillet, exact_simple_prism_fillet, exact_valence3_corner_blend,
-    exact_variable_radius_fillet, frame_law_ruled_sweep,
+    exact_variable_radius_fillet, frame_law_ruled_sweep, miter_shell, MITER_SHELL_CAPABILITY,
 };
 pub use close_topology::{
     AuditedTopologyComplex, BodyRole, CLOSE_TOPOLOGY_CAPABILITY, CLOSE_TOPOLOGY_IGES_CAPABILITY,

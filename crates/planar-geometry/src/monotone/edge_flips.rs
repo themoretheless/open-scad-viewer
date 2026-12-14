@@ -106,7 +106,8 @@ pub(super) fn repair_degenerate(
 /// Lawson flips toward the constrained Delaunay triangulation. Quality only:
 /// stops silently when the work budget is spent.
 pub(super) fn delaunay_flips(
-    poly: &Poly,
+    points: &[P],
+    boundary_len: usize,
     triangles: &mut [[u32; 3]],
     adjacency: &mut Adjacency,
     work: &mut Work,
@@ -129,14 +130,16 @@ pub(super) fn delaunay_flips(
         };
         let c = rotate_to(triangles[t1], a)[2];
         let d = rotate_to(triangles[t2], b)[2];
-        let (pa, pb, pc, pd) = (poly.p(a), poly.p(b), poly.p(c), poly.p(d));
-        if c == d || !certainly_incircle(pa, pb, pc, pd) {
+        // During B-rep refinement, a fresh chord between two registered
+        // boundary samples could also be emitted by the neighbouring face.
+        if c == d || (c.max(d) as usize) < boundary_len {
+            continue;
+        }
+        let [pa, pb, pc, pd] = [a, b, c, d].map(|i| points[i as usize]);
+        if !certainly_incircle(pa, pb, pc, pd) {
             continue;
         }
         // The flipped triangles must both be strictly positive.
-        if poly.orient(c, a, d) <= 0 || poly.orient(c, d, b) <= 0 {
-            continue;
-        }
         if orient_exact(pc, pa, pd) <= 0 || orient_exact(pc, pd, pb) <= 0 {
             continue;
         }

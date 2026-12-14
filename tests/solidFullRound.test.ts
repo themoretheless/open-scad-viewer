@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import { inspectPolygonMesh } from '../src/kernel/geometry/polygon'
 import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { parseDirectDocument, type DirectDocument } from '../src/app/directModeling'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
@@ -24,6 +25,45 @@ function boxDocument(): DirectDocument {
 const options = { id: 'b', action: 'create' as const, faces: [5, 4, 3] as [number, number, number], segments: 4 }
 
 describe('Full Round Solid document edit', () => {
+  it('reselects on the original source and preserves the redo branch until an explicit edit', () => {
+    const root = applySolidFullRound(boxDocument(), options)
+    const mesh = root.bodies[0]!.mesh
+    const sample = inspectPolygonMesh(mesh)
+    expect(sample).toMatchObject({ closed: true, orientationConflicts: 0, degenerateTriangles: 0 })
+    expect(sample.signedVolumeMm3).toBeGreaterThan(0)
+    expect(sample.signedVolumeMm3).toBeLessThan(4 * 8 * 6)
+    expect(mesh.positions.length).toBeLessThan(mesh.indices.length * 3)
+    const changed = applySolidFullRound(root, { ...options, action: 'reselect', faces: [3, 2, 5] })
+    const state = changed.bodies[0]!.exactFullRound!.history
+    expect(state.cursor).toBe(1)
+    expect(state.revisions[1]).toMatchObject({ edit: 'reselect', artifact: { faces: [3, 2, 5] } })
+    const undone = applySolidFullRound(changed, { ...options, action: 'undo' })
+    expect(canRedoFullRound(undone.bodies[0])).toBe(true)
+    const branch = applySolidFullRound(undone, { ...options, action: 'branch' })
+    expect(branch.bodies[0]!.exactFullRound!.history).toEqual(root.bodies[0]!.exactFullRound!.history)
+    const replayed = applySolidFullRound(undone, { ...options, action: 'redo' })
+    expect(replayed.bodies[0]!.exactFullRound!.history).toEqual(state)
+    expect(root.bodies[0]!.exactFullRound!.history.revisions).toHaveLength(1)
+  }, 300000)
+  it('rebases the source by persistent IDs and retains an independent original', () => {
+    const root = applySolidFullRound(boxDocument(), options)
+    const next = applySolidFullRound(root, { ...options, action: 'rebase-source', sourceScaleZ: 1.25 })
+    const history = next.bodies[0]!.exactFullRound!.history
+    expect(history.revisions[1]!.edit).toBe('rebase-source')
+    const [first, second] = history.revisions.map(
+      revision => revision.artifact.source as NonNullable<DirectDocument['bodies'][number]['brep']>,
+    )
+    expect(second!.topologyIds!.faces).toEqual(first!.topologyIds!.faces)
+    expect(Math.max(...second!.vertices.map(v => v.point[2]))).toBe(7.5)
+    expect(Math.max(...first!.vertices.map(v => v.point[2]))).toBe(6)
+    expect(() => applySolidFullRound(root, { ...options, action: 'rebase-source', sourceId: 'missing' })).toThrow(
+      /independent/,
+    )
+    expect(() => applySolidFullRound(root, { ...options, action: 'reselect', faces: [0, 1, 4100] })).toThrow(
+      /source face/,
+    )
+    expect(root.bodies[0]!.exactFullRound!.history.cursor).toBe(0)
+  }, 300000)
   it('replaces the B-rep with a native history and a closed display mesh, keeping body identity', () => {
     const before = boxDocument()
     const after = applySolidFullRound(before, options)

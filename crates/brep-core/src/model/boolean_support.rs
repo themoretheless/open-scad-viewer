@@ -98,6 +98,16 @@ pub(crate) fn separated_union(a: &Model, b: &Model) -> Result<Model> {
 /// material interiors and any permitted boundary contacts; this grants no
 /// global embedding or spatial-separation certificate.
 pub(crate) fn concatenate_bodies(a: &Model, b: &Model) -> Result<Model> {
+    let mut result = stage_bodies(a, b);
+    result.inherit_topology_ids(&[a, b]);
+    result.validate()?;
+    Ok(result)
+}
+
+/// Private construction state. A splice may have two copies of the same
+/// wall until obsolete faces are removed. Assign persistent identities to
+/// the surviving geometry only, and validate before returning to a caller.
+pub(crate) fn stage_bodies(a: &Model, b: &Model) -> Model {
     let mut result = a.clone();
     result.tolerance_mm = a.tolerance_mm.max(b.tolerance_mm);
     let (v, e, l, f, s) = (
@@ -135,10 +145,8 @@ pub(crate) fn concatenate_bodies(a: &Model, b: &Model) -> Result<Model> {
             body
         }));
     result.1 = TopologyIds::default();
-    result.rebuild_topology_ids();
-    result.inherit_topology_ids(&[a, b]);
-    result.validate()?;
-    Ok(result)
+    result.install_placeholder_ids();
+    result
 }
 
 pub(crate) fn simplify(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {

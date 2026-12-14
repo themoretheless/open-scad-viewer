@@ -1,6 +1,7 @@
 //! `intersection` module family (refactor plan M8).
 pub mod face_crossings;
 pub mod intersections;
+pub mod pairs;
 pub mod nurbs_ss_g6;
 pub mod nurbs_ss_general;
 #[cfg(feature = "codec")]

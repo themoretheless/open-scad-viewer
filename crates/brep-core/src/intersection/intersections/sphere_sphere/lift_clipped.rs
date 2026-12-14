@@ -110,14 +110,13 @@ pub fn lift_clipped(
 
 /// Analytic sphere/sphere intersection of two canonical sphere solids.
 /// Non-canonical operands are explicit `UnsupportedSurface` regions, never a
-/// numerical fallback; tangency bands and coincident spheres stay unresolved.
+/// numerical fallback. Unproved tangency and coincidence stay unresolved.
 pub fn intersect_sphere_sphere(
     first: &Model,
     second: &Model,
     options: Options,
 ) -> Result<Report<SphereSphereComponent>> {
     let options = options.validate()?;
-    let _ = options;
     let mut report = Report::default();
     let domain = vec![0., 1., 0., 1., 0., 1., 0., 1.];
     let (Some(a), Some(b)) = (recognize_any(first)?, recognize_any(second)?) else {
@@ -160,10 +159,27 @@ pub fn intersect_sphere_sphere(
         report.unresolved(domain, UnresolvedReason::CoincidentTrim);
         return Ok(report);
     }
-    // External or internal tangency, or a classification band straddling one:
-    // tangent contacts are never reported as points (house tangency rule).
     if d_hi >= sum_lo || d_lo <= diff_hi {
-        report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
+        let external = d_hi >= sum_lo;
+        let hit = crate::intersection::pairs::sphere_pair(
+            [first, second],
+            [&a, &b],
+            external,
+            options,
+            &mut report.boxes_visited,
+        );
+        if let Some(contact) = hit {
+            report.components.push(contact);
+        } else {
+            report.unresolved(
+                domain,
+                if report.boxes_visited == options.max_boxes {
+                    UnresolvedReason::BudgetExceeded
+                } else {
+                    UnresolvedReason::TangencyOrMultipleRoot
+                },
+            );
+        }
         return Ok(report);
     }
     // Transverse pair: the circle exists with clear margin on both sides.

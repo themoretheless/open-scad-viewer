@@ -294,7 +294,10 @@ pub(crate) fn grids_excluded(a: &[Vec<[f64; 4]>], curve_h: &[[f64; 4]]) -> bool 
     let rb = hull_ranges(curve_h);
     (0..3).any(|axis| ra[axis][1] < rb[axis][0] || rb[axis][1] < ra[axis][0])
 }
-pub(crate) fn split_grid_u(grid: &[Vec<[f64; 4]>]) -> HomogeneousGridPair {
+/// Halve the **V** extent of a homogeneous control grid: each U-row (fixed U,
+/// varying V) is subdivided, so children keep the U column count and half of
+/// the V coefficients.
+pub(crate) fn split_halves_v(grid: &[Vec<[f64; 4]>]) -> HomogeneousGridPair {
     let mut left = Vec::new();
     let mut right = Vec::new();
     for row in grid {
@@ -304,7 +307,10 @@ pub(crate) fn split_grid_u(grid: &[Vec<[f64; 4]>]) -> HomogeneousGridPair {
     }
     (left, right)
 }
-pub(crate) fn split_grid_v(grid: &[Vec<[f64; 4]>]) -> HomogeneousGridPair {
+/// Halve the **U** extent of a homogeneous control grid: each V-column (fixed V,
+/// varying U) is subdivided, so children keep the V row count and half of the
+/// U coefficients.
+pub(crate) fn split_halves_u(grid: &[Vec<[f64; 4]>]) -> HomogeneousGridPair {
     let cols = grid[0].len();
     let columns: Vec<Vec<[f64; 4]>> = (0..cols)
         .map(|j| grid.iter().map(|row| row[j]).collect())

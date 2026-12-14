@@ -4,13 +4,13 @@
 use super::*;
 use crate::distance_bounds::Interval as I;
 use crate::numerics::bernstein_tensor::{Net, derivative, minus, product};
-type Normals = Vec<Vec<[I; 3]>>;
+pub(super) type Normals = Vec<Vec<[I; 3]>>;
 fn cross(a: &[Net; 3], b: &[Net; 3], k: usize) -> Result<Net> {
     let i = (k + 1) % 3;
     let j = (k + 2) % 3;
     minus(product(&a[i], &b[j])?, product(&a[j], &b[i])?)
 }
-fn normals(s: &Surface) -> Result<Normals> {
+pub(crate) fn normals(s: &Surface) -> Result<Normals> {
     let mut w = vec![vec![I::point(0.); s.degree_v + 1]; s.degree_u + 1];
     let mut h: [Net; 3] = std::array::from_fn(|_| w.clone());
     let origin = &s.control_points[0][0];
@@ -24,6 +24,10 @@ fn normals(s: &Surface) -> Result<Normals> {
             }
         }
     }
+    from_homogeneous(&h, &w)
+}
+
+pub(super) fn from_homogeneous(h: &[Net; 3], w: &Net) -> Result<Normals> {
     let hu = [
         derivative(&h[0], 0)?,
         derivative(&h[1], 0)?,
@@ -34,13 +38,13 @@ fn normals(s: &Surface) -> Result<Normals> {
         derivative(&h[1], 1)?,
         derivative(&h[2], 1)?,
     ];
-    let wu = derivative(&w, 0)?;
-    let wv = derivative(&w, 1)?;
-    let mut out = vec![vec![[I::point(0.); 3]; 3 * s.degree_v]; 3 * s.degree_u];
+    let wu = derivative(w, 0)?;
+    let wv = derivative(w, 1)?;
+    let mut out = vec![vec![[I::point(0.); 3]; 3 * (w[0].len() - 1)]; 3 * (w.len() - 1)];
     for k in 0..3 {
-        let first = product(&cross(&hu, &hv, k)?, &w)?;
-        let second = product(&cross(&hu, &h, k)?, &wv)?;
-        let third = product(&cross(&h, &hv, k)?, &wu)?;
+        let first = product(&cross(&hu, &hv, k)?, w)?;
+        let second = product(&cross(&hu, h, k)?, &wv)?;
+        let third = product(&cross(h, &hv, k)?, &wu)?;
         let net = minus(minus(first, second)?, third)?;
         for u in 0..out.len() {
             for v in 0..out[0].len() {
@@ -65,7 +69,7 @@ fn split_line(mut a: Vec<[I; 3]>) -> Result<(Vec<[I; 3]>, Vec<[I; 3]>)> {
     right.reverse();
     Ok((left, right))
 }
-fn split(a: Normals, axis: usize) -> Result<(Normals, Normals)> {
+pub(super) fn split(a: Normals, axis: usize) -> Result<(Normals, Normals)> {
     let mut left = a.clone();
     let mut right = a.clone();
     if axis == 0 {
@@ -88,7 +92,7 @@ fn split(a: Normals, axis: usize) -> Result<(Normals, Normals)> {
 // This only proposes a split: the same full outward normal cover supplies
 // admission. Avoid duplicating nearly identical cells along a constant source
 // direction. Scores may be rounded; no sign or rank is inferred from them.
-fn varying_axis(net: &Normals, fallback: usize) -> usize {
+pub(super) fn varying_axis(net: &Normals, fallback: usize) -> usize {
     let mut scores = [0_f64; 2];
     for axis in 0..2 {
         let lines = if axis == 0 { net[0].len() } else { net.len() };

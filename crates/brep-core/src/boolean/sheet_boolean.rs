@@ -1,13 +1,19 @@
 //! Explicit retained sheet operations. No sheet is promoted to a solid.
 //!
 //! Same-carrier sheet/sheet operations reuse the certified UV arrangement.
-//! Sheet/solid clipping currently admits one convex, hole-free affine planar
-//! sheet and one convex planar solid. Everything else fails with a typed error.
+//! Split one injective sheet with linear UV boundaries, including holes,
+//! by a convex planar solid. Every active half-space needs a verified
+//! affine pullback or an isolated tensor partition. The actual carrier and its orientation are retained.
+mod coplanar;
+mod footprint;
+mod graph_trim;
+mod solid_trim;
 use crate::boolean::operations::{Plane, convex_planes};
 use crate::retained_uv_boolean::{boolean_same_surface_uv_retained, build_uv_region_sheet};
 use crate::same_surface_uv_boolean::{SameSurfaceUvLimits, UvBooleanOperation, UvRegion};
 use crate::{Model, Result, TopologyLineageRecord};
 use nurbs_core::{Error, curve::Curve, surface::Surface};
+pub(crate) use solid_trim::trim as trim_solid_by_sheet;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetSolidSplit {
@@ -21,402 +27,225 @@ fn unsupported(message: impl Into<String>) -> Error {
     Error::new("BREP_SHEET_BOOLEAN_UNSUPPORTED", message)
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    (0..3).map(|i| a[i] * b[i]).sum()
-}
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| a[i] - b[i])
-}
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| a[i] + b[i])
-}
-fn mul(a: [f64; 3], s: f64) -> [f64; 3] {
-    a.map(|v| v * s)
-}
-fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
-    dot(sub(a, b), sub(a, b)).sqrt()
-}
-
-fn polygon(model: &Model) -> Result<Vec<[f64; 3]>> {
-    if model.shells.len() != 1 || model.faces.len() != 1 || model.shells[0].faces.len() != 1 {
-        return Err(unsupported(
-            "Sheet/solid clipping admits one single-face open sheet",
-        ));
-    }
-    let face = &model.faces[0];
-    if !face.holes.is_empty() {
-        return Err(unsupported(
-            "Sheet/solid clipping with holes requires a nested-loop arrangement",
-        ));
-    }
-    if face.surface.periodic_u || face.surface.periodic_v {
-        return Err(unsupported("Periodic sheet/solid clipping is not admitted"));
-    }
-    let tolerance = model.tolerance_mm * 8.;
-    let mut out = Vec::new();
-    for coedge in &model.loops[face.outer].coedges {
-        let edge = &model.edges[coedge.edge];
-        let a = model.vertices[edge.vertices[0]].point;
-        let b = model.vertices[edge.vertices[1]].point;
-        let direction = sub(b, a);
-        let length_squared = dot(direction, direction);
-        let straight_hull = !edge.degenerate
-            && length_squared > tolerance * tolerance
-            && edge.curve.control_points.first().is_some_and(|p| {
-                <[f64; 3]>::try_from(p.as_slice()).is_ok_and(|p| distance(p, a) <= tolerance)
-            })
-            && edge.curve.control_points.last().is_some_and(|p| {
-                <[f64; 3]>::try_from(p.as_slice()).is_ok_and(|p| distance(p, b) <= tolerance)
-            })
-            && edge.curve.control_points.iter().all(|p| {
-                <[f64; 3]>::try_from(p.as_slice()).is_ok_and(|p| {
-                    let relative = sub(p, a);
-                    let cross = [
-                        relative[1] * direction[2] - relative[2] * direction[1],
-                        relative[2] * direction[0] - relative[0] * direction[2],
-                        relative[0] * direction[1] - relative[1] * direction[0],
-                    ];
-                    let along = dot(relative, direction) / length_squared;
-                    dot(cross, cross).sqrt() <= tolerance * length_squared.sqrt()
-                        && along >= -tolerance
-                        && along <= 1. + tolerance
-                })
-            });
-        // Positive-weight NURBS curves lie in their control hull. Collinear
-        // poles bounded by the authored vertices therefore certify a straight
-        // edge even when exact UV composition retained a higher basis degree.
-        if !straight_hull {
-            return Err(unsupported(
-                "Sheet/solid clipping needs straight sheet boundary edges",
-            ));
-        }
-        out.push(model.vertices[edge.vertices[usize::from(coedge.reversed)]].point);
-    }
-    if out.len() < 3 {
-        return Err(unsupported("Sheet boundary has fewer than three vertices"));
-    }
-    Ok(out)
-}
-
-fn clean(mut polygon: Vec<[f64; 3]>, tolerance: f64) -> Vec<[f64; 3]> {
-    polygon.dedup_by(|a, b| distance(*a, *b) <= tolerance);
-    if polygon.len() > 1 && distance(polygon[0], *polygon.last().unwrap()) <= tolerance {
-        polygon.pop();
-    }
-    if polygon.len() < 3 {
-        return vec![];
-    }
-    let origin = polygon[0];
-    let area = (1..polygon.len() - 1).fold([0.; 3], |sum, i| {
-        let a = sub(polygon[i], origin);
-        let b = sub(polygon[i + 1], origin);
-        add(
-            sum,
-            [
-                a[1] * b[2] - a[2] * b[1],
-                a[2] * b[0] - a[0] * b[2],
-                a[0] * b[1] - a[1] * b[0],
-            ],
-        )
-    });
-    if dot(area, area).sqrt() <= tolerance * tolerance {
-        vec![]
-    } else {
-        polygon
-    }
-}
-
-fn clip(input: &[[f64; 3]], plane: Plane, tolerance: f64) -> (Vec<[f64; 3]>, Vec<[f64; 3]>) {
-    let mut inside = Vec::new();
-    let mut outside = Vec::new();
-    for i in 0..input.len() {
-        let a = input[i];
-        let b = input[(i + 1) % input.len()];
-        let snap = |d: f64| if d.abs() <= tolerance { 0. } else { d };
-        let da = snap(dot(plane.normal, a) - plane.offset);
-        let db = snap(dot(plane.normal, b) - plane.offset);
-        (if da <= 0. { &mut inside } else { &mut outside }).push(a);
-        if (da < 0.) != (db < 0.) {
-            let p = add(a, mul(sub(b, a), da / (da - db)));
-            inside.push(p);
-            outside.push(p);
-        }
-    }
-    (clean(inside, tolerance), clean(outside, tolerance))
-}
-
-fn world_to_uv(surface: &Surface, polygon: &[[f64; 3]], tolerance: f64) -> Result<Vec<[f64; 2]>> {
-    if surface.degree_u != 1
-        || surface.degree_v != 1
-        || surface.control_points.len() != 2
-        || surface.control_points.iter().any(|row| row.len() != 2)
-        || surface
-            .weights
-            .iter()
-            .flatten()
-            .any(|w| *w != surface.weights[0][0])
-    {
-        return Err(unsupported(
-            "Sheet/solid clipping needs an affine non-rational bilinear carrier",
-        ));
-    }
-    let p00 = <[f64; 3]>::try_from(surface.control_points[0][0].as_slice()).unwrap();
-    let p10 = <[f64; 3]>::try_from(surface.control_points[1][0].as_slice()).unwrap();
-    let p01 = <[f64; 3]>::try_from(surface.control_points[0][1].as_slice()).unwrap();
-    let p11 = <[f64; 3]>::try_from(surface.control_points[1][1].as_slice()).unwrap();
-    let u = sub(p10, p00);
-    let v = sub(p01, p00);
-    if distance(add(p00, add(u, v)), p11) > tolerance * 8. {
-        return Err(unsupported(
-            "Non-affine bilinear sheet/solid clipping is not admitted",
-        ));
-    }
-    let domains = crate::boolean_robustness::surface_uv_domains(surface);
-    let matrix = [[dot(u, u), dot(u, v)], [dot(u, v), dot(v, v)]];
-    let determinant = matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0];
-    if !determinant.is_finite() || determinant <= tolerance * tolerance {
-        return Err(unsupported("Sheet carrier has a singular affine metric"));
-    }
-    let mut out = Vec::new();
-    for &point in polygon {
-        let d = sub(point, p00);
-        let rhs = [dot(d, u), dot(d, v)];
-        let a = (rhs[0] * matrix[1][1] - rhs[1] * matrix[0][1]) / determinant;
-        let b = (rhs[1] * matrix[0][0] - rhs[0] * matrix[0][1]) / determinant;
-        let reconstructed = add(p00, add(mul(u, a), mul(v, b)));
-        if distance(point, reconstructed) > tolerance * 8. {
-            return Err(unsupported("Clipped point left the certified affine sheet"));
-        }
-        out.push([
-            domains[0][0] + a * (domains[0][1] - domains[0][0]),
-            domains[1][0] + b * (domains[1][1] - domains[1][0]),
-        ]);
-    }
-    let area = out
-        .iter()
-        .zip(out.iter().cycle().skip(1))
-        .map(|(a, b)| a[0] * b[1] - a[1] * b[0])
-        .sum::<f64>();
-    if area < 0. {
-        out.reverse();
-    }
-    Ok(out)
-}
-
-fn normalize_fragment_edges(
-    polygons: Vec<Vec<[f64; 3]>>,
-    split_points: &[[f64; 3]],
-    tolerance: f64,
-) -> Vec<Vec<[f64; 3]>> {
-    polygons
-        .into_iter()
-        .map(|polygon| {
-            let mut normalized = Vec::new();
-            for i in 0..polygon.len() {
-                let a = polygon[i];
-                let b = polygon[(i + 1) % polygon.len()];
-                normalized.push(a);
-                let direction = sub(b, a);
-                let length_squared = dot(direction, direction);
-                if length_squared <= tolerance * tolerance {
-                    continue;
-                }
-                let mut splits = split_points
-                    .iter()
-                    .copied()
-                    .filter_map(|point| {
-                        let t = dot(sub(point, a), direction) / length_squared;
-                        let projected = add(a, mul(direction, t));
-                        (t > 0.
-                            && t < 1.
-                            && distance(point, a) > tolerance
-                            && distance(point, b) > tolerance
-                            && distance(point, projected) <= tolerance)
-                            .then_some((t, point))
-                    })
-                    .collect::<Vec<_>>();
-                splits.sort_by(|left, right| left.0.total_cmp(&right.0));
-                for (_, point) in splits {
-                    if normalized
-                        .last()
-                        .is_none_or(|&last| distance(last, point) > tolerance)
-                    {
-                        normalized.push(point);
-                    }
-                }
-            }
-            normalized
-        })
-        .collect()
-}
-
-fn finish(model: &mut Model, sheet: &Model, solid: &Model) -> Result<()> {
+fn finish(model: &mut Model, sheet: &Model, solid: &Model, counts: &[usize]) -> Result<()> {
     model.inherit_topology_ids(&[sheet, solid]);
-    if !model.faces.is_empty() {
+    let mut first = 0;
+    for (face, &n) in counts.iter().enumerate() {
+        if n == 0 {
+            continue;
+        }
         model.1.lineage.push(TopologyLineageRecord {
-            operation: if model.faces.len() == 1 {
-                "persist"
-            } else {
-                "split"
-            }
-            .into(),
+            operation: if n == 1 { "persist" } else { "split" }.into(),
             entity_kind: "face".into(),
-            parents: vec![sheet.1.faces[0]],
-            children: model.1.faces.clone(),
+            parents: vec![sheet.1.faces[face]],
+            children: model.1.faces[first..first + n].to_vec(),
         });
-        model.refresh_change_set(&[sheet, solid]);
+        first += n;
     }
+    model.refresh_change_set(&[sheet, solid]);
     model.validate()?;
     model.validate_continuous(100_000)?;
     Ok(())
 }
 
-/// Intersection curves are actual shared boundary edges of the two retained
-/// sheet parts, not an approximate surface/surface intersection polyline.
-fn common_curves(inside: &Model, outside: &Model, tolerance: f64) -> Vec<Curve> {
-    let mut curves = Vec::<Curve>::new();
-    for edge in &inside.edges {
-        let a = inside.vertices[edge.vertices[0]].point;
-        let b = inside.vertices[edge.vertices[1]].point;
-        let shared = outside.edges.iter().any(|other| {
-            let c = outside.vertices[other.vertices[0]].point;
-            let d = outside.vertices[other.vertices[1]].point;
-            (distance(a, c) <= tolerance && distance(b, d) <= tolerance)
-                || (distance(a, d) <= tolerance && distance(b, c) <= tolerance)
-        });
-        if shared && !curves.iter().any(|old| *old == edge.curve) {
-            curves.push(edge.curve.clone());
+/// Both results come from the same UV arrangement. Match the actual retained
+/// parameter segments, independent of edge sense. Nearby physical endpoints
+/// do not establish identity of distinct edges on a curved sheet.
+fn common_curves(inside: &Model, outside: &Model) -> Vec<Curve> {
+    use std::collections::BTreeMap;
+    let segments = |m: &Model| {
+        let mut ids = BTreeMap::new();
+        for c in m.loops.iter().flat_map(|l| &l.coedges) {
+            let key = |p: &[f64]| [p[0], p[1]].map(|v| if v == 0. { 0 } else { v.to_bits() });
+            let uv = &c.pcurve.control_points;
+            let (a, b) = (key(&uv[0]), key(&uv[1]));
+            ids.insert((a.min(b), a.max(b)), c.edge);
         }
-    }
-    curves.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
-    curves
+        ids
+    };
+    let other = segments(outside);
+    segments(inside)
+        .into_iter()
+        .filter(|(key, _)| other.contains_key(key))
+        .map(|(_, id)| inside.edges[id].curve.clone())
+        .collect()
 }
 
-fn preflight_affine_carrier(sheet: &Model) -> Result<()> {
-    let face = sheet
-        .faces
-        .first()
-        .filter(|_| sheet.faces.len() == 1)
-        .ok_or_else(|| unsupported("Sheet/solid clipping admits one single-face open sheet"))?;
-    let surface = &face.surface;
-    if surface.degree_u != 1 || surface.degree_v != 1 {
-        return Err(unsupported(
-            "Sheet/solid clipping needs an affine non-rational bilinear carrier",
-        ));
+fn sheet_regions(sheet: &Model) -> Result<Vec<UvRegion>> {
+    use crate::boolean_robustness::{BooleanOperandKind, classify_boolean_operand};
+    if sheet.faces.is_empty()
+        || sheet.shells.iter().any(|shell| shell.faces.is_empty())
+        || classify_boolean_operand(sheet)? != BooleanOperandKind::Sheet
+    {
+        return Err(unsupported("Expected one open sheet on a common chart"));
     }
-    let pole = |i: usize, j: usize| -> Result<[f64; 3]> {
-        surface
-            .control_points
-            .get(i)
-            .and_then(|row| row.get(j))
-            .and_then(|p| <[f64; 3]>::try_from(p.as_slice()).ok())
-            .ok_or_else(|| {
-                unsupported("Affine sheet carrier needs a complete 2-by-2 3D control net")
-            })
-    };
-    let p00 = pole(0, 0)?;
-    let p10 = pole(1, 0)?;
-    let p01 = pole(0, 1)?;
-    let p11 = pole(1, 1)?;
-    if surface.control_points.len() != 2
-        || surface.control_points.iter().any(|row| row.len() != 2)
-        || surface
-            .weights
-            .first()
-            .and_then(|row| row.first())
-            .is_none_or(|first| {
-                surface
-                    .weights
-                    .iter()
-                    .flatten()
-                    .any(|weight| weight != first)
-            })
+    sheet.validate_structural()?;
+    let s = &sheet.faces[0].surface;
+    let uses = sheet
+        .shells
+        .iter()
+        .flat_map(|shell| &shell.faces)
+        .collect::<Vec<_>>();
+    if uses.len() != sheet.faces.len()
+        || sheet.faces.iter().any(|f| f.surface != *s)
+        || uses.iter().any(|u| u.reversed != uses[0].reversed)
+        || uses
+            .iter()
+            .map(|u| u.face)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != sheet.faces.len()
     {
         return Err(unsupported(
-            "Sheet/solid clipping needs an affine non-rational bilinear carrier",
+            "Every sheet face must use the same oriented carrier exactly once",
         ));
     }
-    if distance(add(p00, add(sub(p10, p00), sub(p01, p00))), p11) > sheet.tolerance_mm.max(0.) * 64.
+    if sheet.faces.len() > 128 || sheet.edges.len() > SameSurfaceUvLimits::default().max_segments {
+        return Err(Error::new(
+            "BREP_RESOURCE_LIMIT",
+            "The sheet exceeds the face or edge budget",
+        ));
+    }
+    if s.periodic_u
+        || s.periodic_v
+        || sheet
+            .loops
+            .iter()
+            .flat_map(|l| &l.coedges)
+            .any(|c| c.trim().is_some())
     {
         return Err(unsupported(
-            "Non-affine bilinear sheet/solid clipping is not admitted",
+            "Sheet splitting requires full coedge uses on one nonperiodic chart",
         ));
     }
-    Ok(())
+    sheet
+        .validate_continuous(100_000)
+        .map_err(|error| match error.code {
+            "BREP_GEOMETRY_MISMATCH" | "BREP_GEOMETRY_UNRESOLVED" => {
+                unsupported("Unproved sheet boundary correspondence")
+            }
+            _ => error,
+        })?;
+    if !nurbs_core::surface_injectivity::certify_chart(s, 100_000)?.proven {
+        return Err(unsupported(
+            "Sheet parameterization is not proven injective",
+        ));
+    }
+    let mut regions = Vec::with_capacity(sheet.faces.len());
+    for face in &sheet.faces {
+        regions.extend(crate::same_surface_uv_boolean::face_regions(sheet, face)?);
+    }
+    Ok(regions)
+}
+
+// sheet_regions established a one-to-one chart and linear two-pole UV
+// trims. Require the stored ends to agree exactly before using each
+// traversal start as a polygon vertex. Preserve every hole in the cut.
+fn ruled_slice(
+    sheet: &Model,
+    solid: &Model,
+    regions: &[UvRegion],
+    trim_solid: bool,
+) -> Result<Option<crate::ruled::Slice>> {
+    if sheet.faces.len() != 1
+        || regions.len() != 1
+        || solid.faces.len() % 6 != 0
+        || solid.bodies.is_empty()
+        || sheet.tolerance_mm > solid.tolerance_mm
+        || !sheet.1.local_tolerances_mm.is_empty()
+    {
+        return Ok(None);
+    }
+    let face = &sheet.faces[0];
+    for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+        let edges = &sheet.loops[wire].coedges;
+        for (a, b) in edges.iter().zip(edges.iter().cycle().skip(1)) {
+            if a.pcurve.control_points[1] != b.pcurve.control_points[0] {
+                return Ok(None);
+            }
+        }
+    }
+    let s = &face.surface;
+    let (a, b) = (s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]);
+    let (c, d) = (s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]);
+    let corners = [[a, c], [b, c], [b, d], [a, d]];
+    let r = &regions[0];
+    let whole = r.holes.is_empty()
+        && r.outer.len() == 4
+        && (0..4).any(|offset| {
+            r.outer
+                .iter()
+                .enumerate()
+                .all(|(i, p)| *p == corners[(offset + i) % 4])
+        });
+    match crate::ruled::slice_retained(solid, s, (!whole).then_some((r, trim_solid)), 250000) {
+        Ok(slice) => Ok(Some(slice)),
+        Err(e) if e.code == "BREP_SHEET_BOOLEAN_UNSUPPORTED" => Err(e),
+        Err(_) => Ok(None),
+    }
 }
 
 pub fn split_sheet_by_solid(sheet: &Model, solid: &Model) -> Result<SheetSolidSplit> {
-    // Diagnose an explicitly unsupported carrier before generic model
-    // validation can mask that distinction with a pole/incidence complaint.
-    preflight_affine_carrier(sheet)?;
-    sheet.validate()?;
-    solid.validate()?;
-    let input = polygon(sheet)?;
-    let planes = convex_planes(solid)?;
-    let tolerance = sheet.tolerance_mm.max(solid.tolerance_mm) * 8.;
-    let mut remaining = input;
-    let mut outside = Vec::new();
-    for &plane in &planes {
-        let (inside, exterior) = clip(&remaining, plane, tolerance);
-        if !exterior.is_empty() {
-            outside.push(exterior);
+    use crate::same_surface_uv_boolean::boolean_uv_regions;
+    let regions = sheet_regions(sheet)?;
+    if let Some(mut slice) = ruled_slice(sheet, solid, &regions, false)? {
+        let reversed = sheet.shells[0].faces[0].reversed;
+        for m in [&mut slice.inside, &mut slice.outside] {
+            if m.is_empty() {
+                continue;
+            }
+            for f in m.shells.iter_mut().flat_map(|s| &mut s.faces) {
+                f.reversed = reversed;
+            }
+            let count = m.faces.len();
+            finish(m, sheet, solid, &[count])?;
         }
-        remaining = inside;
-        if remaining.is_empty() {
-            break;
-        }
-        if outside.len() > SameSurfaceUvLimits::default().max_segments {
-            return Err(Error::new(
-                "BREP_RESOURCE_LIMIT",
-                "Sheet/solid fragment budget exhausted",
-            ));
-        }
+        return Ok(SheetSolidSplit {
+            inside: slice.inside,
+            outside: slice.outside,
+            curves: slice.curves,
+        });
     }
-    let inside_polygons = if remaining.is_empty() {
-        vec![]
-    } else {
-        vec![remaining]
-    };
-    // Sequential half-space clipping otherwise leaves T-junctions between
-    // fragments. Split every edge at every retained fragment vertex so all
-    // shared boundary segments have identical endpoint evidence.
-    let split_points = inside_polygons
-        .iter()
-        .chain(&outside)
-        .flatten()
-        .copied()
-        .collect::<Vec<_>>();
-    let inside_polygons = normalize_fragment_edges(inside_polygons, &split_points, tolerance);
-    let outside = normalize_fragment_edges(outside, &split_points, tolerance);
-    let to_regions = |polygons: Vec<Vec<[f64; 3]>>| -> Result<Vec<UvRegion>> {
-        polygons
-            .into_iter()
-            .map(|polygon| {
-                Ok(UvRegion {
-                    outer: world_to_uv(&sheet.faces[0].surface, &polygon, tolerance)?,
-                    holes: vec![],
-                })
-            })
-            .collect()
-    };
+    let planes = convex_planes(solid)?;
+    let tolerance = sheet.tolerance_mm.max(solid.tolerance_mm);
+    let surface = &sheet.faces[0].surface;
+    let mask = footprint::footprint(surface, &planes, tolerance)?;
+    let limits = SameSurfaceUvLimits::default();
     let reversed = sheet.shells[0].faces[0].reversed;
-    let mut inside = build_uv_region_sheet(
-        &sheet.faces[0].surface,
-        &to_regions(inside_polygons)?,
-        reversed,
-        tolerance,
-        SameSurfaceUvLimits::default(),
-    )?;
-    let mut outside = build_uv_region_sheet(
-        &sheet.faces[0].surface,
-        &to_regions(outside)?,
-        reversed,
-        tolerance,
-        SameSurfaceUvLimits::default(),
-    )?;
-    finish(&mut inside, sheet, solid)?;
-    finish(&mut outside, sheet, solid)?;
-    let curves = common_curves(&inside, &outside, tolerance);
+    let build = |operation| -> Result<Model> {
+        let mut selected = Vec::new();
+        let mut counts = Vec::with_capacity(regions.len());
+        let mut remaining = limits.max_segments;
+        for region in &regions {
+            let part = boolean_uv_regions(
+                std::slice::from_ref(region),
+                &mask,
+                operation,
+                SameSurfaceUvLimits {
+                    max_work: limits.max_work / regions.len() as u64,
+                    ..limits
+                },
+            )?;
+            for face in &part {
+                for wire in std::iter::once(&face.outer).chain(&face.holes) {
+                    remaining = remaining.checked_sub(wire.len()).ok_or_else(|| {
+                        Error::new(
+                            "BREP_RESOURCE_LIMIT",
+                            "Sheet split exceeds the segment budget",
+                        )
+                    })?;
+                }
+            }
+            counts.push(part.len());
+            selected.extend(part);
+        }
+        let mut model = build_uv_region_sheet(surface, &selected, reversed, tolerance, limits)?;
+        finish(&mut model, sheet, solid, &counts)?;
+        Ok(model)
+    };
+    let inside = build(UvBooleanOperation::Intersection)?;
+    let outside = build(UvBooleanOperation::Difference)?;
+    let curves = common_curves(&inside, &outside);
     Ok(SheetSolidSplit {
         inside,
         outside,
@@ -429,16 +258,19 @@ pub(crate) fn same_carrier_sheets(
     b: &Model,
     operation: UvBooleanOperation,
 ) -> Result<Model> {
-    if a.faces.len() != 1 || b.faces.len() != 1 {
-        return Err(unsupported(
-            "Same-carrier sheet Boolean currently admits one face per operand",
-        ));
-    }
-    let equivalence = if a.faces[0].surface == b.faces[0].surface {
+    let (Some(first), Some(second)) = (a.faces.first(), b.faces.first()) else {
+        return Err(unsupported("Expected nonempty sheet operands"));
+    };
+    let identical = first.surface == second.surface;
+    let equivalence = if identical {
         None
     } else {
-        Some(crate::boolean_robustness::certify_nurbs_uv_equivalence(&a.faces[0].surface, &b.faces[0].surface)
-            .ok_or_else(|| unsupported("Transverse sheet/sheet regions and curves need a separate certified SSI arrangement"))?)
+        crate::boolean_robustness::certify_nurbs_uv_equivalence(&first.surface, &second.surface)
     };
-    Ok(boolean_same_surface_uv_retained(a, 0, b, 0, equivalence, operation)?.into_model())
+    if a.faces.len() == 1 && b.faces.len() == 1 && (identical || equivalence.is_some()) {
+        return Ok(
+            boolean_same_surface_uv_retained(a, 0, b, 0, equivalence, operation)?.into_model(),
+        );
+    }
+    coplanar::combine(a, b, operation, equivalence)
 }

@@ -48,7 +48,8 @@ pub fn classify_boolean_operand(model: &Model) -> Result<BooleanOperandKind> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetBooleanSemantics {
-    /// Trim a solid by a sheet and retain one explicitly authored material side.
+    /// Retain the negative side of the oriented sheet normal (du × dv,
+    /// negated for a reversed face). The sheet must cover the entire cap.
     TrimSolidBySheet,
     /// Regularized two-dimensional intersection of two sheets.
     RegularizedSheetIntersection,
@@ -111,20 +112,18 @@ pub fn boolean_with_sheet_semantics(
         SheetBooleanSemantics::SubtractSheetBySolid => {
             Ok(crate::sheet_boolean::split_sheet_by_solid(a, b)?.outside)
         }
-        SheetBooleanSemantics::TrimSolidBySheet => Err(Error::new(
-            "BREP_SHEET_BOOLEAN_UNSUPPORTED",
-            "Solid trimming by a sheet requires an explicit solid material-side/cap arrangement",
-        )),
+        SheetBooleanSemantics::TrimSolidBySheet => {
+            let (solid, sheet) = if kinds[0] == BooleanOperandKind::Solid {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            crate::sheet_boolean::trim_solid_by_sheet(solid, sheet)
+        }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct UvEquivalence {
-    pub transpose: bool,
-    pub reverse_u: bool,
-    pub reverse_v: bool,
-    pub opposite_normals: bool,
-}
+pub use nurbs_core::surface_injectivity::{UvEquivalence, certify_nurbs_uv_equivalence};
 
 pub fn surface_uv_domains(surface: &Surface) -> [[f64; 2]; 2] {
     [
@@ -137,23 +136,6 @@ pub fn surface_uv_domains(surface: &Surface) -> [[f64; 2]; 2] {
             surface.knots_v[surface.control_points[0].len()],
         ],
     ]
-}
-
-impl UvEquivalence {
-    /// Map a UV point on the second carrier into the first carrier's chart.
-    pub fn second_to_first(self, _second: &Surface, first: &Surface, uv: [f64; 2]) -> [f64; 2] {
-        let mut out = if self.transpose { [uv[1], uv[0]] } else { uv };
-        let domains = surface_uv_domains(first);
-        let du = domains[0];
-        let dv = domains[1];
-        if self.reverse_u {
-            out[0] = du[0] + du[1] - out[0];
-        }
-        if self.reverse_v {
-            out[1] = dv[0] + dv[1] - out[1];
-        }
-        out
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,8 +160,7 @@ pub enum CoincidentFaceClass {
 #[derive(Clone, Copy)]
 struct Plane {
     normal: [f64; 3],
-    offset: f64,
-    residual: f64,
+    origin: [f64; 3],
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -223,83 +204,21 @@ fn plane(surface: &Surface) -> Option<Plane> {
         return None;
     }
     normal = normal.map(|x| x / best);
-    let offset = dot(normal, origin);
-    let residual = points
-        .iter()
-        .map(|p| {
-            <[f64; 3]>::try_from(p.as_slice())
-                .ok()
-                .map(|q| (dot(normal, q) - offset).abs())
-        })
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .fold(0., f64::max);
-    residual.is_finite().then_some(Plane {
-        normal,
-        offset,
-        residual,
-    })
-}
-
-fn normalized_exact(surface: &Surface) -> Option<Surface> {
-    surface.validate().ok()?;
-    let mut out = surface.clone();
-    for (degree, count, knots) in [
-        (out.degree_u, out.control_points.len(), &mut out.knots_u),
-        (out.degree_v, out.control_points[0].len(), &mut out.knots_v),
-    ] {
-        let a = knots[degree];
-        let b = knots[count];
-        let scale = b - a;
-        if !scale.is_finite() || scale <= 0. {
-            return None;
-        }
-        for knot in knots.iter_mut() {
-            *knot = (*knot - a) / scale;
-        }
-    }
-    let scale = out.weights[0][0];
-    if !scale.is_finite() || scale <= 0. {
+    // The supporting triple is chosen for conditioning only. Its winding
+    // depends on pole order and does not encode the UV chart orientation.
+    let d = surface_uv_domains(surface);
+    let e = surface
+        .evaluate(d[0][0].midpoint(d[0][1]), d[1][0].midpoint(d[1][1]))
+        .ok()?;
+    let (du, dv) = e.first_derivatives()?;
+    let sense = dot(normal, cross(du, dv));
+    if !sense.is_finite() || sense == 0. {
         return None;
     }
-    for weight in out.weights.iter_mut().flatten() {
-        *weight /= scale;
+    if sense < 0. {
+        normal = normal.map(|v| -v);
     }
-    Some(out)
-}
-
-/// Exact representation equivalence, not a hash or a proximity comparison.
-/// Periodicity is part of the evidence and is never silently unwrapped.
-pub fn certify_nurbs_uv_equivalence(a: &Surface, b: &Surface) -> Option<UvEquivalence> {
-    use nurbs_core::surface::Axis;
-    for transpose in [false, true] {
-        for reverse_u in [false, true] {
-            for reverse_v in [false, true] {
-                let mut mapped = b.clone();
-                if transpose {
-                    mapped = nurbs_core::surface_edit::transpose(&mapped).ok()?;
-                }
-                if reverse_u {
-                    mapped = nurbs_core::surface_edit::reverse(&mapped, Axis::U).ok()?;
-                }
-                if reverse_v {
-                    mapped = nurbs_core::surface_edit::reverse(&mapped, Axis::V).ok()?;
-                }
-                if mapped.periodic_u != a.periodic_u || mapped.periodic_v != a.periodic_v {
-                    continue;
-                }
-                if normalized_exact(a)? == normalized_exact(&mapped)? {
-                    return Some(UvEquivalence {
-                        transpose,
-                        reverse_u,
-                        reverse_v,
-                        opposite_normals: transpose ^ reverse_u ^ reverse_v,
-                    });
-                }
-            }
-        }
-    }
-    None
+    Some(Plane { normal, origin })
 }
 
 #[derive(Clone, Copy)]
@@ -414,6 +333,24 @@ pub fn preclassify_coincident_faces(
     b: &Model,
     face_b: usize,
 ) -> Result<CoincidentFaceClass> {
+    Ok(preclassify_with_band(a, face_a, b, face_b)?.0)
+}
+
+/// Preserve the measured displacement even when the public preclassification
+/// only reports that a pair falls in the tolerance arbitration band.
+pub(crate) enum CarrierBand {
+    Unmeasured,
+    Plane(f64),
+    Cylinder(f64),
+}
+
+pub(crate) fn preclassify_with_band(
+    a: &Model,
+    face_a: usize,
+    b: &Model,
+    face_b: usize,
+) -> Result<(CoincidentFaceClass, CarrierBand)> {
+    let ordinary = |class| Ok((class, CarrierBand::Unmeasured));
     let (fa, fb) = match (a.faces.get(face_a), b.faces.get(face_b)) {
         (Some(fa), Some(fb)) => (fa, fb),
         _ => {
@@ -424,10 +361,10 @@ pub fn preclassify_coincident_faces(
         }
     };
     if fa.surface == fb.surface {
-        return Ok(CoincidentFaceClass::IdenticalCarrier);
+        return ordinary(CoincidentFaceClass::IdenticalCarrier);
     }
     if let Some(map) = certify_nurbs_uv_equivalence(&fa.surface, &fb.surface) {
-        return Ok(CoincidentFaceClass::EquivalentNurbs(map));
+        return ordinary(CoincidentFaceClass::EquivalentNurbs(map));
     }
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
     if !tolerance.is_finite() || tolerance <= 0. {
@@ -498,40 +435,52 @@ pub fn preclassify_coincident_faces(
                 };
                 let opposite_normals = match (normal(&fa.surface), normal(&fb.surface)) {
                     (Some(a), Some(b)) => dot(a, b) < 0.,
-                    _ => return Ok(CoincidentFaceClass::NonCoincident),
+                    _ => return ordinary(CoincidentFaceClass::NonCoincident),
                 };
-                return Ok(CoincidentFaceClass::CoincidentCylinder {
+                return ordinary(CoincidentFaceClass::CoincidentCylinder {
                     opposite_normals,
                     max_deviation_mm: deviation,
                 });
             }
             if deviation <= tolerance * 4. {
-                return Ok(CoincidentFaceClass::NearCoincident);
+                return Ok((
+                    CoincidentFaceClass::NearCoincident,
+                    CarrierBand::Cylinder(deviation),
+                ));
             }
         }
     }
     let (Some(pa), Some(pb)) = (plane(&fa.surface), plane(&fb.surface)) else {
-        return Ok(CoincidentFaceClass::NonCoincident);
+        return ordinary(CoincidentFaceClass::NonCoincident);
     };
     let alignment = dot(pa.normal, pb.normal);
-    let distance = if alignment >= 0. {
-        (pa.offset - pb.offset).abs()
-    } else {
-        (pa.offset + pb.offset).abs()
-    };
     if alignment.abs() < 1. - 1e-12 {
-        return Ok(CoincidentFaceClass::NonCoincident);
+        return ordinary(CoincidentFaceClass::NonCoincident);
     }
-    if pa.residual <= tolerance && pb.residual <= tolerance && distance <= tolerance {
-        Ok(CoincidentFaceClass::CoincidentPlane {
-            opposite_normals: alignment < 0.,
-        })
-    } else if pa.residual <= tolerance * 4.
-        && pb.residual <= tolerance * 4.
-        && distance <= tolerance * 4.
+    // Bound both complete control nets relative to both proposed planes.
+    // Comparing offsets alone misses drift across a long tilted patch.
+    let mut deviation = 0f64;
+    for q in [&fa.surface, &fb.surface]
+        .into_iter()
+        .flat_map(|s| s.control_points.iter().flatten())
     {
-        Ok(CoincidentFaceClass::NearCoincident)
-    } else {
-        Ok(CoincidentFaceClass::NonCoincident)
+        let Ok(point) = <[f64; 3]>::try_from(q.as_slice()) else {
+            return ordinary(CoincidentFaceClass::NonCoincident);
+        };
+        for carrier in [pa, pb] {
+            let d = dot(sub(point, carrier.origin), carrier.normal).abs();
+            if !d.is_finite() || d > 4. * tolerance {
+                return ordinary(CoincidentFaceClass::NonCoincident);
+            }
+            deviation = deviation.max(d);
+        }
     }
+    let class = if deviation <= tolerance {
+        CoincidentFaceClass::CoincidentPlane {
+            opposite_normals: alignment < 0.,
+        }
+    } else {
+        CoincidentFaceClass::NearCoincident
+    };
+    Ok((class, CarrierBand::Plane(deviation)))
 }

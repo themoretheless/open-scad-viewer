@@ -216,6 +216,12 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
                 || s(schema, "type") == "integer" && n.fract() != 0.0
                 || schema["minimum"].as_f64().is_some_and(|min| n < min)
                 || schema["maximum"].as_f64().is_some_and(|max| n > max)
+                || schema["exclusiveMinimum"]
+                    .as_f64()
+                    .is_some_and(|min| n <= min)
+                || schema["exclusiveMaximum"]
+                    .as_f64()
+                    .is_some_and(|max| n >= max)
             {
                 return Err(err(path, "Number is outside schema bounds."));
             }
@@ -234,6 +240,12 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
                         path,
                         "Expected a rational parameter as unsigned numerator/denominator text.",
                     ));
+                }
+            } else if let Some(pat @ ("^f:[0-9a-f]{32}$"|"^e:[0-9a-f]{32}$"|"^v:[0-9a-f]{32}$"))=schema["pattern"].as_str() {
+                let bytes=text.as_bytes();
+                if bytes.len()!=34 || bytes[0]!=pat.as_bytes()[1] || bytes[1]!=b':'
+                    || !bytes[2..].iter().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(b)){
+                    return Err(err(path,"Invalid persistent topology reference."));
                 }
             } else if schema.get("pattern").is_some() && !valid_id(text) {
                 return Err(err(path, "Invalid identifier."));
@@ -254,12 +266,7 @@ pub(super) fn schema() -> &'static J {
         .expect("checked-in NURBS schema")
     })
 }
-fn resolve(
-    value: &J,
-    params: &BTreeMap<&str, J>,
-    path: &str,
-    count: &mut usize,
-) -> Result<J> {
+fn resolve(value: &J, params: &BTreeMap<&str, J>, path: &str, count: &mut usize) -> Result<J> {
     *count += 1;
     if *count > 30000 {
         return Err(Error::new(
@@ -295,6 +302,85 @@ fn resolve(
 }
 
 fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
+    let size = |k: &str| node[k].as_array().map(Vec::len);
+    if s(node, "op") == "brep_tessellate"
+        && node.get("edge_tolerance_mm").is_some_and(|v| v.as_f64().is_some_and(|t| t <= 0.))
+    {
+        return Err(err(&format!("{path}/edge_tolerance_mm"), "Use a positive edge tolerance."));
+    }
+    if s(node, "op") == "brep_lighten" {
+        let mm = |key:&str| -> Result<f64> {
+            node[key].as_f64().filter(|x| x.is_finite() && *x >= 0.)
+                .ok_or_else(|| err(&format!("{path}/{key}"), "Use a nonnegative length."))
+        };
+        let cell = mm("cell_mm")?;
+        let rib = mm("rib_mm")?;
+        let line = mm("line_width_mm")?;
+        for key in ["rim_mm", "top_mm", "bottom_mm"] {
+            mm(key)?;
+        }
+        let lines = node["perimeters"].as_f64().ok_or_else(|| err(path, "Expected perimeter count."))?;
+        if !(0. < rib && rib < 0.5*cell && 0. < line && line*lines <= rib+1e-10) {
+            return Err(err(&format!("{path}/rib_mm"), "Use a positive rib fitting the print lines and narrower than half the cell."));
+        }
+    }
+    if s(node,"op")=="brep_blend_edges" {
+        let mut used=std::collections::BTreeSet::new();
+        for (i,entry) in node["finishes"].as_array().ok_or_else(||err(path,"Expected edge finishes."))?
+            .iter().enumerate(){
+            let location=format!("{path}/finishes/{i}");
+            let row=entry.as_array().ok_or_else(||err(&location,"Expected a profile and edge."))?;
+            let selector=row.get(1).ok_or_else(||err(&location,"Expected an edge reference."))?;
+            let key=match selector.as_f64(){
+                Some(index)=>(index as u32).to_string(),
+                None=>selector.as_str().ok_or_else(||err(&location,"Expected an edge ID."))?.to_owned()
+            };
+            if !used.insert(key){return Err(err(&location,"Duplicate finish edge."));}
+            if row.iter().skip(if row.len()==3 {2}else{3}).any(|law|law.as_array().is_none_or(|values|
+                values.iter().any(|c|c.as_f64().is_none_or(|x|!x.is_finite() || x<=0.)))) {
+                return Err(err(&location,"Expected positive length coefficients."));
+            }
+        }
+    }
+    if s(node,"op")=="brep_replace_support" {
+        let n=match s(node,"support_kind") {
+            "cap"=>3,"frustum"|"torus"|"tube"=>2,"sphere"=>1,
+            _=>return Err(err(path,"Invalid replacement support.")),
+        };
+        if size("dimensions_mm")!=Some(n) {
+            return Err(err(&format!("{path}/dimensions_mm"),format!("Expected {n} lengths.")));
+        }
+    }
+    if s(node,"op")=="brep_defeature" && !["remove_holes","remove_pockets","remove_fillets"].iter()
+        .any(|k|node[*k].as_bool()==Some(true)) {
+        return Err(err(path,"Select at least one feature class."));
+    }
+    if s(node,"op")=="brep_split_face" && node["vertices"][0]==node["vertices"][1] {
+        return Err(err(path,"Select two distinct vertices."));
+    }
+    if s(node, "op") == "brep_ridge_corner" && size("rim") != size("radii_mm") {
+        return Err(err(
+            &format!("{path}/radii_mm"),
+            "Provide one radius per ridge.",
+        ));
+    }
+    if s(node, "op") == "brep_finish_bore" {
+        for end in ["bottom", "top"] {
+            let key = format!("{end}_sizes_mm");
+            let n = match s(node, &format!("{end}_end")) {
+                "sharp" => 0,
+                "round" => 1,
+                "chamfer" | "counterbore" => 2,
+                _ => return Err(err(path, "Invalid bore end.")),
+            };
+            if size(&key) != Some(n) {
+                return Err(err(
+                    &format!("{path}/{key}"),
+                    format!("Expected {n} lengths."),
+                ));
+            }
+        }
+    }
     let mut refs: Vec<_> = node["input"].as_str().into_iter().collect();
     if let Some(inputs) = node["inputs"].as_array() {
         refs.extend(inputs.iter().filter_map(J::as_str));

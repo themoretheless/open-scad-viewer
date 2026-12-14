@@ -257,6 +257,9 @@ fn euclidean_from_hull(hull: &[[f64; 4]]) -> Result<(Vec<[f64; 3]>, Vec<f64>)> {
 
 /// [`clip_pair`] with precomputed authored span/cell Bernstein hulls for the
 /// initial ranges, avoiding the two initial knot-insertion trims.
+/// Authored homogeneous hulls of both operands for the initial clip ranges.
+type InitialHulls<'a> = Option<(&'a [[f64; 4]], &'a [[f64; 4]])>;
+
 pub(crate) fn clip_pair_with_hulls(
     a: &Curve,
     b: &Curve,
@@ -285,7 +288,7 @@ fn clip_pair_inner(
     b: &Curve,
     ta: [f64; 2],
     tb: [f64; 2],
-    initial: Option<(&[[f64; 4]], &[[f64; 4]])>,
+    initial: InitialHulls<'_>,
     budget: &mut usize,
 ) -> Result<Option<[f64; 4]>> {
     // Boundary validation of the parameter intervals (item 1093).

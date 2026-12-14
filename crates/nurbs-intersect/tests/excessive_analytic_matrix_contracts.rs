@@ -13,7 +13,7 @@ use nurbs_intersect::analytic_ss::{
     plane_cone, plane_cylinder, plane_sphere, plane_torus, sphere_sphere, torus_torus,
 };
 use nurbs_intersect::coverage_verifier::{verify_complete_report, verify_incomplete_refusal};
-use nurbs_intersect::{Contact, Coverage, Options, Plane, Report, UnresolvedReason};
+use nurbs_intersect::{Contact, Coverage, Options, Plane, Report};
 
 fn options() -> Options {
     Options::default()
@@ -258,19 +258,29 @@ fn cylinder_sphere_pairs_cover_off_axis_and_cap_bands() {
 }
 
 #[test]
-fn cone_pairs_and_near_tori_stay_explicit_outside_the_frozen_strata() {
-    // Perpendicular cone axes are explicitly unsupported.
+fn cone_pairs_and_torus_meridians_publish_their_actual_contact() {
+    // Two 45-degree cones at right angles share a double generator.
     let mut sideways = cone([0., 0., 0.]);
     sideways.axis = [1., 0., 0.];
     let perpendicular = cone_cone(cone([0., 0., 0.]), sideways, options()).unwrap();
-    assert_eq!(perpendicular.coverage, Coverage::Incomplete);
-    assert_eq!(
-        perpendicular.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
-    // Same-apex coaxial cones intersect only along the shared walls.
+    verify_complete_report(&perpendicular, false).unwrap();
+    assert!(matches!(
+        perpendicular.components.as_slice(),
+        [AnalyticSsComponent::TangentLine {
+            multiplicity: 2,
+            ..
+        }]
+    ));
     let coincident = cone_cone(cone([0., 0., 0.]), cone([0., 0., 0.]), options()).unwrap();
-    assert_eq!(coincident.coverage, Coverage::Incomplete);
+    verify_complete_report(&coincident, false).unwrap();
+    assert!(matches!(
+        coincident.components.as_slice(),
+        [AnalyticSsComponent::CoincidentBand {
+            heights: [0., 1.],
+            radii: [0., 1.],
+            ..
+        }]
+    ));
     // Parallel but far apart stays Complete-empty.
     let separated = cone_cone(cone([0., 0., 0.]), cone([8., 0., 0.]), options()).unwrap();
     assert!(matches!(
@@ -283,7 +293,7 @@ fn cone_pairs_and_near_tori_stay_explicit_outside_the_frozen_strata() {
     assert!(matches!(far.components[0], AnalyticSsComponent::Empty));
     let near = torus_torus([0., 0., 0.], 2., 0.5, [4.9, 0., 0.], 2., 0.5, options()).unwrap();
     assert_eq!(near.coverage, Coverage::Incomplete);
-    // Torus planes: only the equatorial mid-plane is Complete.
+    // The meridian plane yields two generating circles.
     let parallel = plane_torus(
         plane([1., 0., 0.], 0.),
         [0., 0., 0.],
@@ -293,10 +303,31 @@ fn cone_pairs_and_near_tori_stay_explicit_outside_the_frozen_strata() {
         options(),
     )
     .unwrap();
-    assert_eq!(parallel.coverage, Coverage::Incomplete);
+    verify_complete_report(&parallel, false).unwrap();
+    assert!(matches!(
+        parallel.components.as_slice(),
+        [
+            AnalyticSsComponent::Circle { radius: 0.5, .. },
+            AnalyticSsComponent::Circle { radius: 0.5, .. }
+        ]
+    ));
+    let clear = plane_torus(z_plane(2.5), [0., 0., 0.], [0., 0., 1.], 2., 0.5, options()).unwrap();
+    verify_complete_report(&clear, false).unwrap();
+    assert!(matches!(
+        clear.components.as_slice(),
+        [AnalyticSsComponent::Empty]
+    ));
     let tangent =
-        plane_torus(z_plane(2.5), [0., 0., 0.], [0., 0., 1.], 2., 0.5, options()).unwrap();
-    assert_eq!(tangent.coverage, Coverage::Incomplete);
+        plane_torus(z_plane(0.5), [0., 0., 0.], [0., 0., 1.], 2., 0.5, options()).unwrap();
+    verify_complete_report(&tangent, false).unwrap();
+    assert!(matches!(
+        tangent.components.as_slice(),
+        [AnalyticSsComponent::TangentCircle {
+            radius: 2.,
+            multiplicity: 2,
+            ..
+        }]
+    ));
 }
 
 #[test]

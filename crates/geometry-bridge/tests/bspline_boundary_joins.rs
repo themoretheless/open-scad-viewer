@@ -121,7 +121,13 @@ fn doubly_periodic_bspline_body_has_owned_world_traces_and_all_g2_seams() {
     assert_eq!(r["extractionComplete"], true, "{r:?}");
     assert_eq!(r["edgeCorrespondenceCertified"], true, "{r:?}");
     assert_eq!(r["vertexLinksComplete"], true);
-    assert_eq!(r["edgeIds"].as_array().unwrap().len(), model.edges.len());
+    assert_eq!(r["edgeIds"], json!([]));
+    assert_eq!(r["periodicEdgeIds"], json!([0, 1]));
+    assert_eq!(
+        r["periodicEdgeIds"].as_array().unwrap().len(),
+        model.edges.len()
+    );
+    assert_eq!(r["geometricInteriorSeams"], 32);
     assert_eq!(r["fullBoundaryG1Certified"], true, "{r:?}");
     assert_eq!(r["fullBoundaryG2Certified"], true, "{r:?}");
     assert_eq!(r["solidCertified"], false); // G2 is not global material validity

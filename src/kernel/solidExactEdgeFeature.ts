@@ -10,6 +10,7 @@ import {
   tessellateNurbsBrep,
 } from './geometry/brep'
 import { assertBrepCapabilityAllowsTopology } from './geometry/brepCapability'
+import { expectIndependentGeometry } from '../app/directHistoryGuards'
 import { selectedBrepStraightEdge, solidTopology } from '../app/directSolidTools'
 
 /** Display edge indices are resolved uniquely to authored edges by the native kernel. */
@@ -22,6 +23,7 @@ export function solidExactEdgeFeature(
   fillet: { mode: 'constant' | 'variable' | 'corner'; endRadius: number } = { mode: 'constant', endRadius: size },
 ) {
   if (!body.brep) throw Error('Select a B-rep body for an exact edge feature.')
+  expectIndependentGeometry(body)
   const topology = source === 'display' ? solidTopology(body.mesh) : null
   const edges = displayEdges.map(index => {
     if (source === 'brep') {

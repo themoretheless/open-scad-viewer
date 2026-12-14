@@ -1,24 +1,48 @@
-//! Finite analytic surface/surface and curve/plane Complete matrix (G5a/G5c start).
-//!
-//! Only the frozen contacts below may publish `Coverage::Complete`. Out-of-matrix
-//! pairs refuse with typed Incomplete/Unsupported. No mesh, seed marching, or
-//! tolerance growth participates. Tangent and near-tangent contacts of the
-//! plane/sphere, sphere/sphere, plane/cylinder (axis parallel to the plane) and
-//! parallel cylinder/cylinder pairs are decided by exact discriminant signs
-//! (`exact_contact`), never by a distance band.
-
+//! Exact contact classification and finite-domain analytic sections.
+//! Rational sign tests act on the original, unnormalized inputs. Components
+//! store rounded coordinates and independent local parameters. The result
+//! alone never grants permission to modify topology.
+#[cfg(feature = "codec")]
+mod codec;
 use crate::{
     Contact, Coverage, CurvePlaneComponent, CurvePoint, Options, Plane, Report, UnresolvedReason,
 };
 use nurbs_core::{Error, Result};
 
-
-use crate::vec3::{add, cross, dot, norm, scale as mul, sub};
+use crate::vec3::{add, cross, norm, scale as mul, sub};
 
 mod analytic_ss_component;
-mod exact_contact;
+mod cone_pair;
+mod cylinder_pair;
 mod cylinder_sphere;
+mod exact_contact;
+pub use exact_contact::{plane_plane, plane_sphere, sphere_sphere};
+mod radical;
+pub use cone_pair::cone_cone;
+mod crossed;
+pub use crossed::CrossedCylinderArc;
+pub(crate) mod partition;
+pub use cylinder_pair::cylinder_cylinder;
+mod linear_profile;
+pub use linear_profile::{plane_cone, plane_cylinder};
+mod cylindrical;
+mod path;
+mod toroidal;
+pub use cylindrical::cylinder_sphere;
+pub use path::AxialArc;
+pub use toroidal::{TorusArc, plane_torus};
 #[cfg(test)]
 mod tests;
 pub use analytic_ss_component::*;
 pub use cylinder_sphere::*;
+
+mod revolution;
+#[cfg(test)]
+use crate::vec3::dot;
+pub use revolution::{
+    RevolutionArc, RingTorus, cone_cylinder, cone_sphere, cone_torus, cylinder_torus,
+    oriented_tori, sphere_torus,
+};
+
+mod generators;
+pub use generators::GeneratorArc;

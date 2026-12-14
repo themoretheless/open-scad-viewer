@@ -73,6 +73,7 @@ fn integrate_shell_flux(
         )?;
     }
     let mut work = FluxWork {
+        winding: winding::WindingCache::new(source),
         limits,
         cells: 0,
         spans: 0,
@@ -331,6 +332,7 @@ fn refine_flux_ancestors(tree: &mut [FluxNode], index: usize) -> Result<()> {
 }
 
 struct FluxWork {
+    winding: winding::WindingCache,
     limits: RootShellFluxLimits,
     cells: usize,
     spans: usize,
@@ -350,7 +352,7 @@ impl FluxWork {
             return Ok(None);
         }
         self.cells += 1;
-        let region = domain.classify_box(rectangle).ok();
+        let region = domain.classify_box(rectangle, Some(&self.winding)).ok();
         let mut density = Interval::point(0.);
         let interval = match region {
             Some(RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)) => {
@@ -613,7 +615,7 @@ impl QualifiedRootShellPositiveFlux {
         self.contacts
             .charts()
             .trim_domain(face)
-            .classify_box(domain)
+            .classify_box(domain, None)
     }
 
     /// Materialize the certified shell as a single outer boundary of a body.

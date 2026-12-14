@@ -1,9 +1,10 @@
-import { lightenSolid, type LighteningOptions } from './solidLightening'
+import { lightenSolids, type LighteningOptions } from './solidLightening'
+import { expectIndependentGeometry, requireHistoryPlacement } from '../app/directHistoryGuards'
 import { textureSurface, type SurfaceTextureOptions } from './surfaceTexture'
 import type { DirectDocument, DirectBody, DirectSketch } from '../app/directModeling'
 import { normalizePolygonMesh, type PolygonMesh } from './geometry/polygon'
 import type { Vec3 } from '../app/directSketchGeometry'
-import { callGeometryRust } from './geometry/kernel'
+import { callGeometryRust, GeometryKernelError } from './geometry/kernel'
 export type CadAction =
   | 'lighten'
   | 'texture'
@@ -45,6 +46,16 @@ const typedBody = (body: DirectBody): DirectBody => {
   normalizePolygonMesh(body.mesh)
   return body
 }
+/** The exact kernel cannot prove the coaxial cone/cylinder union of a
+ * countersink and spends tens of seconds before refusing; mesh bodies keep
+ * their own mesh countersink path. */
+function refuseExactCountersink(body: DirectBody) {
+  if (!body.brep) return
+  throw new GeometryKernelError(
+    'BREP_NURBS_BOOLEAN_UNPROVED',
+    'Exact countersink Boolean is not proved; use the mesh path.',
+  )
+}
 export const bounds = (bodies: DirectBody[]) =>
   callGeometryRust<{ min: number[]; max: number[] }>('body_bounds', { positions: bodies.map(b => b.mesh.positions) })
 export function pathPoints(path: number[][], fractions: number[]): number[][] {
@@ -78,6 +89,10 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
     const idx = indexById.get(b.id)
     if (idx !== undefined) d.bodies[idx] = b
   }
+  if (['mirror', 'align', 'distribute', 'joint', 'resize', 'pattern'].includes(o.action))
+    requireHistoryPlacement(selected)
+  if (['union', 'difference', 'intersection', 'draft'].includes(o.action)) selected.forEach(expectIndependentGeometry)
+  if (selected[0] && ['thread', 'hole'].includes(o.action)) expectIndependentGeometry(selected[0])
   if (o.action === 'mirror') {
     if (!selected.length) throw Error('Select bodies.')
     const mirrored = callGeometryRust<DirectBody[]>('cad_mirror_bodies', {
@@ -139,6 +154,7 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
   }
   if (o.action === 'hole') {
     if (!selected.length) throw Error('Select bodies.')
+    if (o.mode === 'countersink') refuseExactCountersink(selected[0]!)
     replace(
       typedBody(
         callGeometryRust<DirectBody>('cad_hole_body', {
@@ -198,7 +214,8 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
   if (!selected.length) throw Error('Select bodies.')
   if (o.action === 'lighten') {
     if (!o.lightening) throw Error('Configure lightening.')
-    for (const b of selected) replace(lightenSolid(b, o.lightening))
+    if (selected.length !== o.ids.length) throw Error('Missing lightening body.')
+    lightenSolids(selected, o.lightening).forEach(replace)
     return d
   }
   if (o.action === 'texture') {

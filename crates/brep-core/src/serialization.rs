@@ -26,9 +26,10 @@ impl value_codec::Serialize for TopologyLineageRecord {
 
 impl<'de> value_codec::Deserialize<'de> for TopologyLineageRecord {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected topology lineage record"))?;
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected topology lineage record")),
+        };
         if object.len() != 4
             || ["operation", "entityKind", "parents", "children"]
                 .iter()
@@ -38,17 +39,16 @@ impl<'de> value_codec::Deserialize<'de> for TopologyLineageRecord {
                 "Topology lineage fields do not match the schema",
             ));
         }
-        let field = |key: &str| {
+        let take = |object: &mut value_codec::Map<String, value_codec::Value>, key: &str| {
             object
-                .get(key)
-                .cloned()
+                .remove(key)
                 .ok_or_else(|| value_codec::error(format!("Missing field {key}")))
         };
         Ok(Self {
-            operation: value_codec::Deserialize::from_value(field("operation")?)?,
-            entity_kind: value_codec::Deserialize::from_value(field("entityKind")?)?,
-            parents: value_codec::Deserialize::from_value(field("parents")?)?,
-            children: value_codec::Deserialize::from_value(field("children")?)?,
+            operation: value_codec::Deserialize::from_value(take(&mut object, "operation")?)?,
+            entity_kind: value_codec::Deserialize::from_value(take(&mut object, "entityKind")?)?,
+            parents: value_codec::Deserialize::from_value(take(&mut object, "parents")?)?,
+            children: value_codec::Deserialize::from_value(take(&mut object, "children")?)?,
         })
     }
 }
@@ -107,9 +107,10 @@ impl value_codec::Serialize for TopologyIds {
 
 impl<'de> value_codec::Deserialize<'de> for TopologyIds {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected topologyIds object"))?;
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected topologyIds object")),
+        };
         if object.keys().any(|key| {
             ![
                 "vertices",
@@ -127,53 +128,38 @@ impl<'de> value_codec::Deserialize<'de> for TopologyIds {
         }) {
             return Err(value_codec::error("Unknown topologyIds field"));
         }
-        let read = |key: &str| {
+        // Take each field out of the owned object: cloning the subtrees here
+        // copied every identity table before decoding it.
+        fn take<T: for<'a> value_codec::Deserialize<'a> + Default>(
+            object: &mut value_codec::Map<String, value_codec::Value>,
+            key: &str,
+        ) -> value_codec::Result<T> {
             object
-                .get(key)
-                .cloned()
+                .remove(key)
                 .map(value_codec::Deserialize::from_value)
                 .transpose()
                 .map(|value| value.unwrap_or_default())
-        };
+        }
+        let encoded_tolerances: BTreeMap<String, f64> = take(&mut object, "localTolerancesMm")?;
+        let sewed: Vec<TopoId> = take(&mut object, "sewedEdges")?;
         Ok(Self {
-            vertices: read("vertices")?,
-            edges: read("edges")?,
-            loops: read("loops")?,
-            faces: read("faces")?,
-            shells: read("shells")?,
-            bodies: read("bodies")?,
-            lineage: object
-                .get("lineage")
-                .cloned()
-                .map(value_codec::Deserialize::from_value)
-                .transpose()?
-                .unwrap_or_default(),
-            change_set: object
-                .get("changeSet")
-                .cloned()
-                .map(value_codec::Deserialize::from_value)
-                .transpose()?
-                .unwrap_or_default(),
-            local_tolerances_mm: {
-                let encoded: BTreeMap<String, f64> = object
-                    .get("localTolerancesMm")
-                    .cloned()
-                    .map(value_codec::Deserialize::from_value)
-                    .transpose()?
-                    .unwrap_or_default();
-                encoded
-                    .into_iter()
-                    .map(|(id, tolerance)| {
-                        TopoId::parse(&id)
-                            .map(|id| (id, tolerance))
-                            .map_err(value_codec::error)
-                    })
-                    .collect::<value_codec::Result<_>>()?
-            },
-            sewed_edges: {
-                let encoded: Vec<TopoId> = read("sewedEdges")?;
-                encoded.into_iter().collect()
-            },
+            vertices: take(&mut object, "vertices")?,
+            edges: take(&mut object, "edges")?,
+            loops: take(&mut object, "loops")?,
+            faces: take(&mut object, "faces")?,
+            shells: take(&mut object, "shells")?,
+            bodies: take(&mut object, "bodies")?,
+            lineage: take(&mut object, "lineage")?,
+            change_set: take(&mut object, "changeSet")?,
+            local_tolerances_mm: encoded_tolerances
+                .into_iter()
+                .map(|(id, tolerance)| {
+                    TopoId::parse(&id)
+                        .map(|id| (id, tolerance))
+                        .map_err(value_codec::error)
+                })
+                .collect::<value_codec::Result<_>>()?,
+            sewed_edges: sewed.into_iter().collect(),
         })
     }
 }

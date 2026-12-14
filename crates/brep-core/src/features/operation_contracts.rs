@@ -351,6 +351,8 @@ mod sewing {
         model: &Model,
         budget: &SewingBudget,
     ) -> Result<SewingPreconditions> {
+        // Bound expanded uses and validate references before walking the shell.
+        let report = classify_defects(model, budget.defects)?;
         let tolerance = BodyTolerance::of(model)?;
         if let Some(edge) = orientation_conflict(model) {
             return Err(Error::new(
@@ -358,7 +360,6 @@ mod sewing {
                 format!("edge {edge} is traversed in the same direction by both faces"),
             ));
         }
-        let report = classify_defects(model, budget.defects)?;
         if !report.complete {
             return Err(Error::new(
                 "BREP_SEW_AUDIT_INCOMPLETE",

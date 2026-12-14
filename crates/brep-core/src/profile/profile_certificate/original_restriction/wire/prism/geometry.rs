@@ -35,7 +35,7 @@ impl Pcurve {
     }
 }
 impl Surface {
-    fn bounds(&self) -> [[Q; 2]; 2] {
+    pub(super) fn bounds(&self) -> [[Q; 2]; 2] {
         match &self.kind {
             Kind::Cap { bounds, .. } => bounds.clone(),
             Kind::Wall { height, .. } => [
@@ -47,8 +47,8 @@ impl Surface {
     pub fn parameter_bounds(&self) -> [[ExactRatio; 2]; 2] {
         self.bounds().map(|p| p.each_ref().map(ratio))
     }
-    pub fn homogeneous_controls(&self) -> Vec<Vec<[ExactRatio; 4]>> {
-        let net = match &self.kind {
+    pub(super) fn controls(&self) -> Vec<Vec<[Q; 4]>> {
+        match &self.kind {
             Kind::Cap { z, bounds } => [0, 1]
                 .map(|u| {
                     [0, 1]
@@ -72,8 +72,11 @@ impl Surface {
                         .collect()
                 })
                 .collect(),
-        };
-        net.iter()
+        }
+    }
+    pub fn homogeneous_controls(&self) -> Vec<Vec<[ExactRatio; 4]>> {
+        self.controls()
+            .iter()
             .map(|r| r.iter().map(|h| h.each_ref().map(ratio)).collect())
             .collect()
     }

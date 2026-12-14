@@ -232,3 +232,151 @@ fn cached_evaluator_matches_direct_evaluation_on_random_surfaces() {
         }
     }
 }
+
+#[test]
+fn cached_evaluator_rounding_bound_covers_the_point_coordinate() {
+    // `Evaluation::rounding_bound` is public evidence for the point only. The
+    // cached evaluator keeps compensated accumulation for the point and plain
+    // sums for derivatives; this locks the documented point contract across
+    // the validated, cached and jet paths.
+    let mut seed = 0xfeed_face_cafe_beef_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut knots_u = vec![0.; 4];
+    knots_u.push(0.35);
+    knots_u.extend([1.; 4]);
+    let mut knots_v = vec![0.; 3];
+    knots_v.push(0.6);
+    knots_v.extend([1.; 3]);
+    let control_points = (0..5)
+        .map(|_| {
+            (0..4)
+                .map(|_| (0..3).map(|_| next() * 6. - 3.).collect::<Vec<f64>>())
+                .collect()
+        })
+        .collect();
+    let weights = (0..5)
+        .map(|_| (0..4).map(|_| 0.4 + next() * 2.).collect::<Vec<f64>>())
+        .collect();
+    let surface = Surface {
+        degree_u: 3,
+        degree_v: 2,
+        knots_u,
+        knots_v,
+        control_points,
+        weights,
+        periodic_u: false,
+        periodic_v: false,
+    };
+    surface.validate().unwrap();
+    let mut evaluator = SurfaceEvaluator::new(&surface).unwrap();
+    let sampler = SurfaceSampler::new(&surface).unwrap();
+    let borrowed = SurfaceRefSampler::new(&surface).unwrap();
+    for step in 0..=32 {
+        let frac = step as f64 / 32.;
+        let u = frac * 0.93 + 0.01;
+        let v = (1. - frac) * 0.88 + 0.03;
+        let cached = evaluator.evaluate(u, v).unwrap();
+        let snapshot = sampler.evaluate(u, v).unwrap();
+        let direct = borrowed.evaluate(u, v).unwrap();
+        let bound = cached
+            .rounding_bound
+            .expect("cached evaluator exposes rounding evidence");
+        assert!(
+            bound.is_finite() && bound >= 0.,
+            "u={u} v={v}: bound={bound}"
+        );
+        for axis in 0..3 {
+            let target = direct.point[axis];
+            assert!(
+                (cached.point[axis] - target).abs() <= bound,
+                "u={u} v={v} axis={axis}: cached {:?} exceeds bound {bound} for {target}",
+                cached.point[axis]
+            );
+            assert!(
+                (snapshot.point[axis] - target).abs() <= bound,
+                "u={u} v={v} axis={axis}: sampler {:?} exceeds bound {bound} for {target}",
+                snapshot.point[axis]
+            );
+        }
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.);
+        for (a, b) in [
+            (cached.du, direct.du),
+            (cached.dv, direct.dv),
+            (cached.duu, direct.duu),
+            (cached.duv, direct.duv),
+            (cached.dvv, direct.dvv),
+        ] {
+            if let (Some(a), Some(b)) = (a, b) {
+                for axis in 0..3 {
+                    assert!(
+                        close(a[axis], b[axis]),
+                        "u={u} v={v} axis={axis}: {a:?} vs {b:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn point_and_first_paths_are_bit_identical_on_periodic_surfaces() {
+    let periodic_u = Surface {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![-1., 0., 1., 2., 3.],
+        knots_v: vec![0., 0., 1., 1.],
+        control_points: vec![
+            vec![vec![1., 0., 0.], vec![1., 0., 1.]],
+            vec![vec![0., 1., 0.], vec![0., 1., 1.]],
+            vec![vec![1., 0., 0.], vec![1., 0., 1.]],
+        ],
+        weights: vec![vec![1., 1.]; 3],
+        periodic_u: true,
+        periodic_v: false,
+    };
+    let periodic_v = Surface {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![0., 0., 1., 1.],
+        knots_v: vec![-1., 0., 1., 2., 3.],
+        control_points: vec![
+            vec![vec![1., 0., 0.], vec![0., 1., 0.], vec![1., 0., 0.]],
+            vec![vec![1., 0., 1.], vec![0., 1., 1.], vec![1., 0., 1.]],
+        ],
+        weights: vec![vec![1.; 3]; 2],
+        periodic_u: false,
+        periodic_v: true,
+    };
+    for (surface, [u0, u1], [v0, v1]) in [
+        (periodic_u, [0., 2.], [0., 1.]),
+        (periodic_v, [0., 1.], [0., 2.]),
+    ] {
+        surface.validate().unwrap();
+        let sampler = SurfaceRefSampler::new(&surface).unwrap();
+        for i in 0..=32 {
+            let u = u0 + (u1 - u0) * i as f64 / 32.;
+            for j in 0..=8 {
+                let v = v0 + (v1 - v0) * j as f64 / 8.;
+                let direct = surface.evaluate(u, v).unwrap();
+                let point = sampler.point(u, v).unwrap();
+                assert_eq!(direct.point.map(f64::to_bits), point.map(f64::to_bits));
+                // The periodic seam may publish no two-sided derivative; its
+                // point clock must still agree bit-for-bit with the full path.
+                if let (Some(du_ref), Some(dv_ref)) = (direct.du, direct.dv) {
+                    let (first_point, du, dv) = sampler.evaluate_first(u, v).unwrap();
+                    assert_eq!(
+                        direct.point.map(f64::to_bits),
+                        first_point.map(f64::to_bits)
+                    );
+                    assert_eq!(du_ref.map(f64::to_bits), du.map(f64::to_bits));
+                    assert_eq!(dv_ref.map(f64::to_bits), dv.map(f64::to_bits));
+                }
+            }
+        }
+    }
+}

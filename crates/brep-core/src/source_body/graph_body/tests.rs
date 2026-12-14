@@ -145,6 +145,12 @@ fn cached_closed_flags_and_sampled_agreement_do_not_admit_false_graph_columns() 
     changed.0.shells[0].faces[0].reversed = true;
     changed.rebuild_topology_ids();
     assert!(qualify(&changed, 0, 1, &budget).is_err());
+    let mut inward = model.clone();
+    for u in &mut inward.0.shells[0].faces {
+        u.reversed = true;
+    }
+    inward.rebuild_topology_ids();
+    assert!(qualify(&inward, 0, 1, &budget).is_err());
     assert!(qualify(&model, 1, 0, &budget).is_err());
     let mut stopped = limits();
     stopped.body.embedding.pairs.pairs = 1;

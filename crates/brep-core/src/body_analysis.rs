@@ -1,7 +1,9 @@
 //! `body_analysis` module family (refactor plan M8).
 pub mod analysis;
+pub mod clearance;
 #[cfg(feature = "codec")]
 pub mod defects;
+pub mod edge_chords;
 pub mod face_curvature;
 pub(crate) mod model_validation;
 pub mod shell_distance;

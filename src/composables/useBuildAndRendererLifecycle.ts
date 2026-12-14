@@ -1,3 +1,4 @@
+import type { RendererOperationsContext } from './useBuildAndRendererLifecycle/rendererOperationsContext'
 import type { GeometryProjectSources } from '../kernel/geometryBuildEngine'
 import { createRendererOperations } from './useBuildAndRendererLifecycle/rendererOperations'
 import {
@@ -28,7 +29,6 @@ import { RendererRecoveryGate } from '../render/rendererRecoveryGate'
 import type { SceneController } from '../app/sceneController'
 import type { ViewportController } from '../render/viewportController'
 import { WebGPURenderer } from '../render/webgpuRenderer'
-import { buildSources } from '../appHelpers'
 import type { Language } from '../i18n/appStrings'
 
 export interface SweepViewportProgressSnapshot {
@@ -82,6 +82,8 @@ export interface UseBuildAndRendererLifecycleOptions {
   renderingQuality: Ref<GeometryQuality>
   renderedQuality: Ref<GeometryQuality>
   renderedSource: Ref<string>
+  projectKey: Readonly<Ref<string>>
+  renderedProjectKey: Ref<string>
   gpuOk: Ref<boolean>
   rendererInitializing: Ref<boolean>
   rendererUnavailableMessage: Ref<string>
@@ -105,7 +107,11 @@ export interface RendererRecoveryNavigationSnapshot {
 }
 
 export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecycleOptions) {
+  let buildSnapshot: RendererOperationsContext['buildSnapshot'] = null
   const { initializeViewportRenderer, recoverRenderer, handleGeometryResponse } = createRendererOperations({
+    get buildSnapshot() {
+      return buildSnapshot
+    },
     get options() {
       return options
     },
@@ -415,8 +421,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
       startBuildCoordinator()
       const documentRevision = buildGeneration
       const source = options.code.value
-      buildSources.clear()
-      buildSources.set(documentRevision, source)
+      buildSnapshot = { documentRevision, source, projectKey: options.projectKey.value }
       buildCoordinator!.requestBuild({ documentRevision, source, quality, project: options.project?.() })
     } catch (caught) {
       handleWorkerError(caught)

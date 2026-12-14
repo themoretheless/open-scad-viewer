@@ -16,7 +16,7 @@ use nurbs_core::{Result, curve::Curve};
 /// Structural recognition band for the box faces, relative to their size.
 const RECOGNITION: f64 = 1e-9;
 
-mod box_face;
+pub(in crate::boolean) mod box_face;
 mod dispatch;
 mod mate;
 #[cfg(test)]

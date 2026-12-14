@@ -95,7 +95,8 @@ it('refuses invalid later operands, mixed representations and unsupported curved
     snapshot = JSON.stringify(curved)
   expect(() => cadOperation(curved, options)).toThrow(/unproved|tolerance/i)
   expect(JSON.stringify(curved)).toBe(snapshot)
-}, 180_000)
+  // 176.7 s measured on a 16-core Mac under moderate external load.
+}, 420_000)
 it('retains rational cylindrical walls after an admitted curved Boolean', async () => {
   const { createBrepCylinder } = await import('../src/kernel/geometry/brep')
   const bodies = [4, 2].map((radius, i) => {

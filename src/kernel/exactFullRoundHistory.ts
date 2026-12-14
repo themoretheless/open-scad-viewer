@@ -25,6 +25,7 @@ export interface ExactFullRoundHistoryState {
   readonly work: Readonly<{ pairProjections: number; atoms: number; rayCells: number }>
 }
 export type ExactFullRoundHistoryEdit =
+  | Readonly<{ action: 'place'; matrix: number[][] }>
   | Readonly<{ action: 'restore' | 'undo' | 'redo' | 'branch' }>
   | Readonly<{ action: 'rebase-source'; source: NurbsBrep }>
   | Readonly<{ action: 'reselect'; faceIds: readonly [string, string, string] }>

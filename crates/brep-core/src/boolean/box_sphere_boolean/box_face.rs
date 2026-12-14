@@ -3,40 +3,40 @@ use super::*;
 /// One recognized box face: an affine rectangle `P(u,v) = origin + u U + v V`
 /// with its outward unit normal.
 #[derive(Clone, Debug)]
-pub(super) struct BoxFace {
-    pub(super) origin: [f64; 3],
-    pub(super) u: [f64; 3],
-    pub(super) v: [f64; 3],
-    pub(super) u_len: f64,
-    pub(super) v_len: f64,
+pub(in crate::boolean) struct BoxFace {
+    pub(in crate::boolean) origin: [f64; 3],
+    pub(in crate::boolean) u: [f64; 3],
+    pub(in crate::boolean) v: [f64; 3],
+    pub(in crate::boolean) u_len: f64,
+    pub(in crate::boolean) v_len: f64,
     /// Outward unit normal of the solid at this face.
-    pub(super) outward: [f64; 3],
+    pub(in crate::boolean) outward: [f64; 3],
 }
 
 impl BoxFace {
-    pub(super) fn uv_of(&self, p: [f64; 3]) -> [f64; 2] {
+    pub(in crate::boolean) fn uv_of(&self, p: [f64; 3]) -> [f64; 2] {
         let rel = sub(p, self.origin);
         [
             dot(rel, self.u) / (self.u_len * self.u_len),
             dot(rel, self.v) / (self.v_len * self.v_len),
         ]
     }
-    pub(super) fn point_at(&self, uv: [f64; 2]) -> [f64; 3] {
+    pub(in crate::boolean) fn point_at(&self, uv: [f64; 2]) -> [f64; 3] {
         std::array::from_fn(|k| self.origin[k] + uv[0] * self.u[k] + uv[1] * self.v[k])
     }
 }
 
-pub(super) struct CanonicalBox<'m> {
-    pub(super) model: &'m Model,
-    pub(super) faces: Vec<BoxFace>,
-    pub(super) error: f64,
+pub(in crate::boolean) struct CanonicalBox<'m> {
+    pub(in crate::boolean) model: &'m Model,
+    pub(in crate::boolean) faces: Vec<BoxFace>,
+    pub(in crate::boolean) error: f64,
     /// Box edge -> the two faces at it.
-    pub(super) edge_faces: Vec<Vec<usize>>,
+    pub(in crate::boolean) edge_faces: Vec<Vec<usize>>,
 }
 
 /// Recognizes the six-face cuboid, rigidly placed. Returns `None` for
 /// anything else; the caller then refuses through the analytic matrix.
-pub(super) fn recognize_box(model: &Model) -> Result<Option<CanonicalBox<'_>>> {
+pub(in crate::boolean) fn recognize_box(model: &Model) -> Result<Option<CanonicalBox<'_>>> {
     model.validate()?;
     if model.bodies.len() != 1
         || model.shells.len() != 1

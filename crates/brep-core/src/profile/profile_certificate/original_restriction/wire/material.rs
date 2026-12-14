@@ -143,9 +143,8 @@ fn winding(nets: &[Vec<[Q; 3]>], point: &[Q; 2], work: &mut usize, limits: Limit
             return Err(refused("Exact material winding budget exhausted"));
         }
         *work += 1;
-        let witness = ray_winding::produce(net, point)?;
         sum = sum
-            .checked_add(ray_winding::verify(net, point, &witness)?)
+            .checked_add(ray_winding::contribution(net, point)?)
             .ok_or_else(|| refused("Exact material winding overflow"))?;
     }
     Ok(sum)

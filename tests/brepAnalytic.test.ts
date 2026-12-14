@@ -85,12 +85,18 @@ it('preserves separated torus and box carriers despite overlapping bounding boxe
   expect(inspectNurbsBrep(restored).topologyValid).toBe(true)
   expect(analyzeNurbsBrep(restored).signedVolumeMm3).toBeCloseTo(8 * Math.PI ** 2 + 8, 7)
 })
-it('refuses torus contact coincident with existing box trim edges without a faceted fallback', () => {
-  // Any explicit proof refusal is acceptable here; a faceted fallback is not.
-  expect(() => booleanNurbsBrep(createBrepTorus(4, 1), createBrepBox([0, 0, 0], [10, 10, 10]), 'union')).toThrow(
-    /unproved/,
-  )
-}, 120_000)
+it('keeps coincident torus trims exact or reports the pinned kernel refusal', () => {
+  const boolean = () => booleanNurbsBrep(createBrepTorus(4, 1), createBrepBox([0, 0, 0], [10, 10, 10]), 'union')
+  if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+    const model = boolean()
+    expect(inspectNurbsBrep(model).topologyValid).toBe(true)
+    expect(model.bodies).toHaveLength(1)
+    expect(analyzeNurbsBrep(model).signedVolumeMm3).toBeCloseTo(1000 + 7 * Math.PI ** 2, 6)
+  } else {
+    expect(boolean).toThrow(/unproved/)
+  }
+  // 118.6 s measured on a 16-core Mac under moderate external load.
+}, 300_000)
 it('extrudes concave outer boundaries with several holes without filling notches', () => {
   const profile: [number, number][] = [
     [0, 0],

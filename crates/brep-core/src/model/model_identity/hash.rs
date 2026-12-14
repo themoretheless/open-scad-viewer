@@ -35,21 +35,58 @@ impl Model {
     /// authored/generated or lineage-producing change for every current
     /// topology entity. This is derived, never trusted from a wire boolean.
     pub fn persistent_naming_complete(&self) -> bool {
-        self.1.change_set.validate().is_ok()
-            && self.identity_groups().into_iter().all(|(kind, ids)| {
-                ids.iter().all(|id| {
-                    self.1.change_set.nodes.get(id) == Some(&kind)
-                        && self
-                            .1
-                            .change_set
-                            .changes
-                            .iter()
-                            .any(|change| change.children.contains(id))
-                })
-            })
+        let changes = &self.1.change_set;
+        if changes.validate().is_err() {
+            return false;
+        }
+        let referenced: BTreeSet<_> = changes
+            .changes
+            .iter()
+            .flat_map(|c| c.children.iter().copied())
+            .collect();
+        self.identity_groups().into_iter().all(|(kind, ids)| {
+            ids.iter()
+                .all(|id| changes.nodes.get(id) == Some(&kind) && referenced.contains(id))
+        })
     }
+    /// Installs cheap index-derived ids (with a matching change set) on a
+    /// work-in-progress model: assembly steps validate intermediate models
+    /// before the final content-derived identities are rebuilt.
+    pub fn install_placeholder_ids(&mut self) {
+        fn placeholder(kind: TopoKind, index: usize) -> TopoId {
+            TopoId::from_bytes(kind, (index as u128).to_be_bytes())
+        }
+        self.1.vertices = (0..self.vertices.len())
+            .map(|index| placeholder(TopoKind::Vertex, index))
+            .collect();
+        self.1.edges = (0..self.edges.len())
+            .map(|index| placeholder(TopoKind::Edge, index))
+            .collect();
+        self.1.loops = (0..self.loops.len())
+            .map(|index| placeholder(TopoKind::Loop, index))
+            .collect();
+        self.1.faces = (0..self.faces.len())
+            .map(|index| placeholder(TopoKind::Face, index))
+            .collect();
+        self.1.shells = (0..self.shells.len())
+            .map(|index| placeholder(TopoKind::Shell, index))
+            .collect();
+        self.1.bodies = (0..self.bodies.len())
+            .map(|index| placeholder(TopoKind::Body, index))
+            .collect();
+        self.refresh_change_set(&[]);
+    }
+
+    /// Rebuilds the change set after authored identities were restored, for
+    /// importers that skipped [`Model::rebuild_topology_ids`] because the file
+    /// carries its own identities.
+    pub fn refresh_change_set_from_identities(&mut self) {
+        self.refresh_change_set(&[]);
+    }
+
     pub(crate) fn refresh_change_set(&mut self, sources: &[&Model]) {
         let mut change_set = ChangeSet::default();
+        let mut inherited = std::collections::HashSet::new();
         for source in sources {
             change_set.nodes.extend(
                 source
@@ -60,7 +97,7 @@ impl Model {
                     .map(|(id, kind)| (*id, *kind)),
             );
             for change in &source.1.change_set.changes {
-                if !change_set.changes.contains(change) {
+                if inherited.insert(change) {
                     change_set.changes.push(change.clone());
                 }
             }
@@ -134,11 +171,7 @@ impl Model {
             .collect();
         for (kind, ids) in self.identity_groups() {
             for id in ids {
-                if !referenced_children.contains(id)
-                    && !change_set.changes.iter().any(|change| {
-                        change.kind == ChangeKind::Generated && change.children == [*id]
-                    })
-                {
+                if !referenced_children.contains(id) {
                     change_set.changes.push(TopologyChange {
                         kind: ChangeKind::Generated,
                         topo_kind: kind,
@@ -232,9 +265,6 @@ impl Model {
             weights.join(",")
         )
     }
-    pub(super) fn curve_key(curve: &Curve) -> String {
-        Self::directed_curve_key(curve, false).min(Self::directed_curve_key(curve, true))
-    }
     pub(super) fn cyclic_key(parts: &[String]) -> String {
         let Some(start) = (0..parts.len()).min_by(|&a, &b| {
             (0..parts.len())
@@ -252,17 +282,6 @@ impl Model {
             .cloned()
             .collect::<Vec<_>>()
             .join("|")
-    }
-    pub(super) fn loop_key(&self, wire: &Loop) -> String {
-        Self::cyclic_key(
-            &wire
-                .coedges
-                .iter()
-                .map(|coedge| {
-                    Self::directed_curve_key(&self.edges[coedge.edge].curve, coedge.reversed)
-                })
-                .collect::<Vec<_>>(),
-        )
     }
     pub(super) fn axis_plane(surface: &Surface) -> Option<(usize, f64, bool)> {
         // An affine axis-aligned patch has an unambiguous support plane even
@@ -301,16 +320,17 @@ impl Model {
         // part of the support identity. A shared boundary is insufficient.
         rational_identity::surface_signature(surface)
     }
-    pub(super) fn face_key(&self, face: &Face) -> String {
+    /// Face signature from precomputed loop signatures.
+    pub(super) fn face_key_with_loops(&self, face: &Face, loop_keys: &[String]) -> String {
         let mut holes = face
             .holes
             .iter()
-            .map(|&wire| self.loop_key(&self.loops[wire]))
+            .map(|&wire| loop_keys[wire].clone())
             .collect::<Vec<_>>();
         holes.sort();
         let mut parts = vec![
             Self::surface_key(&face.surface),
-            format!("outer:{}", self.loop_key(&self.loops[face.outer])),
+            format!("outer:{}", loop_keys[face.outer]),
         ];
         parts.extend(holes.into_iter().map(|hole| format!("hole:{hole}")));
         if Self::axis_plane(&face.surface).is_none() {
@@ -337,6 +357,19 @@ impl Model {
         Self::hash(parts)
     }
     pub fn rebuild_topology_ids(&mut self) {
+        // Every edge curve is formatted once per direction and reused by the
+        // edge signature and every loop use; face signatures take the loop
+        // signatures instead of recomputing them.
+        let edge_directed: Vec<(String, String)> = self
+            .edges
+            .iter()
+            .map(|edge| {
+                (
+                    Self::directed_curve_key(&edge.curve, false),
+                    Self::directed_curve_key(&edge.curve, true),
+                )
+            })
+            .collect();
         let mut vertices: Vec<_> = self
             .vertices
             .iter()
@@ -345,9 +378,10 @@ impl Model {
         let mut edges: Vec<_> = self
             .edges
             .iter()
-            .map(|edge| {
+            .zip(&edge_directed)
+            .map(|(edge, (forward, reversed))| {
                 Self::hash([
-                    Self::curve_key(&edge.curve),
+                    forward.min(reversed).clone(),
                     if edge.degenerate {
                         "deg:1".into()
                     } else {
@@ -356,12 +390,35 @@ impl Model {
                 ])
             })
             .collect();
-        let mut loops: Vec<_> = self
+        let loop_keys: Vec<String> = self
             .loops
             .iter()
-            .map(|wire| Self::hash([self.loop_key(wire)]))
+            .map(|wire| {
+                Self::cyclic_key(
+                    &wire
+                        .coedges
+                        .iter()
+                        .map(|coedge| {
+                            let (forward, reversed) = &edge_directed[coedge.edge];
+                            if coedge.reversed {
+                                reversed.clone()
+                            } else {
+                                forward.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
             .collect();
-        let mut faces: Vec<_> = self.faces.iter().map(|face| self.face_key(face)).collect();
+        let mut loops: Vec<_> = loop_keys
+            .iter()
+            .map(|key| Self::hash([key.clone()]))
+            .collect();
+        let mut faces: Vec<_> = self
+            .faces
+            .iter()
+            .map(|face| self.face_key_with_loops(face, &loop_keys))
+            .collect();
         let shells: Vec<_> = self
             .shells
             .iter()

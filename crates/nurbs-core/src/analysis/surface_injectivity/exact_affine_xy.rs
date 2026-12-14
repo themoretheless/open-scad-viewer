@@ -2,6 +2,7 @@
 use crate::{Result, check, surface::Surface};
 use num_rational::BigRational as Q;
 use num_traits::Zero;
+use crate::exact_products::sum_sign;
 
 fn admit(s: &Surface) -> Result<()> {
     s.validate()?;
@@ -184,10 +185,71 @@ pub(crate) fn equivalent_affine_surface(s: &Surface) -> Option<Surface> {
     certify_affine_parameterization(s)
 }
 
-/// Prove a clamped single-span spatial surface is affine in its original UV
-/// coordinates. The returned bilinear representation has the same domain and
-/// evaluates to the same point for every parameter in that domain.
+/// Across a clamped spline the derivative controls are constant iff every
+/// consecutive pole difference is proportional to its derivative knot span.
+/// Compare by exact cross multiplication of the original binary64 leaves.
+fn linear_axis(
+    knots: &[f64],
+    degree: usize,
+    count: usize,
+    point: impl Fn(usize) -> [f64; 3],
+) -> bool {
+    if knots[..=degree].iter().any(|k| *k != knots[degree])
+        || knots[count..].iter().any(|k| *k != knots[count])
+    {
+        return false;
+    }
+    let (a, b) = (knots[1], knots[degree + 1]);
+    let (p, q) = (point(0), point(1));
+    b > a && (1..count-1).all(|i| {
+        let (c, d) = (knots[i + 1], knots[i + degree + 1]);
+        let (r, s) = (point(i), point(i+1));
+        d > c && (0..3).all(|k| {
+            sum_sign(&[
+                (q[k], d), (-q[k], c), (-p[k], d), (p[k], c),
+                (-s[k], b), (s[k], a), (r[k], b), (-r[k], a),
+            ]).is_eq()
+        })
+    })
+}
+
+fn polynomial_affine(surface: &Surface) -> bool {
+    let point3 = |p: &[f64]| [p[0], p[1], p[2]];
+    let p = &surface.control_points;
+    let (nu, nv) = (p.len(), p[0].len());
+    let origin = point3(&p[0][0]);
+    if !linear_axis(&surface.knots_u, surface.degree_u, nu, |i| point3(&p[i][0]))
+        || !linear_axis(&surface.knots_v, surface.degree_v, nv, |j| point3(&p[0][j]))
+    {
+        return false;
+    }
+    // P_ij = P_i0 + P_0j - P_00 rules out a mixed term, even a one-ulp twist.
+    for row in &p[1..] {
+        for (j, point) in row.iter().enumerate().skip(1) {
+            if (0..3).any(|k| {
+                !sum_sign(&[
+                    (point[k], 1.), (origin[k], 1.), (-row[0][k], 1.), (-p[0][j][k], 1.),
+                ]).is_eq()
+            }) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Prove a clamped spatial surface is affine in its original UV coordinates.
+/// Polynomial charts may contain multiple knot spans. Rational charts use
+/// the homogeneous single-span identity. The returned bilinear evaluator
+/// has the original domain and the same image at every parameter.
 pub fn certify_affine_parameterization(s: &Surface) -> Option<Surface> {
+    s.validate().ok()?;
+    if s.periodic_u || s.periodic_v || s.degree_u == 0 || s.degree_v == 0 {
+        return None;
+    }
+    if s.weights.iter().flatten().all(|w| *w == s.weights[0][0]) {
+        return polynomial_affine(s).then(|| affine_corners(s)).flatten();
+    }
     admit(s).ok()?;
     for coordinate in 0..3 {
         affine_row(s, coordinate)?;

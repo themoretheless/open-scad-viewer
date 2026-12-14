@@ -90,10 +90,14 @@ fn index(patch: usize, side: Side, k: usize, n: usize) -> usize {
     };
     patch * (n + 1) * (n + 1) + u * (n + 1) + v
 }
+/// Per-patch caches shared by every cell of one regular grid attempt.
+struct CellCaches<'a> {
+    enclosures: surface_distance::SpanEnclosureCache<'a>,
+    span_cache: crate::analysis::surface_measure::jets::SpanNetCache,
+}
 fn append_cell_triangles(
     s: &Surface,
-    enclosures: &mut surface_distance::SpanEnclosureCache<'_>,
-    span_cache: &mut crate::analysis::surface_measure::jets::SpanNetCache,
+    caches: &mut CellCaches<'_>,
     domain: [[f64; 2]; 2],
     patch: usize,
     ids: [usize; 4],
@@ -101,8 +105,8 @@ fn append_cell_triangles(
     triangles: &mut Vec<Triangle>,
 ) -> Result<f64> {
     let mut cell_error = 0_f64;
-    let image = enclosures.rectangle_enclosure(domain)?;
-    let taylor = taylor_cell(s, span_cache, domain, ids.map(|v| compact[v]));
+    let image = caches.enclosures.rectangle_enclosure(domain)?;
+    let taylor = taylor_cell(s, &mut caches.span_cache, domain, ids.map(|v| compact[v]));
     for corners in [[0, 1, 2], [0, 2, 3]] {
         let vertices = corners.map(|corner| ids[corner]);
         let represented = (0..3)
@@ -231,15 +235,15 @@ pub fn tessellate(
 /// Work units are seam proofs, grid evaluations and triangulated cells
 /// (`2 * seams + patches * ((n + 1)^2 + n^2)`). A cancelled call returns
 /// `Cancelled` and no report; seam refusals return early without `finish`.
-pub fn tessellate_with(
+/// Validate the bounded request before any grid or mesh allocation.
+fn validate_request(
     surfaces: &[Surface],
     seams: &[Seam],
     segments: usize,
     tolerance: f64,
     max_cells: usize,
     max_agreement_cells: usize,
-    ctl: &mut Control<'_>,
-) -> Result<Report> {
+) -> Result<()> {
     require_finite_f64(tolerance, "shared tessellation tolerance")?;
     check(
         (1..=16).contains(&surfaces.len())
@@ -257,7 +261,19 @@ pub fn tessellate_with(
     check(
         surfaces.len() * segments * segments <= max_cells,
         "Shared grid exceeds cell budget",
-    )?;
+    )
+}
+
+pub fn tessellate_with(
+    surfaces: &[Surface],
+    seams: &[Seam],
+    segments: usize,
+    tolerance: f64,
+    max_cells: usize,
+    max_agreement_cells: usize,
+    ctl: &mut Control<'_>,
+) -> Result<Report> {
+    validate_request(surfaces, seams, segments, tolerance, max_cells, max_agreement_cells)?;
     let n = segments;
     let points_total = surfaces.len() * (n + 1) * (n + 1);
     let cells_total = surfaces.len() * n * n;
@@ -357,8 +373,10 @@ pub fn tessellate_with(
     }
     let mut triangles = ctl.memory.vec(cells_total * 2, "shared-tessellation.triangles")?;
     for (patch, s) in surfaces.iter().enumerate() {
-        let mut enclosures = surface_distance::SpanEnclosureCache::new(s);
-        let mut span_cache = crate::analysis::surface_measure::jets::SpanNetCache::new();
+        let mut caches = CellCaches {
+            enclosures: surface_distance::SpanEnclosureCache::new(s),
+            span_cache: crate::analysis::surface_measure::jets::SpanNetCache::new(),
+        };
         for i in 0..n {
             for j in 0..n {
                 done += 1;
@@ -369,16 +387,8 @@ pub fn tessellate_with(
                     [grids[patch][0][i], grids[patch][0][i + 1]],
                     [grids[patch][1][j], grids[patch][1][j + 1]],
                 ];
-                let error = append_cell_triangles(
-                    s,
-                    &mut enclosures,
-                    &mut span_cache,
-                    domain,
-                    patch,
-                    ids,
-                    &compact,
-                    &mut triangles,
-                )?;
+                let error =
+                    append_cell_triangles(s, &mut caches, domain, patch, ids, &compact, &mut triangles)?;
                 report.error_upper = report.error_upper.max(error);
                 report.cells += 1;
             }

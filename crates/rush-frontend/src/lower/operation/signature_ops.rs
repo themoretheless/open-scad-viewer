@@ -53,6 +53,14 @@ const REQUIRED_ALL_SIGNATURE_OPS: &[&str] = &[
 ];
 
 const MODIFIER_OPS: &[&str] = &[
+    "brep_move_face", "brep_offset_face", "brep_replace_support",
+    "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face",
+    "surface_reduce_revolved", "brep_simplify", "brep_canonicalize",
+    "brep_snap_face", "brep_recognize_features", "brep_remove_feature",
+    "brep_defeature", "brep_split_face", "brep_join_faces", "brep_merge_grid",
+    "brep_split_edge", "brep_join_edges", "brep_round_edge",
+    "brep_bevel_edge", "brep_blend_edges", "brep_lighten", "brep_history_start", "brep_history_checkout",
+    "brep_history_suppress", "brep_history_move", "brep_history_remove",
     "detect_cloud_primitives", "orient_cloud_normals", "segment_point_cloud",
     "edit_profile_sector","edit_closed_sector","edit_tangent_sector","certified_profile_edit","verified_gear_edit","edited_gear_step","export_iges_body","reopen_iges_body","compact_body_step","compact_product_step","name_step_parts","read_step_names","step_parts_list","compress_step_definition","bake_step_scales","compress_brep_faces","inspect_shell_orientation","sew_periodic_source_face", "assemble_owned_trimmed_shell", "thicken_nurbs_patch","inspect_patch_closure","compress_brep_edge","select_step_parts","name_step_variant","append_named_parts","consolidate_named_parts","compare_parts_lists","group_step_parts","style_step_occurrences","export_step_branch","replace_step_branch_leaf","move_step_branch","step_branch_parts","step_branch_bounds","step_branch_mass","measure_bearing_inertia","balance_two_planes","balance_fixed_sites","add_assembly_point_mass","combine_assembly_mass","place_assembly_mass","affine_assembly_mass","subtract_assembly_mass","read_occurrence_styles","piecewise_axis_radius","bore_wall_faces","cap_edge_pcurve","transfer_cap_loop","replace_bore_wall","cut_bore_cylinder","repeat_profile_segment","compress_rotated_segments","compress_profile_sectors","discover_profile_sectors","restore_lossless_sector","restore_bidirectional_sector",
     "curve_patch_clearance", "patch_pair_clearance", "trimmed_face_clearance", "curve_trimmed_face_distance", "swept_ball_face_clearance", "routed_tube_pair", "routed_tube_bundle", "spatial_contour_sets_distance","closest_spatial_contours","inspect_spatial_clearances","prove_spatial_clearance_along",
@@ -85,6 +93,9 @@ const MODIFIER_OPS: &[&str] = &[
     "brep_revolve",
     "brep_chamfer",
     "brep_fillet",
+    "brep_graph_column", "brep_finish_bore",
+    "brep_miter_shell",
+    "brep_thicken_surface",
     "brep_full_round_exact",
     "ribbon_surface",
     "variable_pipe_surface",
@@ -181,6 +192,21 @@ impl Compiler {
             }
             return Err(crate::error("Expected a cloud primitive kind"));
         }
+        if name=="brep_replace_surface" && key=="target_geometry" {
+            return Ok(J::String(self.geometry(v)?));
+        }
+        if name.starts_with("brep_") && matches!(key,"face"|"edge"|"vertices"|"members"|"vertex") {
+            let mut selection=raw(v)?;
+            fn normalize_ref(v:&mut J) {
+                if let Some(text)=v.get("text").and_then(J::as_str){*v=J::String(text.to_owned());}
+            }
+            if let Some(refs)=selection.as_array_mut(){
+                for value in refs {normalize_ref(value);}
+            }else{
+                normalize_ref(&mut selection);
+            }
+            return Ok(selection);
+        }
         if let Some((allowed, message)) = signature_text_choices(key) {
             let value = raw(v)?;
             let text = value.as_str().or_else(|| value.get("text").and_then(J::as_str));
@@ -249,7 +275,10 @@ impl Compiler {
             return self.lower_extrude_curve_loops(v);
         }
         if [
-            "herringbone",
+            "herringbone", "trim_to_walls",
+            "transpose_axes", "require_exact_uv",
+            "simplify_planes", "simplify_cylinders", "simplify_cones",
+            "suppressed", "remove_holes", "remove_pockets", "remove_fillets", "dry_run",
             "verified_profile", "return_field", "inspect_spans",
             "positive_side", "use_pcurve",
             "internal",
@@ -354,6 +383,15 @@ impl Compiler {
 
 fn signature_text_choices(key: &str) -> Option<(&'static [&'static str], &'static str)> {
     match key {
+        "pattern" => Some((&["grid", "triangles", "web", "isogrid", "honeycomb"], "Invalid cell pattern")),
+        "cut_axis" => Some((&["x", "y", "z"], "Expected the X, Y or Z axis")),
+        "move_scope" => Some((&["plane", "carrier"], "Invalid move scope")),
+        "offset_scope" => Some((&["strict", "local", "carrier"], "Invalid offset scope")),
+        "support_kind" => Some((&["cap", "sphere", "frustum", "torus", "tube"], "Invalid support kind")),
+        "delete_strategy" => Some((&["auto", "cap", "extend", "patch"], "Invalid delete strategy")),
+        "feature_kind" => Some((&["fillet", "pocket", "hole"], "Invalid feature kind")),
+        "bottom_end" | "top_end" => Some((&["sharp", "round", "chamfer", "counterbore"], "Unknown bore end profile")),
+        "shell_direction" => Some((&["inward", "outward"], "Expected inward or outward for shell direction")),
         "continuity_class" => Some((&["G1", "G2", "C2"], "Expected G1, G2 or C2 for the extension continuity class")),
         "source_edge" | "target_edge" => Some((&["u_min", "u_max", "v_min", "v_max"], "Expected u_min, u_max, v_min or v_max")),
         "source_end" | "target_end" => Some((&["start", "end"], "Expected start or end for the curve endpoint")),

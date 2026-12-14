@@ -1,10 +1,6 @@
-//! Iterative, reversible simplification of nearly planar faces (checklist 1041).
-//!
-//! Each accepted candidate is snapped independently through 876/874. The next
-//! face is considered only after replacement validation, solid audit, volume
-//! and shared-vertex checks. Cylinder targets are explicitly outside this
-//! iteration: `replace_face` still admits only bilinear plane targets and its
-//! cylinder re-trim requires a broader non-planar-neighbor contract.
+//! Iterative, reversible simplification of planar, cylindrical and conical faces.
+//! Validate and audit each staged replacement before evaluating per-step
+//! and cumulative volume drift. Rotational reductions keep the native chart.
 
 use super::*;
 use crate::TopoId;
@@ -21,14 +17,15 @@ const BUDGET_EXHAUSTED: &str = "NURBS_RESOURCE_LIMIT";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimplifyOptions {
-    /// Maximum sampled deviation admitted by the analytic fit.
+    /// Plane sample tolerance and rotational displacement ceiling.
     pub tolerance_mm: f64,
     /// Per-step and cumulative |ΔV/V| ceiling.
     pub max_relative_volume_delta: f64,
     pub planes: bool,
-    /// Reserved for the cylinder-target iteration. `true` currently returns
-    /// `BREP_SIMPLIFY_CYLINDER_UNSUPPORTED` rather than silently ignoring it.
     pub cylinders: bool,
+    pub cones: bool,
+    /// Stop after this many accepted edits. A zero limit replays the original.
+    pub max_replacements: Option<usize>,
 }
 
 impl Default for SimplifyOptions {
@@ -38,6 +35,8 @@ impl Default for SimplifyOptions {
             max_relative_volume_delta: 1e-6,
             planes: true,
             cylinders: false,
+            cones: false,
+            max_replacements: None,
         }
     }
 }
@@ -54,8 +53,11 @@ pub struct SimplifyReport {
     pub analytic_faces_before: usize,
     pub analytic_faces_after: usize,
     pub total_faces: usize,
+    pub scanned_faces: usize,
     pub plane_replacements: usize,
     pub cylinder_replacements: usize,
+    pub cone_replacements: usize,
+    pub removed_poles: usize,
     pub volume_before_mm3: f64,
     pub volume_after_mm3: f64,
     pub abs_relative_delta_volume: f64,
@@ -74,6 +76,8 @@ pub struct SimplificationRecord {
     pub face_index: usize,
     pub original_surface: Surface,
     pub target: SurfaceClass,
+    pub analytic_residual_mm: Option<f64>,
+    pub removed_poles: usize,
     pub max_deviation_mm: f64,
     pub max_boundary_deviation_mm: f64,
     pub max_neighbor_vertex_displacement_mm: f64,
@@ -159,9 +163,9 @@ pub fn rollback_simplification(run: &SimplifyRun, face: TopoId) -> Result<Model>
     Ok(restored)
 }
 
-/// Simplify nearly planar freeform faces one at a time. Failed candidates are
+/// Simplify enabled analytic families one face at a time. Failed candidates are
 /// reported and not committed; resource exhaustion and invalid input remain
-/// hard errors. Plane-only scope is explicit through `SimplifyOptions`.
+/// hard errors. The default keeps the original plane-only behaviour.
 pub fn simplify_to_analytic(
     model: &Model,
     options: SimplifyOptions,
@@ -177,12 +181,6 @@ pub fn simplify_to_analytic(
             "Simplification tolerance must be positive and the volume ceiling finite and non-negative",
         ));
     }
-    if options.cylinders {
-        return Err(error(
-            SIMPLIFY_CYLINDER_UNSUPPORTED,
-            "Cylinder simplification is deferred: replace-face currently accepts only bilinear plane targets in the validated neighbor subset",
-        ));
-    }
     model.validate()?;
     crate::solid_audit::audit_solid(model)?;
     let analytic_faces_before = analytic_face_count(model, budget)?;
@@ -196,8 +194,13 @@ pub fn simplify_to_analytic(
     let mut max_neighbor_vertex_displacement_mm = 0f64;
     let mut guard = budget.guard("simplify-to-analytic");
 
+    let mut scanned_faces = 0;
     for face in 0..model.faces.len() {
+        if options.max_replacements == Some(log.len()) {
+            break;
+        }
         guard.tick()?;
+        scanned_faces += 1;
         let face_id = *model.1.faces.get(face).ok_or_else(|| {
             error(
                 SIMPLIFY_INVALID,
@@ -209,24 +212,27 @@ pub fn simplify_to_analytic(
             staged.tolerance_mm.max(1e-7),
             budget,
         )?;
+        let rotational = options.cylinders || options.cones;
+        let carrier = &staged.faces[face].surface;
         if strict.class != SurfaceClass::Freeform {
+            // An already analytic but over-specified support can still
+            // shed axial knots and poles. A minimal patch is a no-op.
+            let redundant = carrier.control_points.len() > 2 && carrier.control_points[0].len() > 2;
+            if !rotational
+                || !redundant
+                || !matches!(strict.class, SurfaceClass::Cylinder | SurfaceClass::Cone)
+            {
+                continue;
+            }
+        }
+        let candidate = classify_surface(carrier, options.tolerance_mm, budget)?;
+        if candidate.class == SurfaceClass::Plane {
+            if !options.planes || strict.class != SurfaceClass::Freeform {
+                continue;
+            }
+        } else if !rotational {
             continue;
         }
-        let candidate =
-            classify_surface(&staged.faces[face].surface, options.tolerance_mm, budget)?;
-        if candidate.class == SurfaceClass::Cylinder {
-            skipped.push(SimplificationSkip {
-                face_id,
-                code: SIMPLIFY_CYLINDER_UNSUPPORTED.into(),
-                message: "Near-cylinder replacement is outside the validated plane-only scope"
-                    .into(),
-            });
-            continue;
-        }
-        if candidate.class != SurfaceClass::Plane || !options.planes {
-            continue;
-        }
-
         let before = staged.clone();
         let snapped = match snap_face_to_analytic(&before, face, options.tolerance_mm, budget) {
             Ok(report) => report,
@@ -242,7 +248,16 @@ pub fn simplify_to_analytic(
                 continue;
             }
         };
+        let target = match snapped.target_kind {
+            "plane" if options.planes => SurfaceClass::Plane,
+            "cylinder" if options.cylinders => SurfaceClass::Cylinder,
+            "cone" if options.cones => SurfaceClass::Cone,
+            _ => continue,
+        };
         let after = snapped.model;
+        if after.faces[face].surface == before.faces[face].surface {
+            continue;
+        }
         after.validate()?;
         crate::solid_audit::audit_solid(&after)?;
         let after_volume = volume_of(&after)?;
@@ -288,7 +303,9 @@ pub fn simplify_to_analytic(
             face_id,
             face_index: face,
             original_surface: before.faces[face].surface.clone(),
-            target: SurfaceClass::Plane,
+            target,
+            analytic_residual_mm: snapped.analytic_residual_mm,
+            removed_poles: snapped.removed_poles,
             max_deviation_mm: snapped.max_deviation_mm,
             max_boundary_deviation_mm: snapped.max_boundary_deviation_mm,
             max_neighbor_vertex_displacement_mm: neighbor_displacement,
@@ -309,8 +326,23 @@ pub fn simplify_to_analytic(
             analytic_faces_before,
             analytic_faces_after,
             total_faces: model.faces.len(),
-            plane_replacements: log.len(),
-            cylinder_replacements: 0,
+            scanned_faces,
+            plane_replacements: log
+                .replacements
+                .iter()
+                .filter(|r| r.target == SurfaceClass::Plane)
+                .count(),
+            cylinder_replacements: log
+                .replacements
+                .iter()
+                .filter(|r| r.target == SurfaceClass::Cylinder)
+                .count(),
+            cone_replacements: log
+                .replacements
+                .iter()
+                .filter(|r| r.target == SurfaceClass::Cone)
+                .count(),
+            removed_poles: log.replacements.iter().map(|r| r.removed_poles).sum(),
             volume_before_mm3: initial_volume,
             volume_after_mm3: staged_volume,
             abs_relative_delta_volume,
@@ -390,14 +422,16 @@ mod tests {
     }
 
     #[test]
-    fn cylinder_request_has_explicit_typed_unsupported_scope() {
+    fn enabling_rotational_reduction_does_not_disable_plane_simplification() {
         let model = noisy_cuboid(&[0]);
         let options = SimplifyOptions {
             cylinders: true,
             ..SimplifyOptions::default()
         };
-        let failure = simplify_to_analytic(&model, options, &budget()).unwrap_err();
-        assert_eq!(failure.code, SIMPLIFY_CYLINDER_UNSUPPORTED);
+        let run = simplify_to_analytic(&model, options, &budget()).unwrap();
+        assert_eq!(run.report.plane_replacements, 1);
+        assert_eq!(run.report.cylinder_replacements, 0);
+        assert_eq!(run.report.cone_replacements, 0);
     }
 
     impl SimplifyRun {

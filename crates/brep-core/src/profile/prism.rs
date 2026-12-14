@@ -430,3 +430,6 @@ pub(crate) use recognition::{cap_plane_is_proven, directed_edge, planar_cap_z, s
 #[cfg(test)]
 #[path = "../tests/prism_imported_caps.rs"]
 mod imported_cap_tests;
+
+mod lightening;
+pub use lightening::{LighteningPlan, LighteningResult, lighten};

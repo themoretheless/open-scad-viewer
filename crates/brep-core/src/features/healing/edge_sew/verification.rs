@@ -7,6 +7,16 @@ use super::*;
 /// its piece onto the original support surface), opposite traversal of every
 /// sewn edge, shell and body ownership, and full validation of the result.
 pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -> Result<()> {
+    verify_with_cap(source, chain, candidate, f64::INFINITY).map(|_| ())
+}
+
+pub(super) fn verify_with_cap(
+    source: &Model,
+    chain: &SewnChain,
+    candidate: &Model,
+    cap_mm: f64,
+) -> Result<SewProof> {
+    source.validate().map_err(wrap)?;
     let SewnChain {
         dropped,
         links,
@@ -35,7 +45,7 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
     }
     let mut touched = links.clone();
     touched.push(dropped);
-    let tolerance = sew_tolerance(source, &touched)?;
+    let tolerance = sew_tolerance(source, &touched)?.min(cap_mm);
     let [lo, hi] = edge.curve.domain();
     let mut nodes = vec![lo];
     nodes.extend(cuts);
@@ -54,11 +64,68 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
         return Err(refuse("Chain links are not connected vertex to vertex"));
     }
 
+    let merges = verify_survivors(
+        source,
+        candidate,
+        chain,
+        [start(0), end(count - 1)],
+        tolerance,
+    )?;
+    let mut cells = verify_loops(source, candidate, chain, &table, &forward, tolerance)?;
+    verify_shells(source, candidate, own, links, &table)?;
+    // Each edge may have been within tolerance of a different support. Check
+    // the actual spatial displacement directly, also for reversed clocks.
+    let mut curve_upper_mm = 0_f64;
+    for (index, &link) in links.iter().enumerate() {
+        let other = &source.edges[link].curve;
+        let mut domain = other.domain();
+        if !forward[index] {
+            domain.reverse();
+        }
+        let mapped = curve_partition_agreement::mapped::verify(
+            &edge.curve,
+            other,
+            [nodes[index], nodes[index + 1]],
+            domain,
+            tolerance,
+            remaining(cells)?,
+        )
+        .map_err(wrap)?;
+        if !mapped.accepted || !mapped.error_upper.is_finite() {
+            return Err(refuse(
+                "Could not prove agreement of the original and kept spatial curves",
+            ));
+        }
+        curve_upper_mm = curve_upper_mm.max(mapped.error_upper);
+        cells += mapped.cells;
+    }
+    Ok(SewProof {
+        merges,
+        curve_upper_mm,
+        cells,
+        tolerance_mm: tolerance,
+    })
+}
+
+fn verify_survivors(
+    source: &Model,
+    candidate: &Model,
+    chain: &SewnChain,
+    endpoints: [usize; 2],
+    tolerance: f64,
+) -> Result<Vec<VertexMerge>> {
+    let dropped = chain.dropped;
+    let edge = &source.edges[dropped];
+    let links = &chain.links;
     // Vertex bookkeeping: nothing moves; a distinct end vertex of the dropped
     // edge merges into the chain vertex only within the authorized bound.
     let total = source.vertices.len();
     let mut target: Vec<usize> = (0..total).collect();
-    for (own_vertex, kept) in [(edge.vertices[0], start(0)), (edge.vertices[1], end(count - 1))] {
+    let mut merges = Vec::new();
+    for (own_vertex, kept) in [
+        (edge.vertices[0], endpoints[0]),
+        (edge.vertices[1], endpoints[1]),
+    ] {
         if own_vertex == kept {
             continue;
         }
@@ -69,7 +136,18 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
             &source.vertices[own_vertex].point,
             &source.vertices[kept].point,
         ) {
-            Some(gap) if gap <= tolerance => target[own_vertex] = kept,
+            Some(gap) if gap <= tolerance => {
+                target[own_vertex] = kept;
+                merges.push(VertexMerge {
+                    removed: source.1.vertices[own_vertex],
+                    kept: source.1.vertices[kept],
+                    upper_mm: if source.vertices[own_vertex].point == source.vertices[kept].point {
+                        0.
+                    } else {
+                        gap
+                    },
+                });
+            }
             _ => {
                 return Err(refuse(
                     "Merged vertices are not within the authorized sewing tolerance",
@@ -126,9 +204,7 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
             "Sewn candidate changed faces, loop ownership or the model tolerance",
         ));
     }
-    if candidate.1.local_tolerances_mm.iter().any(|(id, local)| {
-        source.1.local_tolerances_mm.get(id) != Some(local)
-    }) {
+    if candidate.1.local_tolerances_mm != inherited_limits(source, chain, &target) {
         return Err(refuse("Sewn candidate changed a local tolerance"));
     }
     let mut sewed = source.1.sewed_edges.clone();
@@ -138,11 +214,15 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
         return Err(refuse("Sewn candidate carries wrong sewed-edge markers"));
     }
 
-    verify_loops(source, candidate, chain, &table, &forward, tolerance)?;
-    verify_shells(source, candidate, own, links, &table)
+    Ok(merges)
 }
 
-fn link_orientations(source: &Model, chain: &SewnChain, nodes: &[f64], tolerance: f64) -> Result<Vec<bool>> {
+fn link_orientations(
+    source: &Model,
+    chain: &SewnChain,
+    nodes: &[f64],
+    tolerance: f64,
+) -> Result<Vec<bool>> {
     let edge = &source.edges[chain.dropped];
     let links = &chain.links;
     // Chain geometry: every link end is bounded to the dropped curve at its
@@ -169,8 +249,14 @@ fn link_orientations(source: &Model, chain: &SewnChain, nodes: &[f64], tolerance
     Ok(forward)
 }
 
-fn verify_loops(source: &Model, candidate: &Model, chain: &SewnChain,
-    table: &[Vec<Use>], forward: &[bool], tolerance: f64) -> Result<()> {
+fn verify_loops(
+    source: &Model,
+    candidate: &Model,
+    chain: &SewnChain,
+    table: &[Vec<Use>],
+    forward: &[bool],
+    tolerance: f64,
+) -> Result<usize> {
     let dropped = chain.dropped;
     let links = &chain.links;
     let count = links.len();
@@ -199,7 +285,11 @@ fn verify_loops(source: &Model, candidate: &Model, chain: &SewnChain,
             };
             let mut at = p0;
             for (order, child) in children.iter().enumerate() {
-                let index = if old.reversed { count - 1 - order } else { order };
+                let index = if old.reversed {
+                    count - 1 - order
+                } else {
+                    order
+                };
                 let link = links[index];
                 let other = table[link][0];
                 if other.wire == own.wire {
@@ -259,8 +349,7 @@ fn verify_loops(source: &Model, candidate: &Model, chain: &SewnChain,
                     ));
                 }
                 let other_coedge = &source.loops[other.wire].coedges[other.slot];
-                if (reversed ^ own.face_reversed) == (other_coedge.reversed ^ other.face_reversed)
-                {
+                if (reversed ^ own.face_reversed) == (other_coedge.reversed ^ other.face_reversed) {
                     return Err(refuse(
                         "Both free uses traverse the sewn edge in the same direction; the faces are oriented against each other",
                     ));
@@ -278,10 +367,16 @@ fn verify_loops(source: &Model, candidate: &Model, chain: &SewnChain,
         }
     }
 
-    Ok(())
+    Ok(cells)
 }
 
-fn verify_shells(source: &Model, candidate: &Model, own: Use, links: &[usize], table: &[Vec<Use>]) -> Result<()> {
+fn verify_shells(
+    source: &Model,
+    candidate: &Model,
+    own: Use,
+    links: &[usize],
+    table: &[Vec<Use>],
+) -> Result<()> {
     // Shells and bodies: at most the two open shells of the pair are merged,
     // and only a shell left without boundary edges may be flagged closed.
     let kept_shell = table[links[0]][0].shell;

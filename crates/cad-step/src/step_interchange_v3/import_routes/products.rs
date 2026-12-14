@@ -191,11 +191,12 @@ impl NamedStepAssembly {
 
 /// Read explicit contextual solid surface colours in shared assembly occurrence order.
 pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>>> {
-    validate_exchange_structure(text)?;
-    let entities = parse(data_payload(text)?)?;
+    let entities = parse(validate_exchange_structure(text)?)?;
+    let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
+        authored_identity,
     };
     let (placements, _, _, _, _) = inspect_direct_graph(&route)?;
     let mut shapes = BTreeMap::new();
@@ -391,11 +392,12 @@ fn edit_step_products(text: &str, edit: impl FnOnce(&mut NamedStepAssembly, &[Ve
 }
 
 fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<String>>>, branches: Option<&mut Vec<Option<usize>>>) -> Result<(StepSharedAssembly, Option<(String, Vec<String>)>)> {
-    validate_exchange_structure(text)?;
-    let entities = parse(data_payload(text)?)?;
+    let entities = parse(validate_exchange_structure(text)?)?;
+    let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
+        authored_identity,
     };
     let (placements, _, _, _, _) = inspect_direct_graph(&route)?;
     if placements.is_empty() {
@@ -433,20 +435,24 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
         .map(|item| item.path.iter().step_by(2).copied().collect::<Vec<_>>()).collect::<Vec<_>>());
     let mut definition_indices = BTreeMap::new();
     let mut definitions = Vec::new();
+    let mut trim_repairs = Vec::new();
     let mut occurrences = Vec::with_capacity(placements.len());
     for placement in placements {
         let scale = length_scale(&entities, &placement.linked, false)?;
         let tolerance = uncertainty_mm(&entities, &placement.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
-        let key = (placement.representation, placement.bodies, scale.to_bits(), tolerance.to_bits());
+        let angle = chart_units::angle(&entities, &placement.linked)?;
+        let key = (placement.representation, placement.bodies, scale.to_bits(), tolerance.to_bits(), angle.to_bits());
         let definition = match definition_indices.get(&key) {
             Some(&index) => index,
             None => {
-                let (mut model, identity) = build_direct_roots(
-                    &entities, &key.1, scale, route.build_options(true),
+                let (mut model, identity, repairs) = build_direct_roots(
+                    &entities, &key.1, scale, angle, route.build_options(true),
                 )?;
+                trim_repairs.extend(repairs);
                 model.tolerance_mm = tolerance;
-                restore_identity(&entities, &identity, &mut model)?;
+                let mut naming=restore_identity(&entities, &identity, &mut model)?;
                 model.validate()?;
+                crate::periodic_import::poles::repair(&mut model,&identity,&mut naming,&mut trim_repairs)?;
                 let index = definitions.len();
                 if let Some((_, _, representations)) = &mut labels {
                     representations.push(placement.representation);
@@ -472,5 +478,5 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
         }
         Some((name(root)?, representations.into_iter().map(name).collect::<Result<_>>()?))
     } else { None };
-    Ok((StepSharedAssembly { definitions, occurrences }, names))
+    Ok((StepSharedAssembly { definitions, occurrences, trim_repairs }, names))
 }

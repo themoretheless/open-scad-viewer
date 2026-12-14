@@ -324,8 +324,10 @@ fn unsupported_sheet_forms_and_nan_fail_atomically_with_typed_errors() {
             .rev()
             .collect()],
     );
-    let error = brep_core::sheet_boolean::split_sheet_by_solid(&holed, &solid).unwrap_err();
-    assert_eq!(error.code, "BREP_SHEET_BOOLEAN_UNSUPPORTED");
+    let split = brep_core::sheet_boolean::split_sheet_by_solid(&holed, &solid).unwrap();
+    assert_eq!(split.outside.faces[0].holes.len(),2);
+    assert!((sheet_area(&split.inside)-1.).abs() < 1e-8);
+    assert!((sheet_area(&split.outside)-7.9375).abs() < 1e-8);
 
     let mut non_affine = sheet.clone();
     non_affine.faces[0].surface.control_points[1][1][2] = 1.;

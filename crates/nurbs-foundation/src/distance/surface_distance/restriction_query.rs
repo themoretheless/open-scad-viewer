@@ -10,9 +10,9 @@ pub(super) fn restricted_controls(
     let [iu, iv] = span;
     let origin = &s.control_points[iu - s.degree_u][iv - s.degree_v];
     let mut scale: f64 = 0.;
-    for i in iu - s.degree_u..=iu {
-        for j in iv - s.degree_v..=iv {
-            scale = scale.max(s.weights[i][j]);
+    for row in &s.weights[iu - s.degree_u..=iu] {
+        for weight in &row[iv - s.degree_v..=iv] {
+            scale = scale.max(*weight);
         }
     }
     let mut weights = [f64::INFINITY, 0_f64];
@@ -120,6 +120,10 @@ pub(super) fn restricted_controls(
 /// for every rectangle. Allocation work is therefore one span net (built once)
 /// plus per-query restriction vectors, while every interval operation stays on
 /// original coefficients.
+/// Cached v-restricted rows of a span net, keyed by span and v-domain bits.
+type RowsCache =
+    std::collections::HashMap<([usize; 2], [u64; 2]), (Vec<[Interval; 4]>, usize)>;
+
 pub struct SpanEnclosureCache<'a> {
     surface: &'a Surface,
     nets: std::collections::BTreeMap<[usize; 2], SpanNet>,
@@ -135,7 +139,7 @@ pub struct SpanEnclosureCache<'a> {
     natural: [[f64; 2]; 2],
     /// v-restricted control rows keyed by (span, v-domain bits). Uniform LOD
     /// grids revisit the same v-band for every u-column of a row.
-    rows_cache: std::collections::HashMap<([usize; 2], [u64; 2]), (Vec<[Interval; 4]>, usize)>,
+    rows_cache: RowsCache,
 }
 #[derive(Clone)]
 struct SpanNet {
@@ -258,7 +262,10 @@ impl<'a> SpanEnclosureCache<'a> {
         let s = self.surface;
         let [iu, iv] = span;
         self.net(span)?;
-        let net = self.nets.get(&span).unwrap();
+        let net = self
+            .nets
+            .get(&span)
+            .ok_or_else(|| crate::numeric_err("span net present after cache insertion"))?;
         let span_u = [s.knots_u[iu], s.knots_u[iu + 1]];
         let span_v = [s.knots_v[iv], s.knots_v[iv + 1]];
         let key = ([iu, iv], [domain[1][0].to_bits(), domain[1][1].to_bits()]);
@@ -326,7 +333,10 @@ impl<'a> SpanEnclosureCache<'a> {
         let s = self.surface;
         let [iu, iv] = span;
         self.net(span)?;
-        let net = self.nets.get(&span).unwrap();
+        let net = self
+            .nets
+            .get(&span)
+            .ok_or_else(|| crate::numeric_err("span net present after cache insertion"))?;
         let span_u = [s.knots_u[iu], s.knots_u[iu + 1]];
         let span_v = [s.knots_v[iv], s.knots_v[iv + 1]];
         // Restrict every u-row along v, storing the rows flat. Then restrict
@@ -388,9 +398,9 @@ fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
     let origin = &s.control_points[iu - s.degree_u][iv - s.degree_v];
     let origin = [origin[0], origin[1], origin[2]];
     let mut scale: f64 = 0.;
-    for i in iu - s.degree_u..=iu {
-        for j in iv - s.degree_v..=iv {
-            scale = scale.max(s.weights[i][j]);
+    for row in &s.weights[iu - s.degree_u..=iu] {
+        for weight in &row[iv - s.degree_v..=iv] {
+            scale = scale.max(*weight);
         }
     }
     let mut weights = [f64::INFINITY, 0_f64];
@@ -403,7 +413,7 @@ fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
             let w = if s.weights[i][j] == scale {
                 Interval::point(1.)
             } else {
-                Interval::new(ratio.next_down().max(0.), ratio.next_up()).unwrap()
+                Interval::new(ratio.next_down().max(0.), ratio.next_up())?
             };
             weights[0] = weights[0].min(w.lo);
             weights[1] = weights[1].max(w.hi);
@@ -413,8 +423,8 @@ fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
                 hull[axis][0] = hull[axis][0].min(x);
                 hull[axis][1] = hull[axis][1].max(x);
                 p[axis] = Interval::point(x)
-                    .sub(Interval::point(origin[axis])).unwrap()
-                    .mul(w).unwrap();
+                    .sub(Interval::point(origin[axis]))?
+                    .mul(w)?;
             }
             p[3] = w;
             row.push(p);
@@ -472,250 +482,9 @@ fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
         origin,
     })
 }
-
-/// Per-rectangle homogeneous Bernstein-net arena for tessellation-style
-/// subdivision. A root is the exact Bernstein net of one original knot span;
-/// splitting at the exact midpoint halves the parameter rectangle with one
-/// de Casteljau pass along a single axis. Every stored bound is the outward
-/// dehomogenized convex hull of that net, so bounds enclose the true image.
-pub struct SpanNetArena<'a> {
-    surface: &'a Surface,
-    nets: Vec<Option<FlatNet>>,
-    free: Vec<usize>,
-    column: Vec<[Interval; 4]>,
-    left_col: Vec<[Interval; 4]>,
-    right_col: Vec<[Interval; 4]>,
-}
-struct FlatNet {
-    rows: usize,
-    cols: usize,
-    points: Vec<[Interval; 4]>,
-    weights: [f64; 2],
-    origin: [f64; 3],
-    bounds: [[f64; 2]; 3],
-    /// All span weights are exactly one, so every homogeneous weight is the
-    /// exact point interval 1 and bounds need no division.
-    non_rational: bool,
-}
-
-/// Exact-midpoint subdivision of a homogeneous interval net. For the exact
-/// parameter 0.5 each child coefficient is the pointwise average of the two
-/// parent coefficients, so the conservative interval is directly
-/// `[next_down((lo_a + lo_b)/2), next_up((hi_a + hi_b)/2)]`; this avoids the
-/// general blend-factor path's extra interval products and intersections.
-fn split_midpoint_into(
-    controls: &[[Interval; 4]],
-    weights: [f64; 2],
-    left: &mut Vec<[Interval; 4]>,
-    right: &mut Vec<[Interval; 4]>,
-) -> Result<()> {
-    let len = controls.len();
-    let mut d = [[Interval::point(0.); 4]; 33];
-    d[..len].copy_from_slice(controls);
-    left.clear();
-    right.clear();
-    left.reserve(len);
-    right.reserve(len);
-    left.push(d[0]);
-    right.push(d[len - 1]);
-    for remaining in (1..len).rev() {
-        for j in 0..remaining {
-            let a = d[j];
-            let b = d[j + 1];
-            for k in 0..4 {
-                let lo = ((a[k].lo + b[k].lo) * 0.5).next_down();
-                let hi = ((a[k].hi + b[k].hi) * 0.5).next_up();
-                d[j][k] = Interval::new(lo, hi)?;
-            }
-            d[j][3] = d[j][3].intersect(weights[0], weights[1])?;
-        }
-        left.push(d[0]);
-        right.push(d[remaining - 1]);
-    }
-    right.reverse();
-    Ok(())
-}
-
-impl<'a> SpanNetArena<'a> {
-    pub fn new(surface: &'a Surface) -> Self {
-        Self {
-            surface,
-            nets: Vec::new(),
-            free: Vec::new(),
-            column: Vec::new(),
-            left_col: Vec::new(),
-            right_col: Vec::new(),
-        }
-    }
-    fn net(&self, id: usize) -> &FlatNet {
-        self.nets[id].as_ref().expect("live span net id")
-    }
-    fn store(&mut self, net: FlatNet) -> usize {
-        if let Some(id) = self.free.pop() {
-            self.nets[id] = Some(net);
-            id
-        } else {
-            self.nets.push(Some(net));
-            self.nets.len() - 1
-        }
-    }
-    fn bounds_of(
-        points: &[[Interval; 4]],
-        origin: [f64; 3],
-        non_rational: bool,
-    ) -> Result<[[f64; 2]; 3]> {
-        let mut lo = [f64::INFINITY; 3];
-        let mut hi = [f64::NEG_INFINITY; 3];
-        for p in points.iter() {
-            if non_rational {
-                for axis in 0..3 {
-                    let absolute = p[axis].add(Interval::point(origin[axis]))?;
-                    lo[axis] = lo[axis].min(absolute.lo);
-                    hi[axis] = hi[axis].max(absolute.hi);
-                }
-                continue;
-            }
-            let (dlo, dhi) = (p[3].lo, p[3].hi);
-            for axis in 0..3 {
-                let (nlo, nhi) = (p[axis].lo, p[axis].hi);
-                // Positive-denominator quotient extremes need only two
-                // divisions (case split on the numerator sign); outward one
-                // ULP past the exact sum keeps the enclosure conservative.
-                let absolute_lo;
-                let absolute_hi;
-                if dlo > 0. && dlo.is_finite() && dhi.is_finite() && nlo.is_finite() && nhi.is_finite() {
-                    let (qlo, qhi) = if nlo >= 0. {
-                        (nlo / dhi, nhi / dlo)
-                    } else if nhi <= 0. {
-                        (nlo / dlo, nhi / dhi)
-                    } else {
-                        (nlo / dlo, nhi / dlo)
-                    };
-                    absolute_lo = (qlo + origin[axis]).next_down();
-                    absolute_hi = (qhi + origin[axis]).next_up();
-                } else {
-                    let absolute = p[axis]
-                        .div(p[3])?
-                        .add(Interval::point(origin[axis]))?;
-                    absolute_lo = absolute.lo;
-                    absolute_hi = absolute.hi;
-                }
-                lo[axis] = lo[axis].min(absolute_lo);
-                hi[axis] = hi[axis].max(absolute_hi);
-            }
-        }
-        Ok([[lo[0], hi[0]], [lo[1], hi[1]], [lo[2], hi[2]]])
-    }
-    /// Root net of one complete original span.
-    pub fn root(&mut self, span: [usize; 2]) -> Result<usize> {
-        let net = span_net(self.surface, span)?;
-        let rows = net.controls.len();
-        let cols = net.controls[0].len();
-        let mut points = Vec::with_capacity(rows * cols);
-        for row in &net.controls {
-            points.extend_from_slice(row);
-        }
-        let origin = net.origin;
-        let non_rational = net.weights == [1., 1.];
-        let bounds = Self::bounds_of(&points, origin, non_rational)?;
-        Ok(self.store(FlatNet {
-            rows,
-            cols,
-            points,
-            weights: net.weights,
-            origin,
-            bounds,
-            non_rational,
-        }))
-    }
-    /// Split a net in half along `axis` (0 = U rows, 1 = V columns). The even
-    /// midpoint keeps every split parameter exactly representable; each child
-    /// is a conservative Bernstein net of the corresponding half rectangle.
-    pub fn split(&mut self, id: usize, axis: usize) -> Result<(usize, usize)> {
-        let (rows, cols, weights, origin, non_rational) = {
-            let net = self.net(id);
-            (net.rows, net.cols, net.weights, net.origin, net.non_rational)
-        };
-        let parent = self.nets[id].take().expect("live span net id");
-        // Reuse the parent's point buffer for the left child; only the right
-        // child needs a fresh allocation.
-        let mut left_points = parent.points;
-        debug_assert_eq!(left_points.len(), rows * cols);
-        let mut right_points = vec![[Interval::point(0.); 4]; rows * cols];
-        if axis == 0 {
-            for col in 0..cols {
-                self.column.clear();
-                for row in 0..rows {
-                    self.column.push(left_points[row * cols + col]);
-                }
-                split_midpoint_into(
-                    &self.column,
-                    weights,
-                    &mut self.left_col,
-                    &mut self.right_col,
-                )?;
-                for row in 0..rows {
-                    left_points[row * cols + col] = self.left_col[row];
-                    right_points[row * cols + col] = self.right_col[row];
-                }
-            }
-        } else {
-            for row in 0..rows {
-                self.column.clear();
-                let start = row * cols;
-                self.column.extend_from_slice(&left_points[start..start + cols]);
-                split_midpoint_into(
-                    &self.column,
-                    weights,
-                    &mut self.left_col,
-                    &mut self.right_col,
-                )?;
-                left_points[start..start + cols].copy_from_slice(&self.left_col);
-                right_points[start..start + cols].copy_from_slice(&self.right_col);
-            }
-        }
-        let left_bounds = Self::bounds_of(&left_points, origin, non_rational)?;
-        let right_bounds = Self::bounds_of(&right_points, origin, non_rational)?;
-        let left_id = self.store(FlatNet {
-            rows,
-            cols,
-            points: left_points,
-            weights,
-            origin,
-            bounds: left_bounds,
-            non_rational,
-        });
-        let right_id = self.store(FlatNet {
-            rows,
-            cols,
-            points: right_points,
-            weights,
-            origin,
-            bounds: right_bounds,
-            non_rational,
-        });
-        self.free.push(id);
-        Ok((left_id, right_id))
-    }
-    pub fn bounds(&self, id: usize) -> [[f64; 2]; 3] {
-        self.net(id).bounds
-    }
-    pub fn release(&mut self, id: usize) {
-        if self.nets[id].take().is_some() {
-            self.free.push(id);
-        }
-    }
-    /// Bytes retained per live net for the caller's memory admission.
-    pub fn net_bytes(&self) -> usize {
-        self.nets
-            .iter()
-            .map(|net| {
-                net.as_ref()
-                    .map_or(0, |net| std::mem::size_of::<FlatNet>() + net.points.capacity() * std::mem::size_of::<[Interval; 4]>())
-            })
-            .sum()
-    }
-}
+#[path = "restriction_query_arena.rs"]
+mod arena;
+pub use arena::SpanNetArena;
 
 
 #[cfg(test)]
@@ -848,12 +617,3 @@ mod cache_scratch_tests {
     }
 }
 
-impl<'a> SpanNetArena<'a> {
-    /// Upper bound on bytes retained by `max_cells` live nets of these degrees,
-    /// for the caller's allocation admission.
-    pub fn required_bytes(degree_u: usize, degree_v: usize, max_cells: usize) -> usize {
-        let point = std::mem::size_of::<[Interval; 4]>();
-        let net = std::mem::size_of::<FlatNet>();
-        max_cells.saturating_mul(net + (degree_u + 1).saturating_mul(degree_v + 1).saturating_mul(point))
-    }
-}

@@ -1,7 +1,7 @@
 use super::*;
 
 impl DirectImportRoute<'_> {
-    fn is_v9_or_later(&self) -> bool {
+    pub(super) fn is_v9_or_later(&self) -> bool {
         matches!(self.capability, STEP_INTERCHANGE_V9_CAPABILITY | STEP_INTERCHANGE_V10_CAPABILITY)
     }
 
@@ -28,6 +28,16 @@ impl DirectImportRoute<'_> {
     }
 
     pub(super) fn build_options(&self, ap242_composition: bool) -> DirectBuildOptions {
+        self.build_options_with_placement(ap242_composition, false)
+    }
+
+    /// Root builds with a reachable placement transform need content-derived
+    /// ids before the affine transform validates the model.
+    pub(super) fn build_options_with_placement(
+        &self,
+        ap242_composition: bool,
+        placement: bool,
+    ) -> DirectBuildOptions {
         DirectBuildOptions {
             analytic_surfaces: self.analytic_surfaces,
             ap242_composition,
@@ -37,6 +47,16 @@ impl DirectImportRoute<'_> {
             allow_open_shells: self.allow_open_shells(),
             preserve_authored_charts: self.capability == STEP_INTERCHANGE_V6_CAPABILITY,
             repair_pcurves: self.capability == STEP_INTERCHANGE_V10_CAPABILITY,
+            ids: if !ap242_composition && self.authored_identity && !placement {
+                // Authored `/3`/`/4` identities replace content-derived ids.
+                crate::step_interchange_v3::BuildIds::Deferred
+            } else if ap242_composition {
+                // Occurrence components are assembled and rebuilt by the
+                // aggregate model, which installs the content identities.
+                crate::step_interchange_v3::BuildIds::Placeholder
+            } else {
+                crate::step_interchange_v3::BuildIds::Content
+            },
         }
     }
 
@@ -105,7 +125,7 @@ impl DirectImportRoute<'_> {
             let (ty, _) = call(self.entities, *id)?;
             if ty != EXACT_BREP_REPRESENTATION
                 && !(allow_open_shells && ty == "SHAPE_REPRESENTATION")
-                && !(allow_open_shells && ty == "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+                && !(allow_open_shells && matches!(ty, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION" | bounded::REPRESENTATION))
             {
                 return Err(refuse("Selected representation is outside the admitted direct B-rep products"));
             }
@@ -216,7 +236,7 @@ impl DirectImportRoute<'_> {
             .filter(|id| {
                 call(self.entities, *id).is_ok_and(|(ty, _)| {
                     matches!(ty, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS")
-                        || allow_open_shells && ty == "SHELL_BASED_SURFACE_MODEL"
+                        || allow_open_shells && (ty == "SHELL_BASED_SURFACE_MODEL" || bounded::item(ty))
                 })
             })
             .collect()
@@ -242,15 +262,32 @@ impl DirectImportRoute<'_> {
             return Ok((definition_identities, occurrence_identities));
         }
         let mut repeats = BTreeMap::new();
+        // Occurrence identities use the Merkle content digest: an expanded
+        // subgraph-text digest re-formats the whole representation per
+        // occurrence and dominated AP242 imports.
+        let mut digests = crate::step_interchange_v3::MerkleCache::new();
         for occurrence in occurrences {
-            let definition = format!("representation:{}", entity_digest(self.entities, occurrence.representation)?);
+            let definition = format!(
+                "representation:{}",
+                crate::step_interchange_v3::entity_digest_merkle_cached(
+                    self.entities,
+                    occurrence.representation,
+                    &mut digests,
+                )?
+            );
             if !definition_identities.contains(&definition) {
                 definition_identities.push(definition)
             }
             let path = occurrence
                 .path
                 .iter()
-                .map(|id| entity_digest(self.entities, *id))
+                .map(|id| {
+                    crate::step_interchange_v3::entity_digest_merkle_cached(
+                        self.entities,
+                        *id,
+                        &mut digests,
+                    )
+                })
                 .collect::<Result<Vec<_>>>()?
                 .join("/");
             let matrix = occurrence
@@ -318,7 +355,20 @@ impl DirectImportRoute<'_> {
     pub(super) fn extend_auxiliary(&self, representations: &[usize], auxiliary: &mut BTreeSet<usize>) -> Result<()> {
         loop {
             let previous = auxiliary.len();
-            for id in self.entities.keys() {
+            for (id, entity) in self.entities {
+                // Only complex instances and the plain relationship class can
+                // form an auxiliary relationship; skip the rest of the file.
+                let candidate = match &entity.value {
+                    crate::step_part21::Value::Call(name, _) => {
+                        name == "SHAPE_REPRESENTATION_RELATIONSHIP"
+                            || name == "REPRESENTATION_RELATIONSHIP"
+                    }
+                    crate::step_part21::Value::List(_) => true,
+                    _ => false,
+                };
+                if !candidate {
+                    continue;
+                }
                 if let Some((from, to, 0)) = relationship_components(self.entities, *id)?
                     && (representations.contains(&from) || auxiliary.contains(&from))
                     && call(self.entities, to)?.0 != EXACT_BREP_REPRESENTATION
@@ -345,7 +395,21 @@ impl DirectImportRoute<'_> {
     }
 
     fn is_skipped_non_uniform_operator(&self, id: usize) -> Result<bool> {
-        Ok(self.skips_non_uniform_operators() && component(&components(self.entities, id)?, NON_UNIFORM_OPERATOR).is_some())
+        if !self.skips_non_uniform_operators() {
+            return Ok(false);
+        }
+        // Only a complex instance or the operator class itself can carry the
+        // component; this avoids one components() Vec per reachable entity.
+        let Some(entity) = self.entities.get(&id) else {
+            return Err(refuse(format!("Missing reference #{id}")));
+        };
+        match &entity.value {
+            crate::step_part21::Value::Call(name, _) => Ok(name == NON_UNIFORM_OPERATOR),
+            crate::step_part21::Value::List(_) => {
+                Ok(component(&components(self.entities, id)?, NON_UNIFORM_OPERATOR).is_some())
+            }
+            _ => Err(refuse(format!("Reference #{id} is not an entity call"))),
+        }
     }
 
     pub(super) fn check_reachable_types(&self, linked: &BTreeSet<usize>) -> Result<()> {
@@ -354,6 +418,11 @@ impl DirectImportRoute<'_> {
                 continue;
             }
             let (ty, _) = call(self.entities, *id)?;
+            if self.allow_open_shells() && matches!(ty, bounded::REPRESENTATION | "GEOMETRIC_SET" | "POLYLINE"
+                | "BOUNDARY_CURVE" | "OUTER_BOUNDARY_CURVE" | "COMPOSITE_CURVE_SEGMENT"
+                | "COMPOSITE_CURVE_ON_SURFACE" | "BOUNDED_PCURVE" | "BOUNDED_SURFACE_CURVE") {
+                continue;
+            }
             if !REACHABLE_TYPES.contains(&ty) && !matches!(ty, "COMPLEX") {
                 return Err(refuse(format!("Reachable entity {ty} is outside the direct finite graph subset")));
             }
@@ -400,19 +469,24 @@ impl DirectImportRoute<'_> {
         Ok(ignored)
     }
 
-    pub(super) fn build_occurrence_model(&self, occurrences: Vec<RepresentationOccurrence>) -> Result<(Model, TopologyMapping)> {
+    pub(super) fn build_occurrence_model(&self, occurrences: Vec<RepresentationOccurrence>) -> Result<(Model, TopologyMapping, Vec<crate::TrimRepair>)> {
         if occurrences.is_empty() {
             return Err(refuse("Selected placement graph contains no manifold B-rep occurrence"));
         }
         let mut aggregate = Model::empty(DEFAULT_STEP_TOLERANCE_MM)?;
         let mut aggregate_tolerance = None::<f64>;
         let mut aggregate_map = Vec::new();
+        let mut repairs = Vec::new();
         let has_coincident_occurrences = occurrences.iter().any(|occurrence| occurrence.coincident);
         for occurrence in occurrences {
             let scale = length_scale(self.entities, &occurrence.linked, false)?;
             let tolerance_mm = uncertainty_mm(self.entities, &occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
             aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));
-            let (mut component, map) = build_direct_roots(self.entities, &occurrence.bodies, scale, self.build_options(true))?;
+            let (mut component, map, changes) = build_direct_roots(
+                self.entities, &occurrence.bodies, scale,
+                chart_units::angle(self.entities, &occurrence.linked)?, self.build_options(true),
+            )?;
+            repairs.extend(changes);
             component.tolerance_mm = tolerance_mm;
             let component = brep_core::transform::affine(&component, occurrence.transform)?;
             append_direct_model(&mut aggregate, component, &map, &mut aggregate_map);
@@ -422,19 +496,28 @@ impl DirectImportRoute<'_> {
         if has_coincident_occurrences {
             assign_occurrence_topology_ids(&mut aggregate, self.capability);
         }
-        Ok((aggregate, aggregate_map))
+        Ok((aggregate, aggregate_map, repairs))
     }
 
-    pub(super) fn build_root_model(&self, linked: &BTreeSet<usize>, roots: &[usize]) -> Result<(Model, TopologyMapping)> {
+    pub(super) fn build_root_model(&self, linked: &BTreeSet<usize>, roots: &[usize]) -> Result<(Model, TopologyMapping, Vec<crate::TrimRepair>)> {
         let scale = length_scale(self.entities, linked, true)?;
         let tolerance_mm = uncertainty_mm(self.entities, linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
         let placement = reachable_transform(self.entities, linked, scale, false)?;
-        let (mut model, map) = build_direct_roots(self.entities, roots, scale, self.build_options(false))?;
+        // A reachable placement transforms the model before authored ids are
+        // restored, and that transform validates the id tables: keep the
+        // content-derived ids in that case.
+        let (mut model, map, repairs) = build_direct_roots(
+            self.entities,
+            roots,
+            scale,
+            chart_units::angle(self.entities, linked)?,
+            self.build_options_with_placement(false, placement.is_some()),
+        )?;
         model.tolerance_mm = tolerance_mm;
         if let Some(matrix) = placement {
             model = brep_core::transform::affine(&model, matrix)?
         }
-        Ok((model, map))
+        Ok((model, map, repairs))
     }
 
     pub(super) fn identity_report(

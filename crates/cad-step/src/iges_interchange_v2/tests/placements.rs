@@ -278,7 +278,7 @@ fn standard_curve_flags_preserve_open_polynomials_and_rational_periodicity() {
         let (entities, _, _) = parse(&text).unwrap();
         assert_eq!(curve126(&entities, de, 3, 1.).unwrap(), curve);
         assert_eq!(import_iges_curve(&text, de).unwrap(), curve);
-        let previous = text.replace("IGES2.3", "IGES2.1");
+        let previous = text.replace("IGES2.4", "IGES2.1");
         let mut legacy = entities[&de].values.clone();
         legacy[5] = usize::from(curve.periodic).to_string();
         legacy[6] = "0".into();
@@ -337,7 +337,7 @@ fn ruled_surface_keeps_its_periodic_axis_in_standard_and_legacy_iges() {
         assert_eq!(import_iges_surface(&text, de).unwrap(), surface);
         let mut legacy = values;
         legacy[5..10].clone_from_slice(&["0", "0", expected[3], expected[4], "0"].map(str::to_owned));
-        let old = replace_parameters(&text.replace("IGES2.3", "IGES2.2"), de, legacy);
+        let old = replace_parameters(&text.replace("IGES2.4", "IGES2.2"), de, legacy);
         let (entities, _, _) = parse(&old).unwrap();
         assert_eq!(surface128(&entities, de, 1.).unwrap(), surface);
     }

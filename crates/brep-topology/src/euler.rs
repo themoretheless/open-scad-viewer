@@ -49,208 +49,9 @@ fn without_at<P: Clone>(coedges: &[Coedge<P>], removed: usize) -> Vec<Coedge<P>>
         .collect()
 }
 
+mod vertex;
+
 impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
-    /// Split an edge at a new vertex (MEV), duplicating every face-local use.
-    ///
-    /// `first_curve` replaces the original edge curve and `second_curve` is the
-    /// appended second half. Trimmed coedges are refused because their 3D and
-    /// UV intervals require owner-specific splitting evidence.
-    pub fn make_edge_vertex(
-        &self,
-        edge: usize,
-        vertex: [f64; 3],
-        first_curve: C,
-        second_curve: C,
-    ) -> Result<Self> {
-        self.validate_topology()?;
-        let original = self
-            .edges
-            .get(edge)
-            .ok_or_else(|| euler_invalid("MEV references an unknown edge"))?;
-        require_euler(!original.degenerate, "MEV cannot split a pole edge")?;
-        require_euler(
-            original.vertices[0] != original.vertices[1],
-            "MEV requires an edge with distinct endpoints",
-        )?;
-        if self
-            .loops
-            .iter()
-            .flat_map(|loop_| &loop_.coedges)
-            .any(|coedge| coedge.edge == edge && coedge.trim().is_some())
-        {
-            return Err(euler_unsupported(
-                "MEV of trimmed coedges requires explicit UV split parameters",
-            ));
-        }
-
-        let mut next = self.clone();
-        let new_vertex = next.vertices.len();
-        let new_edge = next.edges.len();
-        let end = next.edges[edge].vertices[1];
-        next.vertices.push(Vertex { point: vertex });
-        next.edges[edge].vertices[1] = new_vertex;
-        next.edges[edge].curve = first_curve;
-        next.edges.push(Edge {
-            degenerate: false,
-            vertices: [new_vertex, end],
-            curve: second_curve,
-        });
-        for loop_ in &mut next.loops {
-            let mut coedges = Vec::with_capacity(loop_.coedges.len() + 1);
-            for coedge in loop_.coedges.drain(..) {
-                if coedge.edge != edge {
-                    coedges.push(coedge);
-                    continue;
-                }
-                let second = Coedge::new(new_edge, coedge.reversed, coedge.pcurve.clone());
-                if coedge.reversed {
-                    coedges.push(second);
-                    coedges.push(coedge);
-                } else {
-                    coedges.push(coedge);
-                    coedges.push(second);
-                }
-            }
-            loop_.coedges = coedges;
-        }
-        next.validate_topology()?;
-        Ok(next)
-    }
-
-    /// Merge the two edges at a degree-two vertex and remove that vertex (KEV).
-    /// This is the inverse of MEV when `merged_curve` restores the original curve.
-    pub fn kill_edge_vertex(&self, edge: usize, vertex: usize, merged_curve: C) -> Result<Self> {
-        self.validate_topology()?;
-        let removed = self
-            .edges
-            .get(edge)
-            .ok_or_else(|| euler_invalid("KEV references an unknown edge"))?;
-        require_euler(!removed.degenerate, "KEV cannot remove a pole edge")?;
-        require_euler(
-            removed.vertices.contains(&vertex),
-            "KEV vertex is not incident to the removed edge",
-        )?;
-        let incident: Vec<usize> = self
-            .edges
-            .iter()
-            .enumerate()
-            .filter_map(|(index, candidate)| {
-                (!candidate.degenerate && candidate.vertices.contains(&vertex)).then_some(index)
-            })
-            .collect();
-        require_euler(
-            incident.len() == 2 && incident.contains(&edge),
-            "KEV requires a vertex of degree two",
-        )?;
-        let Some(&survivor_edge) = incident.iter().find(|&&index| index != edge) else {
-            return Err(euler_invalid("KEV requires a vertex of degree two"));
-        };
-        let survivor_vertex = self.edges[survivor_edge].vertices
-            [usize::from(self.edges[survivor_edge].vertices[0] == vertex)];
-        let removed_other = removed.vertices[usize::from(removed.vertices[0] == vertex)];
-        require_euler(
-            survivor_vertex != removed_other
-                && survivor_vertex != vertex
-                && removed_other != vertex,
-            "KEV cannot merge a closed or repeated edge",
-        )?;
-        if self
-            .loops
-            .iter()
-            .flat_map(|loop_| &loop_.coedges)
-            .any(|coedge| {
-                matches!(coedge.edge, index if index == edge || index == survivor_edge)
-                    && coedge.trim().is_some()
-            })
-        {
-            return Err(euler_unsupported(
-                "KEV of trimmed coedges requires explicit merged UV parameters",
-            ));
-        }
-
-        let mut next = self.clone();
-        let mut merged_vertices = None;
-        for loop_ in &mut next.loops {
-            let positions: Vec<usize> = loop_
-                .coedges
-                .iter()
-                .enumerate()
-                .filter_map(|(index, coedge)| (coedge.edge == edge).then_some(index))
-                .collect();
-            require_euler(
-                positions.len() <= 1,
-                "KEV cannot merge repeated uses in one loop",
-            )?;
-            let Some(&position) = positions.first() else {
-                continue;
-            };
-            let coedge = loop_.coedges[position].clone();
-            let len = loop_.coedges.len();
-            let previous = (position + len - 1) % len;
-            let following = (position + 1) % len;
-            let candidate = if !coedge.reversed {
-                previous
-            } else {
-                following
-            };
-            require_euler(
-                candidate != position && loop_.coedges[candidate].edge == survivor_edge,
-                "KEV edge pair is not a mergeable directed chain",
-            )?;
-            let retained = loop_.coedges[candidate].clone();
-            let candidate_before = candidate == previous;
-            let (directed_start, directed_end) = if candidate_before {
-                (survivor_vertex, removed_other)
-            } else {
-                (removed_other, survivor_vertex)
-            };
-            let vertices = if retained.reversed {
-                [directed_end, directed_start]
-            } else {
-                [directed_start, directed_end]
-            };
-            if let Some(expected) = merged_vertices {
-                require_euler(
-                    expected == vertices,
-                    "KEV uses disagree on merged direction",
-                )?;
-            } else {
-                merged_vertices = Some(vertices);
-            }
-            let first = position.min(candidate);
-            let last = position.max(candidate);
-            let mut coedges = Vec::with_capacity(len - 1);
-            for (index, existing) in loop_.coedges.iter().cloned().enumerate() {
-                if index == first {
-                    coedges.push(retained.clone());
-                }
-                if index != first && index != last {
-                    coedges.push(existing);
-                }
-            }
-            loop_.coedges = coedges;
-        }
-        next.edges[survivor_edge].vertices =
-            merged_vertices.ok_or_else(|| euler_invalid("KEV edge has no face use"))?;
-        next.edges[survivor_edge].curve = merged_curve;
-        next.edges.remove(edge);
-        next.vertices.remove(vertex);
-        for edge_ in &mut next.edges {
-            for endpoint in &mut edge_.vertices {
-                if *endpoint > vertex {
-                    *endpoint -= 1;
-                }
-            }
-        }
-        for coedge in next.loops.iter_mut().flat_map(|loop_| &mut loop_.coedges) {
-            if coedge.edge > edge {
-                coedge.edge -= 1;
-            }
-        }
-        next.validate_topology()?;
-        Ok(next)
-    }
-
     /// Split one hole-free face by an edge between two loop vertices (MEF).
     /// The new face is appended to the same shell with the same face reversal.
     pub fn make_edge_face(
@@ -261,16 +62,58 @@ impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
         curve: C,
         pcurve: P,
     ) -> Result<Self> {
+        self.split_outer(
+            face,
+            [first_coedge, second_coedge],
+            curve,
+            [pcurve.clone(), pcurve],
+            None,
+        )
+    }
+
+    /// MEF with a caller-certified partition of the inner loops. The two
+    /// pcurves run in traversal order, forward and reverse respectively.
+    /// `second_holes` contains loop indices owned by the appended face.
+    pub fn make_edge_face_with_holes(
+        &self,
+        face: usize,
+        positions: [usize; 2],
+        curve: C,
+        pcurves: [P; 2],
+        second_holes: &[usize],
+    ) -> Result<Self> {
+        self.split_outer(face, positions, curve, pcurves, Some(second_holes))
+    }
+
+    fn split_outer(
+        &self,
+        face: usize,
+        [first_coedge, second_coedge]: [usize; 2],
+        curve: C,
+        [forward, reverse]: [P; 2],
+        ownership: Option<&[usize]>,
+    ) -> Result<Self> {
         self.validate_topology()?;
         let original = self
             .faces
             .get(face)
             .ok_or_else(|| euler_invalid("MEF references an unknown face"))?;
-        if !original.holes.is_empty() {
+        if !original.holes.is_empty() && ownership.is_none() {
             return Err(euler_unsupported(
                 "MEF hole redistribution requires face-domain ownership evidence",
             ));
         }
+        let moved = ownership.unwrap_or_default();
+        let selected: std::collections::BTreeSet<_> = moved.iter().copied().collect();
+        let (second_holes, first_holes): (Vec<_>, Vec<_>) = original
+            .holes
+            .iter()
+            .copied()
+            .partition(|id| selected.contains(id));
+        require_euler(
+            moved.len() == selected.len() && selected.len() == second_holes.len(),
+            "MEF hole ownership lists a duplicate or foreign loop",
+        )?;
         let loop_ = &self.loops[original.outer];
         require_euler(
             first_coedge < loop_.coedges.len()
@@ -300,17 +143,18 @@ impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
             curve,
         });
         let mut first_loop = first_path;
-        first_loop.push(Coedge::new(new_edge, true, pcurve.clone()));
-        let mut second_loop = vec![Coedge::new(new_edge, false, pcurve)];
+        first_loop.push(Coedge::new(new_edge, true, reverse));
+        let mut second_loop = vec![Coedge::new(new_edge, false, forward)];
         second_loop.extend(second_path);
         next.loops[original.outer].coedges = first_loop;
+        next.faces[face].holes = first_holes;
         next.loops.push(Loop {
             coedges: second_loop,
         });
         next.faces.push(Face {
             surface: original.surface.clone(),
             outer: new_loop,
-            holes: Vec::new(),
+            holes: second_holes,
         });
         for shell in &mut next.shells {
             if let Some(position) = shell.faces.iter().position(|use_| use_.face == face) {
@@ -331,6 +175,16 @@ impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
     /// Remove an edge shared by two hole-free faces and join their outer loops
     /// (KEF), the inverse of MEF.
     pub fn kill_edge_face(&self, edge: usize) -> Result<Self> {
+        self.join_outer(edge, false)
+    }
+
+    /// KEF for two regions in a common chart whose union has been certified
+    /// by the geometry layer. All inner loops survive as individual loops.
+    pub fn kill_edge_face_with_holes(&self, edge: usize) -> Result<Self> {
+        self.join_outer(edge, true)
+    }
+
+    fn join_outer(&self, edge: usize, certified: bool) -> Result<Self> {
         self.validate_topology()?;
         require_euler(edge < self.edges.len(), "KEF references an unknown edge")?;
         require_euler(
@@ -360,10 +214,12 @@ impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
             uses.len() == 2 && uses[0].0 != uses[1].0,
             "KEF requires one edge use in each of two distinct faces",
         )?;
-        if uses.iter().any(|&(face, loop_index, position)| {
-            !self.faces[face].holes.is_empty()
-                || self.loops[loop_index].coedges[position].trim().is_some()
-        }) {
+        if !certified
+            && uses.iter().any(|&(face, loop_index, position)| {
+                !self.faces[face].holes.is_empty()
+                    || self.loops[loop_index].coedges[position].trim().is_some()
+            })
+        {
             return Err(euler_unsupported(
                 "KEF requires hole-free faces and untrimmed removed coedges",
             ));
@@ -374,12 +230,34 @@ impl<C: Clone, S: Clone, P: Clone> Model<C, S, P> {
             keep_loop == self.faces[keep_face].outer && kill_loop == self.faces[kill_face].outer,
             "KEF only merges outer loops",
         )?;
+        require_euler(
+            self.loops[keep_loop].coedges[keep_position].reversed
+                != self.loops[kill_loop].coedges[kill_position].reversed,
+            "KEF requires opposite traversals of the removed edge",
+        )?;
+        for shell in &self.shells {
+            let orientation = |face| {
+                shell
+                    .faces
+                    .iter()
+                    .find(|f| f.face == face)
+                    .map(|f| f.reversed)
+            };
+            require_euler(
+                orientation(keep_face) == orientation(kill_face),
+                "KEF requires matching shell ownership and orientation",
+            )?;
+        }
         let mut merged = without_at(&self.loops[keep_loop].coedges, keep_position);
         merged.extend(without_at(&self.loops[kill_loop].coedges, kill_position));
         require_euler(merged.len() >= 2, "KEF produced an empty face boundary")?;
 
         let mut next = self.clone();
         next.loops[keep_loop].coedges = merged;
+        next.faces[keep_face]
+            .holes
+            .extend_from_slice(&self.faces[kill_face].holes);
+        next.faces[keep_face].holes.sort_unstable();
         next.loops.remove(kill_loop);
         next.faces.remove(kill_face);
         next.edges.remove(edge);

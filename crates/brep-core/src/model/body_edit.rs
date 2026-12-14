@@ -2,11 +2,28 @@
 use crate::{Error, Model, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod identity_lineage;
+mod sheets;
+
 fn index(ids: BTreeSet<usize>) -> BTreeMap<usize, usize> {
     ids.into_iter()
         .enumerate()
         .map(|(new, old)| (old, new))
         .collect()
+}
+
+impl Model {
+    /// Select one complete body with its cavities, persistent IDs, local
+    /// tolerances and sewing evidence. The source model remains untouched.
+    pub fn isolated_body(&self, index: usize) -> Result<Model> {
+        self.validate()?;
+        if index >= self.bodies.len() {
+            return Err(Error::new("BREP_INVALID_BODY", "Body index outside the model"));
+        }
+        let (part, _) = extract(self, index);
+        part.validate()?;
+        Ok(part)
+    }
 }
 
 pub(crate) fn extract(model: &Model, body: usize) -> (Model, BTreeMap<usize, usize>) {
@@ -132,11 +149,17 @@ fn extract_range(model: &Model, bodies: std::ops::Range<usize>) -> (Model, BTree
     out.1.faces = faces.keys().map(|&i| model.1.faces[i]).collect();
     out.1.shells = shells.keys().map(|&i| model.1.shells[i]).collect();
     out.1.bodies = bodies.map(|i| model.1.bodies[i]).collect();
+    for id in out.1.edges.iter().chain(&out.1.vertices) {
+        if let Some(&tol) = model.1.local_tolerances_mm.get(id) {
+            out.1.local_tolerances_mm.insert(*id, tol);
+        }
+    }
+    out.1.sewed_edges = out.1.edges.iter().filter(|id|model.1.sewed_edges.contains(id)).copied().collect();
     out.refresh_change_set(&[model]);
     (out, faces)
 }
 
-fn append(out: &mut Model, part: &Model) {
+pub(crate) fn append(out: &mut Model, part: &Model) {
     let (v, e, l, f, s) = (
         out.vertices.len(),
         out.edges.len(),
@@ -191,6 +214,8 @@ fn append(out: &mut Model, part: &Model) {
     out.1.faces.extend(&part.1.faces);
     out.1.shells.extend(&part.1.shells);
     out.1.bodies.extend(&part.1.bodies);
+    out.1.local_tolerances_mm.extend(&part.1.local_tolerances_mm);
+    out.1.sewed_edges.extend(&part.1.sewed_edges);
     for record in &part.1.lineage {
         if !out.1.lineage.contains(record) {
             out.1.lineage.push(record.clone());

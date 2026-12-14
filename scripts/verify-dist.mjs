@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { selectGeometryDeliveryBudget } from './geometry-delivery-budgets.mjs'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -134,6 +135,13 @@ const limits = new Map([
 // Separate versioned delivery budget; frozen v5 evidence keeps its original budget.
 const geometryChunkBudget = geometryDelivery.geometryChunkBytes
 const jsChunkBudgets = [
+  // Stable module names carry the size limits across changes to imported asset URLs.
+  [/^assets\/parser-[^/]+\.js$/, 203_600],
+  [/^assets\/geometryExecution-[^/]+\.js$/, 120_300],
+  [/^assets\/rushGraphNurbsKernel-[^/]+\.js$/, 115_000],
+  [/^assets\/worker-rushGraphNurbsKernel-[^/]+\.js$/, 120_600],
+  [/^assets\/meshTopology-[^/]+\.js$/, 227_700],
+  [/^assets\/worker-geometryBuildEngine-[^/]+\.js$/, 494_000],
   // Runtime v6 retained-source replay and native boundary diagnostics: measured 110,536 bytes.
   [/^assets\/mainSolidWorkerClient-[^/]+\.js$/, 111_000],
   // Native sweep Solid admission and boundary proof adapters: measured 150,489 bytes.
@@ -157,8 +165,8 @@ const jsChunkBudgets = [
   [/^assets\/language-kernel-bytes-[^/]+\.js$/, 518_500],
   // Shared synchronous Forma UI / Solid interaction kernel bytes, measured: 116,876 bytes.
   [/^assets\/forma-palette-bytes-[^/]+\.js$/, 118_000],
-  // Compact Forma Solid worker WASM (delegating B-rep ops to geometry-kernel), measured: 407,359 bytes.
-  [/^assets\/solid_bg-[^/]+\.wasm$/, 415_000],
+  // Both the original file and its packed delivery form have the same delivery limit.
+  [/^assets\/forma-solid-[^/]+\.bin$/, 415_000],
   // Photogrammetry kernel bytes, measured after WGSL variants: 243,472 bytes.
   [/^assets\/photogrammetry-bytes-[^/]+\.js$/, 270_000],
   // Sweep preview and boundary proof status app shell, measured: 241,848 bytes.
@@ -235,6 +243,14 @@ if (files.some(file => /manifold-3d/i.test(file.path))) throw new Error('Foreign
 // opt-level=3 for polygon-core measured 310 -> 240 ms warm on the own-cad
 // benchmark (identical triangles) at +68 kB packed; sdf/nurbs/geometry-bridge
 // at opt-level=3 added size without speed, so they keep the size profile.
+const solidBytes = files.filter(file => /^assets\/forma-solid-[^/]+\.bin$/.test(file.path))
+if (solidBytes.length !== 1 || files.some(file => /^assets\/solid_bg-[^/]+\.wasm$/.test(file.path))) {
+  throw new Error('Expected one shared packed Forma Solid kernel')
+}
+const solidPayload = readFileSync(join(root, solidBytes[0].path))
+const expectedSolid = readFileSync(new URL('../src/generated/forma-solid/solid_bg.wasm', import.meta.url))
+if (solidPayload.readUInt32LE() !== expectedSolid.length) throw new Error('Forma Solid decoded length mismatch')
+verifyRawWasm(inflateRawSync(solidPayload.subarray(4), { maxOutputLength: expectedSolid.length }), expectedSolid, 'Forma Solid')
 const geometryBytes = files.filter(file => /^assets\/geometry-kernel-bytes-[^/]+\.js$/.test(file.path))
 if (geometryBytes.length !== 1 || geometryBytes[0].bytes > geometryChunkBudget) {
   throw new Error(`Expected one shared geometry kernel chunk within ${geometryChunkBudget} bytes`)
@@ -255,7 +271,7 @@ let rawWasmBytes = 0
 for (const [name, original] of [
   ['geometry-kernel', '../src/generated/geometry-kernels/kernel_bg.wasm'],
   ['language-kernel', '../src/generated/language-kernel/kernel_bg.wasm'],
-  ['photogrammetry', '../crates/target/wasm32-unknown-unknown/release/photogrammetry_wasm.wasm'],
+  ['photogrammetry', '../src/generated/photogrammetry/kernel_bg.wasm'],
 ]) {
   rawWasmBytes += verifyRawWasm(
     readFileSync(new URL(`wasm/${name}.wasm`, rootUrl)),
@@ -271,15 +287,15 @@ verifyPackedWasmChunk(
   'HarfBuzz',
 )
 for (const [name, artifact, compression] of [
-  ['photogrammetry-bytes', 'photogrammetry_wasm', 'brotli'],
-  ['wasm-brotli-bytes', 'wasm_brotli', 'deflate'],
-  ['vr-core-bytes', 'vr_core', 'deflate'],
+  ['photogrammetry-bytes', '../src/generated/photogrammetry/kernel_bg.wasm', 'brotli'],
+  ['wasm-brotli-bytes', '../crates/target/wasm32-unknown-unknown/release/wasm_brotli.wasm', 'deflate'],
+  ['vr-core-bytes', '../crates/target/wasm32-unknown-unknown/release/vr_core.wasm', 'deflate'],
 ]) {
   const packed = files.filter(file => new RegExp(`^assets/${name}-[^/]+\\.js$`).test(file.path))
   if (packed.length !== 1) throw new Error(`Expected one shared ${name} runtime`)
   verifyPackedWasmChunk(
     readFileSync(new URL(packed[0].path, rootUrl), 'utf8'),
-    readFileSync(new URL(`../crates/target/wasm32-unknown-unknown/release/${artifact}.wasm`, import.meta.url)),
+    readFileSync(new URL(artifact, import.meta.url)),
     name,
     compression,
   )

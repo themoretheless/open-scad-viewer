@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NURBS и B-rep · План реализации</title>
+<style>
+:root{color-scheme:light;--ink:#152f3a;--muted:#526873;--line:#d7e0e2;--sea:#056159;--bg:#f3f6f6}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);margin:0;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:1120px;margin:auto;padding:2.5rem 2rem 4rem}
+a{color:var(--sea);text-underline-offset:3px}a:hover{color:#00282d}
+header,.bar,.jump,.steps,summary,label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px;color:var(--muted);font-size:.9rem}
+header strong{color:var(--sea);letter-spacing:.08em}
+h1{font-size:clamp(1.8rem,4vw,2.8rem);line-height:1.08;letter-spacing:-.04em;margin:1.3rem 0 .65rem}
+h2{font-size:1.13rem;line-height:1.35;margin:2.1rem 0 .8rem}
+p{margin:.2rem 0 .7rem}.sub{max-width:78ch;color:var(--muted)}
+nav{display:flex;flex-wrap:wrap;gap:7px 16px;font-size:.92rem}
+.hero{margin:1.5rem 0;padding:18px 22px;background:#153e46;color:#fff;border-radius:13px}
+.hero span{color:#a4dcd3;display:block;text-transform:uppercase;font-size:.74rem;letter-spacing:.12em;font-weight:700}
+.hero p{font-size:1.05rem;margin:.45rem 0 .9rem}.hero a{color:#def8ef}
+.hero .steps button{color:#fff;border:1px solid #5c8489;background:#23545c;font-weight:500}
+.hero .steps button:hover{background:#376b73}
+input,select,button{font:inherit;border:1px solid #b6c7cd;background:white;color:var(--ink);border-radius:8px;min-height:42px;padding:7px 11px;max-width:100%}
+input[type=search]{flex:1 1 210px;min-width:0}input[type=checkbox]{min-height:0;width:17px;height:17px;margin:0;accent-color:var(--sea)}
+button,select,summary,label{cursor:pointer}button:hover{border-color:var(--sea);background:#e3f1f0}
+:focus-visible{outline:3px solid #157db9;outline-offset:3px}
+.filters{display:flex;gap:9px;flex-wrap:wrap;margin:1.5rem 0 .85rem}
+#found,label{font-size:.91rem;color:var(--muted)}label{gap:7px}
+.priority,.id,.tag{white-space:nowrap;font-variant-numeric:tabular-nums}
+.priority,.id{font-family:ui-monospace,monospace;letter-spacing:.03em;font-weight:600;color:var(--sea)}
+.priority{font-size:.83rem;margin-right:10px}.id{min-width:55px}
+details{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff}
+details[open]{border-color:#7dafae;box-shadow:0 5px 16px #163c4108}
+summary{list-style:none;padding:14px 17px;border-radius:10px;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'+';color:var(--muted);font-size:1.2rem}
+details[open] summary::after{content:'−'}summary:hover{background:#f9fbfb}
+.title{font-weight:570;flex:1;line-height:1.35}
+.tag{font-size:.78rem;line-height:1.5;padding:3px 10px;border-radius:7px;text-align:center;background:#edf0f3;color:#425368}
+.s0{color:#006052;background:#def6ea}.s1{background:#e8f1fe;color:#265487}
+.s2{background:#fff0e7;color:#98421d}.s3{background:#fbe8e7;color:#993830}
+.info{border-top:1px solid var(--line);margin:0 17px;padding:14px 0 18px;display:grid;grid-template-columns:1fr 1fr;gap:16px 30px;font-size:.95rem}
+.info h3,.info p{margin:0 0 6px}
+.info h3{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.info a{margin-right:14px}
+small{display:block;color:var(--muted)}
+.jump{gap:6px}.jump button,.steps button{font-size:.87rem;min-height:35px;padding:4px 9px}
+.refs{grid-column:1/-1;border-top:1px solid var(--line);padding-top:12px;line-height:1.8}
+footer{margin-top:2rem;padding:17px 0;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+@media(max-width:700px){
+ main{padding:1.1rem .9rem 3rem}.hero{padding:15px}
+ .filters>*{flex:1 1 110px}.filters input[type=search]{flex-basis:100%}
+ .info{grid-template-columns:minmax(0,1fr);gap:12px}
+ summary{display:grid;grid-template-columns:auto 1fr auto;padding:12px;gap:7px 9px}
+ .tag{justify-self:start}.title{grid-row:2;grid-column:1/-1}
+ summary::after{grid-row:1;grid-column:3}
+ nav{gap:7px 12px}h2{font-size:1rem}
+}
+</style>
+<main>
+<header><strong>OpenSCAD Viewer</strong><nav><a href="../../../docs/design/nurbs-feature-delivery-2026-12-13.md">План в Markdown</a><a href="features.csv" download>Таблица CSV</a><a href="catalog.html">Каталог 1 000</a></nav></header>
+<h1>NURBS и B-rep</h1>
+<p class="sub">План реализации функций · 13 декабря 2026</p>
+<section class="hero">
+<span>Первая демонстрация</span>
+<p>Открыть пластину в Solid, изменить Ø8 на Ø10, отменить и повторить правку. Вернуть STEP и снова изменить диаметр. Ядро и API прошли проверку на M1. Действия в интерфейсе ещё предстоит проверить.</p>
+<div class="steps" id="demo"></div>
+</section>
+<nav><a href="transfer-models.zip" download>15 исходных моделей</a><a href="M1-D10-AP242.step" download>Результат Ø10</a><a href="../../../docs/qualification/nurbs-brep-2026-12-13/references/transfer/README.md">Протокол M1–M6</a><a href="parasolid.csv" download>Parasolid · CSV</a></nav>
+<section class="filters" aria-label="Фильтры">
+<input type="search" placeholder="Поиск по функции, модели, коду" aria-label="Поиск по плану" id="query">
+<select id="priority" aria-label="Приоритет"><option value="">Все приоритеты</option><option>P0</option><option>P1</option><option>P2</option></select>
+<select id="state" aria-label="Состояние"><option value="">Все состояния</option></select>
+<button id="reset">Сбросить</button>
+</section>
+<div class="bar"><label><input type="checkbox" id="ready">Без открытых зависимостей</label><output id="found" aria-live="polite"></output></div>
+<section id="list" aria-label="Задачи по разделам"></section>
+<footer>В зависимостях указаны условия приёмки. Статус «Проверено» относится к конкретной строке. Обмен, геометрия, действия в редакторе и публикация проверяются отдельно. Ссылки на документы и код открываются в локальной копии проекта.</footer>
+</main>
+<script type="application/json" id="data"><!--PLAN--></script>
+<script>
+
+const el = id => document.getElementById(id)
+const { rows, groups, states } = JSON.parse(el('data').textContent)
+const byId = new Map(rows.map(r => [r.id, r]))
+const node = (tag, text, css) => {
+  const n = document.createElement(tag)
+  if (text) n.textContent = text
+  if (css) n.className = css
+  return n
+}
+const input = el('query'), state = el('state'), priority = el('priority'), ready = el('ready')
+const normalize = s => s.toLowerCase().replaceAll('ё','е')
+for (const s of states) state.add(new Option(s + ' · ' + rows.filter(r => r.state === s).length, s))
+const jump = (id, label = id) => {
+  const b = node('button', label)
+  b.title = byId.get(id).feature
+  b.onclick = () => {
+    clear()
+    input.value = id
+    render()
+    const summary = document.querySelector('details summary')
+    summary.focus()
+    summary.scrollIntoView({block:'center'})
+  }
+  return b
+}
+for (const [id, label] of [['T04.1','Стенка'],['T03.1','Выбор'],['T03.2','История'],['T10.1','Потери'],['T04.2','Редактор']]) {
+  el('demo').append(jump(id, id + ' · ' + label))
+}
+function block(label, text) {
+  const pane = node('div')
+  pane.append(node('h3',label))
+  if (text) pane.append(node('p',text))
+  return pane
+}
+function links(label, ids, fallback) {
+  const pane = block(label)
+  const line = node('div','', 'jump')
+  for (const id of ids) line.append(jump(id,id + ' · ' + byId.get(id).state))
+  if (!ids.length) line.append(node('small',fallback))
+  pane.append(line)
+  return pane
+}
+function card(r, open) {
+  const d = node('details')
+  d.id = r.id
+  d.open = open
+  const header = node('summary')
+  header.append(node('span',r.id,'id'),node('span',r.feature,'title'),node('span',r.state,'tag s' + states.indexOf(r.state)))
+  const info = node('div','', 'info')
+  const implementation = block('Реализация',r.implementation)
+  for (const [name,path] of r.links) {
+    const a = node('a',name)
+    a.href = path
+    implementation.append(a)
+  }
+  info.append(implementation,block('Как принять',r.acceptance),
+    links('Зависит от',r.needs,'Можно начать независимо'),
+    links('Открывает',r.enables,'Далее проверка сценария в поставке'))
+  const refs = node('small','', 'refs')
+  for(const [label,k] of [['Rhino','rhino'],['Shapr3D','shapr'],['Plasticity','plasticity'],['Parasolid','kernel']]){
+    const a = node('a',label + ' · ' + r.references[k])
+    a.href = '../../../docs/design/nurbs-' + k.replace('shapr','shapr3d').replace('kernel','parasolid') + '-coverage-2026-12-13.md'
+    refs.append(a)
+  }
+  info.append(refs)
+  d.append(header,info)
+  return d
+}
+function clear() {
+  priority.value = input.value = state.value = ''
+  ready.checked = false
+}
+function render() {
+  const q = normalize(input.value.trim())
+  const words = q.split(/\s+/)
+  const matched = rows.filter(r => {
+    if (priority.value && priority.value !== r.priority) return false
+    if (state.value && state.value !== r.state) return false
+    if (ready.checked && (r.pending.length || r.state === states[0])) return false
+    if (/^t\d{2}\.\d+$/.test(q)) return normalize(r.id) === q
+    const fields = [r.id,r.feature,r.implementation,r.acceptance,r.title,r.references.plasticity,...r.references.codes,...r.links.flat()]
+    const text = normalize(fields.join(' '))
+    return words.every(word => text.includes(word))
+  })
+  const list = el('list')
+  list.replaceChildren()
+  el('found').value = 'Найдено ' + matched.length + ' из ' + rows.length
+  if (!matched.length) list.append(node('h2','Задач по этим условиям нет. Попробуйте сбросить фильтры.'))
+  for (const g of groups) {
+    const selected = matched.filter(r=>r.number === g.number)
+    if (!selected.length) continue
+    const h = node('h2')
+    h.append(node('span',g.priority,'priority'),g.title + ' · ' + selected.length)
+    list.append(h)
+    for (const r of selected) list.append(card(r,matched.length===1))
+  }
+}
+el('reset').onclick = () => {clear();render();input.focus()}
+input.oninput = state.onchange = priority.onchange = ready.onchange = render
+render()
+</script>
+</html>

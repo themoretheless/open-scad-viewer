@@ -31,7 +31,7 @@ impl QualifiedRootFaceRegion {
         query: [[f64; 2]; 2],
         limits: ss::OriginalSsWindingLimits,
     ) -> Result<Self> {
-        Self::qualify_impl(source, face, query, limits, None)
+        Self::qualify_impl(source, face, query, limits, None, None)
     }
 
     /// Classify in the outer loop's lift. Each hole offset translates its
@@ -45,7 +45,7 @@ impl QualifiedRootFaceRegion {
         hole_offsets: Vec<[i32; 2]>,
         limits: ss::OriginalSsWindingLimits,
     ) -> Result<Self> {
-        Self::qualify_impl(source, face, query, limits, Some(hole_offsets))
+        Self::qualify_impl(source, face, query, limits, Some(hole_offsets), None)
     }
 
     /// Enumerate candidate hole images by exact period bounds and prove
@@ -72,6 +72,7 @@ impl QualifiedRootFaceRegion {
         query: [[f64; 2]; 2],
         limits: ss::OriginalSsWindingLimits,
         hole_offsets: Option<Vec<[i32; 2]>>,
+        pass: Option<&winding::WindingCache>,
     ) -> Result<Self> {
         let f = source
             .topology()
@@ -112,12 +113,14 @@ impl QualifiedRootFaceRegion {
                     });
                     winding::translate(query, &shift)?
                 };
-                QualifiedRootLoopWinding::qualify_lifted(
+                QualifiedRootLoopWinding::qualify_impl(
                     source.clone(),
                     face,
                     i,
                     local_query,
                     loop_limits,
+                    true,
+                    pass,
                 )?
             } else {
                 QualifiedRootLoopWinding::qualify(source.clone(), face, i, query, loop_limits)?
@@ -173,6 +176,7 @@ impl QualifiedRootFaceRegion {
                 self.query,
                 self.limits,
                 self.hole_offsets.clone(),
+                None,
             )?
         };
         if self.hole_offsets != fresh.hole_offsets
@@ -591,6 +595,14 @@ impl QualifiedRootPeriodicFace {
         self: &Arc<Self>,
         query: [[f64; 2]; 2],
     ) -> Result<QualifiedRootPeriodicFaceBox> {
+        self.classify_with_pass(query, None)
+    }
+
+    pub(super) fn classify_with_pass(
+        self: &Arc<Self>,
+        query: [[f64; 2]; 2],
+        pass: Option<&winding::WindingCache>,
+    ) -> Result<QualifiedRootPeriodicFaceBox> {
         if !query
             .iter()
             .all(|[lo, hi]| lo.is_finite() && hi.is_finite() && lo <= hi)
@@ -604,15 +616,16 @@ impl QualifiedRootPeriodicFace {
             let shift = std::array::from_fn(|axis| {
                 &self.periods[axis] * BigRational::from_integer(offset[axis].into())
             });
-            let proof = QualifiedRootFaceRegion::qualify_lifted(
+            let proof = QualifiedRootFaceRegion::qualify_impl(
                 self.source.clone(),
                 self.face,
                 winding::translate(query, &shift)?,
-                self.offsets.clone(),
                 ss::OriginalSsWindingLimits {
                     max_segments: segments,
                     ..self.limits
                 },
+                Some(self.offsets.clone()),
+                pass,
             )?;
             segments -= proof.segments();
             if proof.region() != &RootFaceRegion::OutsideOuter

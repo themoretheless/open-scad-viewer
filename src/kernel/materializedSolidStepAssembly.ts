@@ -1,3 +1,4 @@
+import { documentUnit, stepLengthUnitEntities } from '../app/documentUnits'
 import type { DirectDocument } from '../app/directModeling'
 import type { exportDirectStepV9 } from './cadNurbsStep'
 import { solidMaterialRgb } from './solidMaterial'
@@ -25,7 +26,11 @@ export function exportMaterializedSolidStepAssembly(
   const app = emit("APPLICATION_CONTEXT('managed model based 3d engineering')")
   const pc = emit(`PRODUCT_CONTEXT('',#${app},'mechanical')`)
   const dc = emit(`PRODUCT_DEFINITION_CONTEXT('part definition',#${app},'design')`)
-  const unit = emit('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))')
+  const units = documentUnit(snapshot)
+  const unit =
+    units === 'mm'
+      ? emit('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))')
+      : Number(stepLengthUnitEntities(units, row => '#' + emit(row)).slice(1))
   const context = emit(
     `(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#${unit}))REPRESENTATION_CONTEXT('','3D'))`,
   )
@@ -64,7 +69,7 @@ export function exportMaterializedSolidStepAssembly(
     attach(parent ? groups.get(parent)! : root, group, `group:${name}`, name)
   }
   for (const body of snapshot.bodies) {
-    const exported = writeBody(body.brep!).text
+    const exported = writeBody(body.brep!, units).text
     const data = exported.split('\nDATA;\n')[1]?.split('\nENDSEC;')[0]
     if (!data) throw Error('Unexpected native STEP export format.')
     const offset = next - 1

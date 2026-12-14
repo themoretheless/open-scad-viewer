@@ -6,6 +6,11 @@
 use crate::{Result, check, distance_bounds::Interval as I, surface::Surface};
 mod separable_monotone;
 mod affine_separable;
+mod affine_chart;
+mod ordered_fibers;
+mod equivalence;
+pub use equivalence::{EquivalenceReport, UvEquivalence, certify_nurbs_uv_equivalence, compare_parameterizations};
+pub use affine_chart::ExactAffineChart;
 pub(crate) mod exact_affine_xy;
 pub use exact_affine_xy::{certify_affine_parameterization, certify_affine_coordinate_pair};
 mod rational_clock;
@@ -121,6 +126,18 @@ pub fn certify_chart(s:&Surface,max_work:usize)->Result<Report> {
             report.contraction_upper = None;
             report.reason = "global-exact-oblique-jordan-jacobian";
         }
+    }
+    if !report.proven && report.spans < max_work
+        && let Some(rows) = ordered_fibers::certify(s, &mut report.spans, max_work)
+    {
+        report.proven = true;
+        report.projection = None;
+        report.linear_projection = Some(rows);
+        report.projective_projection = None;
+        report.polar_projection = None;
+        report.polar_p_matrix = None;
+        report.contraction_upper = None;
+        report.reason = "global-ordered-rational-fibers";
     }
     if !report.proven && report.spans==max_work {report.reason="work-limit";}
     Ok(report)

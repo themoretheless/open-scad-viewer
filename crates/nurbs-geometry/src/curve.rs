@@ -1,16 +1,15 @@
 mod basis;
 mod decompose;
 mod evaluator;
+pub(crate) mod first;
 mod knot_ops;
 #[path = "curve/serialization.rs"]
 #[cfg(feature = "codec")]
 mod serialization;
 use crate::{Result, check, numeric, numeric_err, resource};
 pub use basis::{Basis, LocalBasis, basis, basis_funs_ders, find_span, find_span_hinted};
+pub(crate) use basis::{StackBasis, stack_basis_at_span_validated, stack_basis_point_validated};
 pub use basis::{continuity_meta, stack_basis_validated};
-pub(crate) use basis::{
-    stack_basis_at_span_validated, stack_basis_first_validated, stack_basis_point_validated,
-};
 pub use decompose::Segment;
 pub use evaluator::{CurveEvaluator, CurveSampler};
 pub use knot_ops::{clamped, merge_near_knots, multiplicity_eps, normalize_knots};
@@ -314,7 +313,7 @@ impl Curve {
         scale: f64,
         u: f64,
     ) -> Result<([f64; 3], [f64; 3])> {
-        let b = stack_basis_first_validated(
+        let b = first::stack_basis_first_validated(
             self.degree,
             &self.knots,
             self.control_points.len(),

@@ -1,5 +1,8 @@
 use super::*;
 
+mod mixed;
+pub use mixed::{PrismFinish, PrismFinishResult,PrismRail,finish_prism_edges};
+
 const EXACT_FILLET_REFUSED: &str = "BREP_EXACT_FILLET_REFUSED";
 /// Edge-direction x-component above which the frame helper switches to +Y.
 const PRISM_HELPER_SWITCH: f64 = 0.8;

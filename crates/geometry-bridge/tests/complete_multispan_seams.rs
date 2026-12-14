@@ -76,6 +76,7 @@ fn complete_native_protocol_charges_knot_proofs_and_ignores_forged_success() {
     assert_eq!(
         r["exactWork"].as_u64().unwrap(),
         parameter_work + r["proof"]["exactWork"].as_u64().unwrap()
+            + r["faceInteriorExactWork"].as_u64().unwrap()
     );
     assert_eq!(r["fullBoundaryG1Certified"], false);
     assert_eq!(r["fullBoundaryG2Certified"], false);

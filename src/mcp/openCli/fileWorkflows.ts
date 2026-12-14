@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, resolve } from 'node:path'
 import type { BackendToolInvokeOutcome, CodeModeBackendBridge } from '../codeMode/backendBridge'
+import { splineFamily } from '../../language/stepSplineFamily'
 import { InvalidToolInputError } from '../publicError'
 
 const MESH_EXTENSIONS = new Set(['.stl', '.obj', '.3mf', '.ply', '.off', '.amf'])
@@ -116,6 +117,23 @@ function requireOutcomeOk(outcome: BackendToolInvokeOutcome, tool: string): Reco
   return (outcome.value ?? {}) as Record<string, unknown>
 }
 
+function parseGraphFile(text: string) {
+  const data: unknown = JSON.parse(text)
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw new InvalidToolInputError('A document must be a JSON object.')
+  const { schema, ...graph } = data as Record<string, unknown>
+  const rush = (v: unknown) => v === 'rush/nurbs-1' || v === 'rush/ir-1'
+  if (
+    (rush(schema) || rush(graph.language)) &&
+    schema !== undefined &&
+    graph.language !== undefined &&
+    schema !== graph.language
+  )
+    throw new InvalidToolInputError('Conflicting Rush language and schema versions.')
+  if (rush(schema)) graph.language = schema
+  return graph
+}
+
 export async function runSmartFileCheck(bridge: CodeModeBackendBridge, rawPath: string, cwd = process.cwd()) {
   const filePath = resolve(cwd, rawPath)
   const kind = detectInputKind(filePath)
@@ -133,13 +151,16 @@ export async function runSmartFileCheck(bridge: CodeModeBackendBridge, rawPath: 
       await bridge.invokeTool('rush_frontend_compile', { source: text }),
       'rush_frontend_compile',
     )
-    const checked = requireOutcomeOk(
-      await bridge.invokeTool('rush_check', { document: compiled.document }),
-      'rush_check',
-    )
-    return { kind: 'rush', file: filePath, report: checked }
+    const own = compiled.execution_target === 'own-nurbs'
+    const tool = own ? 'rush_nurbs_compile' : 'rush_check'
+    const checked = requireOutcomeOk(await bridge.invokeTool(tool, { document: compiled.document }), tool)
+    return { kind: own ? 'rush-nurbs' : 'rush', file: filePath, report: checked }
   }
   if (kind === 'step') {
+    if (splineFamily(text)) {
+      const tool = 'nurbs_import_step_splines'
+      return { kind: 'step', file: filePath, report: requireOutcomeOk(await bridge.invokeTool(tool, { text }), tool) }
+    }
     const imported = requireOutcomeOk(
       await bridge.invokeTool('cad_import_step', { step_text: text, include_mesh_preview: true }),
       'cad_import_step',
@@ -154,15 +175,15 @@ export async function runSmartFileCheck(bridge: CodeModeBackendBridge, rawPath: 
     return { kind: 'iges', file: filePath, report: imported }
   }
   if (kind === 'json') {
-    const parsed = JSON.parse(text) as Record<string, unknown>
-    if (parsed.schema === 'rush/nurbs-1') {
+    const parsed = parseGraphFile(text)
+    if (parsed.language === 'rush/nurbs-1') {
       const built = requireOutcomeOk(
         await bridge.invokeTool('rush_nurbs_compile', { document: parsed }),
         'rush_nurbs_compile',
       )
       return { kind: 'rush-nurbs', file: filePath, report: built }
     }
-    if (parsed.schema === 'rush/ir-1') {
+    if (parsed.language === 'rush/ir-1') {
       const checked = requireOutcomeOk(await bridge.invokeTool('rush_check', { document: parsed }), 'rush_check')
       return { kind: 'rush-ir', file: filePath, report: checked }
     }
@@ -190,7 +211,22 @@ function inferExportFormat(outputPath: string, explicitFormat?: string): string 
   if (ext === '.off') return 'off'
   if (ext === '.amf') return 'amf'
   if (ext === '.svg') return 'svg'
+  if (ext === '.json') return 'json'
   return 'stl'
+}
+
+async function exportNurbsDocument(
+  bridge: CodeModeBackendBridge,
+  document: unknown,
+  input: string,
+  output: string,
+  format: string,
+) {
+  const exp = await bridge.invokeTool('rush_nurbs_export', { document, format })
+  requireOutcomeOk(exp, 'rush_nurbs_export')
+  const saved = writeFirstOutcomeAttachment(exp, output)
+  if (!saved) throw new InvalidToolInputError('rush_nurbs_export returned no resource.')
+  return { kind: 'rush-nurbs', format, input, ...saved }
 }
 
 async function exportJsonDocument(
@@ -200,30 +236,10 @@ async function exportJsonDocument(
   outputPath: string,
   targetFormat: string,
 ) {
-  const parsed = JSON.parse(text) as Record<string, unknown>
-  if (parsed.schema === 'rush/nurbs-1') {
-    if (targetFormat === 'step') {
-      const res = requireOutcomeOk(
-        await bridge.invokeTool('cad_export_step', { model: { nurbs_document: parsed } }),
-        'cad_export_step',
-      )
-      const stepText = String(res.step_text)
-      writeFileSync(outputPath, stepText, 'utf8')
-      return {
-        kind: 'rush-nurbs',
-        format: 'step',
-        input: inputPath,
-        path: outputPath,
-        byte_length: Buffer.byteLength(stepText),
-      }
-    }
-    const exp = await bridge.invokeTool('rush_nurbs_export', { document: parsed, format: targetFormat })
-    requireOutcomeOk(exp, 'rush_nurbs_export')
-    const saved = writeFirstOutcomeAttachment(exp, outputPath)
-    if (!saved) throw new InvalidToolInputError('rush_nurbs_export returned no resource.')
-    return { kind: 'rush-nurbs', format: targetFormat, input: inputPath, ...saved }
-  }
-  if (parsed.schema === 'rush/ir-1') {
+  const parsed = parseGraphFile(text)
+  if (parsed.language === 'rush/nurbs-1')
+    return exportNurbsDocument(bridge, parsed, inputPath, outputPath, targetFormat)
+  if (parsed.language === 'rush/ir-1') {
     const exp = await bridge.invokeTool('rush_export', { document: parsed, format: targetFormat })
     requireOutcomeOk(exp, 'rush_export')
     const saved = writeFirstOutcomeAttachment(exp, outputPath)
@@ -309,6 +325,8 @@ export async function runSmartFileExport(
       await bridge.invokeTool('rush_frontend_compile', { source: text }),
       'rush_frontend_compile',
     )
+    if (compiled.execution_target === 'own-nurbs')
+      return exportNurbsDocument(bridge, compiled.document, inputPath, outputPath, targetFormat)
     if (targetFormat === 'svg') {
       const val = requireOutcomeOk(
         await bridge.invokeTool('rush_svg_export', { document: compiled.document, axis: 'z' }),

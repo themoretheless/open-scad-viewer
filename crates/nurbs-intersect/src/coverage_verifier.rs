@@ -275,7 +275,27 @@ mod tests {
         ];
         quadratic.weights = vec![vec![1., 1.], vec![1., 1.], vec![1., 1.]];
         quadratic.weights[1][0] = 2.;
+        // Despite the coupled weights the original homogeneous residual
+        // factors here. Exactly the two boundary generators lie in the plane.
         let report = surface_surface(&flat, &quadratic, Options::default()).unwrap();
+        assert_eq!(report.coverage, Coverage::NumericallyResolved);
+        assert!(!report.permits_topology_change());
+        assert!(verify_complete_report(&report, true).is_err());
+        assert_eq!(report.components.len(), 2);
+        for (i, event) in report.components.iter().enumerate() {
+            let crate::SurfaceSurfaceComponent::Curve {first,second,..}=event else {panic!()};
+            for t in [0., 0.25, 0.5, 1.] {
+                assert_eq!(first.evaluate(t).unwrap().point, [i as f64,t,0.]);
+                assert_eq!(second.evaluate(t).unwrap().point, [i as f64,t,0.]);
+            }
+        }
+
+        // A nonseparable sign-changing biquadratic has no such reduction.
+        let mut patch = nurbs_core::primitives::quadratic_patch(
+            [0.,1.,0.,1.],[1.,0.,1.,-1.,-1.,0.25],
+        ).unwrap();
+        patch.weights[1][0]=2.;
+        let report = surface_surface(&flat, &patch, Options::default()).unwrap();
         assert_eq!(report.coverage, Coverage::Incomplete);
         verify_incomplete_refusal(&report).unwrap();
         assert!(verify_complete_report(&report, true).is_err());

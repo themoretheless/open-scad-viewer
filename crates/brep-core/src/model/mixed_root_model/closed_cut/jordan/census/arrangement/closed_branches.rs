@@ -92,12 +92,17 @@ pub fn split_closed_branch_arrangement(
     let arrangement = CensusArrangementLimits {
         geometry: limits.geometry,
         winding: placement.per_boundary_winding,
+        sectors: Default::default(),
+        crossings: Default::default(),
     };
-    let (parents, region_faces) = append_face_contours(&mut topology, face, &cuts, arrangement)?;
+    let regions = append_face_contours(&mut topology, face, &cuts, arrangement)?;
+    if regions.crossed {
+        return Err(unproved("Closed branch census needs non-crossing contours"));
+    }
     Ok(ClosedBranchArrangement {
         model: MixedBrep::from_topology(topology)?,
         branches,
-        region_faces,
-        parents,
+        region_faces: regions.faces,
+        parents: regions.parents,
     })
 }

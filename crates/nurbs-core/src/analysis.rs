@@ -51,6 +51,7 @@ pub mod surface_injectivity;
 pub mod surface_linear_monotonicity;
 pub mod surface_chord_bound;
 pub mod surface_measure;
+pub mod trimmed_moments;
 pub mod surface_volume;
 pub mod surface_monotonicity;
 pub mod surface_normal_trace;

@@ -15,6 +15,7 @@ pub mod face_contacts;
 pub mod fillet_contact;
 pub mod fillet_radius;
 pub mod shared_boundary;
+pub mod supporting_plane;
 pub mod sweep_cap_contacts;
 pub mod sweep_smoothness;
 pub mod trimmed_vertex_contact;

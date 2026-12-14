@@ -84,7 +84,7 @@ fn trimmed_uv_gaps_below_sampling_tolerance_are_exactly_refuted() {
 }
 
 #[test]
-fn original_multispan_uv_endpoints_close_without_claiming_an_unproved_surface_lift() {
+fn active_uv_span_ends_on_a_knot_and_excludes_the_discarded_segment() {
     let mut m = independent_uv();
     for wire in &mut m.loops {
         for c in &mut wire.coedges {
@@ -100,12 +100,25 @@ fn original_multispan_uv_endpoints_close_without_claiming_an_unproved_surface_li
     m.validate().unwrap();
     let r = b::verify_exact(&m, 1000000).unwrap();
     assert!(r.all_joins_exact);
-    assert!(!r.all_equal); // Multi-span surface-lift dispatch is separate from endpoint closure.
+    // The declared [3,4] interval lies wholly on the first span.
+    assert!(r.all_equal);
+    assert!(!b::verify_exact(&m, r.work - 1).unwrap().all_equal);
     assert!(!r.has_exact_counterexample());
     assert_eq!(m, before);
     let wire = m.faces[0].outer;
-    m.loops[wire].coedges[0].pcurve.control_points[1][0] += 2f64.powi(-40);
-    assert!(!b::verify_exact(&m, 1000000).unwrap().all_joins_exact);
+    m.loops[wire].coedges[0].pcurve.control_points[2][0] += 0.25;
+    let inactive = b::verify_exact(&m, 1000000).unwrap();
+    assert!(inactive.all_equal && inactive.all_joins_exact);
+    let poles = &mut m.loops[wire].coedges[0].pcurve.control_points;
+    let axis = usize::from(poles[0][0] != poles[1][0]);
+    let uv = &mut poles[1][axis];
+    *uv += if *uv > 0.5 {
+        -2f64.powi(-40)
+    } else {
+        2f64.powi(-40)
+    };
+    let active = b::verify_exact(&m, 1000000).unwrap();
+    assert!(!active.all_joins_exact && !active.all_equal && active.has_exact_counterexample());
 }
 
 #[test]
@@ -175,4 +188,78 @@ fn independently_trimmed_shared_edges_match_rational_multispan_face_boundaries()
     let bad = b::verify_exact(&m, 1000000).unwrap();
     assert!(!bad.all_equal);
     assert!(bad.has_exact_counterexample());
+}
+
+#[test]
+fn a_local_diagnostic_cannot_authorize_a_hidden_uncovered_edge_defect() {
+    use brep_core::watertight::{self, Closure};
+    let mut m = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
+    let wire = m.faces[0].outer;
+    let c = &mut m.loops[wire].coedges[0];
+    let p = &mut c.pcurve;
+    let a = p.control_points[0].clone();
+    let z = p.control_points[1].clone();
+    let at = |t: f64| {
+        a.iter()
+            .zip(&z)
+            .map(|(a, b)| a + (b - a) * t)
+            .collect::<Vec<_>>()
+    };
+    let mut hidden = at(1. / 16.);
+    let k = usize::from(a[0] != z[0]);
+    hidden[k] += if a[k] == 0. { 0.05 } else { -0.05 };
+    p.control_points = vec![a.clone(), hidden, at(1. / 8.), z];
+    p.knots = vec![0., 0., 1. / 16., 1. / 8., 1., 1.];
+    p.weights = vec![1.; 4];
+    *c = c
+        .clone()
+        .with_trim(CoedgeTrim {
+            curve_parameter: [0.25, 0.75],
+            pcurve_parameter: [0.25, 0.75],
+            periodic_lift: [[0; 2]; 2],
+        })
+        .unwrap();
+    // The excursion is between the nine legacy samples and outside the window.
+    m.validate().unwrap();
+    let before = m.clone();
+    let partial = b::verify(&m, 100_000).unwrap();
+    assert!(partial.complete);
+    let short = watertight::inspect(&m, partial.cells).unwrap();
+    assert_eq!(short.status, Closure::Unresolved);
+    assert_eq!(short.agreement.cells, partial.cells);
+    assert_eq!(
+        watertight::inspect(&m, 100_000).unwrap().status,
+        Closure::Mismatch
+    );
+    let exact = watertight::inspect_with_exact(&m, 100_000, 1_000_000).unwrap();
+    assert_eq!(exact.closure.status, Closure::Mismatch);
+    assert_eq!(
+        m.validate_continuous(100_000).unwrap_err().code,
+        "BREP_GEOMETRY_MISMATCH"
+    );
+    assert_eq!(m, before);
+}
+
+#[test]
+fn exact_uv_identity_must_cover_an_interior_knot_and_both_neighbors() {
+    let mut m = independent_uv();
+    let wire = m.faces[0].outer;
+    let p = &mut m.loops[wire].coedges[0].pcurve;
+    let a = p.control_points[0].clone();
+    let z = p.control_points[1].clone();
+    let midpoint = a.iter().zip(&z).map(|(a, b)| a + (b - a) * 0.375).collect();
+    p.knots = vec![2., 2., 3.5, 6., 6.];
+    p.control_points = vec![a, midpoint, z];
+    p.weights = vec![1.; 3];
+    let report = b::verify_exact(&m, 1_000_000).unwrap();
+    assert!(report.all_equal && report.all_joins_exact);
+    let p = &mut m.loops[wire].coedges[0].pcurve;
+    // Move the shared knot and keep both active end positions fixed.
+    let axis = usize::from(p.control_points[0][0] == p.control_points[2][0]);
+    let delta = 2f64.powi(-36);
+    p.control_points[0][axis] -= 2. * delta;
+    p.control_points[1][axis] += delta;
+    p.control_points[2][axis] -= 4. * delta;
+    let report = b::verify_exact(&m, 1_000_000).unwrap();
+    assert!(report.all_joins_exact && !report.all_equal && report.has_exact_counterexample());
 }

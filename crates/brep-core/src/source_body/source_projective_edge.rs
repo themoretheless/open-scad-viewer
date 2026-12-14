@@ -515,8 +515,8 @@ mod fraction_tests {
             EdgeSource {
                 world: &world,
                 fragments: [&fa, &fb],
-                ranges: ranges,
-                weights: weights,
+                ranges,
+                weights,
                 planes: [None; 2],
             },
             [[None; 2]; 2],
@@ -536,8 +536,8 @@ mod fraction_tests {
             EdgeSource {
                 world: &world,
                 fragments: [&fa, &fb],
-                ranges: ranges,
-                weights: weights,
+                ranges,
+                weights,
                 planes: [None; 2],
             },
             [[None; 2]; 2],

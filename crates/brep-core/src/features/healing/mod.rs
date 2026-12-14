@@ -5,6 +5,8 @@ pub mod canonical_cast;
 pub mod edge_fix;
 #[cfg(feature = "codec")]
 pub mod edge_sew;
+mod edge_join;
+pub use edge_join::{insert_edge_vertex, remove_edge_vertex};
 #[cfg(feature = "codec")]
 pub mod edge_split;
 #[cfg(feature = "codec")]

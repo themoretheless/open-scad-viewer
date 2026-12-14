@@ -1,5 +1,5 @@
 use crate::{
-    ChangeKind, ChangeProvenance, ChangeSet, Edge, Face, Loop, Model, TopoId, TopoKind,
+    ChangeKind, ChangeProvenance, ChangeSet, Edge, Face, Model, TopoId, TopoKind,
     TopologyChange, TopologyIds, TopologyLineageRecord, rational_identity,
 };
 use nurbs_core::{curve::Curve, surface::Surface};

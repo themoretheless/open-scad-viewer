@@ -1,9 +1,9 @@
 //! Atomic surface-only seam healing by bounded analytic surface extension.
 //!
-//! The supported successful geometry is an affine bilinear plane whose authored
-//! pcurves extend just beyond one clamped UV boundary. Edges, vertices, pcurves
-//! and persistent topology identities remain unchanged. Projection and stitch
-//! are explicit zero-work stages, not hidden fallbacks.
+//! Extend clamped tensor-product carriers to authored UV limits, preserving the
+//! clocks, edges, vertices, pcurves and persistent identities. Bound physical
+//! displacement on complete strips and require a continuous lift verdict even
+//! on replay. No projection or sewing takes place.
 
 use crate::Model;
 use crate::defects::{DefectBudget, DefectKind, classify_defects};
@@ -12,7 +12,7 @@ use crate::healing_report::{
     HealingStatus, model_hash,
 };
 use nurbs_core::curve_extension::{Continuity, End};
-use nurbs_core::editing::surface_extension::extend_surface;
+use nurbs_core::editing::surface_extension::extend_surface_to_parameter;
 use nurbs_core::surface::{Axis, Surface};
 use nurbs_core::{Error, Result};
 
@@ -40,12 +40,13 @@ struct Candidate {
     face: usize,
     axis: Axis,
     end: End,
-    length_mm: f64,
+    target: f64,
 }
 
 struct Measurement {
     maximum_mm: f64,
     per_face_mm: Vec<f64>,
+    outside: Vec<bool>,
 }
 
 fn fail(code: &'static str, message: impl Into<String>) -> Error {
@@ -66,6 +67,7 @@ fn domain(surface: &Surface, axis: Axis) -> [f64; 2] {
 }
 
 fn measure(model: &Model, samples: usize) -> Result<Measurement> {
+    let mut outside = vec![false; model.faces.len()];
     let mut per_face_mm = vec![0_f64; model.faces.len()];
     for (face_index, face) in model.faces.iter().enumerate() {
         let domains = [
@@ -76,7 +78,21 @@ fn measure(model: &Model, samples: usize) -> Result<Measurement> {
             for coedge in &model.loops[wire].coedges {
                 let edge = &model.edges[coedge.edge].curve;
                 let edge_domain = edge.domain();
-                let pcurve_domain = coedge.pcurve.domain();
+                let pcurve_domain = match coedge.trim() {
+                    None => coedge.pcurve.domain(),
+                    Some(trim)
+                        if trim.curve_parameter == edge_domain
+                            && trim.periodic_lift == [[0; 2]; 2] =>
+                    {
+                        trim.pcurve_parameter
+                    }
+                    Some(_) => {
+                        return Err(fail(
+                            EXTEND_UNSUPPORTED,
+                            "Seam repair requires a full spatial edge without periodic lifts",
+                        ));
+                    }
+                };
                 for sample in 0..samples {
                     let fraction = sample as f64 / (samples - 1) as f64;
                     let edge_fraction = if coedge.reversed {
@@ -85,9 +101,9 @@ fn measure(model: &Model, samples: usize) -> Result<Measurement> {
                         fraction
                     };
                     let edge_parameter =
-                        edge_domain[0] + (edge_domain[1] - edge_domain[0]) * edge_fraction;
+                        edge_domain[0] * (1. - edge_fraction) + edge_domain[1] * edge_fraction;
                     let pcurve_parameter =
-                        pcurve_domain[0] + (pcurve_domain[1] - pcurve_domain[0]) * fraction;
+                        pcurve_domain[0] * (1. - fraction) + pcurve_domain[1] * fraction;
                     let edge_point = edge
                         .evaluate(edge_parameter)
                         .map_err(|error| {
@@ -116,6 +132,7 @@ fn measure(model: &Model, samples: usize) -> Result<Measurement> {
                     let clamped: [f64; 2] = std::array::from_fn(|axis| {
                         uv[axis].clamp(domains[axis][0], domains[axis][1])
                     });
+                    outside[face_index] |= clamped != uv.as_slice();
                     let surface_point = face
                         .surface
                         .evaluate(clamped[0], clamped[1])
@@ -138,58 +155,34 @@ fn measure(model: &Model, samples: usize) -> Result<Measurement> {
     Ok(Measurement {
         maximum_mm: per_face_mm.iter().copied().fold(0., f64::max),
         per_face_mm,
+        outside,
     })
 }
 
-fn sub(a: &[f64], b: &[f64]) -> [f64; 3] {
-    std::array::from_fn(|axis| a[axis] - b[axis])
-}
-
+#[cfg(test)]
 fn norm(vector: [f64; 3]) -> f64 {
-    vector.iter().map(|value| value * value).sum::<f64>().sqrt()
+    vector.into_iter().fold(0., f64::hypot)
 }
 
-fn is_affine_plane(surface: &Surface) -> bool {
-    if surface.degree_u != 1
-        || surface.degree_v != 1
-        || surface.periodic_u
-        || surface.periodic_v
-        || surface.control_points.len() != 2
-        || surface.control_points.iter().any(|row| row.len() != 2)
-        || surface
-            .control_points
-            .iter()
-            .flatten()
-            .any(|point| point.len() != 3)
-        || surface.weights.iter().flatten().any(|weight| *weight != 1.)
-    {
-        return false;
-    }
-    let origin = &surface.control_points[0][0];
-    let a = sub(&surface.control_points[1][0], origin);
-    let b = sub(&surface.control_points[0][1], origin);
-    let opposite = sub(&surface.control_points[1][1], origin);
-    let residual = norm(std::array::from_fn(|axis| {
-        opposite[axis] - a[axis] - b[axis]
-    }));
-    let scale = norm(a).max(norm(b)).max(norm(opposite)).max(1.);
-    norm(a) > 0. && norm(b) > 0. && residual <= 1e-12 * scale
-}
-
-fn candidate(model: &Model, face: usize) -> Result<Candidate> {
+fn candidates_for_face(model: &Model, face: usize) -> Result<Vec<Candidate>> {
     let surface = &model.faces[face].surface;
     let domains = [domain(surface, Axis::U), domain(surface, Axis::V)];
     let mut minimum = [f64::INFINITY; 2];
     let mut maximum = [f64::NEG_INFINITY; 2];
     for &wire in std::iter::once(&model.faces[face].outer).chain(&model.faces[face].holes) {
         for coedge in &model.loops[wire].coedges {
-            if coedge.trim().is_some() {
-                return Err(fail(
-                    EXTEND_UNSUPPORTED,
-                    "Surface extension does not infer subcurve trim intervals",
-                ));
-            }
-            for point in &coedge.pcurve.control_points {
+            let trimmed;
+            let curve = if let Some(trim) = coedge.trim() {
+                let [a, b] = trim.pcurve_parameter;
+                trimmed = coedge
+                    .pcurve
+                    .trim(a.min(b), a.max(b))
+                    .map_err(|e| fail(EXTEND_UNSUPPORTED, e.message))?;
+                &trimmed
+            } else {
+                &coedge.pcurve
+            };
+            for point in &curve.control_points {
                 if point.len() != 2 || point.iter().any(|value| !value.is_finite()) {
                     return Err(fail(
                         EXTEND_UNSUPPORTED,
@@ -205,71 +198,164 @@ fn candidate(model: &Model, face: usize) -> Result<Candidate> {
     }
     let mut requests = Vec::new();
     for (axis_index, axis) in [Axis::U, Axis::V].into_iter().enumerate() {
-        let below = (domains[axis_index][0] - minimum[axis_index]).max(0.);
-        let above = (maximum[axis_index] - domains[axis_index][1]).max(0.);
-        if below > 0. && above > 0. {
-            return Err(fail(
+        if minimum[axis_index] < domains[axis_index][0] {
+            requests.push(Candidate {
+                face,
+                axis,
+                end: End::Start,
+                target: minimum[axis_index],
+            });
+        }
+        if maximum[axis_index] > domains[axis_index][1] {
+            requests.push(Candidate {
+                face,
+                axis,
+                end: End::Stop,
+                target: maximum[axis_index],
+            });
+        }
+    }
+    if requests.is_empty() {
+        return Err(fail(
+            EXTEND_UNSUPPORTED,
+            "Seam mismatch is not caused by a missing UV domain",
+        ));
+    }
+    Ok(requests)
+}
+
+/// The displacement of every fixed-parameter path is at most the strip
+/// width times the supremum of the tangent norm. Accumulate an outward bound.
+fn strip_length(
+    surface: &Surface,
+    candidate: Candidate,
+    joint: f64,
+    cells: &mut usize,
+) -> Result<f64> {
+    let axis = usize::from(matches!(candidate.axis, Axis::V));
+    let mut rectangle = [domain(surface, Axis::U), domain(surface, Axis::V)];
+    rectangle[axis] = [candidate.target.min(joint), candidate.target.max(joint)];
+    if *cells == 0 {
+        return Err(fail(
+            EXTEND_BUDGET_EXCEEDED,
+            "No spans left for the extension bound",
+        ));
+    }
+    let (bounds, work) = nurbs_core::normal_alignment::derivative_path_bounds(
+        surface,
+        rectangle,
+        axis,
+        (*cells).min(100_000),
+    )
+    .map_err(|e| fail(EXTEND_UNSUPPORTED, e.message))?;
+    *cells -= work;
+    let bounds = bounds.ok_or_else(|| {
+        fail(
+            EXTEND_BUDGET_EXCEEDED,
+            "Could not enclose every derivative span of the extension",
+        )
+    })?;
+    let squared = bounds
+        .components()
+        .into_iter()
+        .fold(0_f64, |sum, [lo, hi]| {
+            let v = lo.abs().max(hi.abs());
+            (sum + (v * v).next_up()).next_up()
+        });
+    let upper = (squared.sqrt().next_up() * (candidate.target - joint).abs().next_up()).next_up();
+    if !upper.is_finite() {
+        return Err(fail(EXTEND_UNSUPPORTED, "Unbounded extension displacement"));
+    }
+    Ok(upper)
+}
+
+fn extend_face(
+    model: &mut Model,
+    requests: &[Candidate],
+    budget: SurfaceExtensionBudget,
+    cells: &mut usize,
+) -> Result<HealingConversion> {
+    let face = requests[0].face;
+    let surface = &mut model.faces[face].surface;
+    let affine =
+        nurbs_core::surface_injectivity::certify_affine_parameterization(surface).is_some();
+    let mut lengths = [0_f64; 2];
+    for &request in requests {
+        let joint = domain(surface, request.axis)[usize::from(request.end == End::Stop)];
+        let extension = extend_surface_to_parameter(
+            surface,
+            request.axis,
+            request.end,
+            request.target,
+            Continuity::C2,
+        )
+        .map_err(|e| {
+            fail(
                 EXTEND_UNSUPPORTED,
-                "One-pass extension cannot cover both ends of a surface axis",
+                format!("Surface extension failed: {}", e.message),
+            )
+        })?;
+        if !extension.stable {
+            return Err(fail(
+                EXTEND_UNSTABLE,
+                format!(
+                    "Extrapolation growth {} exceeds the stability limit",
+                    extension.max_extrapolation_growth
+                ),
             ));
         }
-        if below > 0. {
-            requests.push((axis, End::Start, below));
-        }
-        if above > 0. {
-            requests.push((axis, End::Stop, above));
-        }
+        let length = strip_length(&extension.surface, request, joint, cells)?;
+        let axis = usize::from(matches!(request.axis, Axis::V));
+        lengths[axis] = lengths[axis].max(length);
+        *surface = extension.surface;
     }
-    if requests.len() != 1 {
+    // A corner may require both translations. Opposite strips on one axis
+    // cannot both belong to a path starting in the original rectangle.
+    let upper = (lengths[0] + lengths[1]).next_up();
+    if upper > budget.extension_cap_mm {
         return Err(fail(
-            EXTEND_UNSUPPORTED,
-            "Surface error is not a single clamped UV-domain extension gap",
+            EXTEND_CAP_EXCEEDED,
+            format!(
+                "Extension bound {upper} mm exceeds cap {} mm",
+                budget.extension_cap_mm
+            ),
         ));
     }
-    let (axis, end, parameter_step) = requests[0];
-    let other = match axis {
-        Axis::U => Axis::V,
-        Axis::V => Axis::U,
-    };
-    let other_domain = domain(surface, other);
-    let other_mid = (other_domain[0] + other_domain[1]) * 0.5;
-    let own_domain = domain(surface, axis);
-    let own_end = match end {
-        End::Start => own_domain[0],
-        End::Stop => own_domain[1],
-    };
-    let (u, v) = match axis {
-        Axis::U => (own_end, other_mid),
-        Axis::V => (other_mid, own_end),
-    };
-    let evaluation = surface.evaluate(u, v).map_err(|error| {
-        fail(
-            EXTEND_UNSUPPORTED,
-            format!("Cannot evaluate extension jet: {}", error.message),
-        )
-    })?;
-    let (du, dv) = evaluation.first_derivatives().ok_or_else(|| {
-        fail(
-            EXTEND_UNSUPPORTED,
-            "Surface extension requires a nonzero boundary jet",
-        )
-    })?;
-    let speed = norm(match axis {
-        Axis::U => du,
-        Axis::V => dv,
-    });
-    let length_mm = speed * parameter_step;
-    if !length_mm.is_finite() || length_mm <= 0. {
+    if *cells == 0 {
         return Err(fail(
-            EXTEND_UNSUPPORTED,
-            "Surface extension requires nonzero finite end speed",
+            EXTEND_BUDGET_EXCEEDED,
+            "Extension chart proof has no remaining spans",
         ));
     }
-    Ok(Candidate {
-        face,
-        axis,
-        end,
-        length_mm,
+    let proof = nurbs_core::surface_injectivity::certify_chart(surface, (*cells).min(100_000))
+        .map_err(|e| fail(EXTEND_UNSUPPORTED, e.message))?;
+    *cells = cells.saturating_sub(proof.spans);
+    if !proof.proven {
+        let code = if proof.reason == "work-limit" {
+            EXTEND_BUDGET_EXCEEDED
+        } else {
+            EXTEND_UNSUPPORTED
+        };
+        return Err(fail(code, "Extended chart injectivity is unresolved"));
+    }
+    Ok(HealingConversion {
+        entity_id: model.1.faces[face],
+        from: if affine {
+            "affinePlane"
+        } else {
+            "nurbsSurface"
+        }
+        .into(),
+        to: if affine {
+            "extendedAffinePlane"
+        } else {
+            "extendedNurbsSurface"
+        }
+        .into(),
+        rationale: format!(
+            "Continued {} clamped UV boundaries, displacement bounded by {upper} mm",
+            requests.len()
+        ),
     })
 }
 
@@ -291,6 +377,7 @@ pub fn extend_surface_seams(model: &Model, budget: SurfaceExtensionBudget) -> Re
         || !budget.extension_cap_mm.is_finite()
         || budget.extension_cap_mm <= 0.
         || budget.extension_cap_mm > budget.sewing_tolerance_mm
+        || !(1..=1_000_000).contains(&budget.defects.max_cells)
         || budget.max_candidates == 0
         || budget.max_candidates > 4096
         || !(8..=256).contains(&budget.samples_per_use)
@@ -309,123 +396,81 @@ pub fn extend_surface_seams(model: &Model, budget: SurfaceExtensionBudget) -> Re
             )
         })?;
     let before = measure(model, budget.samples_per_use)?;
-    let candidates = before
-        .per_face_mm
-        .iter()
-        .enumerate()
-        .filter_map(|(face, error)| (*error > model.tolerance_mm).then_some(face))
-        .map(|face| candidate(model, face))
-        .collect::<Result<Vec<_>>>()?;
-    if candidates.len() > budget.max_candidates {
+    let mut candidates = Vec::new();
+    let mut count = 0;
+    for (face, &error) in before.per_face_mm.iter().enumerate() {
+        if before.outside[face] || error > model.tolerance_mm {
+            let requests = candidates_for_face(model, face)?;
+            count += requests.len();
+            if count > budget.max_candidates {
+                return Err(fail(
+                    EXTEND_BUDGET_EXCEEDED,
+                    "UV boundary count exceeds candidate budget",
+                ));
+            }
+            candidates.push(requests);
+        }
+    }
+    let mut staged = model.clone();
+    let mut conversions = Vec::with_capacity(candidates.len());
+    let mut cells = budget.defects.max_cells;
+    for requests in candidates {
+        conversions.push(extend_face(&mut staged, &requests, budget, &mut cells)?);
+    }
+    let extended = conversions.len();
+    let after = if extended == 0 {
+        &before
+    } else {
+        &measure(&staged, budget.samples_per_use)?
+    };
+    let after_mm = after.maximum_mm;
+    if after_mm > before.maximum_mm.max(model.tolerance_mm) {
         return Err(fail(
-            EXTEND_BUDGET_EXCEEDED,
+            EXTEND_ERROR_GREW,
             format!(
-                "Surface extension candidates {} exceed budget {}",
-                candidates.len(),
-                budget.max_candidates
+                "Maximum seam error grew from {} to {after_mm} mm",
+                before.maximum_mm
             ),
         ));
     }
-
-    let mut staged = model.clone();
-    let mut conversions = Vec::with_capacity(candidates.len());
-    for candidate in candidates {
-        if candidate.length_mm > budget.extension_cap_mm {
-            return Err(fail(
-                EXTEND_CAP_EXCEEDED,
-                format!(
-                    "Required extension {} mm exceeds cap {} mm",
-                    candidate.length_mm, budget.extension_cap_mm
-                ),
-            ));
-        }
-        let source = staged.faces[candidate.face].surface.clone();
-        let affine_plane = is_affine_plane(&source);
-        let extension = extend_surface(
-            &source,
-            candidate.axis,
-            candidate.end,
-            candidate.length_mm,
-            Continuity::C2,
-        )
-        .map_err(|error| {
-            fail(
-                EXTEND_UNSUPPORTED,
-                format!("Surface axis extension failed: {}", error.message),
-            )
-        })?;
-        if !affine_plane {
-            if !extension.stable {
-                return Err(fail(
-                    EXTEND_UNSTABLE,
-                    format!(
-                        "Extrapolation growth {} exceeds the stability limit",
-                        extension.max_extrapolation_growth
-                    ),
-                ));
-            }
-            return Err(fail(
-                EXTEND_UNSUPPORTED,
-                "Successful healing is restricted to affine bilinear planar surfaces",
-            ));
-        }
-        staged.faces[candidate.face].surface = extension.surface;
-        conversions.push(HealingConversion {
-            entity_id: model.1.faces[candidate.face],
-            from: "affineBilinearPlane".into(),
-            to: "extendedAffineBilinearPlane".into(),
-            rationale: format!(
-                "Extended one clamped UV boundary by {} mm without stitch",
-                candidate.length_mm
-            ),
-        });
+    if after_mm > model.tolerance_mm || after.outside.contains(&true) {
+        return Err(fail(
+            EXTEND_RESIDUAL,
+            "Extended surface still misses an authored pcurve",
+        ));
     }
-
-    if !conversions.is_empty() {
-        let after = measure(&staged, budget.samples_per_use)?;
-        if after.maximum_mm > before.maximum_mm {
-            return Err(fail(
-                EXTEND_ERROR_GREW,
-                format!(
-                    "Max seam error grew from {} to {} mm; extension rolled back",
-                    before.maximum_mm, after.maximum_mm
-                ),
-            ));
-        }
-        if after.maximum_mm > model.tolerance_mm {
-            return Err(fail(
-                EXTEND_RESIDUAL,
-                format!(
-                    "Residual max seam error {} mm exceeds model tolerance {} mm",
-                    after.maximum_mm, model.tolerance_mm
-                ),
-            ));
-        }
-        staged.validate().map_err(|error| {
-            fail(
-                EXTEND_VALIDATION,
-                format!("Extended model validation failed: {}", error.message),
-            )
-        })?;
-        let residual = classify_defects(&staged, budget.defects)?;
-        if residual
-            .defects
-            .iter()
-            .any(|defect| defect.kind == DefectKind::BadPCurve)
-        {
-            return Err(fail(
-                EXTEND_RESIDUAL,
-                "Full-interval BadPCurve evidence remains after extension",
-            ));
-        }
+    staged
+        .validate()
+        .map_err(|e| fail(EXTEND_VALIDATION, e.message))?;
+    if cells == 0 {
+        return Err(fail(
+            EXTEND_BUDGET_EXCEEDED,
+            "No remaining budget for full-interval agreement",
+        ));
     }
-
-    let extended = conversions.len();
-    let after_mm = if extended == 0 {
-        before.maximum_mm
-    } else {
-        measure(&staged, budget.samples_per_use)?.maximum_mm
-    };
+    let residual = classify_defects(
+        &staged,
+        DefectBudget {
+            max_cells: cells,
+            ..budget.defects
+        },
+    )?;
+    if residual
+        .defects
+        .iter()
+        .any(|d| d.kind == DefectKind::BadPCurve)
+    {
+        return Err(fail(
+            EXTEND_RESIDUAL,
+            "Full-interval BadPCurve evidence remains after extension",
+        ));
+    }
+    if !residual.complete {
+        return Err(fail(
+            EXTEND_BUDGET_EXCEEDED,
+            "Full-interval agreement is unresolved",
+        ));
+    }
     let report = HealingReport {
         input_hash: model_hash(model),
         output_hash: model_hash(&staged),

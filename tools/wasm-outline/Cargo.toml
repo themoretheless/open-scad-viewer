@@ -1,0 +1,8 @@
+[package]
+name = "cad-wasm-outline"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wasmparser = { version = "=0.245.1", default-features = false, features = ["std","features","validate"] }

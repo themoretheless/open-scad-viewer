@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useSurfaceBody } from './directModeler/useSurfaceBody'
+import { cadCandidateActive } from '../kernel/cadCandidate'
+import { useRetainedFaceSelection } from './directModeler/useRetainedFaceSelection'
 import { isTrackpadPan } from '../render/cameraGestures'
 import FormaRegion from '../components/FormaRegion.svt'
 import solidWorkspaceUi from '../../forma-studio/project/SolidWorkspace.ui?raw'
 import extrusionModeOptions from '../../forma-studio/project/extrusion-modes.json'
 import extrusionModesUi from '../../forma-studio/project/ExtrusionModes.ui?raw'
-import { updateEdgeSelection, editSurfaceDirections, splitPlaneCorners } from '../forma/paletteKernel.mjs'
+import { updateEdgeSelection, editSurfaceDirections, splitPlaneCorners, solidDockTransition } from '../forma/paletteKernel.mjs'
 import solidDockBodyUi from '../../forma-studio/project/SolidDockBody.ui?raw'
 import subtractPanelUi from '../../forma-studio/project/SubtractPanel.ui?raw'
 import planarEditUi from '../../forma-studio/project/PlanarEdit.ui?raw'
@@ -18,7 +21,6 @@ import bodyIcon from '../../forma-studio/project/icons/pick-body.svg?url'
 import faceIcon from '../../forma-studio/project/icons/pick-face.svg?url'
 import viewFramingUi from '../../forma-studio/project/ViewFraming.ui?raw'
 import solidDockRailUi from '../../forma-studio/project/SolidDockRail.ui?raw'
-import { solidDockTransition } from '../forma/paletteKernel.mjs'
 import emptyPaneUi from '../../forma-studio/project/EmptyPane.ui?raw'
 import curveMatchUi from '../../forma-studio/project/CurveMatch.ui?raw'
 import loftPanelUi from '../../forma-studio/project/LoftPanel.ui?raw'
@@ -46,7 +48,7 @@ import solidLayout from '../../forma-studio/project/solid-workbench.json'
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -89,7 +91,7 @@ import {combineSketchProfiles,sketchProfileRegionDisplay,sketchProfileRegions} f
 import {isSolidSceneEdit} from '../kernel/solidSceneEdit'
 import {isSolidBodyEdit} from '../kernel/solidBodyEditOperation'
 import type {SolidBodyEditOptions} from '../kernel/solidBodyEdit'
-import {canRedoFullRound,canUndoFullRound} from '../app/directExactFullRound'
+import {canRedoFullRound,canUndoFullRound,fullRoundSourceSelection} from '../app/directExactFullRound'
 import type {SolidFullRoundAction} from '../kernel/solidFullRound'
 import {assignSolidMaterial} from '../kernel/solidMaterial'
 import { stringifyMeshJson } from '../exchange/meshJson'
@@ -97,6 +99,7 @@ import { PickCycle, pickDirectMesh, pickDirectMeshHits, type PickHit } from '../
 import { activeFrame, coordinateSystemLabel, COORDINATE_SYSTEMS, frameDeltaToWorld, frameFromFace, nextCoordinateSystem, type CoordinateSystem } from '../app/coordinateSystems'
 import { cplaneFrame, cplaneFromFrame, pivotFrame, savedPivot, snapPivot, withSavedPivot, type PivotSnap } from '../app/directPivots'
 import { rememberEdgeFeature, recallEdgeFeature, type EdgeFeatureMemory } from '../app/edgeFeatureEditing'
+import { dimensionLabel } from '../app/documentQuantity'
 import { DOCUMENT_LENGTH_UNITS, documentUnit, fromMillimetres, parseDocumentLengthUnit } from '../app/documentUnits'
 import { addToIsolation, isolateWithin, pruneIsolation, readIsolation, stepOutIsolation, type IsolationStack } from '../app/isolationStack'
 import ModelingFloorGrid from '../components/ModelingFloorGrid.svt'
@@ -130,8 +133,7 @@ import type { SurfaceJetBoundary} from '../kernel/nurbsConstructors'
 import {isSolidNurbsRefit } from '../kernel/solidCurveReduction'
 import {isSolidSurfaceBuild,type buildSolidSurface} from '../kernel/solidSurfaceConstruction'
 import { type BrepMassProperties, type BrepBooleanOperation } from '../kernel/geometry/brep'
-import { touchPointers, collectDragNodes, profileBooleanOperation, isProfileCommand, selectIndexKey, download, resizeSplit, canvasOf, primitiveKinds, PRIMITIVE_ICONS } from './directModeler/helpers'
-import type { Pane } from './directModeler/helpers'
+import { touchPointers, collectDragNodes, profileBooleanOperation, isProfileCommand, selectIndexKey, download, resizeSplit, canvasOf, primitiveKinds, PRIMITIVE_ICONS, type Pane } from './directModeler/helpers'
 import { usePrimitives } from './directModeler/usePrimitives'
 import { useSceneTree } from './directModeler/useSceneTree'
 import { useSourceDisplay } from './directModeler/useSourceDisplay'
@@ -198,6 +200,9 @@ let history = new DirectHistory(initial)
 let edgeFeatureMemory: EdgeFeatureMemory | null = null
 const conflictCopiesOpen = ref(false)
 const document = shallowRef(history.syncedDocument)
+const editorUnit = computed(() => documentUnit(document.value))
+const fieldLabel = (text:string) => dimensionLabel(text,editorUnit.value)
+const lengthLabel = (ru:string,en:string) => fieldLabel(label(ru,en))
 // Committed render snapshot; gestures publish separate documents and never update this ref.
 const snapDocument = shallowRef(document.value)
 const undoable = ref(false), redoable = ref(false)
@@ -212,10 +217,8 @@ function createEllipse(){ellipseError.value='';if(!draftPointValid.value.every(B
 const tangentArcEnd=ref<'start'|'end'>('end')
 const tangentArcCurve=computed(()=>{const s=selectedSketch.value;return tool.value==='arc'&&s&&!s.closed&&!s.analytic&&!s.retainedProfile&&draftPointValid.value.every(Boolean)?tangentArc(s,tangentArcEnd.value,[...draftPoint.value] as Point2):null})
 // The arc lives in the polyline's plane and keeps a persistent tangency to the end segment it continues.
-// Projection adds exact sketches without changing the sources: Shift-selected sketches go onto the plane of the first
-// selected sketch, a lone sketch on another plane goes onto the active plane, and a selected body face goes onto the
-// active plane. Refusals keep the document unchanged.
-// The projection helpers load on first use so they stay out of the modeler chunk.
+// Project multiple sketches onto the first selection's plane, or one sketch or body face onto the active plane.
+// Lazy projection adds exact sketches, preserves the sources and leaves the document untouched on refusal.
 async function projectSketch(){
  error.value=''
  const [{projectSketchToPlane},{projectSolidFaceToPlane}]=await Promise.all([import('../app/sketchProjection'),import('../kernel/solidFaceSketch')])
@@ -491,7 +494,7 @@ function setProfileTarget(id:string){
 const pointTrimPick=shallowRef<{point:[number,number];matrix:NurbsScreenProjection;radius:number}|null>(null)
 const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'full-round'|'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'live-pattern'|'push'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|'profile-xor'|null>(null)
 const loftPreviewId=ref(''),surfaceInputs=ref<string[]>([]),surfaceReversed=ref<boolean[]>([])
-const advanced=ref({axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
+const advanced=ref({axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundSourceId:'',fullRoundSourceScaleZ:1,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
 const brepSegments=ref(4),filletSegments=ref(12)
 const revolveGeometry=ref<'faceted'|'exact'>('faceted')
 function setPickedEdge(index:number){edgeIndex.value=index;edgeIndexes.value=updateEdgeSelection(edgeIndexes.value,index);advancedOp.value=null}
@@ -728,6 +731,10 @@ const selectedSurfacePair = computed(() => selectedIds.value.length === 2 && sel
 const profileBridgePanel=ref<InstanceType<typeof SurfacePairChecks>|null>(null)
 const frozenBodyPanel=ref<InstanceType<typeof FrozenGraphBodyPanel>|null>(null),frozenBodyDisplay=shallowRef<import('../kernel/frozenGraphBody').FrozenGraphDisplay|null>(null),frozenBodyEdge=ref<number|null>(null)
 function showFrozenBody(value:import('../kernel/frozenGraphBody').FrozenGraphDisplay|null){frozenBodyDisplay.value=value;if(value){mode.value='3d';if(!document.value.sketches.length)sketchPaneOpen.value=false;void nextTick(()=>fit('3d',false,true))}}
+const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,featureDisplay,showFeature,saveFeature,directEditDisplay,showDirectEdit}=useSurfaceBody(document,commitInWorker,
+  id=>{selection.value=id;extraSelection.value=[];mode.value='3d';sync();fit('3d',true)},
+  ()=>{mode.value='3d';fit('3d')})
+const surfaceAuditDisplay=shallowRef<import('../kernel/surfaceInspectionGuide').InspectionGuide|null>(null)
 const sourceGraphDisplay=shallowRef<{lines:[number,number,number][][];witness:[number,number,number]|null}|null>(null)
 const profileBridgeSurfaces=computed(()=>selectedSurfacePair.value?selectedSurfacePair.value.map(id=>document.value.surfaces!.find(s=>s.id===id)!.surface) as [import('../kernel/nurbsSurface').NurbsSurface,import('../kernel/nurbsSurface').NurbsSurface]:null)
 type SolidTopology=import('../kernel/mainSolidProtocol').MainSolidResults['topology']
@@ -855,42 +862,8 @@ function surfaceInputLabel(i:number) {
  if(advancedOp.value==='nurbs-patch')return [label('Низ · vMin','Bottom · vMin'),label('Верх · vMax','Top · vMax'),label('Слева · uMin','Left · uMin'),label('Справа · uMax','Right · uMax')][i]
  return advancedOp.value==='nurbs-sweep'?(i===0?label('Профиль','Profile'):label('Путь','Path')):label('Сечение ','Section ')+(i+1)
 }
-const fullRoundFaceKeys=['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const
-const fullRoundPick=ref<typeof fullRoundFaceKeys[number]|null>(null)
-const fullRoundBinding=computed(()=>{
- const body=selectedBody.value
- if(advancedOp.value!=='full-round'||!body?.brep||!objectSelectable(body.id))return null
- const mesh=body.mesh as typeof body.mesh & {topologyFaceIds?:readonly string[]}
- const ids=mesh.topologyFaceIds, faces=body.brep.topologyIds?.faces
- if(!faces||!ids?.length||ids.length*3!==mesh.indices.length)return null
- const byId=new Map(faces.map((id,index)=>[id,index]))
- return {ids,mesh,byId}
-})
-const fullRoundTargets=computed(()=>{
- const binding=fullRoundBinding.value
- if(!binding)return []
- const {ids,mesh,byId}=binding
- const values=fullRoundFaceKeys.map(key=>advanced.value[key])
- const duplicates=new Set(values.filter((value,i)=>values.indexOf(value)!==i))
- if(!fullRoundPick.value&&!duplicates.size)return []
- return ids.flatMap((id,triangle)=>{
-  const face=byId.get(id)
-  if(face===undefined)return []
-  const duplicate=duplicates.has(face)
-  if(!fullRoundPick.value&&!duplicate)return []
-  const vertices=[0,1,2].map(k=>{
-   const i=3*mesh.indices[3*triangle+k]
-   return projectDirectPoint([mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]],camera.value)
-  })
-  return [{triangle,face,duplicate,points:vertices.map(([x,y])=>x+','+y).join(' '),depth:vertices.reduce((n,v)=>n+v[2],0)/3}]
- }).sort((a,b)=>a.depth-b.depth)
-})
-function chooseFullRoundTarget(face:number){
- const key=fullRoundPick.value
- if(!key)return
- advanced.value={...advanced.value,[key]:face}
- fullRoundPick.value=null
-}
+const {fullRoundPick,fullRoundBinding,facePicking,retainedTargets,chooseRetainedFace,shellActive,shellOpenings,shellDirection,shellPick,startShell,toggleOpening,shellArgs}=
+ useRetainedFaceSelection(selectedBody,advancedOp,advanced,camera,objectSelectable)
 function beginAdvanced(kind:typeof advancedOp.value) {
  if(['push','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
   const instance=document.value.bodies.find(body=>body.instance&&selectedIds.value.includes(body.id))
@@ -898,9 +871,22 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  }
  boxSelect.value=false
  cancelCommand(); advancedOp.value=kind
+ if(kind==='shell'&&cadCandidateActive&&selectedBody.value?.brep){
+  const faces=openingFaces.value.length?openingFaces.value:[faceIndex.value]
+  startShell(isTopologyReadyFor(selectedBody.value)?faces.map(i=>topology.value.faces[i]?.triangles??[]):[])
+  mode.value='3d'
+ }
  if(kind==='edge-fillet')loftPreviewId.value=crypto.randomUUID()
  if(kind==='nurbs-offset'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
- if(kind==='full-round'){fullRoundPick.value=null;const body=selectedBody.value;advanced.value={...advanced.value,fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':'redo'):'create',fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments};mode.value='3d'}
+ if(kind==='full-round'){
+  fullRoundPick.value=null
+  const body=selectedBody.value
+  const [fullRoundFaceA,fullRoundFaceB,fullRoundFaceC]=fullRoundSourceSelection(body)
+  advanced.value={...advanced.value,fullRoundFaceA,fullRoundFaceB,fullRoundFaceC,fullRoundSourceId:'',fullRoundSourceScaleZ:1,
+   fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':canRedoFullRound(body)?'redo':'reselect'):'create',
+   fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments}
+  mode.value='3d'
+ }
  if(kind==='nurbs-point-trim'){
   pointTrimPick.value=null
   const points=selectedNurbsCurve.value?curvePoints(selectedNurbsCurve.value.curve):[],point=points[Math.floor(points.length/2)]??[0,0,0]
@@ -989,7 +975,7 @@ function cancelBodyEdit(){curveOffsetState.value=null;bodyEditApplyGeneration=nu
 onUnmounted(()=>{cancelBodyEdit();bodyEditWorker.dispose()})
 const invalidQuantitiesKey=computed(()=>JSON.stringify(invalidQuantities.value))
 const selectedIdsKey=computed(()=>selectedIds.value.join('\0'))
-watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,selection.value,faceIndex.value,edgeIndex.value,edgeIndexes.value.join(','),openingFaces.value.join(','),surfaceInputs.value.join('\0'),selectedIdsKey.value,surfaceReversed.value.join(','),loftPreviewId.value,activeGroup.value,JSON.stringify(advanced.value),JSON.stringify(pointTrimPick.value),filletSegments.value,invalidQuantitiesKey.value],()=>{
+watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,selection.value,faceIndex.value,edgeIndex.value,edgeIndexes.value.join(','),openingFaces.value.join(','),surfaceInputs.value.join('\0'),selectedIdsKey.value,surfaceReversed.value.join(','),loftPreviewId.value,activeGroup.value,JSON.stringify(advanced.value),JSON.stringify(pointTrimPick.value),JSON.stringify(shellArgs.value),filletSegments.value,invalidQuantitiesKey.value],()=>{
  cancelBodyEdit()
  if(!props.open||Object.keys(invalidQuantities.value).length||!(advancedOp.value==='full-round'||advancedOp.value==='nurbs-offset'||advancedOp.value==='nurbs-point-trim'||isSolidBodyEdit(advancedOp.value)||isSolidProfileEdit(advancedOp.value)||advancedOp.value==='profile-prepare'||isSolidNurbsRefit(advancedOp.value)||isSolidSurfaceBuild(advancedOp.value)||isNurbsMatch(advancedOp.value)||isSolidSceneEdit(advancedOp.value)))return
  const generation=bodyEditGeneration
@@ -1010,7 +996,7 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     return
    }
    if(operation==='full-round'){
-    const result=await bodyEditWorker.run({kind:'fullRound',document:source,options:{id:options.id,action:options.fullRoundAction,faces:[options.fullRoundFaceA,options.fullRoundFaceB,options.fullRoundFaceC],segments:options.fullRoundSegments}})
+    const result=await bodyEditWorker.run({kind:'fullRound',document:source,options:{id:options.id,action:options.fullRoundAction,sourceId:options.fullRoundSourceId,sourceScaleZ:options.fullRoundSourceScaleZ,faces:[options.fullRoundFaceA,options.fullRoundFaceB,options.fullRoundFaceC],segments:options.fullRoundSegments}})
     if(generation===bodyEditGeneration)bodyEditResult.value=result
     return
    }
@@ -1068,7 +1054,7 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
    }
    const result=isSolidProfileEdit(operation)
     ?await bodyEditWorker.run({kind:'profileEdit',document:source,options:options as SolidProfileEditOptions})
-    :await bodyEditWorker.run({kind:'bodyEdit',document:source,options:{...options,previewSurfaceId:loftPreviewId.value} as SolidBodyEditOptions})
+    :await bodyEditWorker.run({kind:'bodyEdit',document:source,options:{...options,...shellArgs.value,previewSurfaceId:loftPreviewId.value} as SolidBodyEditOptions})
    if(generation===bodyEditGeneration)bodyEditResult.value=result
   }catch(e){if(generation===bodyEditGeneration){bodyEditError.value=bodyCalculationFailure(e);markError(e);bodyEditRetryVisible.value=true}}
   finally{if(generation===bodyEditGeneration){bodyEditPending.value=false;if(bodyEditApplyGeneration===generation){bodyEditApplyGeneration=null;applyCommand()}}}
@@ -1935,7 +1921,7 @@ function sendToMesh() {
     emit('toMesh')
   })
 }
-const { sourceStepPending, sourceStepError, sourceStepTolerance, selectedSourceBody, sourceSeamPending, sourceSeamError, sourceSeamResult, cancelSourceSeam, sourceSeamMessage, qualifySourceSeam, sourceWallPending, sourceWallError, sourceWallResult, sourceWallOpen, sourceWallMenuOpen, sourceWallCoverageResult, sourceWallCoverageMode, sourceWallScanResult, sourceWallScanMode, sourceWallGroups, sourceWallSide, sourceWallMinimum, sourceWallTolerance, cancelSourceWall, sourceWallFaces, sourceWallFileMenuToggle, toggleSourceWallFace, sourceWallFaceUncertain, sourceWallFaceFill, sourceWallMeasurement, sourceWallMessage, sourceWallInputError, qualifySourceWall, cancelSourceStep, exportSourceStep, exportStepCurrent, exportStepAssembly, exportStepOriginal } = useSourceBodyTools({ document, error, label, objectInView, objectSelectable, project, props, isRestoreDisposed, projectDownloadBusy, restoringDraft, selectedBody, sourceDisplayResults, sourceEdgeSelection, isExpressionFaceHighlighted: sourceExpressionFaceHighlighted })
+const { sourceStepPending, sourceStepError, sourceStepTolerance, selectedSourceBody, sourceSeamPending, sourceSeamError, sourceSeamResult, cancelSourceSeam, sourceSeamMessage, qualifySourceSeam, sourceWallPending, sourceWallError, sourceWallResult, sourceWallOpen, sourceWallMenuOpen, sourceWallCoverageResult, sourceWallCoverageMode, sourceWallScanResult, sourceWallScanMode, sourceWallGroups, sourceWallSide, sourceWallMinimum, sourceWallTolerance, cancelSourceWall, sourceWallFaces, sourceWallFileMenuToggle, toggleSourceWallFace, sourceWallFaceUncertain, sourceWallFaceFill, sourceWallMeasurement, sourceWallMessage, sourceWallInputError, qualifySourceWall, cancelSourceStep, exportSourceStep, exportStepCurrent, selectedSplineKind, exportStepSplines, exportStepAssembly, exportStepOriginal } = useSourceBodyTools({ document, error, label, objectInView, objectSelectable, project, props, isRestoreDisposed, projectDownloadBusy, restoringDraft, selectedBody, selectedIds, sourceDisplayResults, sourceEdgeSelection, isExpressionFaceHighlighted: sourceExpressionFaceHighlighted })
 const {
   stlInput,
   meshImportProgress,
@@ -1943,7 +1929,7 @@ const {
   svgInput,
   svgBusy,
   stepInput,
-  stepBusy,
+  stepBusy, stepCancellable, cancelStepImport,
   bodyExportFormat,
   closeFileMenu,
   downloadProject,
@@ -2071,6 +2057,7 @@ function fit(pane: Pane, selectedOnly=false, frozenOnly=false) {
     ...Object.entries(sourceDisplayResults.value).filter(([id])=>objectInView(id)&&(!selectedOnly||sourceEdgeSelection.value.startsWith(id+':'))).flatMap(([,r])=>[...r.edges.flatMap(e=>(e.displaySegments??[]).flatMap(segment=>segment[1])),...(r.displayFaces??[]).flatMap(face=>[...face.tiles.flatMap(tile=>tile.corners),...face.unresolvedBoxes.flatMap(box=>Array.from({length:8},(_,i)=>[box[0][i&1],box[1][(i>>1)&1],box[2][(i>>2)&1]]))])]),
     ...document.value.sketches.filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item=>(retainedDisplay.value.get(item.id)??[item.points]).flat().map(p=>worldPoint(p,item.plane))),
     ...(document.value.curves ?? []).filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item => item.curve.controlPoints),
+    ...(!selectedOnly?surfaceBodyDisplay.value.concat(featureDisplay.value,directEditDisplay.value).flat():[]),
     ...(frozenBodyDisplay.value?.display.edges??[]).filter(edge=>!selectedOnly||edge.edge===frozenBodyEdge.value).flatMap(edge=>edge.points),
     ...(document.value.surfaces ?? []).filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item => item.surface.controlPoints.flat()),
   ]

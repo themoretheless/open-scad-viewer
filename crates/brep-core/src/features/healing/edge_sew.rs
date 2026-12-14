@@ -346,7 +346,6 @@ fn assemble_candidate(source: &Model, chain: SewnChain, own: Use, kept_shell: us
         }
         candidate.vertices.remove(vertex);
         let gone = candidate.1.vertices.remove(vertex);
-        candidate.1.local_tolerances_mm.remove(&gone);
         for edge_model in &mut candidate.edges {
             for index in &mut edge_model.vertices {
                 if *index > vertex {
@@ -362,7 +361,7 @@ fn assemble_candidate(source: &Model, chain: SewnChain, own: Use, kept_shell: us
             format!("{dropped}:vertex:{vertex}"),
         ));
     }
-    candidate.1.local_tolerances_mm.remove(&dropped_id);
+    candidate.1.local_tolerances_mm = inherited_limits(source, &chain, target);
     candidate.1.sewed_edges.remove(&dropped_id);
     let kept_ids: Vec<TopoId> = chain.links.iter().map(|&link| source.1.edges[link]).collect();
     for (index, &kept) in kept_ids.iter().enumerate() {
@@ -414,6 +413,9 @@ fn assemble_candidate(source: &Model, chain: SewnChain, own: Use, kept_shell: us
     Ok((candidate, chain, shell))
 }
 
+mod bounded;
+pub use bounded::{FreeSewBudget, FreeSewReport, SewProof, SewRecord, VertexMerge, sew_free_edges_bounded};
+use bounded::inherited_limits;
 mod verification;
 pub use verification::verify_sewn_chain;
 
@@ -425,16 +427,20 @@ pub use verification::verify_sewn_chain;
 /// when the closed shell validates. Every candidate is re-proved against the
 /// source by `verify_sewn_chain`; any failure returns no model.
 pub fn sew_edge_chain(model: &Model, dropped: usize, links: &[usize]) -> Result<(Model, SewnChain)> {
+    sew_with_cap(model,dropped,links,f64::INFINITY).map(|(model,chain,_)|(model,chain))
+}
+
+fn sew_with_cap(model:&Model,dropped:usize,links:&[usize],cap_mm:f64)->Result<(Model,SewnChain,SewProof)> {
     let (candidate, chain, shell) = build(model, dropped, links)?;
     if !candidate.shells[shell].closed && !has_boundary(&candidate, shell)? {
         let mut closed = candidate.clone();
         closed.shells[shell].closed = true;
-        if verify_sewn_chain(model, &chain, &closed).is_ok() {
-            return Ok((closed, chain));
+        if let Ok(proof) = verification::verify_with_cap(model, &chain, &closed,cap_mm) {
+            return Ok((closed, chain,proof));
         }
     }
-    verify_sewn_chain(model, &chain, &candidate)?;
-    Ok((candidate, chain))
+    let proof = verification::verify_with_cap(model, &chain, &candidate,cap_mm)?;
+    Ok((candidate, chain, proof))
 }
 
 /// A proposed chain. Proposals use the kernel's clearance window so that
@@ -443,9 +449,15 @@ struct Proposal {
     dropped: usize,
     links: Vec<usize>,
     gap_mm: f64,
+    ambiguous: bool,
+}
+impl Proposal {
+    fn indices(&self)->impl Iterator<Item=usize> + '_ {
+        std::iter::once(self.dropped).chain(self.links.iter().copied())
+    }
 }
 
-fn propose(model: &Model) -> Result<Vec<Proposal>> {
+fn propose(model: &Model, search: &mut usize) -> Result<Vec<Proposal>> {
     let table = use_table(model)?;
     let window = model
         .tolerance_context()
@@ -463,6 +475,7 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
         let (from, to) = (point(edge.vertices[0]), point(edge.vertices[1]));
         let mut links = Vec::new();
         let mut gap = 0_f64;
+        let mut ambiguous = false;
         let mut at = None;
         let mut parameter = lo;
         let complete = loop {
@@ -472,6 +485,7 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
             // (score, link, far vertex, interior cut when the chain continues)
             let mut best: Option<(f64, usize, usize, Option<f64>)> = None;
             for &link in &free {
+                *search=search.checked_sub(1).ok_or_else(||fail(super::edge_fix::EDGE_FIX_BUDGET,"Free edge search exhausted its pair budget"))?;
                 if link == dropped || links.contains(&link) || table[link][0].wire == table[dropped][0].wire {
                     continue;
                 }
@@ -505,6 +519,7 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
                         })
                     };
                     if let Some((score, cut)) = option {
+                        ambiguous |= best.is_some();
                         if best.as_ref().map_or(true, |current| score < current.0) {
                             best = Some((score, link, far, cut));
                         }
@@ -530,6 +545,7 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
                 dropped,
                 links,
                 gap_mm: gap,
+                ambiguous,
             });
         }
     }
@@ -549,8 +565,9 @@ pub(super) fn sew_stage(
     let mut stage = metric("freeEdgeSew");
     let mut staged = model.clone();
     let mut sewn = Vec::new();
+    let mut search=usize::MAX;
     loop {
-        let proposals = propose(&staged)?;
+        let proposals = propose(&staged, &mut search)?;
         check_candidate_count(proposals.len(), budget)?;
         stage.skipped_details.clear();
         let mut next = None;

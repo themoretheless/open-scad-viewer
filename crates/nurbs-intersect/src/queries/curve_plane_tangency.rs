@@ -12,10 +12,9 @@
 //! endpoint zeros carry their multiplicity (first non-vanishing derivative);
 //! the remaining interior budget `r` together with the sign parity just inside
 //! the endpoints settles the box when `r <= 1`. Otherwise the box is halved.
-//! A tangency at a non-dyadic parameter can never be hit exactly and ends in
-//! a typed refusal at the depth or box budget, never in a guessed answer.
-//! Like the rest of curve/plane, the certificate covers the binary64 span data
-//! after knot insertion, not the knot edit itself.
+//! The original-span solver handles non-dyadic contacts and multi-span
+//! sources. The expansion path below is a fallback for an unmodified Bezier
+//! span only, with no rounded knot insertion or plane scaling.
 use super::*;
 
 use crate::exact_expansion::{Expansion, add, finite, grow, neg, scale, sign};
@@ -194,112 +193,170 @@ pub(crate) fn classify_span(
     Ok(SpanClass::Roots(roots))
 }
 
-/// Re-run a curve/plane query whose subdivision report refused a tangency or
-/// near-coincidence. Returns `None` when any span cannot be certified, so the
-/// caller keeps the original typed refusal.
-pub(crate) fn certify_tangencies(
+/// Isolate on the original B-spline, without rounding a knot insertion or
+/// normalizing the coefficients of the authored plane. In particular an
+/// isolated multiple root need not itself be representable in binary64.
+fn original_contacts(
     curve: &Curve,
+    source: Plane,
     plane: Plane,
     options: Options,
-    boxes_visited: usize,
-) -> Result<Option<Report<CurvePlaneComponent>>> {
-    let mut boxes = boxes_visited;
-    let mut components: Vec<CurvePlaneComponent> = Vec::new();
-    // (parameter, multiplicity) of roots on interior knots seen from the left.
-    let mut knot_roots: Vec<(f64, u32)> = Vec::new();
-    let domain = curve.domain();
-    for span_domain in spans(&curve.knots, curve.degree, curve.control_points.len()) {
-        let span = curve.trim(span_domain[0], span_domain[1])?;
-        match classify_span(&span, plane, span_domain, options, &mut boxes) {
-            Err(_) => return Ok(None),
-            Ok(SpanClass::Overlap) => {
-                if let Some(CurvePlaneComponent::Overlap {
-                    parameter_interval, ..
-                }) = components.last_mut()
-                    && parameter_interval[1] == span_domain[0]
-                {
-                    parameter_interval[1] = span_domain[1];
-                } else {
-                    components.push(CurvePlaneComponent::Overlap {
-                        parameter_interval: span_domain,
-                        control_residual: 0.,
-                    });
-                }
-            }
-            Ok(SpanClass::Roots(roots)) => {
-                for root in roots {
-                    let on_knot = root.parameter == span_domain[0] || root.parameter == span_domain[1];
-                    let at_end = root.parameter == domain[0] || root.parameter == domain[1];
-                    if on_knot && !at_end {
-                        if let Some(&(_, m)) =
-                            knot_roots.iter().find(|(p, _)| *p == root.parameter)
-                        {
-                            // Second side of a knot root: one-sided orders
-                            // must agree, otherwise the contact is a kink.
-                            if m != root.multiplicity {
-                                return Ok(None);
-                            }
-                            continue;
-                        }
-                        knot_roots.push((root.parameter, root.multiplicity));
-                    }
-                    if components.iter().any(|c| match c {
-                        CurvePlaneComponent::Overlap {
-                            parameter_interval, ..
-                        } => {
-                            parameter_interval[0] <= root.parameter
-                                && root.parameter <= parameter_interval[1]
-                        }
-                        CurvePlaneComponent::Point(p) => p.parameter == root.parameter,
-                    }) {
-                        continue;
-                    }
-                    let point = point3(&curve.evaluate(root.parameter)?.point);
-                    let contact = if at_end {
-                        Contact::Boundary
-                    } else if root.multiplicity >= 2 {
-                        Contact::Tangent {
-                            multiplicity: root.multiplicity,
-                        }
-                    } else {
-                        Contact::Transverse
-                    };
-                    components.push(CurvePlaneComponent::Point(CurvePoint {
-                        parameter: root.parameter,
-                        parameter_interval: root.parameter_interval,
-                        point,
-                        plane_residual: plane.distance(point).abs(),
-                        contact,
-                    }));
-                }
-            }
-        }
+    boxes: &mut usize,
+) -> Option<Report<CurvePlaneComponent>> {
+    use nurbs_core::curve_plane::{self as original, Classification};
+
+    let remaining = options.max_boxes.checked_sub(*boxes)?;
+    if remaining == 0 {
+        return None;
     }
-    // A root on an overlap end is part of the overlap.
-    let keep: Vec<bool> = components
-        .iter()
-        .map(|c| match c {
-            CurvePlaneComponent::Point(p) => !components_overlap_contains(&components, p.parameter),
-            _ => true,
-        })
-        .collect();
-    let components = components.into_iter().zip(keep)
-        .filter_map(|(component, keep)| keep.then_some(component))
-        .collect();
+    let proof = original::inspect_with_exact_budget(
+        curve,
+        source.normal,
+        source.offset,
+        options.parameter_tolerance,
+        remaining,
+        (remaining as u64 * 128).min(cad_predicates::MAX_WORK),
+    )
+    .ok()?;
+    *boxes += proof.work;
+    if !proof.coverage_resolved || *boxes > options.max_boxes {
+        return None;
+    }
     let mut report = Report {
-        components,
-        boxes_visited: boxes,
+        boxes_visited: *boxes,
         ..Report::default()
     };
+    for cell in &proof.cells {
+        if cell.classification != Classification::Coincident {
+            continue;
+        }
+        if let Some(CurvePlaneComponent::Overlap {
+            parameter_interval, ..
+        }) = report.components.last_mut()
+            && parameter_interval[1] == cell.domain[0]
+        {
+            parameter_interval[1] = cell.domain[1];
+        } else {
+            report.components.push(CurvePlaneComponent::Overlap {
+                parameter_interval: cell.domain,
+                control_residual: 0.,
+            });
+        }
+    }
+    let mut previous = None;
+    for event in proof.root_events() {
+        let [lo, hi] = event.parameter_bounds;
+        let cell = &proof.cells[*event.cells.first()?];
+        let multiplicity = u32::try_from(cell.root_multiplicity?).ok()?;
+        if lo == hi && components_overlap_contains(&report.components, lo) {
+            continue;
+        }
+        // A knot with different one-sided orders is a kink, not one smooth
+        // contact. Neither overlapping isolators nor their midpoints are IDs.
+        if event
+            .cells
+            .iter()
+            .any(|&i| proof.cells[i].root_multiplicity != cell.root_multiplicity)
+            || previous.is_some_and(|end| end >= lo)
+            || hi - lo > options.parameter_tolerance
+        {
+            return None;
+        }
+        previous = Some(hi);
+        let parameter = lo + (hi - lo) * 0.5;
+        let point = point3(&curve.evaluate(parameter).ok()?.point);
+        let residual = plane.distance(point).abs();
+        if !residual.is_finite() || residual > options.distance_tolerance {
+            return None;
+        }
+        let contact = if lo == hi && curve.domain().contains(&lo) {
+            Contact::Boundary
+        } else if multiplicity > 1 {
+            Contact::Tangent { multiplicity }
+        } else {
+            Contact::Transverse
+        };
+        report
+            .components
+            .push(CurvePlaneComponent::Point(CurvePoint {
+                parameter,
+                parameter_interval: [lo, hi],
+                point,
+                plane_residual: residual,
+                contact,
+            }));
+    }
     report.components.sort_by(|a, b| {
-        let key = |c: &CurvePlaneComponent| match c {
+        let start = |c: &CurvePlaneComponent| match c {
             CurvePlaneComponent::Point(p) => p.parameter,
             CurvePlaneComponent::Overlap {
                 parameter_interval, ..
             } => parameter_interval[0],
         };
-        key(a).total_cmp(&key(b))
+        start(a).total_cmp(&start(b))
     });
+    Some(report)
+}
+
+/// Re-run a curve/plane query whose subdivision report refused a tangency or
+/// near-coincidence. Returns `None` when any span cannot be certified, so the
+/// caller keeps the original typed refusal.
+pub(crate) fn certify_tangencies(
+    curve: &Curve,
+    source: Plane,
+    plane: Plane,
+    options: Options,
+    boxes_visited: usize,
+) -> Result<Option<Report<CurvePlaneComponent>>> {
+    let mut boxes = boxes_visited;
+    if let Some(report) = original_contacts(curve, source, plane, options, &mut boxes) {
+        return Ok(Some(report));
+    }
+    let domain = curve.domain();
+    if curve.control_points.len() != curve.degree + 1
+        || curve.knots[..=curve.degree].iter().any(|&k| k != domain[0])
+        || curve.knots[curve.degree + 1..]
+            .iter()
+            .any(|&k| k != domain[1])
+    {
+        return Ok(None);
+    }
+    let mut report = Report::default();
+    match classify_span(curve, source, domain, options, &mut boxes) {
+        Err(_) => return Ok(None),
+        Ok(SpanClass::Overlap) => report.components.push(CurvePlaneComponent::Overlap {
+            parameter_interval: domain,
+            control_residual: 0.,
+        }),
+        Ok(SpanClass::Roots(roots)) => {
+            for root in roots {
+                let point = point3(&curve.evaluate(root.parameter)?.point);
+                let residual = plane.distance(point).abs();
+                if !residual.is_finite() || residual > options.distance_tolerance {
+                    return Ok(None);
+                }
+                let contact = if domain.contains(&root.parameter) {
+                    Contact::Boundary
+                } else if root.multiplicity > 1 {
+                    Contact::Tangent {
+                        multiplicity: root.multiplicity,
+                    }
+                } else {
+                    Contact::Transverse
+                };
+                report
+                    .components
+                    .push(CurvePlaneComponent::Point(CurvePoint {
+                        parameter: root.parameter,
+                        parameter_interval: root.parameter_interval,
+                        point,
+                        plane_residual: residual,
+                        contact,
+                    }));
+            }
+        }
+    }
+    report.boxes_visited = boxes;
     Ok(Some(report))
 }
 fn components_overlap_contains(components: &[CurvePlaneComponent], t: f64) -> bool {

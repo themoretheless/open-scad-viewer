@@ -60,8 +60,6 @@ export function closeMenusOutside(event: Event) {
 /** Rate limit for the storage-write-failure notice. */
 export const STORAGE_NOTICE_THROTTLE_MS = 10_000
 
-export const buildSources = new Map<number, string>()
-
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

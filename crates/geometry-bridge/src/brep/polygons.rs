@@ -10,6 +10,7 @@ pub(super) fn refine_trimmed_face(
     let mut uv = mesh.uv;
     let mut shared = mesh.shared;
     let mut triangles = mesh.triangles;
+    let boundary_len = shared.partition_point(Option::is_some);
     let width = surface.knots_u[surface.control_points.len()] - surface.knots_u[surface.degree_u];
     let height =
         surface.knots_v[surface.control_points[0].len()] - surface.knots_v[surface.degree_v];
@@ -92,6 +93,11 @@ pub(super) fn refine_trimmed_face(
                 segments
             )));
         }
+        // Splitting every edge of a thin fan can otherwise double the
+        // number of long spokes at each pass. Prefer shorter local chords.
+        planar_geometry::triangulation::improve_refined_triangles(
+            &uv, boundary_len, &mut refined,
+        )?;
         triangles = refined;
     }
     Err(input(
@@ -112,18 +118,8 @@ pub(super) fn clamp_interior_to_trims(
     let mut loops: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut curved = false;
     for &wire in std::iter::once(&face.outer).chain(&face.holes) {
-        let mut polyline = Vec::new();
-        for coedge in &model.loops[wire].coedges {
-            let curve = &coedge.pcurve;
-            curved |= curve.degree > 1;
-            let [a, b] = curve.domain();
-            for i in 0..DENSE {
-                let t = a + (b - a) * i as f64 / DENSE as f64;
-                let p = curve.evaluate(t)?.point;
-                polyline.push([p[0], p[1]]);
-            }
-        }
-        loops.push(polyline);
+        curved |= model.loops[wire].coedges.iter().any(|c| c.pcurve.degree > 1);
+        loops.push(model.loop_uv(wire, DENSE)?);
     }
     if !curved {
         return Ok(mesh);

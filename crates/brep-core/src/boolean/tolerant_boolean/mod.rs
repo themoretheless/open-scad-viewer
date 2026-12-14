@@ -41,12 +41,16 @@ const MAX_POINTS: usize = 4000;
 const DENSE: usize = 32;
 
 mod boolean;
+mod solid;
+use solid::Solid;
+mod exit;
+mod interpolation;
 #[cfg(test)]
 mod tests;
 mod tracer;
+use interpolation::*;
 mod unsupported;
 pub use boolean::*;
-pub(crate) use tracer::*;
 use unsupported::*;
 
 #[cfg(feature = "codec")]

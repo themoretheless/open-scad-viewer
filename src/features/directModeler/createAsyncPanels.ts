@@ -8,6 +8,12 @@ function PanelLoading(props: unknown) {
 
 const ExpressionShellCheck = defineAsyncComponent(() => import('../../components/ExpressionShellCheck.svt'))
 const SurfacePairChecks = defineAsyncComponent(() => import('../../components/SurfacePairChecks.svt'))
+const ShellOpeningControls = defineAsyncComponent(() => import('../../components/ShellOpeningControls.svt'))
+const StepPmiPanel = defineAsyncComponent(() => import('../../components/StepPmiPanel.svt'))
+const DirectEditPanel = defineAsyncComponent(() => import('../../components/DirectEditPanel.svt'))
+const RetainedFeaturePanel = defineAsyncComponent(() => import('../../components/RetainedFeaturePanel.svt'))
+const SurfaceBodyPanel = defineAsyncComponent(() => import('../../components/SurfaceBodyPanel.svt'))
+const SurfaceInspectionPanel = defineAsyncComponent(() => import('../../components/SurfaceInspectionPanel.svt'))
 const SurfaceDistanceCheck = defineAsyncComponent(() => import('../../components/SurfaceDistanceCheck.svt'))
 const ProfileBridgeCheck = defineAsyncComponent(() => import('../../components/ProfileBridgeCheck.svt'))
 const FrozenGraphBodyPanel = defineAsyncComponent(() => import('../../components/FrozenGraphBodyPanel.svt'))
@@ -43,6 +49,12 @@ const MaterialPathCheck = defineAsyncComponent(() => import('../../components/Ma
 const panels = {
   ExpressionShellCheck,
   SurfacePairChecks,
+  ShellOpeningControls,
+  StepPmiPanel,
+  SurfaceBodyPanel,
+  DirectEditPanel,
+  RetainedFeaturePanel,
+  SurfaceInspectionPanel,
   SurfaceDistanceCheck,
   ProfileBridgeCheck,
   FrozenGraphBodyPanel,

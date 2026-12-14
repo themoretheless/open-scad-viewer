@@ -50,10 +50,6 @@ pub fn certify_nurbs_intersection_graph(
     }
     atlas::boolean::source_boundary(a)?;
     atlas::boolean::source_boundary(b)?;
-    let atlases = [
-        certify_source_atlas(a, limits.source_depth)?,
-        certify_source_atlas(b, limits.source_depth)?,
-    ];
     let face_bounds = [bounds::model(a)?, bounds::model(b)?];
     let mut build = Build {
         models: [a, b],
@@ -73,6 +69,13 @@ pub fn certify_nurbs_intersection_graph(
         }
     }
     let (vertices, arcs, cycles) = pairs::join(&graphs)?;
+    // Face coverage and stitching use only the admitted original bodies.
+    // A failed pair or an open arc needs no whole-shell homotopy. Successful
+    // graphs must still prove both atlases before publication.
+    let atlases = [
+        certify_source_atlas(a, limits.source_depth)?,
+        certify_source_atlas(b, limits.source_depth)?,
+    ];
     let certificate = NurbsIntersectionGraphCertificate {
         version: 1,
         sources: [

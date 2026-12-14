@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import {computed} from 'svet'
+import type {DirectOperation} from '../kernel/geometry/brep'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import CadQuantityInput from './CadQuantityInput.svt'
+type Tooth=Extract<DirectOperation,{kind:'tooth'}>
+const props=defineProps<{edit:Tooth;ru:boolean;unit:DocumentLengthUnit}>()
+const emit=defineEmits<{validity:[string,boolean]}>()
+const t=(ru:string,en:string)=>props.ru?ru:en
+const language=computed(()=>props.ru?'ru':'en')
+const lengths=[
+ ['module','Модуль','Module',1,0.05],['height','Высота','Height',5,0.05],
+ ['bore','Диаметр отверстия','Bore diameter',0,0],['rimWidth','Толщина обода','Rim width',2,0],
+ ['clearance','Радиальный зазор','Radial clearance',0.25,0],['backlash','Боковой зазор','Backlash',0,0]
+] as const
+</script>
+<template>
+  <fieldset data-testid="direct-tooth">
+    <legend>{{t('Участок профиля','Profile segment')}}</legend>
+    <label>{{t('Зуб по ходу контура','Tooth in wire order')}}
+      <select v-model.number="edit.sector" data-testid="direct-tooth-sector">
+        <option v-for="i in Math.max(1,Math.min(256,Math.trunc(edit.gear.teeth)))" :key="i" :value="i-1">{{i}}</option>
+      </select>
+    </label>
+    <label>{{t('Сторона','Flank')}}
+      <select v-model.number="edit.flank" data-testid="direct-tooth-flank">
+        <option :value="0">{{t('Первая','First')}}</option>
+        <option :value="1">{{t('Вторая','Second')}}</option>
+      </select>
+    </label>
+    <label>{{t('Индекс точки от нуля','Zero-based control index')}}
+      <CadQuantityInput v-model="edit.pole" :min="1" :max="254" kind="scalar" :locale="language" data-testid="direct-tooth-pole" @validity="emit('validity','pole',$event)" />
+    </label>
+    <label v-for="(axis,i) in ['X','Y']" :key="axis">{{t('Смещение по','Offset along')}} {{axis}}
+      <CadQuantityInput v-model="edit.offsetMm[i]" :locale="language" :unit="unit" :data-testid="'direct-tooth-'+axis" @validity="emit('validity',axis,$event)" />
+    </label>
+    <label><input v-model="edit.preserveTangents" type="checkbox" data-testid="direct-tooth-tangents">{{t('Сохранить касательные на концах','Retain endpoint tangents')}}</label>
+    <small>{{t('Правка проходит по всей высоте зуба. После неё проверьте зацепление с ответным колесом.','The change follows the full tooth height. Check contact with the mating gear after editing.')}}</small>
+    <details>
+      <summary>{{t('Параметры исходного колеса','Original gear dimensions')}}</summary>
+      <small>{{t('Значения должны совпадать с исходным телом.','Values must match the source body.')}}</small>
+      <label>{{t('Число зубьев','Teeth')}}
+        <CadQuantityInput v-model="edit.gear.teeth" kind="scalar" :min="3" :max="256" :locale="language" data-testid="direct-gear-teeth" @validity="emit('validity','teeth',$event)" />
+      </label>
+      <label v-for="row in lengths" :key="row[0]">{{t(row[1],row[2])}}
+        <CadQuantityInput :model-value="edit.gear[row[0]]??row[3]" :min="row[4]" :unit="unit" :locale="language" :data-testid="'direct-gear-'+row[0]" @update:model-value="edit.gear[row[0]]=$event" @validity="emit('validity',row[0],$event)" />
+      </label>
+      <label>{{t('Угол профиля','Pressure angle')}}
+        <CadQuantityInput :model-value="edit.gear.pressureAngle??20" kind="angle" :min="10" :max="35" :locale="language" @update:model-value="edit.gear.pressureAngle=$event" @validity="emit('validity','pressure',$event)" />
+      </label>
+      <label>{{t('Угол наклона','Helix angle')}}
+        <CadQuantityInput :model-value="edit.gear.helixAngle??0" kind="angle" :min="-80" :max="80" :locale="language" @update:model-value="edit.gear.helixAngle=$event" @validity="emit('validity','helix',$event)" />
+      </label>
+      <label><input v-model="edit.gear.internal" type="checkbox">{{t('Внутреннее зацепление','Internal gear')}}</label>
+      <label><input v-model="edit.gear.herringbone" type="checkbox">{{t('Шевронное колесо','Herringbone gear')}}</label>
+    </details>
+  </fieldset>
+</template>
+<style scoped>
+fieldset,label,details[open]{display:grid;gap:6px;min-width:0}
+fieldset{border:1px solid var(--line);padding:8px;margin:0}
+summary{cursor:pointer}
+input,select{max-width:100%;min-width:0}
+small{line-height:1.4}
+</style>

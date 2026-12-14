@@ -10,7 +10,10 @@ pub use approximate_chart::{
 mod clock;
 pub use clock::{CurveClockCorrespondence, verify_curve_clock_correspondence};
 mod exact_chart;
-pub use exact_chart::{ExactSourceChart, assemble_exact_source_chart, ClockAliasSpec, ClockMappedSourceChart, assemble_clock_mapped_source_chart};
+pub use exact_chart::{
+    ClockAliasSpec, ClockMappedSourceChart, ExactSourceChart, assemble_clock_mapped_source_chart,
+    assemble_exact_source_chart,
+};
 mod exact_partition;
 pub use exact_partition::{ExactPartitionIdentity, verify_exact_partition_identity};
 mod anchor;
@@ -43,10 +46,12 @@ pub use support::{
 };
 mod isotopy;
 mod weighted;
-pub use weighted::{CandidateImageAlias, compact_image_alias_candidates, ProjectiveCoherentWeightedChartAssembly, assemble_projective_coherent_weighted_chart,
-    ApproximateWeightedChartAssembly, CoherentWeightedChartAssembly, WeightedChartAssembly,
-    WeightedChartEdge, WeightedChartGraph, WeightedSource, assemble_approximated_weighted_chart,
-    assemble_coherent_weighted_chart, assemble_weighted_periodic_chart, inspect_weighted_winding,
+pub use weighted::{
+    ApproximateWeightedChartAssembly, CandidateImageAlias, CoherentWeightedChartAssembly,
+    ProjectiveCoherentWeightedChartAssembly, WeightedChartAssembly, WeightedChartEdge,
+    WeightedChartGraph, WeightedSource, assemble_approximated_weighted_chart,
+    assemble_coherent_weighted_chart, assemble_projective_coherent_weighted_chart,
+    assemble_weighted_periodic_chart, compact_image_alias_candidates, inspect_weighted_winding,
 };
 mod winding;
 pub use chart::{
@@ -373,9 +378,18 @@ pub fn verify_partition(
             });
         }
         work += 1;
-        if let Ok(upper)=crate::curve_deviation::translated_cell_upper(
-            source,a,&partition.pieces[index].curve,b,range,&partition.pieces[index].translation) {
-            if upper<=tolerance {error_upper=error_upper.max(upper);continue;}
+        if let Ok(upper) = crate::curve_deviation::translated_cell_upper(
+            source,
+            a,
+            &partition.pieces[index].curve,
+            b,
+            range,
+            &partition.pieces[index].translation,
+        ) {
+            if upper <= tolerance {
+                error_upper = error_upper.max(upper);
+                continue;
+            }
         }
         let t = I::new(range[0], range[1])?;
         let original = crate::curve_distance::enclosure(source, a, t)?;
@@ -457,7 +471,6 @@ pub struct SplitReport {
     pub partition: Option<Report>,
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkStatus {
     Exact,
@@ -478,7 +491,6 @@ pub struct Connectivity {
     /// Some requests closure with this lifted winding; None is an open chain.
     pub winding: Option<[i32; 2]>,
 }
-
 
 #[derive(Clone, Debug)]
 pub struct PartitionIdentity {
@@ -573,8 +585,6 @@ pub fn verify_identity(
     out.exact = true;
     Ok(out)
 }
-
-
 
 #[derive(Clone, Debug)]
 pub struct RegionLoopProof {
@@ -708,9 +718,9 @@ pub fn verify_lifted_region(
 
 #[path = "periodic_trim/seam_partition.rs"]
 mod seam_partition;
-pub use seam_partition::split_verified;
 pub use seam_partition::SeamSplitLimits;
 pub use seam_partition::split_approximated;
+pub use seam_partition::split_verified;
 
 #[path = "periodic_trim/seam_connectivity.rs"]
 mod seam_connectivity;

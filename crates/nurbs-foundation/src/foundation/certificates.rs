@@ -1,7 +1,7 @@
 //! Native convex hull, regularity and singularity certificates.
 use super::{
     Curve, MAX_CERTIFICATE_CELLS, Result, Surface, ToleranceContext, bernstein_product, box_of,
-    check, context, fully_bezier_surface, interval, interval_contains_zero, interval_width,
+    check, context, bezier_cell, interval, interval_contains_zero, interval_width,
     numeric, resource, surface_normal_bounds,
 };
 #[cfg(feature = "codec")]
@@ -249,14 +249,13 @@ pub fn certify_surface_report(
 ) -> Result<SurfaceCertificate> {
     surface.validate()?;
     let tolerance = context(tolerance);
-    let bezier = fully_bezier_surface(surface)?;
-    let nu = bezier.control_points.len();
-    let nv = bezier.control_points[0].len();
-    let u_spans: Vec<usize> = (bezier.degree_u..nu)
-        .filter(|&i| bezier.knots_u[i] < bezier.knots_u[i + 1])
+    let nu = surface.control_points.len();
+    let nv = surface.control_points[0].len();
+    let u_spans: Vec<usize> = (surface.degree_u..nu)
+        .filter(|&i| surface.knots_u[i] < surface.knots_u[i + 1])
         .collect();
-    let v_spans: Vec<usize> = (bezier.degree_v..nv)
-        .filter(|&i| bezier.knots_v[i] < bezier.knots_v[i + 1])
+    let v_spans: Vec<usize> = (surface.degree_v..nv)
+        .filter(|&i| surface.knots_v[i] < surface.knots_v[i + 1])
         .collect();
     if u_spans.len().saturating_mul(v_spans.len()) > MAX_CERTIFICATE_CELLS {
         return Err(resource("Surface certificate exceeds 4096 span cells"));
@@ -264,24 +263,19 @@ pub fn certify_surface_report(
     let mut cells = Vec::new();
     for &iu in &u_spans {
         for &iv in &v_spans {
-            let mut points = Vec::new();
-            let mut weights = Vec::new();
-            for u in iu - bezier.degree_u..=iu {
-                for v in iv - bezier.degree_v..=iv {
-                    points.push(bezier.control_points[u][v].clone());
-                    weights.push(bezier.weights[u][v]);
-                }
-            }
+            let bezier = bezier_cell(surface, iu, iv)?;
+            let weights = bezier.weights.iter().flatten().copied();
+            let points:Vec<_> = bezier.control_points.iter().flatten().cloned().collect();
             let (min, max) = box_of(&points);
-            let denominator = interval(weights.into_iter());
+            let denominator = interval(weights);
             numeric(
                 denominator[0] > 0.,
                 "Outward denominator lower bound is not positive",
             )?;
-            let regularity = certify_surface_cell(&bezier, iu, iv);
+            let regularity = certify_surface_cell(&bezier, bezier.degree_u, bezier.degree_v);
             cells.push(SurfaceCellCertificate {
-                domain_u: [bezier.knots_u[iu], bezier.knots_u[iu + 1]],
-                domain_v: [bezier.knots_v[iv], bezier.knots_v[iv + 1]],
+                domain_u: [surface.knots_u[iu], surface.knots_u[iu + 1]],
+                domain_v: [surface.knots_v[iv], surface.knots_v[iv + 1]],
                 min,
                 max,
                 denominator,
@@ -290,7 +284,7 @@ pub fn certify_surface_report(
         }
     }
     let localization =
-        localize_singularities(&bezier, &cells, tolerance.parametric_bounds().floor)?;
+        localize_singularities(surface, &cells, tolerance.parametric_bounds().floor)?;
     Ok(SurfaceCertificate {
         periodic_u: surface.periodic_u,
         periodic_v: surface.periodic_v,

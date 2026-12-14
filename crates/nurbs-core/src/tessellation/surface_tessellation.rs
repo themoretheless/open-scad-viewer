@@ -8,7 +8,6 @@ use crate::{
     resource,
     surface::Surface,
 };
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -39,6 +38,12 @@ type CornerCache = HashMap<[u64; 2], [f64; 3], BuildHasherDefault<CornerHasher>>
 fn corner_key(p: [f64; 2]) -> [u64; 2] {
     [p[0].to_bits(), p[1].to_bits()]
 }
+/// Exact bit key of one domain interval. `-0.0` and `0.0` compare equal in the
+/// old linear `domain == d[axis]` test, so they share a key here as well.
+fn strip_key(domain: [f64; 2]) -> [u64; 2] {
+    domain.map(|value| if value == 0. { 0 } else { value.to_bits() })
+}
+type StripMap = HashMap<[u64; 2], Vec<usize>, BuildHasherDefault<CornerHasher>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
@@ -65,7 +70,6 @@ pub struct Report {
 struct Cell {
     span: [usize; 2],
     domain: [[f64; 2]; 2],
-    points: [[f64; 3]; 4],
     error: f64,
     /// Live homogeneous Bernstein net of this rectangle in the arena.
     net: usize,
@@ -137,11 +141,58 @@ fn measure_net(
     Ok(Cell {
         span,
         domain,
-        points,
         error,
         net,
     })
 }
+/// Validate the request and return the nonempty knot-span indices per axis.
+fn validate_request(
+    surface: &Surface,
+    tolerance: f64,
+    max_cells: usize,
+) -> Result<[Vec<usize>; 2]> {
+    surface.validate()?;
+    require_finite_f64(tolerance, "tessellation tolerance")?;
+    check(tolerance > 0., "Tessellation tolerance must be positive")?;
+    check(
+        (1..=100000).contains(&max_cells),
+        "Tessellation needs 1..100000 cells",
+    )?;
+    Ok([
+        continuous_spans(&surface.knots_u, surface.degree_u, surface.control_points.len())?,
+        continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
+    ])
+}
+
+/// One cell per initial knot rectangle, with corners and error bounds measured.
+fn build_initial_grid(
+    surface: &Surface,
+    spans: &[Vec<usize>; 2],
+    arena: &mut SpanNetArena<'_>,
+    sampler: &crate::surface::SurfaceRefSampler<'_>,
+    corners_cache: &mut CornerCache,
+    ctl: &mut Control<'_>,
+    max_cells: usize,
+) -> Result<Vec<Cell>> {
+    let total = max_cells as u64;
+    let mut grid = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.grid")?;
+    for &u in &spans[0] {
+        for &v in &spans[1] {
+            ctl.step(grid.len() as u64 + 1, total)?;
+            let span = [u, v];
+            let domain = [
+                [surface.knots_u[u], surface.knots_u[u + 1]],
+                [surface.knots_v[v], surface.knots_v[v + 1]],
+            ];
+            let net = arena.root(span)?;
+            grid.push(measure_net(sampler, arena, corners_cache, span, domain, net)?);
+        }
+    }
+    Ok(grid)
+}
+
+// Единый бюджетный guard (пункт 1065) поверх лимита ячеек: каждый раунд
+// измельчения — один тик; wall-clock страховка на путевых точках.
 /// Covers every active knot rectangle. Refining an entire grid strip preserves
 /// shared edges within the surface. max_cells counts all evaluated rectangles,
 /// including replaced parents. Limits return the whole mesh with explicit flags.
@@ -160,17 +211,7 @@ pub fn tessellate_with(
     max_cells: usize,
     ctl: &mut Control<'_>,
 ) -> Result<Report> {
-    surface.validate()?;
-    require_finite_f64(tolerance, "tessellation tolerance")?;
-    check(tolerance > 0., "Tessellation tolerance must be positive")?;
-    check(
-        (1..=100000).contains(&max_cells),
-        "Tessellation needs 1..100000 cells",
-    )?;
-    let spans = [
-        continuous_spans(&surface.knots_u, surface.degree_u, surface.control_points.len())?,
-        continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
-    ];
+    let spans = validate_request(surface, tolerance, max_cells)?;
     ctl.memory.admit::<u8>(
         SpanNetArena::required_bytes(surface.degree_u, surface.degree_v, max_cells),
         "surface-tessellation.nets",
@@ -193,33 +234,42 @@ pub fn tessellate_with(
     // Worst case: max_cells live rectangles and their output triangles.
     ctl.memory.admit::<Cell>(max_cells, "surface-tessellation.grid")?;
     ctl.memory.admit::<Triangle>(max_cells * 2, "surface-tessellation.triangles")?;
-    let mut grid = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.grid")?;
-    let mut tail: Vec<Cell> = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.spare")?;
-    for &u in &spans[0] {
-        for &v in &spans[1] {
-            ctl.step(grid.len() as u64 + 1, total)?;
-            let span = [u, v];
-            let domain = [
-                [surface.knots_u[u], surface.knots_u[u + 1]],
-                [surface.knots_v[v], surface.knots_v[v + 1]],
-            ];
-            let net = arena.root(span)?;
-            grid.push(measure_net(&sampler, &arena, &mut corners_cache, span, domain, net)?);
+    let mut grid =
+        build_initial_grid(surface, &spans, &mut arena, &sampler, &mut corners_cache, ctl, max_cells)?;
+    // The worst-cell scan runs once per refinement round. A dense error array
+    // lets the scan reduce with `f64::max`, which lowers to a vectorized
+    // maximum, instead of the comparator-driven scan over 160-byte cells.
+    let mut errors: Vec<f64> = ctl
+        .memory
+        .vec::<f64>(max_cells, "surface-tessellation.errors")?;
+    errors.extend(grid.iter().map(|cell| cell.error));
+    // Explicit strip membership: one refinement touches only the cells of one
+    // strip, so neither its size nor its members need an O(grid) scan. Indices
+    // stay in ascending order (a new index always exceeds every live one).
+    let mut strips: [StripMap; 2] = [StripMap::default(), StripMap::default()];
+    for (index, cell) in grid.iter().enumerate() {
+        for axis in 0..2 {
+            strips[axis]
+                .entry(strip_key(cell.domain[axis]))
+                .or_default()
+                .push(index);
         }
     }
     let mut work = grid.len();
-    // Единый бюджетный guard (пункт 1065) поверх лимита ячеек: каждый раунд
-    // измельчения — один тик; wall-clock страховка на путевых точках.
     let mut guard = Budget::with_iterations(max_cells)?.guard("surface-tessellation.refinement");
     let reason = loop {
         guard.tick()?;
         guard.check()?;
         ctl.step(work as u64, total)?;
-        let worst = grid
+        // The index is the LAST cell holding the maximum, exactly like
+        // `Iterator::max_by` over the grid (indices follow grid order).
+        let worst_error = errors.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let worst_index = errors
             .iter()
-            .max_by(|a, b| a.error.total_cmp(&b.error))
+            .rposition(|error| error.to_bits() == worst_error.to_bits())
             .unwrap();
-        if worst.error <= tolerance {
+        let worst = &grid[worst_index];
+        if worst_error <= tolerance {
             break StopReason::Tolerance;
         }
         let d = worst.domain;
@@ -237,13 +287,14 @@ pub fn tessellate_with(
                 continue;
             }
             representable = true;
-            let strip = grid.iter().filter(|c| c.domain[axis] == d[axis]).count();
+            let key = strip_key(d[axis]);
+            let strip = strips[axis].get(&key).map_or(0, Vec::len);
             if work + 2 * strip <= max_cells {
-                choice = Some((axis, midpoint, strip));
+                choice = Some((axis, midpoint, strip, key));
                 break;
             }
         }
-        let Some((axis, midpoint, strip)) = choice else {
+        let Some((axis, midpoint, strip, key)) = choice else {
             break if representable {
                 StopReason::WorkLimit
             } else {
@@ -252,37 +303,59 @@ pub fn tessellate_with(
         };
         // Replace the strip in place and append its second halves: unchanged
         // cells are never copied, and the grid only grows by `strip` per
-        // refinement instead of being rebuilt from scratch.
-        tail.clear();
+        // refinement instead of being rebuilt from scratch. Ascending member
+        // order reproduces the previous full-grid scan exactly.
+        let members = strips[axis]
+            .remove(&key)
+            .expect("refinement strip is registered");
+        let other = 1 - axis;
+        let mut right_members = Vec::with_capacity(members.len());
         let mut measured = work as u64;
-        for c in grid.iter_mut() {
-            if c.domain[axis] != d[axis] {
-                continue;
-            }
-            let span = c.span;
-            let parent_domain = c.domain;
-            let (left, right) = arena.split(c.net, axis)?;
+        for &index in &members {
+            let (span, parent_domain, net) = {
+                let cell = &grid[index];
+                (cell.span, cell.domain, cell.net)
+            };
+            let other_key = strip_key(parent_domain[other]);
+            let (left, right) = arena.split(net, axis)?;
             let mut first = parent_domain;
             first[axis][1] = midpoint;
             let mut second = parent_domain;
             second[axis][0] = midpoint;
             measured += 1;
             ctl.step(measured, total)?;
-            *c = measure_net(&sampler, &arena, &mut corners_cache, span, first, left)?;
+            let left_cell = measure_net(&sampler, &arena, &mut corners_cache, span, first, left)?;
             measured += 1;
             ctl.step(measured, total)?;
-            tail.push(measure_net(
-                &sampler,
-                &arena,
-                &mut corners_cache,
-                span,
-                second,
-                right,
-            )?);
+            let right_cell =
+                measure_net(&sampler, &arena, &mut corners_cache, span, second, right)?;
+            // The grid reserve already covers `max_cells` live cells, and the
+            // right halves are appended in member order, so the strip loop can
+            // push the second half directly instead of staging it in `tail`.
+            let right_index = grid.len();
+            errors[index] = left_cell.error;
+            grid[index] = left_cell;
+            errors.push(right_cell.error);
+            right_members.push(right_index);
+            grid.push(right_cell);
+            strips[other]
+                .entry(other_key)
+                .or_default()
+                .push(right_index);
         }
-        grid.append(&mut tail);
+        let mut left_domain = d;
+        left_domain[axis][1] = midpoint;
+        let mut right_domain = d;
+        right_domain[axis][0] = midpoint;
+        strips[axis].insert(strip_key(left_domain[axis]), members);
+        strips[axis].insert(strip_key(right_domain[axis]), right_members);
         work += 2 * strip;
     };
+    debug_assert_eq!(
+        errors.len(),
+        grid.len(),
+        "error array mirrors the live grid"
+    );
     let mut out = Report {
         points: ctl.memory.vec(grid.len() + 1, "surface-tessellation.points")?,
         parameters: ctl.memory.vec(grid.len() + 1, "surface-tessellation.parameters")?,
@@ -292,14 +365,30 @@ pub fn tessellate_with(
         cells: work,
         reason,
     };
-    let mut ids = BTreeMap::new();
+    let cell_count = grid.len();
+    // Vertex ids follow the cell order, not the map order: every corner is
+    // looked up exactly once in grid order and the map is never iterated, so a
+    // hash map yields the same points/parameters/triangles bit for bit while
+    // avoiding the per-lookup `log(cells)` B-tree walk. Two slots per cell
+    // cover the perimeter corners of the coarsest grids without a rehash.
+    let mut ids: HashMap<[u64; 2], usize, BuildHasherDefault<CornerHasher>> =
+        HashMap::with_capacity_and_hasher(
+            cell_count.saturating_mul(2).saturating_add(4),
+            BuildHasherDefault::default(),
+        );
     for c in grid {
         let mut vertices = [0; 4];
         for (i, uv) in corners(c.domain).into_iter().enumerate() {
             let key = uv.map(|x| if x == 0. { 0 } else { x.to_bits() });
             vertices[i] = *ids.entry(key).or_insert_with(|| {
                 let id = out.points.len();
-                out.points.push(c.points[i]);
+                // Corner positions live once in the evaluated-corner cache
+                // instead of being copied into every cell; every measured
+                // cell inserted all four of its corners there.
+                let point = *corners_cache
+                    .get(&corner_key(uv))
+                    .expect("measured cell corner");
+                out.points.push(point);
                 out.parameters.push(uv);
                 id
             });
@@ -383,3 +472,4 @@ mod tests {
         assert!(err.contains("surface-tessellation.refinement"), "{err}");
     }
 }
+

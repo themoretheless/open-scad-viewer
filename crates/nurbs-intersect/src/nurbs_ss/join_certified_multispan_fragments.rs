@@ -455,137 +455,89 @@ pub fn narrow_transverse_bicubic(
     let options = options.validate()?;
     a.validate()?;
     b.validate()?;
-    let source_a = a;
-    let source_b = b;
     if G6_MATURITY == G6Maturity::Unavailable {
         return Err(refuse("G6 capability is Unavailable per R1 stop"));
     }
-    let a_elev = as_uniform_bicubic(a);
-    let b_elev = as_uniform_bicubic(b);
-    let (Some(a), Some(b)) = (a_elev.as_ref(), b_elev.as_ref()) else {
-        let mut report = Report::default();
-        report.unresolved(
-            [
-                a.knots_u.first().copied().unwrap_or(0.),
-                a.knots_u.last().copied().unwrap_or(1.),
-                b.knots_u.first().copied().unwrap_or(0.),
-                b.knots_u.last().copied().unwrap_or(1.),
-            ],
-            UnresolvedReason::UnsupportedSurface,
-        );
-        return Ok(report);
+    let domain = [crate::surface_domain(a), crate::surface_domain(b)].concat();
+    let unresolved = |reason, work| {
+        let mut report = Report { boxes_visited: work, ..Report::default() };
+        report.unresolved(domain.clone(), reason);
+        report
     };
+    if !is_bezier_le3_positive(a) || !is_bezier_le3_positive(b) {
+        return Ok(unresolved(UnresolvedReason::UnsupportedSurface, 0));
+    }
+    // Only original control hulls may exclude an intersection. Degree elevation
+    // rounds the cage and can lose a boundary contact on the last bit.
     let (amin, amax) = bbox(a);
     let (bmin, bmax) = bbox(b);
-    let separated = (0..3).any(|i| amax[i] < bmin[i] - 1e-9 || bmax[i] < amin[i] - 1e-9);
-    if separated {
+    if (0..3).any(|i| amax[i] < bmin[i] || bmax[i] < amin[i]) {
         return Ok(complete_empty());
     }
-
-    let tol = options.distance_tolerance.max(1e-9);
-    let same_cage =
-        (0..3).all(|i| (amin[i] - bmin[i]).abs() <= tol && (amax[i] - bmax[i]).abs() <= tol);
-    if same_cage {
-        let mut report = Report::default();
-        report.unresolved(
-            vec![0., 1., 0., 1., 0., 1., 0., 1.],
-            UnresolvedReason::NearCoincidence,
-        );
-        return Ok(report);
-    }
-
-    if let (Some((oa, na)), Some((ob, nb))) = (planar_support(a, tol), planar_support(b, tol)) {
-        let parallel = norm(cross(na, nb)) <= 1e-9;
-        if parallel {
-            let d = dot(sub(ob, oa), na).abs();
-            if d <= tol {
-                let mut report = Report::default();
-                report.unresolved(
-                    vec![0., 1., 0., 1., 0., 1., 0., 1.],
-                    UnresolvedReason::NearCoincidence,
-                );
-                return Ok(report);
+    let tolerance = options.distance_tolerance;
+    match (planar_support(a, tolerance), planar_support(b, tolerance)) {
+        (Some(_), Some(_)) => finite_planar_pair(a, b, options),
+        (None, None) => Ok(unresolved(UnresolvedReason::UnsupportedSurface, 1)),
+        (pa, _) => {
+            // The retained iso certificate includes nine correspondence checks.
+            if options.max_boxes < 9 {
+                return Ok(unresolved(UnresolvedReason::BudgetExceeded, 1));
             }
-            let mut report = Report::default();
-            report.unresolved(
-                vec![0., 1., 0., 1., 0., 1., 0., 1.],
-                UnresolvedReason::TangencyOrMultipleRoot,
-            );
-            return Ok(report);
-        }
-        let dir = normalize(cross(na, nb)).ok_or_else(|| refuse("Degenerate plane normals"))?;
-        let center = [
-            (amin[0].max(bmin[0]) + amax[0].min(bmax[0])) * 0.5,
-            (amin[1].max(bmin[1]) + amax[1].min(bmax[1])) * 0.5,
-            (amin[2].max(bmin[2]) + amax[2].min(bmax[2])) * 0.5,
-        ];
-        let da = -dot(sub(center, oa), na);
-        let db = -dot(sub(center, ob), nb);
-        let nn = dot(na, nb);
-        let denom = 1. - nn * nn;
-        if denom.abs() <= 1e-15 {
-            let mut report = Report::default();
-            report.unresolved(
-                vec![0., 1., 0., 1., 0., 1., 0., 1.],
-                UnresolvedReason::NearCoincidence,
-            );
-            return Ok(report);
-        }
-        let alpha = (da - db * nn) / denom;
-        let beta = (db - da * nn) / denom;
-        let point = [
-            center[0] + alpha * na[0] + beta * nb[0],
-            center[1] + alpha * na[1] + beta * nb[1],
-            center[2] + alpha * na[2] + beta * nb[2],
-        ];
-        let extent = 0.5
-            * ((amax[0] - amin[0])
-                .hypot(amax[1] - amin[1])
-                .hypot(amax[2] - amin[2])
-                .max(1.));
-        let start = [
-            point[0] - dir[0] * extent,
-            point[1] - dir[1] * extent,
-            point[2] - dir[2] * extent,
-        ];
-        let end = [
-            point[0] + dir[0] * extent,
-            point[1] + dir[1] * extent,
-            point[2] + dir[2] * extent,
-        ];
-        let report = complete_line(start, end);
-        verify_complete_report(&report, false)?;
-        return Ok(report);
-    }
-
-    let pa = planar_support(a, tol);
-    let pb = planar_support(b, tol);
-    if pa.is_none() {
-        if pb.is_some() {
+            let (source, plane) = if pa.is_none() { (a,b) } else { (b,a) };
             let context = ToleranceContext::default_valid();
-            if let Ok(certificate) =
-                certify_exact_planar_iso_intersection(source_a, source_b, &context)
-            {
+            if let Ok(certificate) = certify_exact_planar_iso_intersection(source, plane, &context) {
                 let report = complete_curve(certificate);
                 verify_complete_report(&report, false)?;
                 return Ok(report);
             }
-        }
-    } else if pb.is_none() && pa.is_some() {
-        let context = ToleranceContext::default_valid();
-        if let Ok(certificate) = certify_exact_planar_iso_intersection(source_b, source_a, &context)
-        {
-            let report = complete_curve(certificate);
-            verify_complete_report(&report, false)?;
-            return Ok(report);
+            Ok(unresolved(UnresolvedReason::NearCoincidence, 1))
         }
     }
-    let mut report = Report::default();
-    report.unresolved(
-        vec![0., 1., 0., 1., 0., 1., 0., 1.],
-        UnresolvedReason::NearCoincidence,
-    );
-    Ok(report)
+}
+
+/// G6 has no point or area component and cannot carry a numerical approximation.
+/// Use both finite domains. A supporting line with guessed extents is never a
+/// complete transverse segment.
+fn finite_planar_pair(a: &Surface, b: &Surface, options: Options) -> Result<Report<G6Component>> {
+    use crate::SurfaceSurfaceComponent;
+    use nurbs_core::surface_injectivity::ExactAffineChart;
+    let domain = [crate::surface_domain(a), crate::surface_domain(b)].concat();
+    let mut out = Report::default();
+    let (Some(first), Some(second)) = (ExactAffineChart::new(a), ExactAffineChart::new(b)) else {
+        out.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+        return Ok(out);
+    };
+    let pairs = crate::surface_surface(a,b,options)?;
+    out.boxes_visited = pairs.boxes_visited;
+    out.bernstein_excluded = pairs.bernstein_excluded;
+    out.unresolved = pairs.unresolved;
+    if pairs.coverage != Coverage::Complete {
+        out.coverage = Coverage::Incomplete;
+        return Ok(out);
+    }
+    let [[u0,u1],[v0,v1]] = first.domain();
+    let coplanar = [(u0,v0),(u0,v1),(u1,v0)].iter().all(|&(u,v)| {
+        second.height(&first.lift(&[u.clone(),v.clone()])) == Default::default()
+    });
+    let component = match pairs.components.as_slice() {
+        [] => G6Component::Empty,
+        [SurfaceSurfaceComponent::Curve { first, .. }] if !coplanar => G6Component::Line {
+            start: first.evaluate(0.)?.point,
+            end: first.evaluate(1.)?.point,
+        },
+        _ => {
+            out.unresolved(domain, if coplanar {
+                UnresolvedReason::NearCoincidence
+            } else {
+                UnresolvedReason::BoundaryCrossing
+            });
+            return Ok(out);
+        }
+    };
+    out.components.push(component);
+    out.coverage = Coverage::Complete;
+    verify_complete_report(&out, true)?;
+    Ok(out)
 }
 
 /// Alias for [`narrow_transverse_bicubic`] under the Phase B capability id.

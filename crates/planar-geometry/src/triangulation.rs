@@ -1,5 +1,6 @@
 //! Boundary-preserving triangulation: duplicate bridge endpoints share coordinates.
 //! No coordinate nudging is allowed: B-rep seams must retain their authored positions.
+pub use crate::monotone::improve_refined_triangles;
 use crate::rings::area;
 use crate::tessellation::FillMesh;
 use crate::{Result, check};
@@ -12,7 +13,18 @@ const MAX_WORK: usize = 8_000_000;
 /// exact predicates (see `monotone.rs`). Output positions are the input ring
 /// vertices (consecutive duplicates and zero-width spikes dropped).
 pub fn triangulate_profile(outer: &[[f64; 2]], holes: &[Vec<[f64; 2]>]) -> Result<FillMesh> {
-    crate::monotone::triangulate(outer, holes)
+    crate::monotone::triangulate(outer, holes, None)
+}
+
+/// Triangulate a B-rep trim after analytic edge sampling. The original
+/// coedge count remains limited to 4096. Up to 16384 points may be emitted
+/// by the sampler within the same predicate and edge-validation budgets.
+pub fn triangulate_sampled_profile(
+    outer: &[[f64; 2]],
+    holes: &[Vec<[f64; 2]>],
+    coedges: usize,
+) -> Result<FillMesh> {
+    crate::monotone::triangulate(outer, holes, Some(coedges))
 }
 
 /// Previous bridged ear-clipping triangulator, kept for differential tests

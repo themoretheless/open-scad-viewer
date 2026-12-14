@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef, watch } from 'svet'
+import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
+import { pmiDrawing, suggestStepLayouts, type StepPmiMesh, type Projection } from '../kernel/stepPmiDrawing'
+import { stepPmiInWorker } from '../kernel/retainedCadClient'
+import { download } from '../features/directModeler/helpers'
+import { presentKernelError } from '../i18n/kernelErrors'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{ru:boolean;active:boolean}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const titles:Record<StepToleranceKind,string>={
+  ANGULARITY_TOLERANCE:'Наклон', CIRCULAR_RUNOUT_TOLERANCE:'Круговое биение',
+  ROUNDNESS_TOLERANCE:'Круглость', COAXIALITY_TOLERANCE:'Соосность',
+  CONCENTRICITY_TOLERANCE:'Концентричность', CYLINDRICITY_TOLERANCE:'Цилиндричность',
+  FLATNESS_TOLERANCE:'Плоскостность', PARALLELISM_TOLERANCE:'Параллельность',
+  PERPENDICULARITY_TOLERANCE:'Перпендикулярность', POSITION_TOLERANCE:'Положение',
+  LINE_PROFILE_TOLERANCE:'Профиль линии', SURFACE_PROFILE_TOLERANCE:'Профиль поверхности',
+  STRAIGHTNESS_TOLERANCE:'Прямолинейность', SYMMETRY_TOLERANCE:'Симметричность',
+  TOTAL_RUNOUT_TOLERANCE:'Полное биение',
+}
+const kindName=(k:StepToleranceKind)=>label(titles[k],k.replace('_TOLERANCE','').replaceAll('_',' ').toLowerCase())
+const base=shallowRef<{text:string;report:StepPmiReport;mesh?:StepPmiMesh}|null>(null)
+const current=shallowRef<{text:string;report:StepPmiReport}|null>(null)
+const model=computed(()=>current.value?.report.pmi)
+const ids=computed(()=>current.value?.report.faceIds??[])
+const file=ref(''),error=ref(''),busy=ref(false),height=ref(1),visible=ref(true)
+const projection=ref<Projection>('iso')
+const name=ref(''),kind=ref<StepToleranceKind>('FLATNESS_TOLERANCE'),value=ref(0.025)
+const valid=ref(true),target=ref(1),refs=ref<{label:string;face:number}[]>([])
+const layouts=ref<StepPmiLayout[]>([]),coord=ref(0)
+const form=computed(()=>['FLATNESS_TOLERANCE','STRAIGHTNESS_TOLERANCE','ROUNDNESS_TOLERANCE','CYLINDRICITY_TOLERANCE'].includes(kind.value))
+const optional=computed(()=>['POSITION_TOLERANCE','SURFACE_PROFILE_TOLERANCE','LINE_PROFILE_TOLERANCE'].includes(kind.value))
+const face=(i:number)=>Number.isSafeInteger(i)&&i>0&&i<=ids.value.length
+const ready=computed(()=>!busy.value&&valid.value&&face(target.value)&&(form.value||(
+    (optional.value||refs.value.length>0)&&refs.value.every(d=>face(d.face)&&d.face!==target.value&&/^[A-Z0-9]{1,16}$/.test(d.label))&&
+    new Set(refs.value.map(d=>d.face)).size===refs.value.length&&new Set(refs.value.map(d=>d.label)).size===refs.value.length)))
+const drawing=computed(()=>current.value?pmiDrawing(current.value.report,base.value?.mesh,projection.value,visible.value):null)
+const number=(id:string)=>ids.value.indexOf(id)+1
+const dirty=computed(()=>current.value?.report.graphIdentity!==base.value?.report.graphIdentity)
+const selected=computed(()=>layouts.value[coord.value])
+const placementReady=computed(()=>height.value>0&&Number.isFinite(height.value)&&layouts.value.length>0&&layouts.value.every(r=>[...r.anchorMm,...r.frameOriginMm].every(Number.isFinite)))
+let owner:AbortController|undefined
+function cancel(){owner?.abort();owner=undefined;busy.value=false}
+onUnmounted(cancel)
+watch(()=>props.active,active=>{if(!active)cancel()})
+function clear(){
+  cancel();base.value=null;current.value=null;layouts.value=[];refs.value=[];target.value=1;error.value=''
+}
+function reset(){
+  cancel();current.value=base.value;layouts.value=[];error.value=''
+}
+async function submit(source:StepPmiRequest|(()=>Promise<string>),title=''){
+  if(!props.active||busy.value)return
+  const controller=new AbortController()
+  owner=controller;busy.value=true;error.value=''
+  try{
+    const request:StepPmiRequest=typeof source==='function'?{action:'read',text:await source()}:source
+    const result=await stepPmiInWorker(request,controller.signal)
+    if(controller.signal.aborted||owner!==controller||!props.active)return
+    if(request.action==='read'){
+      base.value={text:request.text,report:result.report,...(result.mesh?{mesh:result.mesh}:{})}
+      current.value=base.value;file.value=title;target.value=1;refs.value=[]
+    }else{
+      const before=current.value
+      if(!result.text||!before||before.text!==request.text||result.report.faceIds.length!==ids.value.length||
+        result.report.faceIds.some((id,i)=>id!==ids.value[i]))throw Error(label('Привязки граней изменились','Source face bindings changed'))
+      current.value={text:result.text,report:result.report}
+    }
+    layouts.value=[]
+  }catch(e){
+    if(!controller.signal.aborted)error.value=presentKernelError(e,props.ru?'ru':'en').message
+  }finally{if(owner===controller){owner=undefined;busy.value=false}}
+}
+function pickFile(e:Event){
+  const input=e.target as HTMLInputElement,f=input.files?.[0]
+  input.value=''
+  if(!f)return
+  if(f.size>16*1024*1024){error.value=label('Файл больше 16 МиБ','File exceeds 16 MiB');return}
+  void submit(()=>f.text(),f.name)
+}
+function loadOriginal(){
+  void submit(async()=> (await import('../kernel/solidStepExchange')).exportSolidStepOriginal(),label('Сохранённый оригинал','Saved original'))
+}
+function annotate(){
+  if(!ready.value||!current.value)return
+  const datums=form.value?[]:refs.value.map(d=>({label:d.label,faceId:ids.value[d.face-1]!}))
+  void submit({action:'annotate',text:current.value.text,tolerances:[{name:name.value,kind:kind.value,faceId:ids.value[target.value-1]!,magnitudeMm:value.value,datums}]})
+}
+function propose(){
+  if(!current.value||!base.value?.mesh)return
+  layouts.value=suggestStepLayouts(current.value.report,base.value.mesh,height.value)
+  coord.value=0
+  error.value=layouts.value.length?'':label('Не у каждой грани есть треугольники для выноски','A required face has no display triangles for a leader')
+}
+function draw(){
+  if(!current.value||!placementReady.value)return
+  const entries=layouts.value.map(r=>({entity:r.entity,anchorMm:[...r.anchorMm] as StepPmiLayout['anchorMm'],frameOriginMm:[...r.frameOriginMm] as StepPmiLayout['frameOriginMm']}))
+  void submit({action:'presentation',text:current.value.text,layouts:entries,heightMm:height.value})
+}
+function save(){
+  if(!current.value||busy.value||!dirty.value)return
+  download(current.value.text,'annotated-ap242.step','application/step')
+}
+</script>
+<template>
+  <details class="pmi" data-testid="step-pmi" @keydown.stop>
+    <summary>{{label('Допуски и базы STEP','STEP tolerances and datums')}}</summary>
+    <p>{{label('Создайте копию AP242 с обозначениями. Оригинал и тела проекта сохранятся без изменений.','Annotate a copy of an AP242 file. The original and project bodies stay unchanged.')}}</p>
+    <div class="row" v-if="!current">
+      <button type="button" :disabled="busy" @click="loadOriginal">{{label('Из проекта','Saved original')}}</button>
+      <label>{{label('Файл','File')}} <input data-testid="pmi-input" type="file" :disabled="busy" accept=".step,.stp" @change="pickFile"></label>
+    </div>
+    <div v-else>
+      <div class="row"><strong>{{file}}</strong><button type="button" :disabled="busy" @click="clear">{{label('Закрыть копию','Close copy')}}</button></div>
+      <p v-if="current.report.error" role="alert">{{current.report.error.kind}} · {{current.report.error.message}}</p>
+      <template v-if="model">
+        <p v-for="note in model.diagnostics.slice(0,8)" :key="note.kind+'-'+note.entity" class="warn">{{note.message}}</p>
+        <div v-if="drawing">
+          <div class="row">
+            <select v-model="projection" :aria-label="label('Вид','View')"><option value="iso">{{label('Изометрия','Isometric')}}</option><option value="xy">XY</option><option value="xz">XZ</option><option value="yz">YZ</option></select>
+            <label v-if="model.presentationPolylines.length"><input type="checkbox" v-model="visible">{{label('Выноски','Leaders')}}</label>
+          </div>
+          <svg :viewBox="drawing.box" data-testid="pmi-projection" :aria-label="label('Выбор грани по сетке','Select face on display mesh')">
+            <path v-for="t in drawing.areas" :key="t.i" :d="t.path" :class="{chosen:target===t.face+1,datum:!form&&refs.some(d=>d.face===t.face+1)}" :data-face="t.face+1" @click="target=t.face+1"/>
+            <polyline v-for="(l,i) in drawing.lines" :key="'l'+i" :points="l.points"/>
+          </svg>
+        </div>
+        <small>{{label('Заданные требования, мм. Измерения не выполнялись.','Specified requirements in mm. No inspection performed.')}}</small>
+        <div class="notes" v-if="model.tolerances.length||model.datumFeatures.length">
+          <button v-for="t in model.tolerances" :key="t.entity" type="button" @click="target=number(t.faceId)">
+            #{{t.entity}} · {{kindName(t.kind)}} {{t.magnitude}} {{t.modifiers.join(' ')}} · {{label('Грань','Face')}} {{number(t.faceId)}}
+            <span v-for="d in t.datumReferences" :key="d.precedence"> | {{d.datums.map(a=>a.label+a.modifiers.join('')).join('-')}}{{d.modifiers.join('')}}</span>
+            <span v-if="t.name"> · {{t.name}}</span>
+          </button>
+          <button v-for="d in model.datumFeatures" :key="d.entity" type="button" @click="target=number(d.faceId)">#{{d.entity}} · {{d.label}} · {{label('Грань','Face')}} {{number(d.faceId)}}</button>
+        </div>
+        <fieldset :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
+          <label>{{label('Грань','Face')}} <input data-testid="pmi-face" type="number" min="1" :max="ids.length" v-model.number="target"> / {{ids.length}}</label>
+          <code>{{ids[target-1]}}</code>
+          <label>{{label('Вид допуска','Tolerance type')}}<select v-model="kind" data-testid="pmi-kind"><option v-for="k in toleranceKinds" :key="k" :value="k">{{kindName(k)}}</option></select></label>
+          <label>{{label('Название','Name')}}<input v-model="name" maxlength="256"></label>
+          <label>{{label('Допуск, мм','Tolerance, mm')}}<CadQuantityInput v-model="value" :min="0" :max="1e9" :locale="ru?'ru':'en'" @validity="valid=$event"/></label>
+          <template v-if="!form">
+            <div v-for="(d,i) in refs" :key="i" class="row">
+              <label>{{label('База','Datum')}} {{i+1}}<input v-model="d.label" maxlength="16"></label>
+              <label>{{label('Грань','Face')}}<input type="number" v-model.number="d.face" min="1" :max="ids.length"></label>
+              <button type="button" @click="refs.splice(i,1)" :aria-label="label('Убрать базу','Remove datum')">−</button>
+            </div>
+            <button type="button" :disabled="refs.length>=3" @click="refs.push({label:['A','B','C'][refs.length],face:0})">{{label('Добавить базу','Add datum')}}</button>
+          </template>
+          <button data-testid="pmi-annotate" type="button" :disabled="!ready" @click="annotate">{{label('Записать в копию','Add to copy')}}</button>
+        </fieldset>
+        <fieldset v-if="base?.mesh&&(model.tolerances.length||model.datumFeatures.length)" :disabled="busy">
+          <legend>{{label('Рамки в плоскости XY','XY frames')}}</legend>
+          <label>{{label('Высота текста, мм','Text height, mm')}}<input type="number" min="0" step="any" v-model.number="height"></label>
+          <button type="button" data-testid="pmi-propose" :disabled="!(height>0)" @click="propose">{{label('Предложить размещение','Suggest placement')}}</button>
+          <template v-if="selected">
+            <small>{{label('Проверьте точки привязки, предложенные по сетке. Координаты X, Y, Z в мм.','Check the suggested mesh anchors. X, Y, Z in mm.')}}</small>
+            <select v-model.number="coord" :aria-label="label('Обозначение','Annotation')"><option v-for="(l,i) in layouts" :key="l.entity" :value="i">#{{l.entity}}</option></select>
+            <label>{{label('Указатель','Anchor')}}<input v-for="i in [0,1,2]" :key="i" v-model.number="selected.anchorMm[i]" type="number" step="any"></label>
+            <label>{{label('Начало рамки','Origin')}}<input v-for="i in [0,1,2]" :key="i" v-model.number="selected.frameOriginMm[i]" type="number" step="any"></label>
+            <button type="button" data-testid="pmi-draw" :disabled="!placementReady" @click="draw">{{label('Добавить выноски','Append leaders')}}</button>
+          </template>
+        </fieldset>
+        <div v-if="dirty" class="row"><button data-testid="pmi-save" type="button" :disabled="busy" @click="save">{{label('Скачать копию STEP','Download STEP copy')}}</button>
+          <button type="button" data-testid="pmi-reset" :disabled="busy" @click="reset">{{label('К исходному','Reset copy')}}</button></div>
+      </template>
+    </div>
+    <div v-if="busy" role="status">{{label('Проверяю STEP…','Checking STEP…')}} <button type="button" @click="cancel">{{label('Отмена','Cancel')}}</button></div>
+    <p role="alert" v-if="error">{{error}}</p>
+  </details>
+</template>
+<style scoped>
+.pmi{width:100%;min-width:0;overflow-wrap:anywhere;text-align:start;white-space:normal}
+.pmi summary{cursor:pointer;padding:.4rem 0;font-weight:600}
+.pmi p,.pmi small,.pmi code{display:block;line-height:1.4;margin:.35rem 0;font-size:.75rem}
+.pmi .row,.pmi label{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin:.2rem 0}
+.pmi label{flex:1 1 auto;justify-content:space-between}
+.pmi input,.pmi select{max-width:100%;min-width:0;width:8rem}
+.pmi input[type=number]{width:4.25rem}
+.pmi input[type=checkbox]{width:auto}
+.pmi button{white-space:normal;overflow-wrap:anywhere;text-align:start}
+.pmi svg{display:block;width:100%;height:13rem;background:#0d1925;border-radius:.35rem}
+.pmi path{fill:#697f92;stroke:#a7bdc9;stroke-width:.35;vector-effect:non-scaling-stroke;cursor:crosshair}
+.pmi path.datum{fill:#b38643}
+.pmi path.chosen{fill:#2688bb;stroke:#57d5ff}
+.pmi path:hover{fill:#91daf5}
+.pmi polyline{stroke:#ffdc99;stroke-width:1.1;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
+.pmi .notes{max-height:8rem;overflow:auto}
+.pmi .notes button{display:block;width:100%}
+.pmi fieldset{min-width:0;margin:.55rem 0;padding:.45rem;border:1px solid currentColor;border-radius:.4rem}
+.pmi [role=alert],.pmi .warn{color:var(--warning,#cb7737)}
+</style>

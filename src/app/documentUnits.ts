@@ -1,3 +1,4 @@
+import { normalizeDecimalCommas } from '../kernel/decimalCommas'
 /**
  * Document length units (roadmap N5). Kernel geometry is always millimetres;
  * the unit is document metadata applied at import/export and display.
@@ -49,7 +50,7 @@ const EXPRESSION_UNITS: Readonly<Record<UnitExpressionKind, Readonly<Record<stri
   scalar: {},
 }
 const ANY_UNIT = /^(mm|cm|m|in|deg|rad|°)(?![a-z_0-9])/i
-const NUMBER = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?/i
+const NUMBER = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i
 const IDENTIFIER = /^[a-z_][a-z_0-9]*/i
 
 /**
@@ -64,18 +65,21 @@ export function evaluateUnitExpression(
   evaluate: (expression: string) => number | null,
   options: {
     kind?: UnitExpressionKind
-    defaultUnit?: string
-    variables?: Readonly<Record<string, number>>
-    min?: number
-    max?: number
+    defaultUnit?: string | undefined
+    variables?: Readonly<Record<string, number>> | undefined
+    min?: number | undefined
+    max?: number | undefined
   } = {},
 ): UnitExpressionResult {
   const kind = options.kind ?? 'length'
   const units = EXPRESSION_UNITS[kind]
-  const input = text.trim()
+  const input = normalizeDecimalCommas(text.trim())
   if (!input || input.length > 256) return { valid: false, reason: 'number' }
-  const defaultFactor = options.defaultUnit === undefined ? 1 : units[options.defaultUnit]
-  if (defaultFactor === undefined) return { valid: false, reason: 'unit' }
+  if (options.defaultUnit !== undefined && !Object.hasOwn(units, options.defaultUnit))
+    return { valid: false, reason: 'unit' }
+  const defaultFactor = options.defaultUnit === undefined ? 1 : units[options.defaultUnit]!
+  // Evaluate in display units. Bare multipliers, divisors, exponents and
+  // function arguments are scalars. Convert the final quantity only once.
   let out = ''
   for (let pos = 0; pos < input.length;) {
     const rest = input.slice(pos)
@@ -84,14 +88,15 @@ export function evaluateUnitExpression(
       pos += number[0].length
       const spaces = /^\s*/.exec(input.slice(pos))![0]
       const unit = ANY_UNIT.exec(input.slice(pos + spaces.length))
-      let factor = defaultFactor
+      let factor = 1
       if (unit) {
         const name = unit[0].toLowerCase()
         if (!Object.hasOwn(units, name)) return { valid: false, reason: 'unit' }
-        factor = units[name]!
+        factor = units[name]! / defaultFactor
         pos += spaces.length + unit[0].length
       }
-      out += `(${number[0].replace(',', '.')}*${factor})`
+      const literal = number[0]
+      out += factor === 1 ? literal : `(${literal}*${factor})`
       continue
     }
     const identifier = IDENTIFIER.exec(rest)
@@ -102,15 +107,17 @@ export function evaluateUnitExpression(
           : undefined
       if (variable !== undefined) {
         if (!Number.isFinite(variable)) return { valid: false, reason: 'number' }
-        out += `(${variable})`
+        out += `(${variable / defaultFactor})`
       } else out += identifier[0]
       pos += identifier[0].length
       continue
     }
     out += input[pos++]
   }
-  const value = evaluate(out)
-  if (value === null || !Number.isFinite(value)) return { valid: false, reason: 'number' }
+  const display = evaluate(out)
+  if (display === null) return { valid: false, reason: 'number' }
+  const value = display * defaultFactor
+  if (!Number.isFinite(value)) return { valid: false, reason: 'number' }
   if ((options.min !== undefined && value < options.min) || (options.max !== undefined && value > options.max))
     return { valid: false, reason: 'range' }
   return { valid: true, value: Object.is(value, -0) ? 0 : value }

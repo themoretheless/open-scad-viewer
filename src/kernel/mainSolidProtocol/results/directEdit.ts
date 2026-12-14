@@ -1,0 +1,358 @@
+import { matchesDirectJournal, journalSteps, priorEditKey } from '../../../app/directJournal'
+import { sameFeatureData as same } from '../../../app/directFeatureHistory'
+import type { DirectEditRequest, DirectEditPreview } from '../../directEditPreview'
+import type { DirectChange, DirectDocument, DirectReport, DirectOperation } from '../../geometry/brep/directEdit'
+import type { NurbsBrep } from '../../geometry/brep/core'
+import { assertBrepMeshBounds } from '../../brepMeshBounds'
+import { toothMatches } from './gearTooth'
+import { closedModel, previewMesh } from './retainedCad'
+
+function changeMatches(change: DirectChange, record: DirectChange<string>, model: NurbsBrep) {
+  if (change.type !== 'append') return same(change, record)
+  if (record.type !== 'append' || record.id !== change.id || !record.dependsOn || !change.edit) return false
+  const edit = { ...change.edit }
+  if ('face' in edit && typeof edit.face === 'number') edit.face = model.topologyIds?.faces[edit.face] ?? ''
+  if ('edge' in edit && typeof edit.edge === 'number') edit.edge = model.topologyIds?.edges[edit.edge] ?? ''
+  const vertex = (x: string | number) => (typeof x === 'string' ? x : (model.topologyIds?.vertices[x] ?? ''))
+  if (edit.kind === 'merge-grid')
+    edit.faceIds = edit.faceIds.map(id => (typeof id === 'number' ? (model.topologyIds?.faces[id] ?? '') : id))
+  if (edit.kind === 'blend')
+    edit.edges = edit.edges.map(item => {
+      const edge = typeof item.edge === 'string' ? item.edge : (model.topologyIds?.edges[item.edge] ?? '')
+      if (item.kind === 'round') return { ...item, edge }
+      const face = typeof item.face === 'string' ? item.face : (model.topologyIds?.faces[item.face] ?? '')
+      return { ...item, edge, face }
+    })
+  if (edit.kind === 'split-face') edit.vertices = [vertex(edit.vertices[0]), vertex(edit.vertices[1])]
+  if (edit.kind === 'join-edges') edit.vertex = vertex(edit.vertex)
+  return same(edit, record.edit) && (change.dependsOn ?? []).every(s => record.dependsOn!.includes(s))
+}
+
+function matches(req: DirectEditRequest, p: DirectEditPreview, d: DirectDocument) {
+  const { events, cursor, source } = d
+  if (req.action !== 'edit') {
+    if (p.targetId !== null || p.prior !== null || p.analysis !== null) return false
+    if (req.action === 'open') return same(req.journal, d)
+    return req.action === 'create' && events.length === 0 && cursor === 0 && same(source, req.stock)
+  }
+  if (!req.id || p.targetId !== req.id || p.prior !== priorEditKey(req.model, req.journal)) return false
+  const { command: c, journal: old } = req
+  if (old ? d.root !== old.root || !same(old.source, source) : !same(req.model, source)) return false
+  const start = old?.cursor ?? 0,
+    priorEvents = old?.events ?? []
+  if (c.action === 'commit') {
+    return (
+      p.analysis === null &&
+      cursor === start + 1 &&
+      events.length === cursor &&
+      same(events.slice(0, start), priorEvents.slice(0, start)) &&
+      changeMatches(c.change, events[start]!.change, req.model)
+    )
+  }
+  if (!same(priorEvents, events)) return false
+  const next =
+    c.action === 'undo' ? start - 1 : c.action === 'redo' ? start + 1 : c.action === 'checkout' ? c.cursor : start
+  if (cursor !== next) return false
+  if (c.action === 'recognize' || c.action === 'estimate') {
+    const a = p.analysis
+    if (
+      !a ||
+      !a.closed ||
+      a.sourceFaces !== p.model.faces.length ||
+      a.resultFaces !== a.sourceFaces ||
+      !same(p.model, req.model)
+    )
+      return false
+    if (c.action === 'recognize') {
+      return (
+        Array.isArray(a.features) &&
+        a.features.length <= 16384 &&
+        a.features.every(
+          f =>
+            ['hole', 'pocket', 'fillet'].includes(f.kind) &&
+            f.size &&
+            Array.isArray(f.faces) &&
+            Array.isArray(f.faceIds) &&
+            f.faces.length > 0 &&
+            f.faces.length === f.faceIds.length &&
+            new Set(f.faces).size === f.faces.length &&
+            f.faces.every(
+              (n, i) =>
+                Number.isSafeInteger(n) &&
+                n >= 0 &&
+                n < p.model.faces.length &&
+                f.faceIds[i] === p.model.topologyIds!.faces[n],
+            ),
+        )
+      )
+    }
+    const ids = new Set(p.model.topologyIds!.faces)
+    return (
+      a.dryRun === true &&
+      Array.isArray(a.removedFeatures) &&
+      a.removedFeatures.every(
+        f =>
+          (f.kind === 'hole' ? c.holes : f.kind === 'pocket' ? c.pockets : f.kind === 'fillet' && c.fillets) &&
+          Array.isArray(f.faceIds) &&
+          f.faceIds.length > 0 &&
+          f.faceIds.every(id => ids.has(id)),
+      )
+    )
+  }
+  return p.analysis === null && (c.action !== 'replay' || same(p.model, req.model))
+}
+
+function reportValid(r: DirectReport | null, tolerance: number) {
+  if (!r || !r.closed || ![r.sourceFaces, r.resultFaces].every(n => Number.isSafeInteger(n) && n > 0 && n <= 4096))
+    return false
+  if (
+    r.supportErrorMm !== undefined &&
+    (!Number.isFinite(r.supportErrorMm) || r.supportErrorMm < 0 || r.supportErrorMm > tolerance)
+  )
+    return false
+  for (const mass of [r.volumeBeforeMm3, r.volumeAfterMm3]) {
+    if (mass !== undefined && (!Number.isFinite(mass) || mass <= 0)) return false
+  }
+  return true
+}
+
+function lighteningMatches(
+  edit: Extract<DirectOperation<string>, { kind: 'lighten' }>,
+  r: DirectReport,
+  model?: NurbsBrep,
+) {
+  const {
+    cutCount: n,
+    skipped,
+    depthMm,
+    closedCavities,
+    removedMm3,
+    volumeBeforeMm3: a,
+    volumeAfterMm3: b,
+    capFaceIds,
+  } = r
+  const skins = Number(edit.topMm > 0) + Number(edit.bottomMm > 0)
+  if (
+    r.capability !== 'exact-prismatic-lightening/1' ||
+    r.rails !== undefined ||
+    r.minRemainingMm !== undefined ||
+    !n ||
+    !Number.isSafeInteger(n) ||
+    n < 1 ||
+    typeof skipped !== 'number' ||
+    !Number.isSafeInteger(skipped) ||
+    skipped < 0 ||
+    n + skipped > 288 ||
+    r.through !== (skins === 0) ||
+    closedCavities !== (skins === 2 ? n : 0) ||
+    r.resultFaces < r.sourceFaces + n * (3 + skins) ||
+    !depthMm ||
+    !Number.isFinite(depthMm) ||
+    depthMm < 0 ||
+    !removedMm3 ||
+    !Number.isFinite(removedMm3) ||
+    removedMm3 <= 0 ||
+    !a ||
+    !b ||
+    !Number.isFinite(r.addedAreaMm2) ||
+    Math.abs(a - b - removedMm3) > 1e-7 * Math.max(a, 1) ||
+    !Array.isArray(capFaceIds) ||
+    capFaceIds.length !== 2 ||
+    capFaceIds[0] === capFaceIds[1] ||
+    !capFaceIds.every(id => /^f:[a-f0-9]{32}$/.test(id))
+  )
+    return false
+  if (!model) return true
+  return (
+    model.bodies[0]?.innerShells.length === closedCavities &&
+    capFaceIds.every((id, i) => {
+      const face = model.faces[model.topologyIds?.faces.indexOf(id) ?? -1]
+      return !!face && ((i ? edit.topMm : edit.bottomMm) > 0 || face.holes.length >= n)
+    })
+  )
+}
+function blendMatches(edit: DirectOperation<string>, r: DirectReport, model?: NurbsBrep) {
+  if (edit.kind === 'lighten') return lighteningMatches(edit, r, model)
+  if (
+    [r.cutCount, r.skipped, r.through, r.closedCavities, r.depthMm, r.addedAreaMm2, r.capFaceIds].some(
+      v => v !== undefined,
+    )
+  )
+    return false
+  if (edit.kind !== 'blend')
+    return r.rails === undefined && r.removedMm3 === undefined && r.minRemainingMm === undefined
+  const list = edit.edges
+  const degree =
+    Math.max(
+      2,
+      ...list.map(x => (x.kind === 'round' ? x.radiiMm.length : Math.max(x.firstMm.length, x.otherMm.length))),
+    ) - 1
+  const resolved = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
+  if (
+    r.capability !== 'exact-prism-bernstein-finishes/1' ||
+    !Array.isArray(r.rails) ||
+    r.rails.length !== list.length ||
+    r.resultFaces !== r.sourceFaces + list.length ||
+    r.degree !== degree ||
+    !resolved(r.removedMm3) ||
+    !resolved(r.minRemainingMm)
+  )
+    return false
+  const edges = new Map(list.map(x => [x.edge, x.kind]))
+  const seen = new Set<string>()
+  let sum = 0
+  for (const rail of r.rails) {
+    const kind = edges.get(rail.edgeId)
+    if (
+      !kind ||
+      rail.continuity !== ({ round: 1, chamfer: 0, g2: 2, g3: 3 } as const)[kind] ||
+      !resolved(rail.removedMm3)
+    )
+      return false
+    if (
+      !/^f:[a-f0-9]{32}$/.test(rail.faceId) ||
+      !Array.isArray(rail.contacts) ||
+      rail.contacts.length !== 2 ||
+      !rail.contacts.every(id => /^e:[a-f0-9]{32}$/.test(id))
+    )
+      return false
+    edges.delete(rail.edgeId)
+    seen.add(rail.faceId)
+    sum += rail.removedMm3
+    for (const id of rail.contacts) seen.add(id)
+    if (model) {
+      const f = model.faces[model.topologyIds!.faces.indexOf(rail.faceId)]
+      if (
+        !f ||
+        f.surface.degreeV !== degree ||
+        f.surface.degreeU !== rail.continuity + 1 ||
+        !rail.contacts.every(id => model.loops[f.outer]!.coedges.some(c => model.topologyIds!.edges[c.edge] === id))
+      )
+        return false
+    }
+  }
+  return seen.size === 3 * list.length && edges.size === 0 && Math.abs(sum - r.removedMm3) <= sum * 1e-12
+}
+
+function gridMatches(edit: DirectOperation<string>, r: DirectReport, tolerance: number, model?: NurbsBrep) {
+  if (edit.kind !== 'merge-grid') return r.mergedFaceIds === undefined && r.capability !== 'retained-tensor-grid/1'
+  const joined = r.mergedFaceIds
+  if (
+    r.capability !== 'retained-tensor-grid/1' ||
+    !Array.isArray(joined) ||
+    !joined.length ||
+    joined.length > edit.faceIds.length / 2 ||
+    new Set(joined).size !== joined.length ||
+    r.resultFaces !== r.sourceFaces - edit.faceIds.length + joined.length
+  )
+    return false
+  if (
+    !Number.isSafeInteger(r.workUsed) ||
+    r.workUsed! <= 0 ||
+    r.workUsed! > 1_000_000 ||
+    !Number.isSafeInteger(r.insertedKnots) ||
+    r.insertedKnots! < 0 ||
+    !Number.isSafeInteger(r.checkedSeams) ||
+    r.checkedSeams! < edit.faceIds.length - joined.length ||
+    r.checkedSeams! > 2 * edit.faceIds.length ||
+    !Number.isFinite(r.maxJetGapMm) ||
+    r.maxJetGapMm! < 0 ||
+    r.maxJetGapMm! > tolerance / 100
+  )
+    return false
+  const keys = model?.topologyIds?.faces
+  return (
+    joined.every(
+      id =>
+        typeof id === 'string' &&
+        /^f:[0-9a-f]{32}$/.test(id) &&
+        !edit.faceIds.includes(id) &&
+        (!model || keys?.includes(id)),
+    ) &&
+    (!model || edit.faceIds.every(id => !keys?.includes(id)))
+  )
+}
+
+function stepsMatch(p: DirectEditPreview) {
+  const plan = journalSteps(p.document)
+  if (!Array.isArray(p.steps) || p.steps.length !== plan.length) return false
+  const last = plan.reduce((k, s, i) => (s.suppressed || s.dangling ? k : i), -1)
+  const { source } = p.document
+  let faces = 'faces' in source ? source.faces.length : undefined
+  for (const [i, step] of p.steps.entries()) {
+    const { report, ...rest } = step
+    if (!same(rest, plan[i])) return false
+    if (step.suppressed || step.dangling) {
+      if (report !== null) return false
+    } else {
+      if (!reportValid(report, p.model.toleranceMm) || !report || (faces !== undefined && report.sourceFaces !== faces))
+        return false
+      const result = i === last ? p.model : undefined
+      if (!gridMatches(step.edit, report, p.model.toleranceMm, result)) return false
+      if (!toothMatches(step.edit, report, source, result) || !blendMatches(step.edit, report, result)) return false
+      faces = report.resultFaces
+    }
+  }
+  return faces === undefined || faces === p.model.faces.length
+}
+
+function display(p: DirectEditPreview) {
+  if (!previewMesh(p, p.model)) return false
+  const { report, indices, positions, faceIds, topologyFaceIds } = p.mesh
+  if (
+    !report?.closed ||
+    !(report.signedVolumeMm3 > 0) ||
+    !Number.isFinite(report.signedVolumeMm3) ||
+    report.triangleCount * 3 !== indices.length ||
+    report.vertexCount * 3 !== positions.length ||
+    !Array.isArray(faceIds) ||
+    !Array.isArray(topologyFaceIds) ||
+    faceIds.length * 3 !== indices.length ||
+    topologyFaceIds.length !== faceIds.length ||
+    new Set(faceIds).size !== p.model.faces.length ||
+    !faceIds.every(
+      (f, i) =>
+        Number.isSafeInteger(f) &&
+        f >= 0 &&
+        f < p.model.faces.length &&
+        topologyFaceIds[i] === p.model.topologyIds!.faces[f],
+    )
+  )
+    return false
+  assertBrepMeshBounds(p.model, positions)
+  let j = 0
+  for (const e of p.model.edges) {
+    if (e.degenerate) continue
+    const line = p.lines[j++]!
+    if (
+      !e.vertices.every((v, k) => {
+        const point = p.model.vertices[v]!.point
+        const q = line[k === 0 ? 0 : line.length - 1]!
+        return Math.hypot(q[0] - point[0], q[1] - point[1], q[2] - point[2]) <= p.model.toleranceMm
+      })
+    )
+      return false
+  }
+  return true
+}
+
+/** Compare worker geometry and identity against the same canonical SHA-256
+ * digest as Rust. Verify the event prefix, step order and preview ownership. */
+export function validDirectEdit(req: DirectEditRequest, value: unknown): value is DirectEditPreview {
+  try {
+    const p = value as DirectEditPreview
+    if (
+      !p ||
+      !closedModel(p.model) ||
+      p.model.bodies.length !== 1 ||
+      typeof p.resultHash !== 'string' ||
+      !matchesDirectJournal(p.document, p.model, p.resultHash)
+    )
+      return false
+    const d = p.document
+    if (!matches(req, p, d) || !stepsMatch(p)) return false
+    return display(p)
+  } catch {
+    return false
+  }
+}

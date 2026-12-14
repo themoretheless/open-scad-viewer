@@ -314,6 +314,19 @@ describe('IndexedDB workspace persistence', () => {
     expect(storage.values.has(WORKSPACE_STORAGE_KEY)).toBe(true)
   })
 
+  it('keeps a previously unavailable IndexedDB draft when retrying a shared import', async () => {
+    const repository = new ControlledRepository()
+    repository.loadError = new Error('offline')
+    const persistence = new BrowserWorkspacePersistence(repository, new MemoryStorage())
+    const imported = await persistence.initialize({ fallbackSource: 'fallback', importedSource: 'shared();' })
+    repository.loadError = null
+    repository.value = snapshot('remote();', 3)
+    expect(await persistence.saveCurrentDraft(imported.document)).toEqual({ saved: false })
+    expect(persistence.hasConflict).toBe(true)
+    expect(repository.started).toHaveLength(0)
+    expect(repository.value.source).toBe('remote();')
+  })
+
   it('does not replace an existing IndexedDB workspace until a shared import is explicitly accepted', async () => {
     const storage = new MemoryStorage()
     const repository = new ControlledRepository()
@@ -586,4 +599,29 @@ it('accepting the IndexedDB version resets autosave lineage and resolves the dis
   const reopened = new BrowserWorkspacePersistence(repository, storage)
   expect(await reopened.initialize({ fallbackSource: 'fallback' })).toMatchObject({ document: edit, durable: true })
   expect(reopened.hasConflict).toBe(false)
+})
+
+it('requires an explicit choice when manual save races another tab', async () => {
+  const factory = new IDBFactory()
+  const storage = new MemoryStorage()
+  const first = new BrowserWorkspacePersistence(new IndexedDbWorkspaceRepository(factory), storage)
+  const second = new BrowserWorkspacePersistence(new IndexedDbWorkspaceRepository(factory), storage)
+  const reader = new IndexedDbWorkspaceRepository(factory)
+  try {
+    const options = { fallbackSource: 'cube(1);' }
+    const a = await first.initialize(options)
+    const b = await second.initialize(options)
+    const remote = updateWorkspaceDocument(a.document, { source: 'cube(2);' })
+    const local = updateWorkspaceDocument(b.document, { source: 'cube(3);' })
+    expect(await first.save(remote)).toBe(true)
+    expect((await second.saveCurrentDraft(local)).saved).toBe(false)
+    expect(second.hasConflict).toBe(true)
+    expect((await second.saveCurrentDraft(local)).saved).toBe(false)
+    expect(await reader.load()).toEqual({ status: 'found', snapshot: remote })
+    expect(storage.keys().some(key => loadWorkspaceRecovery(storage, key)?.snapshot.source === local.source)).toBe(true)
+    expect((await second.resolveConflict(true, local)).saved).toBe(true)
+    expect(await reader.load()).toEqual({ status: 'found', snapshot: local })
+  } finally {
+    await Promise.all([first.close(), second.close(), reader.close()])
+  }
 })

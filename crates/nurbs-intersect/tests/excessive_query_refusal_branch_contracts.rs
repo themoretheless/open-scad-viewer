@@ -86,27 +86,27 @@ fn line(a: [f64; 3], b: [f64; 3]) -> Curve {
 #[test]
 fn unsupported_surfaces_are_explicit_for_curve_and_surface_queries() {
     let on_curve = line([0.2, 0.2, 0.], [0.8, 0.8, 0.]);
-    for surface in [curved_patch(), rational_plate()] {
-        let report = curve_surface(&on_curve, &surface, options()).unwrap();
-        assert_ne!(report.coverage, Coverage::Complete);
-        assert!(!report.unresolved.is_empty());
-        assert!(
-            report
-                .unresolved
-                .iter()
-                .all(|pending| !pending.parameter_box.is_empty())
-        );
-        assert_eq!(
-            report.unresolved[0].reason,
-            UnresolvedReason::UnsupportedSurface
-        );
-    }
-    // Surface/surface with a curved partner is equally explicit (the partner
-    // may be refused as unsupported or left as a near-coincidence band).
+    // The paraboloid z=x²+y² misses this planar diagonal everywhere.
+    let clear=curve_surface(&on_curve,&curved_patch(),options()).unwrap();
+    assert!(clear.components.is_empty() && clear.unresolved.is_empty(),"{clear:?}");
+    assert!(!clear.permits_topology_change());
+    // A coincident span on a nonlinear chart is not an isolated root.
+    let report=curve_surface(&on_curve,&rational_plate(),options()).unwrap();
+    assert_eq!(report.coverage,Coverage::Incomplete);
+    assert_eq!(report.unresolved[0].reason,UnresolvedReason::CoincidentTrim);
+    assert_eq!(report.unresolved[0].parameter_box.len(),6);
+    // The in-domain paraboloid has just one contact, at the shared corner.
     let report = surface_surface(&plate(), &curved_patch(), options()).unwrap();
-    assert_ne!(report.coverage, Coverage::Complete);
-    assert!(!report.unresolved.is_empty());
-    // And a rational planar partner is outside the affine frame as well.
+    assert_eq!(report.coverage,Coverage::NumericallyResolved);
+    assert!(report.unresolved.is_empty());
+    let [nurbs_intersect::SurfaceSurfaceComponent::Point { first, second, residual }] =
+        report.components.as_slice() else {panic!("{report:?}")};
+    assert_eq!(first.uv,[0.,0.]);
+    assert_eq!(second.uv,[0.,0.]);
+    assert_eq!(first.point,[0.;3]);
+    assert_eq!(*residual,0.);
+    // Coincidence on a general non-affine rational plane still requires
+    // separate UV coverage and overlap evidence.
     let report = surface_surface(&plate(), &rational_plate(), options()).unwrap();
     assert_ne!(report.coverage, Coverage::Complete);
     assert!(!report.unresolved.is_empty());

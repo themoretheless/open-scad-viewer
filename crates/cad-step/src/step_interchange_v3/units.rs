@@ -26,7 +26,7 @@ fn si_scale(args: &[Value]) -> Result<f64> {
         _ => return Err(refuse("Unsupported SI length prefix")),
     })
 }
-pub(super) fn unit_scale(
+pub(crate) fn unit_scale(
     entities: &BTreeMap<usize, Entity>,
     id: usize,
     depth: usize,
@@ -160,6 +160,16 @@ pub(super) fn uncertainty_mm(
     entities: &BTreeMap<usize, Entity>,
     reachable: &BTreeSet<usize>,
 ) -> Result<Option<f64>> {
+    context_uncertainty_mm(entities, reachable, true)
+}
+
+// A display replica may declare much coarser accuracy than a modelling
+// kernel admits. Keep the exact solid tolerance policy local to that route.
+pub(super) fn context_uncertainty_mm(
+    entities: &BTreeMap<usize, Entity>,
+    reachable: &BTreeSet<usize>,
+    exact: bool,
+) -> Result<Option<f64>> {
     let mut uncertainty_ids = BTreeSet::new();
     for id in reachable {
         let entity = &entities[id];
@@ -213,7 +223,10 @@ pub(super) fn uncertainty_mm(
             &mut BTreeSet::new(),
         )?;
         let value_mm = value * scale;
-        if !value_mm.is_finite() || !(1e-10..=1e-2).contains(&value_mm) {
+        if !exact && (!value_mm.is_finite() || value_mm < 0.) {
+            return Err(refuse("STEP display uncertainty must be finite and nonnegative"));
+        }
+        if exact && !(1e-10..=1e-2).contains(&value_mm) {
             return Err(refuse(
                 "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
             ));

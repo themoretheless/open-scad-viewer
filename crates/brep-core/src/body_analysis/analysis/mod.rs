@@ -11,6 +11,8 @@ use cad_predicates::ToleranceSpecIdentity;
 
 pub const CERTIFIED_MASS_PROPERTIES_CAPABILITY: &str = "certified-mass-properties/2";
 
+mod boundary_moments;
+pub use boundary_moments::{BoundaryMassBounds,boundary_mass_bounds};
 mod certified_cylinder_radius;
 mod certified_freeform_volume;
 mod certified_mass_properties;

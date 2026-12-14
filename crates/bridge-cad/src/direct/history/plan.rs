@@ -1,0 +1,260 @@
+use super::*;
+use brep_core::feature_graph::{Feature, FeatureGraph};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Step {
+    pub id: String,
+    edit: Value,
+    deps: BTreeSet<String>,
+    suppressed: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Plan {
+    steps: Vec<Step>,
+}
+
+pub(super) struct Revision {
+    pub model: Model,
+    pub steps: Vec<Value>,
+    pub hash: String,
+    owners: BTreeMap<String, String>,
+}
+
+fn id_of(change: &Value) -> Result<String> {
+    let id = field::<String>(change, "id")?;
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    {
+        return Err(input(
+            "Use a 1 to 64 character step ID with letters, digits, dot, underscore or hyphen",
+        ));
+    }
+    Ok(id)
+}
+fn inputs(op: &Value) -> Result<Vec<String>> {
+    let k = fields(op)?;
+    if k == "recognize"
+        || op["dryRun"].as_bool() == Some(true)
+        || op["strategy"].as_str() == Some("cap")
+    {
+        return Err(input(
+            "Analysis, dry runs and opening a sheet are unavailable in solid history",
+        ));
+    }
+    let mut ids = if op.get("faceIds").is_some() {
+        field::<Vec<String>>(op, "faceIds")?
+    } else {
+        vec![]
+    };
+    if k == "merge-grid"
+        && (!(2..=64).contains(&ids.len())
+            || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
+            || ids.iter().any(|name| !name.starts_with("f:")))
+    {
+        return Err(input(
+            "A tensor grid needs 2 to 64 distinct face identities",
+        ));
+    }
+    if k == "tooth" {
+        tooth::plan(op)?;
+    }
+    if k == "lighten" {
+        lighten::plan(op)?;
+    }
+    if k == "blend" {
+        ids.extend(blend::inputs(op)?);
+    }
+    if k == "split-face" {
+        ids.extend(field::<[String; 2]>(op, "vertices")?);
+    }
+    for key in ["face", "edge", "vertex"] {
+        if op.get(key).is_some() {
+            ids.push(field(op, key)?)
+        }
+    }
+    for name in &ids {
+        TopoId::parse(name).map_err(input)?;
+    }
+    Ok(ids)
+}
+
+impl Revision {
+    pub(super) fn normalize(&self, mut change: Value) -> Result<Value> {
+        if change["type"].as_str() == Some("append") {
+            let op = canonical(&self.model, &change["edit"])?;
+            let mut deps = if change.get("dependsOn").is_some() {
+                let ids = field::<Vec<String>>(&change, "dependsOn")?;
+                let deps: BTreeSet<_> = ids.iter().cloned().collect();
+                if deps.len() != ids.len() || deps.len() > MAX_EVENTS {
+                    return Err(input(
+                        "Provide distinct dependency IDs within the history limit",
+                    ));
+                }
+                deps
+            } else {
+                BTreeSet::new()
+            };
+            for id in inputs(&op)? {
+                if let Some(owner) = self.owners.get(&id) {
+                    deps.insert(owner.clone());
+                }
+            }
+            change["edit"] = op;
+            change["dependsOn"] = json!(deps.into_iter().collect::<Vec<_>>());
+        }
+        Ok(change)
+    }
+}
+
+impl Plan {
+    fn graph(&self) -> Result<FeatureGraph> {
+        let g = FeatureGraph::new(
+            self.steps
+                .iter()
+                .map(|s| {
+                    Feature::new(s.id.clone(), s.id.clone())
+                        .with_dependencies(s.deps.iter().cloned())
+                        .with_suppressed(s.suppressed)
+                })
+                .collect(),
+        )?;
+        g.validate_order(g.order())?;
+        Ok(g)
+    }
+    pub(super) fn apply(&mut self, change: &Value) -> Result<()> {
+        let id = id_of(change)?;
+        let check = |extra: &[&str]| {
+            let mut keys = vec!["type", "id"];
+            keys.extend_from_slice(extra);
+            require_exact_fields(change, &keys, "Direct history change")
+        };
+        let pos = || {
+            self.steps
+                .iter()
+                .position(|s| s.id == id)
+                .ok_or_else(|| input("Unknown direct step"))
+        };
+        match change["type"].as_str() {
+            Some("append") => {
+                check(&["dependsOn", "edit"])?;
+                let mut deps = BTreeSet::new();
+                for dep in field::<Vec<String>>(change, "dependsOn")? {
+                    if !deps.insert(dep) {
+                        return Err(input("Repeated feature dependency"));
+                    }
+                }
+                inputs(&change["edit"])?;
+                self.steps.push(Step {
+                    id,
+                    edit: change["edit"].clone(),
+                    deps,
+                    suppressed: false,
+                })
+            }
+            Some("revise") => {
+                check(&["edit"])?;
+                inputs(&change["edit"])?;
+                let i = pos()?;
+                self.steps[i].edit = change["edit"].clone();
+            }
+            Some("suppress") => {
+                check(&["suppressed"])?;
+                let i = pos()?;
+                self.steps[i].suppressed = field(change, "suppressed")?;
+            }
+            Some("reorder") => {
+                check(&["index"])?;
+                let to = field(change, "index")?;
+                let r = self.graph()?.reorder(&id, to)?;
+                let s = self.steps.remove(r.previous_position);
+                self.steps.insert(r.new_position, s)
+            }
+            Some("remove") => {
+                check(&[])?;
+                let i = pos()?;
+                self.steps.remove(i);
+            }
+            _ => return Err(input("Choose append, revise, suppress, reorder or remove")),
+        }
+        self.graph()?;
+        Ok(())
+    }
+
+    pub(super) fn rebuild(&self, stock: &Model) -> Result<Revision> {
+        let g = self.graph()?;
+        let mut owners = BTreeMap::new();
+        let mut reports = BTreeMap::new();
+        let rebuilt = g.trial_rebuild(g.order(), stock, |ctx| {
+            let s = self
+                .steps
+                .iter()
+                .find(|s| s.id == ctx.feature().id)
+                .ok_or_else(|| input("Missing feature"))?;
+            for id in inputs(&s.edit)? {
+                if let Some(owner) = owners.get(&id)
+                    && !s.deps.contains(owner)
+                {
+                    return Err(input("A reference changed its producing feature"));
+                }
+            }
+            let old = ctx.model();
+            let (next, report) = perform(old, &s.edit)?;
+            if !report["closed"].as_bool().unwrap_or(false)
+                || next.bodies.len() != 1
+                || next.faces.len() > 4096
+                || next.edges.len() > 16384
+            {
+                return Err(input(
+                    "A direct history step must produce one closed solid within the topology limit",
+                ));
+            }
+            let before: BTreeSet<_> = old
+                .1
+                .faces
+                .iter()
+                .chain(&old.1.edges)
+                .chain(&old.1.vertices)
+                .copied()
+                .collect();
+            let mut newer = BTreeMap::new();
+            for addr in next
+                .1
+                .faces
+                .iter()
+                .chain(&next.1.edges)
+                .chain(&next.1.vertices)
+            {
+                let key = addr.to_string();
+                if !before.contains(addr) {
+                    newer.insert(key, s.id.clone());
+                } else if let Some(owner) = owners.remove(&key) {
+                    newer.insert(key, owner);
+                }
+            }
+            owners = newer;
+            reports.insert(s.id.clone(), report);
+            Ok(next)
+        })?;
+        let mut steps = vec![];
+        for s in &self.steps {
+            let positions = g.allowed_positions(&s.id)?.positions;
+            let skipped = rebuilt.suppression.is_skipped(&s.id);
+            steps.push(
+                json!({"id":s.id,"edit":s.edit,"dependsOn":s.deps.iter().collect::<Vec<_>>(),
+                "suppressed":s.suppressed,"dangling":skipped&&!s.suppressed,
+                "allowed":[*positions.start(),*positions.end()],"report":reports.remove(&s.id)}),
+            );
+        }
+        let hash = digest::body(&rebuilt.model)?;
+        Ok(Revision {
+            model: rebuilt.model,
+            hash,
+            steps,
+            owners,
+        })
+    }
+}

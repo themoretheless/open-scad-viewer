@@ -283,6 +283,11 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
     let mut nodes = Vec::new();
     let mut roots = Vec::new();
     let mut queue = BinaryHeap::new();
+    // Share one exact-work allowance across the shell. Constant-weight
+    // full charts have a polynomial flux on every active knot rectangle.
+    // Sharp extrema can make the midpoint enclosure far too loose even
+    // when the exact integral is a small rational number.
+    let mut algebra = nurbs_core::ss_intersection::ExactSsAlgebraLimits::default();
     for face in 0..geometry.shell().faces().len() {
         let s = geometry.shell().faces()[face][0].edges()[0].surface();
         let rectangle = [
@@ -304,8 +309,42 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
         )?;
         out.cells += planar.cells;
         out.spans += planar.cells;
-        let fixed = planar.bound.is_some();
-        let bound = if let Some(bound) = planar.bound {
+        let mut fixed = planar.bound;
+        let region = &geometry.shell().regions().unwrap()[face];
+        if fixed.is_none()
+            && region.whole_chart_material()
+            && !s.periodic_u
+            && !s.periodic_v
+            && algebra.max_work > 0
+            && out.cells < limits.cells
+            && out.spans < limits.spans
+            && s.weights.iter().flatten().all(|&w| w == s.weights[0][0])
+        {
+            let exact = nurbs_core::surface_flux::polynomial_bound(
+                s,
+                rectangle,
+                limits.axis,
+                limits.origin,
+                (limits.spans - out.spans).min(100_000),
+                algebra,
+            )?;
+            algebra.max_work = algebra.max_work.saturating_sub(exact.work);
+            out.spans += exact.spans;
+            out.cells += 1;
+            if let Some([lo, hi]) = exact.integral {
+                fixed = Some(match region.chart_winding() {
+                    1 => I::new(lo, hi)?,
+                    -1 => I::new(-hi, -lo)?,
+                    _ => {
+                        return Err(Error::new(
+                            "BREP_SOURCE_VOLUME_ORIENTATION",
+                            "Source chart orientation is unqualified",
+                        ));
+                    }
+                });
+            }
+        }
+        let bound = if let Some(bound) = fixed {
             bound
         } else {
             let Some(bound) = evaluate(&geometry, face, rectangle, &limits, &mut out)? else {
@@ -315,7 +354,7 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
         };
         let index = nodes.len();
         roots.push(index);
-        if !fixed {
+        if fixed.is_none() {
             queue.push(Priority {
                 index,
                 width: bound.hi - bound.lo,

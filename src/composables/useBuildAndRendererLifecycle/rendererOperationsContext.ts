@@ -17,6 +17,7 @@ export interface RendererOperationsContext {
   rendererRecoveryGate: RendererRecoveryGate
   autoBuildScheduler: AutoBuildScheduler
   buildGeneration: number
+  buildSnapshot: { documentRevision: number; source: string; projectKey: string } | null
   clearSweepViewportPreview: () => void
   nextPerformanceFrameToken: number
   mainEditSelection: { source: string; index: number } | null

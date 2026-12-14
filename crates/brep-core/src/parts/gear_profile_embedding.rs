@@ -1,5 +1,8 @@
 //! Modular original-profile embedding: exact local covers and far hull witnesses.
 use super::*;
+#[path = "gear_profile_control_hulls.rs"]
+mod control_hulls;
+pub(super) use control_hulls::embedded_profile;
 use num_rational::BigRational as Q;
 use num_traits::Zero;
 use nurbs_core::interval_eval::Interval as I;
@@ -108,7 +111,7 @@ fn validate(
                 || c.knots[..=c.degree].iter().any(|&v| v != a)
                 || c.knots[c.control_points.len()..].iter().any(|&v| v != b)
                 || c.control_points.iter().flatten().any(|v| v.abs() > 1e6)
-                || c.control_points.last().unwrap() != &wire[(i + 1) % wire.len()].control_points[0]
+                || c.control_points.last() != wire[(i + 1) % wire.len()].control_points.first()
             {
                 return Err(refuse(
                     "Original profile requires bounded clamped exact closed planar curves",
@@ -351,10 +354,10 @@ pub fn certify_grouped_profile_embedding(
         None
     };
     let c = ProfileEmbeddingCertificate {
-        teeth: teeth,
+        teeth,
         curves_per_tooth: k,
         tooth_wire: tooth,
-        tolerance: tolerance,
+        tolerance,
         local,
         circle,
         far_rays,
@@ -412,13 +415,23 @@ pub fn verify_profile_embedding(
             circle,
         )?;
     }
+    finish(wires, c.teeth, c.tooth_wire, work, limits)
+}
+
+fn finish(
+    wires: &[Vec<Curve>],
+    teeth: usize,
+    tooth: usize,
+    mut work: usize,
+    limits: ProfileEmbeddingLimits,
+) -> Result<VerifiedGearProfile> {
     let mut winding_values = Vec::new();
     let mut ranges = Vec::new();
     for (wi, wire) in wires.iter().enumerate() {
         let mut range = [f64::INFINITY, 0_f64];
         for curve in wire {
             let hull = radial_hull(curve)?;
-            let bound = if wi == c.tooth_wire {
+            let bound = if wi == tooth {
                 hull
             } else {
                 nurbs_core::radial_bounds::curve_radius_error(curve, [0.; 3], [1.; 2])?
@@ -446,8 +459,8 @@ pub fn verify_profile_embedding(
         profile: wires.to_vec(),
         winding: winding_values,
         radial_ranges: ranges,
-        teeth: c.teeth,
-        internal: c.tooth_wire == 1,
+        teeth,
+        internal: tooth == 1,
     })
 }
 
@@ -566,7 +579,7 @@ pub fn replace_verified_gear_sector(
     if let Some(circle) = companion {
         wires.insert(usize::from(!internal), circle.to_vec());
     }
-    let (_, verified) = certify_grouped_profile_embedding(
+    let verified = embedded_profile(
         &wires,
         teeth,
         width,

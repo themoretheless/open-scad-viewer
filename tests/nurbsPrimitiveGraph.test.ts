@@ -38,8 +38,10 @@ it('validates dimensions and lowers primitive parameters through the language WA
 
 for (const name of [
   'ellipsoid',
+  'torus-surface',
   'elliptic-torus',
   'ellipse-extrusion',
+  'ellipse-arc-extrusion',
   'parabola-extrusion',
   'hyperbola-extrusion',
   'elliptic-cylinder',

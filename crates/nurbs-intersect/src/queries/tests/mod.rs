@@ -215,9 +215,11 @@ fn roots_are_isolated_without_seed_sampling_and_residuals_are_checked() {
 }
 #[test]
 fn tangencies_and_work_exhaustion_are_not_reported_as_empty() {
-    // A non-dyadic double root cannot be certified and stays a typed
-    // refusal; certified tangencies are covered in tests/tangency.rs.
-    let tangent = curve_plane(&bezier(&[1., -2., 4.]), plane(0.), Options::default()).unwrap();
+    // Exhaust the budget before the exact non-dyadic recheck.
+    let tangent = curve_plane(
+        &bezier(&[1., -2., 4.]), plane(0.),
+        Options { max_depth: 1, max_boxes: 3, ..Options::default() },
+    ).unwrap();
     assert_eq!(tangent.coverage, Coverage::Incomplete);
     assert!(
         tangent
@@ -1242,12 +1244,11 @@ fn affine_patch_sections_and_curve_surface_clipping() {
             .is_empty()
     );
     let crossing = Curve::from_polyline(vec![vec![0.5, 0.5, 0.], vec![2., 0.5, 0.]]).unwrap();
-    assert_eq!(
-        curve_surface(&crossing, &surface, Options::default())
-            .unwrap()
-            .coverage,
-        Coverage::Incomplete
-    );
+    let clipped=curve_surface(&crossing, &surface, Options::default()).unwrap();
+    assert_eq!(clipped.coverage,Coverage::NumericallyResolved,"{clipped:?}");
+    let [CurveSurfaceComponent::Overlap{curve_interval:[lo,hi]}]=&clipped.components[..] else {panic!("{clipped:?}")};
+    assert_eq!(*lo,0.);
+    assert!((*hi-1./3.).abs()<1e-10);
 }
 
 #[test]
@@ -1298,11 +1299,10 @@ fn invalid_inputs_and_unsupported_surfaces_remain_explicit() {
     curved.control_points[1][1][2] = 1.;
     let curve = bezier(&[-1., 1.]);
     let report = curve_surface(&curve, &curved, Options::default()).unwrap();
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
+    assert_eq!(report.coverage, Coverage::NumericallyResolved,"{report:?}");
+    let [CurveSurfaceComponent::Point{curve,uv,..}]=&report.components[..] else {panic!("{report:?}")};
+    assert_eq!(curve.contact,Contact::Boundary);
+    assert_eq!(*uv,[0.5,0.]);
     assert!(!report.permits_topology_change());
 }
 

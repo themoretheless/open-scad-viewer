@@ -6,6 +6,7 @@ pub(super) fn signature(name: &str) -> Option<&'static [&'static str]> {
         "curve_reduce_degree" => &["degree", "max_deviation"],
         "curve_rebuild" => &["degree", "control_count", "max_deviation"],
         "surface_remove_knot" => &["direction", "parameter", "max_deviation"],
+        "surface_reduce_revolved" => &["tolerance_mm", "analytic_tolerance_mm", "max_work"],
         "surface_reduce_degree" => &["direction", "degree", "max_deviation"],
         "surface_rebuild" => &["direction", "degree", "control_count", "max_deviation"],
         "surface_split" => &["direction", "parameter", "part"],

@@ -1,8 +1,8 @@
 //! Tensor-product surface extension through analytic continuation of every
 //! parameter line. The original trim is not inferred or changed here.
-use crate::curve_extension::{Continuity, End, extend_curve};
-use crate::surface::{Axis, Surface};
 use crate::Result;
+use crate::curve_extension::{Continuity, End, extend_curve, extend_curve_to_parameter};
+use crate::surface::{Axis, Surface};
 use std::cell::Cell;
 
 #[derive(Clone, Debug)]
@@ -15,8 +15,9 @@ pub struct SurfaceExtensionReport {
     pub stable: bool,
 }
 
-/// Extend one clamped, non-periodic surface axis by a physical arc-length
-/// estimate. `Surface::edit_axis` rejects inconsistent parameter intervals.
+/// Continue the middle isocurve by the requested approximate arc length,
+/// then extend every row to that same knot value. Other isocurves can have
+/// different physical speeds and need not reach the same arc length.
 pub fn extend_surface(
     source: &Surface,
     axis: Axis,
@@ -24,10 +25,45 @@ pub fn extend_surface(
     length: f64,
     continuity: Continuity,
 ) -> Result<SurfaceExtensionReport> {
+    source.validate()?;
+    let (fixed, knots, degree, count) = match axis {
+        Axis::U => (
+            Axis::V,
+            &source.knots_v,
+            source.degree_v,
+            source.control_points[0].len(),
+        ),
+        Axis::V => (
+            Axis::U,
+            &source.knots_u,
+            source.degree_u,
+            source.control_points.len(),
+        ),
+    };
+    let reference = source.iso(fixed, knots[degree].midpoint(knots[count]))?;
+    let estimate = extend_curve(&reference, end, length, continuity)?;
+    let target = estimate.curve.domain()[usize::from(end == End::Stop)];
+    let mut report = extend_surface_to_parameter(source, axis, end, target, continuity)?;
+    report.stable &= estimate.stable;
+    report.max_extrapolation_growth = report
+        .max_extrapolation_growth
+        .max(estimate.extrapolation_growth);
+    Ok(report)
+}
+
+/// Continue a tensor-product surface to a boundary expressed in its original
+/// knot coordinates. No surface reparameterization or fitting is performed.
+pub fn extend_surface_to_parameter(
+    source: &Surface,
+    axis: Axis,
+    end: End,
+    target: f64,
+    continuity: Continuity,
+) -> Result<SurfaceExtensionReport> {
     let growth = Cell::new(0_f64);
     let stable = Cell::new(true);
     let surface = source.edit_axis(axis, |curve| {
-        let report = extend_curve(curve, end, length, continuity)?;
+        let report = extend_curve_to_parameter(curve, end, target, continuity)?;
         growth.set(growth.get().max(report.extrapolation_growth));
         stable.set(stable.get() && report.stable);
         Ok(report.curve)

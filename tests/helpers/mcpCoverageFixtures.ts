@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { cadKernelFixtures } from './cadKernelFixtures'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { CURRENT_GEOMETRY_MANIFEST_VERSIONS } from '../../src/core/geometryExecution'
@@ -484,7 +485,7 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
     rush_nurbs_build: { validArgs: { document: RUSH_GRAPH_NURBS_SURFACE_EXAMPLE }, invalidArgs: invalidDoc },
     rush_nurbs_export: {
       validArgs: { document: RUSH_GRAPH_NURBS_SURFACE_EXAMPLE, format: 'stl' },
-      invalidArgs: { document: RUSH_GRAPH_NURBS_EXAMPLE, format: 'step' },
+      invalidArgs: { document: {}, format: 'step' },
     },
     rush_nurbs_intersect: {
       validArgs: { mode: 'surface_surface', first: XY_PATCH, second: XZ_PATCH },
@@ -521,6 +522,7 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
       },
       invalidArgs: { points: [], constraints: [] },
     },
+    ...cadKernelFixtures,
     brep_inspect_contacts: {
       validArgs: { model: { nurbs_document: BREP_BOX_DOC([0, 0, 0], [2, 2, 2]) } },
       invalidArgs: { model: { step_text: 'BAD_STEP_HEADER' } },

@@ -1,6 +1,10 @@
 //! Involute gears as trimmed NURBS solids: spur, helical and herringbone,
 //! external with an optional bore or internal (ring) with a rim.
 //!
+//! The complete control net is part of the model identity and journal hash.
+//! Use the same libm elementary functions as the NURBS flank and sweep on
+//! native and wasm targets. Even one ulp can change every topology ID.
+//!
 //! The tooth outline is authored per tooth as exact rational arcs (tip and
 //! root circles), radial lines below the base circle, and involute flanks
 //! approximated by quintic Hermite spans with an analytic real-arithmetic
@@ -29,6 +33,8 @@ const SWEEP_FIT: f64 = 1e-4;
 const ARC_WEIGHT_MAX_SWEEP: f64 = PI - 1e-6;
 
 mod gear_spec;
+mod tooth;
+pub use tooth::{EditedTooth, ToothEdit, edit_gear_tooth, gear_with_tooth_edit};
 mod gear_with_report;
 mod profile_stages;
 #[cfg(test)]

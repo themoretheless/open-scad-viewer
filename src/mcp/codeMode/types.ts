@@ -114,7 +114,8 @@ export function inferToolDomain(toolName: string): McpToolsetProfile | 'other' {
   if (toolName === 'openscad_direct_transaction' || toolName.startsWith('direct_') || toolName === 'sketch_solve') {
     return 'direct'
   }
-  if (toolName.startsWith('brep_')) return 'direct'
+  if (toolName === 'cad_parse_quantity' || toolName.startsWith('brep_') || toolName.startsWith('nurbs_'))
+    return 'direct'
   if (toolName.startsWith('openscad_') || toolName.startsWith('editor_')) return 'openscad'
   if (toolName.startsWith('rush_')) return 'rush'
   if (toolName === 'cad_drawing_sheet' || toolName === 'cad_iso286_fit') return 'drawing'

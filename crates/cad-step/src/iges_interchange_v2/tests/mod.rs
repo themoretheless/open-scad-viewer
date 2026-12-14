@@ -1,3 +1,5 @@
+mod bounded_surface;
+mod periodic;
 use super::*;
 use crate::nurbs_step_solid::freeform_cuboid_solid;
 
@@ -168,7 +170,7 @@ fn trimmed_hole_fixture() -> (String, usize) {
         .find(|entity| entity.directory.ty == 514)
         .map(|entity| entity.directory.form)
         .unwrap();
-    assert_eq!(shell, 0);
+    assert_eq!(shell, 1);
     let shell_de = entities
         .iter()
         .find_map(|(&de, entity)| (entity.directory.ty == 514).then_some(de))
@@ -181,7 +183,7 @@ fn trimmed_hole_fixture() -> (String, usize) {
                 && line[73..80].trim().parse::<usize>().unwrap() == shell_de + 1
         })
         .unwrap();
-    directory.replace_range(32..40, &format!("{:>8}", 1));
+    directory.replace_range(32..40, &format!("{:>8}", 2));
     let solid_de = entities
         .iter()
         .find_map(|(&de, entity)| (entity.directory.ty == 186).then_some(de))
@@ -487,7 +489,9 @@ fn rewrite_global(text: &str, replacement: &str) -> String {
 }
 
 fn rewrite_resolution(text: &str, resolution: f64) -> String {
-    let max_coordinate = number(1e-7);
+    let global = text.lines().filter(|line| line.as_bytes()[72] == b'G')
+        .map(|line| &line[..72]).collect::<String>();
+    let max_coordinate = tokenize(&global, ',', ';').unwrap()[19].clone();
     rewrite_global_value(
         text,
         &format!(",0.001,{max_coordinate},"),
@@ -990,6 +994,7 @@ fn trimmed_joint_within_tolerance_snaps_xyz_and_uv_to_midpoint() {
         face_de: vec![],
         shell_de: vec![],
         body_de: vec![],
+        trim_repairs: vec![],
     };
     let mut coedges = vec![
         Coedge::new(0, false, crate::line(vec![0., 0.], vec![1., 0.])),
@@ -1317,7 +1322,7 @@ fn natural_rational_patch_builds_four_edges_without_a_boundary_entity() {
     let surface = writer.emit(128, surface_values(patch).unwrap());
     let face = writer.emit(144, vec!["144".into(), surface.to_string(), "0".into(), "0".into(), "0".into()]);
     let shell = writer.emit(514, vec!["514".into(), "1".into(), face.to_string(), "1".into()]);
-    writer.entities[(shell-1)/2].form = 1;
+    writer.entities[(shell-1)/2].form = 2;
     let model = import_iges_v2(&render(writer).unwrap()).unwrap().0;
     assert_eq!((model.vertices.len(), model.edges.len(), model.faces.len()), (4,4,1));
     assert_eq!(model.validate().unwrap().boundary_edge_count, 4);
@@ -1343,7 +1348,7 @@ fn natural_pole_faces_sew_into_a_closed_tetrahedron() {
     let mut shell_data = vec!["514".into(), "4".into()];
     shell_data.extend(uses);
     let shell = writer.emit(514, shell_data);
-    writer.entities[(shell-1)/2].form = 2;
+    writer.entities[(shell-1)/2].form = 1;
     writer.emit(186, vec!["186".into(), shell.to_string(), "1".into(), "0".into()]);
     let text = render(writer).unwrap();
     let model = import_iges_v2(&text).unwrap().0;
@@ -1380,7 +1385,7 @@ fn natural_rational_cone_retains_apex_and_circular_rim() {
     let surface = writer.emit(128, surface_values(&patch).unwrap());
     let face = writer.emit(144, vec!["144".into(),surface.to_string(),"0".into(),"0".into(),"0".into()]);
     let shell = writer.emit(514, vec!["514".into(),"1".into(),face.to_string(),"1".into()]);
-    writer.entities[(shell-1)/2].form = 1;
+    writer.entities[(shell-1)/2].form = 2;
     let model = import_iges_v2(&render(writer).unwrap()).unwrap().0;
     assert_eq!(model.validate().unwrap().boundary_edge_count, 3);
     assert_eq!(model.vertices.len(), 3);
@@ -1407,7 +1412,7 @@ fn standard_curve_on_surface_keeps_a_single_closed_trim_edge() {
     let boundary = writer.emit(142, vec!["142".into(),"0".into(),surface.to_string(),parameter.to_string(),spatial.to_string(),"1".into()]);
     let face = writer.emit(144, vec!["144".into(),surface.to_string(),"1".into(),"0".into(),boundary.to_string()]);
     let shell = writer.emit(514, vec!["514".into(),"1".into(),face.to_string(),"1".into()]);
-    writer.entities[(shell-1)/2].form = 1;
+    writer.entities[(shell-1)/2].form = 2;
     let text = render(writer).unwrap();
     for preference in 0..=3 {
         let test = rewire_reference(&text, boundary, 5, preference);
@@ -1432,7 +1437,7 @@ fn standard_curve_on_surface_keeps_a_single_closed_trim_edge() {
     let lifted = import_iges_v2(&uv_only).unwrap().0;
     assert_eq!(lifted.validate().unwrap().boundary_edge_count, 4);
     for coedge in &lifted.loops[0].coedges {
-        verify_correspondence(&lifted.edges[coedge.edge], &coedge.pcurve, &plane, coedge.reversed).unwrap();
+        verify_correspondence(&lifted.edges[coedge.edge], &coedge.pcurve, &plane, coedge.reversed, &mut 0).unwrap();
     }
     if let Some(path) = std::env::var_os("CAD_IGES_UV_BOUNDARY_FIXTURE") {
         let path = std::path::Path::new(&path);
@@ -1468,7 +1473,7 @@ fn uv_only_boundary_lifts_diagonals_to_curved_spatial_edges() {
     let pair = writer.emit(142, vec!["142".into(),"1".into(),support.to_string(),parameter.to_string(),"0".into(),"1".into()]);
     let face = writer.emit(144, vec!["144".into(),support.to_string(),"1".into(),"0".into(),pair.to_string()]);
     let shell = writer.emit(514, vec!["514".into(),"1".into(),face.to_string(),"1".into()]);
-    writer.entities[(shell-1)/2].form = 1;
+    writer.entities[(shell-1)/2].form = 2;
     let text = render(writer).unwrap();
     let model = import_iges_v2(&text).unwrap().0;
     assert_eq!(model.validate().unwrap().boundary_edge_count, 3);
@@ -1512,7 +1517,7 @@ fn model_only_trim_recovers_a_nonplanar_saddle_loop() {
     let pair = writer.emit(142, vec!["142".into(),"0".into(),support.to_string(),"0".into(),spatial.to_string(),"2".into()]);
     let face = writer.emit(144, vec!["144".into(),support.to_string(),"1".into(),"0".into(),pair.to_string()]);
     let shell = writer.emit(514, vec!["514".into(),"1".into(),face.to_string(),"1".into()]);
-    writer.entities[(shell-1)/2].form = 1;
+    writer.entities[(shell-1)/2].form = 2;
     let text = render(writer).unwrap();
     let model = import_iges_v2(&text).unwrap().0;
     assert_eq!(model.validate().unwrap().boundary_edge_count, 1);
@@ -1585,7 +1590,7 @@ fn independent_iges_cube_panels_have_paired_axis_aligned_boundaries() {
         let shell = writer.emit(514, vec![
             "514".into(), "1".into(), face.to_string(), usize::from(!usage.reversed).to_string(),
         ]);
-        writer.entities[(shell - 1) / 2].form = 1;
+        writer.entities[(shell - 1) / 2].form = 2;
         let text = render(writer).unwrap();
         let model = import_iges_v2(&text).unwrap().0;
         assert_eq!(model.validate().unwrap().boundary_edge_count, 4);

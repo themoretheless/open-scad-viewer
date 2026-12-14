@@ -46,6 +46,26 @@ export function distanceWitnessConsistent(points: number[][], bounds: number[][]
 }
 
 export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
+  if (job.kind === 'directHistory') return { kind: job.kind, request: structuredClone(job.request) }
+  if (job.kind === 'retainedFeature')
+    return { kind: job.kind, history: structuredClone(job.request.history), targetId: job.request.target?.id ?? null }
+  if (job.kind === 'stepPmi') return { kind: job.kind, request: structuredClone(job.request) }
+  if (job.kind === 'surfaceBody') {
+    const r = job.request
+    return r.action === 'thicken'
+      ? { kind: job.kind, operation: r.thicknessMm > 0 ? 1 : -1, tolerance: r.normalToleranceMm }
+      : { kind: job.kind, operation: r.action === 'capture' ? r.operation : r.snapshot.operation, tolerance: 0 }
+  }
+  if (job.kind === 'surfaceAudit') return { kind: job.kind, query: { ...job.query } }
+  if (job.kind === 'stepImportSplines') return { kind: job.kind, family: job.family }
+  if (job.kind === 'stepExport')
+    return { kind: job.kind, scope: job.request.scope === 'splines' ? job.request.geometry.kind : job.request.scope }
+  if (job.kind === 'fullRoundExchange') return { kind: job.kind, cursor: job.history.cursor }
+  if (job.kind === 'graphSnapshot')
+    return {
+      kind: job.kind,
+      operation: job.request.action === 'capture' ? job.request.operation : job.request.snapshot.operation,
+    }
   if (job.kind === 'periodicBand') return { kind: job.kind, sourceKey: periodicBandSourceKey(job.request) }
   if (job.kind === 'periodicStockIntersection')
     return { kind: job.kind, sourceKey: periodicStockIntersectionSourceKey(job.request) }

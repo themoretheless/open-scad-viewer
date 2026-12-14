@@ -325,7 +325,7 @@ pub use material::{CutMaterialLimits, QualifiedCutMaterialRectangle};
 
 mod jordan;
 pub use jordan::{
-    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusOverlayCut, CensusRectangleReport, ClosedSsBooleanLimits,
     ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, InteriorLoopLimits,
     PairedBooleanPatches, PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
     QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedInteriorSsLoop,

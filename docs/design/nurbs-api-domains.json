@@ -104,7 +104,8 @@
     "sweep_section_projection",
     "section_circle_repair",
     "editing",
-    "linear_simplification"
+    "linear_simplification",
+    "practical_operations"
   ],
   "joining": [
     "curve_join",
@@ -192,7 +193,8 @@
     "rational_pole_differential",
     "surface_boundary_secant",
     "surface_weight_profile",
-    "point_inversion"
+    "point_inversion",
+    "trimmed_moments"
   ],
   "parameterization": [
     "curve_pullback",

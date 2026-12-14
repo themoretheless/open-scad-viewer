@@ -35,13 +35,13 @@ pub fn approximate(
     let radius = c
         .control_points
         .iter()
-        .map(|p| p[0].hypot(p[1]))
+        .map(|p| libm::hypot(p[0], p[1]))
         .fold(0., f64::max);
     let jet = |p: &[f64], v: f64| {
         if radius == 0. {
             return ([0., 0., p[2] + height * v], [0., 0., height], [0.; 3]);
         }
-        let (sin, cos) = (start_angle + twist * v).sin_cos();
+        let (sin, cos) = libm::sincos(start_angle + twist * v);
         let x = cos * p[0] - sin * p[1];
         let y = sin * p[0] + cos * p[1];
         (

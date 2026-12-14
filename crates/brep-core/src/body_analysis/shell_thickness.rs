@@ -29,6 +29,9 @@ impl Default for Limits {
 pub enum Stop {
     ConstructedSampledThickness,
     ConstructedCertifiedNormalDisplacement,
+    ConstructedCertifiedSolid,
+    VolumeEmbeddingUnresolved,
+    VolumeOrientationMismatch,
     NormalOffsetUnresolved,
     NormalOffsetExceedsTolerance,
     RegularityUnresolved,
@@ -51,9 +54,11 @@ pub struct Report {
     pub regularity_cells: usize,
     pub agreement: Option<crate::boundary_agreement::Report>,
     pub solid_geometry_certified: bool,
+    /// Independent proof on the volume whose boundary is the saved network.
+    pub embedding: Option<surface_offset::RuledVolumeReport>,
     pub normal_offset_certificate: Option<surface_offset::CandidateCertificate>,
 }
-fn side(a: &Curve, b: &Curve) -> Surface {
+pub(crate) fn side(a: &Curve, b: &Curve) -> Surface {
     Surface {
         degree_u: a.degree,
         degree_v: 1,
@@ -107,8 +112,107 @@ pub fn thicken_patch_with_cap(
         signed_thickness,
         sewing_tolerance,
         limits,
-        Some((cap, normal_error_tolerance, normal_cells)),
+        Some((Some(cap), normal_error_tolerance, normal_cells)),
     )
+}
+
+/// Generate an offset on the source rational basis, then require continuous
+/// normal-displacement evidence before using it as a cap. Failure never
+/// retries with sampled acceptance. Limits are per proof, shared across faces.
+pub fn thicken_patch_certified(
+    source: &Surface,
+    signed_thickness: f64,
+    normal_error_tolerance: f64,
+    normal_cells: usize,
+    sewing_tolerance: f64,
+    limits: Limits,
+) -> Result<Report> {
+    thicken_impl(
+        source,
+        signed_thickness,
+        sewing_tolerance,
+        limits,
+        Some((None, normal_error_tolerance, normal_cells)),
+    )
+}
+
+/// Require a closed embedded solid from one full rational Bezier chart. An
+/// omitted cap requests a same-basis proposal. The cell limit applies to each
+/// of the normal-displacement and volume proofs separately. Neither whole-
+/// domain result bounds the nearest-point distance to the opposite face.
+/// Incomplete proofs retain their diagnostics and withhold the model.
+pub fn thicken_patch_solid(
+    source: &Surface,
+    cap: Option<&Surface>,
+    signed_thickness: f64,
+    normal_error_tolerance: f64,
+    max_cells: usize,
+    sewing_tolerance: f64,
+    limits: Limits,
+) -> Result<Report> {
+    if !(1..=MAX_INSPECTION_CELLS).contains(&max_cells) {
+        return Err(Error::new(
+            INPUT_CODE,
+            "Invalid volume embedding cell budget",
+        ));
+    }
+    let mut report = thicken_impl(
+        source,
+        signed_thickness,
+        sewing_tolerance,
+        limits,
+        Some((cap, normal_error_tolerance, max_cells)),
+    )?;
+    let Some(model) = report.model.take() else {
+        return Ok(report);
+    };
+    // Each side pairs the two exact boundary control polygons with identical
+    // weights. Its linear direction is therefore precisely the volume's t,
+    // even along rational edges. The four arc directions follow the positive
+    // boundary of the original UV rectangle. Reversing d reverses every face.
+    let reverse = signed_thickness < 0.;
+    if !report.rounding_inclusive_thickness_certified
+        || !report.agreement.as_ref().is_some_and(|a| a.complete)
+        || model.faces.len() != 6
+        || model.edges.len() != 12
+        || model.vertices.len() != 8
+        || model.loops.len() != 6
+        || model.shells.len() != 1
+        || !model.shells[0].closed
+        || model.bodies.len() != 1
+        || !model.bodies[0].inner_shells.is_empty()
+        || model.faces[0].surface != *source
+        || cap.is_some_and(|c| c != &model.faces[1].surface)
+        || model.shells[0].faces.len() != 6
+        || model.shells[0]
+            .faces
+            .iter()
+            .any(|u| u.reversed != (reverse ^ (u.face == 0)))
+        || model
+            .faces
+            .iter()
+            .zip(closed_patches(source, model.faces[1].surface.clone()))
+            .any(|(f, s)| !f.holes.is_empty() || f.surface != s)
+    {
+        return Err(Error::new(
+            INPUT_CODE,
+            "Patch network disagrees with the ruled volume boundary",
+        ));
+    }
+    model.validate_continuous(limits.agreement_cells)?;
+    let proof = surface_offset::inspect_ruled_volume(source, &model.faces[1].surface, max_cells)?;
+    let orientation = proof.orientation;
+    report.embedding = Some(proof);
+    report.stop = match orientation {
+        None => Stop::VolumeEmbeddingUnresolved,
+        Some(sign) if (sign < 0) != reverse => Stop::VolumeOrientationMismatch,
+        Some(_) => {
+            report.solid_geometry_certified = true;
+            report.model = Some(model);
+            Stop::ConstructedCertifiedSolid
+        }
+    };
+    Ok(report)
 }
 
 const MAX_DEGREE: usize = 16;
@@ -124,10 +228,18 @@ fn thicken_impl(
     signed_thickness: f64,
     tolerance: f64,
     limits: Limits,
-    cap: Option<(&Surface, f64, usize)>,
+    cap: Option<(Option<&Surface>, f64, usize)>,
 ) -> Result<Report> {
     source.validate()?;
     admit_input(source, signed_thickness, tolerance, limits)?;
+    if let Some((_, error, cells)) = cap
+        && (!error.is_finite() || error <= 0. || !(1..=MAX_LIMIT).contains(&cells))
+    {
+        return Err(Error::new(
+            INPUT_CODE,
+            "Invalid normal error or cell budget",
+        ));
+    }
     let mut out = Report {
         model: None,
         stop: Stop::RegularityUnresolved,
@@ -139,6 +251,7 @@ fn thicken_impl(
         regularity_cells: 0,
         agreement: None,
         solid_geometry_certified: false,
+        embedding: None,
         normal_offset_certificate: None,
     };
     if source_rank_deficient(source) {
@@ -149,7 +262,23 @@ fn thicken_impl(
         return Ok(out);
     }
     let offset_surface = match cap {
-        Some(cap) => certified_cap(&mut out, source, signed_thickness, cap)?,
+        Some((Some(surface), error, cells)) => {
+            certified_cap(&mut out, source, signed_thickness, (surface, error, cells))?
+        }
+        Some((None, error, cells)) => {
+            let offset = surface_offset::offset_preserving_basis(source, signed_thickness)?;
+            out.max_sampled_thickness_deviation = Some(offset.max_deviation);
+            if offset.exceeds_fold_free_bound || !offset.degenerate_regions.is_empty() {
+                out.stop = Stop::OffsetDegeneracy;
+                return Ok(out);
+            }
+            certified_cap(
+                &mut out,
+                source,
+                signed_thickness,
+                (&offset.surface, error, cells),
+            )?
+        }
         None => sampled_offset(&mut out, source, signed_thickness, tolerance)?,
     };
     let Some(offset_surface) = offset_surface else {

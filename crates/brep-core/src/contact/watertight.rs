@@ -31,7 +31,10 @@ pub struct Report {
 /// within tolerance, not exact equality, trim simplicity, embedding or volume.
 pub fn inspect(model: &Model, max_cells: usize) -> Result<Report> {
     let agreement = boundary_agreement::verify(model, max_cells)?;
-    inspect_agreement(model, agreement)
+    inspect_agreement(
+        model,
+        boundary_agreement::complete::cover_windows(model, agreement, max_cells)?,
+    )
 }
 
 pub struct QualifiedReport {
@@ -49,7 +52,10 @@ pub fn inspect_with_exact(
     let proof = boundary_agreement::verify_with_exact(model, max_cells, max_work)?;
     Ok(QualifiedReport {
         exact: proof.exact,
-        closure: inspect_agreement(model, proof.agreement)?,
+        closure: inspect_agreement(
+            model,
+            boundary_agreement::complete::cover_windows(model, proof.agreement, max_cells)?,
+        )?,
     })
 }
 pub(crate) fn inspect_shell_closures(model: &Model) -> Vec<ShellClosure> {

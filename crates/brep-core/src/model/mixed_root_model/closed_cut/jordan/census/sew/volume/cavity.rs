@@ -480,7 +480,9 @@ fn root_boundary_bounds(
 }
 
 impl crate::mixed_root_model::CrossedHoleCut {
-    /// Apply the Boolean truth table when the second solid lies in one proved material region.
+    /// Apply the Boolean truth table when either solid lies in one proved material region.
+    /// A boundary crossing the cut body stays a named refusal: laying a repeat contour
+    /// jointly with the contours that already subdivide the carrier face is unbuilt.
     pub fn boolean_with_separated_stock(
         &self,
         other: &crate::closed_solid::QualifiedClosedSolid,
@@ -494,23 +496,41 @@ impl crate::mixed_root_model::CrossedHoleCut {
         }
         let right = MixedBrep::from_closed_solid(other)?;
         let bounds = |model: &MixedBrep| carrier_bounds(model.topology().faces.iter().map(|f| &f.surface));
+        let own_bounds = bounds(&self.model);
         let other_bounds = bounds(&right);
-        let inside = if bounds_separated(&bounds(&self.model), &other_bounds) {
-            false
+        use RootRelationKind::*;
+        let relation = if bounds_separated(&own_bounds, &other_bounds) {
+            Disjoint
         } else {
-            self.source.material_in_world_box(other_bounds)?
+            match self.source.material_in_world_box(other_bounds) {
+                Ok(true) => SecondInsideFirst,
+                Ok(false) => Disjoint,
+                Err(error) => match other.material_in_world_box(own_bounds) {
+                    Ok(true) => FirstInsideSecond,
+                    Ok(false) => Disjoint,
+                    Err(second_error) => return Err(unproved(&format!(
+                        "Repeat Boolean needs a proved operand relation: {} / {}",
+                        error.message, second_error.message
+                    ))),
+                },
+            }
         };
-        let model = match (inside, operation) {
-            (false, Intersection) => return Ok((None, [0.; 2])),
-            (false, Difference) | (true, Union) => self.model.clone(),
-            (false, Union | Xor) => self.model.concatenate(&right)?.into_parts().0,
-            (true, Intersection) => right,
-            (true, Difference | Xor) => {
-                if self.model.topology().bodies.len() != 1 || right.topology().bodies.len() != 1
-                    || right.topology().shells.len() != 1 {
+        let model = match (relation, operation) {
+            (Disjoint, Intersection) | (FirstInsideSecond, Difference) => return Ok((None, [0.; 2])),
+            (Disjoint, Difference) | (SecondInsideFirst, Union) | (FirstInsideSecond, Intersection) => self.model.clone(),
+            (Disjoint, Union | Xor) => self.model.concatenate(&right)?.into_parts().0,
+            (SecondInsideFirst, Intersection) | (FirstInsideSecond, Union) => right,
+            (SecondInsideFirst, Difference | Xor) | (FirstInsideSecond, Xor) => {
+                let (outer, inner) = if relation == FirstInsideSecond {
+                    (&right, &self.model)
+                } else {
+                    (&self.model, &right)
+                };
+                if outer.topology().bodies.len() != 1 || inner.topology().bodies.len() != 1
+                    || inner.topology().shells.len() != 1 {
                     return Err(unproved("Nested Boolean needs one host and one cavity shell"));
                 }
-                topology::assemble_models(self.model.clone(), &right)?.0
+                topology::assemble_models(outer.clone(), inner)?.0
             }
         };
         let topology = model.topology();
@@ -526,7 +546,7 @@ impl crate::mixed_root_model::CrossedHoleCut {
             for (shell, outward) in outer.chain(cavities) {
                 let proof = model.signed_trim_shell_flux(shell, self.tolerance_uv, shell_limits)?;
                 let [lo, hi] = proof.signed_bounds.filter(|_| proof.accuracy_proven)
-                    .ok_or_else(|| unproved("Next Boolean shell volume unresolved"))?;
+                    .ok_or_else(|| unproved(&format!("Next Boolean shell volume unresolved: {proof:?}")))?;
                 if (outward && lo <= 0.) || (!outward && hi >= 0.) {
                     return Err(unproved("Next Boolean shell orientation unresolved"));
                 }

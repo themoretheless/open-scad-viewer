@@ -96,6 +96,8 @@ async function appPublication() {
     translate: (key: string) => key,
     mainSelectedIndices: ref([]),
     renderedSource: ref(''),
+    projectKey: ref('null'),
+    renderedProjectKey: ref(''),
     sceneMeshes,
     meshVisibility,
     selectedMesh,
@@ -127,7 +129,8 @@ async function appPublication() {
     autoBuildScheduler: { observe: () => {}, promote: () => {} },
   } as unknown as RendererOperationsContext
   const operations = createRendererOperations(context)
-  const publish = (documentRevision: number, meshes: MeshData[]) =>
+  const publish = (documentRevision: number, meshes: MeshData[], projectKey = options.projectKey.value) => {
+    context.buildSnapshot = { documentRevision, source: options.code.value, projectKey }
     operations.handleGeometryResponse({
       status: 'succeeded',
       documentRevision,
@@ -140,10 +143,22 @@ async function appPublication() {
       warnings: [],
       timings: {},
     } as never)
-  return { renderer, context, publish, selectedMesh }
+  }
+  return { renderer, context, publish, selectedMesh, options }
 }
 
 describe('App scene-delta publication', () => {
+  it('publishes only the requested project snapshot and records its key', async () => {
+    const { publish, options } = await appPublication()
+    options.code.value = 'include <part.scad>'
+    options.projectKey.value = 'cube(2);'
+    publish(1, [mesh('old', 'a')], 'cube(1);')
+    expect(options.sceneMeshes.value).toHaveLength(0)
+    publish(1, [mesh('new', 'b')])
+    expect(options.renderedProjectKey.value).toBe('cube(2);')
+    expect(options.sceneMeshes.value).toHaveLength(1)
+  })
+
   it('re-uploads only the edited object and keeps selection and camera', async () => {
     const { renderer, context, publish, selectedMesh } = await appPublication()
     const a = mesh('a', 'asset-a'),

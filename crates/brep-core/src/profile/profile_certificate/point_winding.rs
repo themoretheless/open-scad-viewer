@@ -173,3 +173,67 @@ fn verify_rational(
         root_events,
     })
 }
+
+/// Exclude every interior contact of a polygonal cut with the original
+/// rational rims, including a tangent or an overlap. Both rays see exactly
+/// the same ordered roots of Y. X signs at those algebraic roots restrict
+/// the census to the finite segment. Interior knots of the cut are closed.
+pub(crate) fn check_open_cut(loops: &[Vec<Curve>], path: &Curve) -> Result<()> {
+    let vertices = path
+        .control_points
+        .iter()
+        .map(|p| point([p[0], p[1]]))
+        .collect::<Result<Vec<_>>>()?;
+    let source = cells(loops)?;
+    for (j, pair) in vertices.windows(2).enumerate() {
+        let a = &pair[0];
+        let b = &pair[1];
+        let dx = &b[0] - &a[0];
+        let dy = &b[1] - &a[1];
+        let len = &dx * &dx + &dy * &dy;
+        if len.is_zero() {
+            return Err(refused("A UV cut has an empty interval"));
+        }
+        for (_, h) in &source {
+            let net = h
+                .iter()
+                .map(|[x, y, w]| {
+                    let u = x - &a[0] * w;
+                    let v = y - &a[1] * w;
+                    [&u * &dx + &v * &dy, &v * &dx - &u * &dy, w.clone()]
+                })
+                .collect::<Vec<_>>();
+            if net.iter().all(|p| p[1] > Q::zero()) || net.iter().all(|p| p[1] < Q::zero()) {
+                continue;
+            }
+            let left = j == 0;
+            let right = j + 2 == vertices.len();
+            if net.iter().all(|p| p[1].is_zero()) {
+                // The source has already passed the Jordan certificate, so
+                // a collinear span is strictly monotone along this line.
+                let ends = [&net[0], net.last().unwrap()];
+                if ends
+                    .iter()
+                    .all(|p| p[0] < Q::zero() || left && p[0].is_zero())
+                    || ends
+                        .iter()
+                        .all(|p| p[0] > &len * &p[2] || right && p[0] == &len * &p[2])
+                {
+                    continue;
+                }
+                return Err(refused("A UV cut overlaps a boundary span"));
+            }
+            let first = ray::produce_for_clipping(&net, &[Q::zero(), Q::zero()])?;
+            let last = ray::produce_for_clipping(&net, &[len.clone(), Q::zero()])?;
+            if first.roots.len() != last.roots.len()
+                || first.roots.iter().zip(&last.roots).any(|(a, b)| {
+                    (a.sign_x > 0 || a.sign_x == 0 && !left)
+                        && (b.sign_x < 0 || b.sign_x == 0 && !right)
+                })
+            {
+                return Err(refused("A UV cut touches or crosses the trimmed boundary"));
+            }
+        }
+    }
+    Ok(())
+}

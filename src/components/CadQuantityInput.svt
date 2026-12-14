@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'svet'
-import { evaluateSafeMathExpression, parseCadQuantity, type QuantityKind } from '../kernel/cadQuantity'
-import { evaluateUnitExpression } from '../app/documentUnits'
+import { evaluateSafeMathExpression, type QuantityKind } from '../kernel/cadQuantity'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import { parseDocumentQuantity, displayQuantity, lengthUnitText } from '../app/documentQuantity'
 defineOptions({ inheritAttrs: false, evaluateSafeMathExpression })
-const props = withDefaults(defineProps<{modelValue: number; kind?: QuantityKind; locale?: string; min?: number; max?: number; variables?: Readonly<Record<string, number>>}>(), {kind:'length',locale:'en'})
+const props = withDefaults(defineProps<{modelValue: number; unit?:DocumentLengthUnit; kind?: QuantityKind; locale?: string; min?: number; max?: number; variables?: Readonly<Record<string, number>>}>(), {kind:'length',locale:'en',unit:'mm'})
 const emit = defineEmits<{'update:modelValue':[number]; validity:[boolean]}>()
 const raw = ref<string | null>(null), failure = ref('')
 const errorId=useId()+'-error'
@@ -15,37 +16,39 @@ const message = computed(() => !failure.value ? '' : props.locale === 'ru'
 function commitValue(value: string | number, normalizeDisplay = false) {
   raw.value=String(value)
   try {
-    let result=parseCadQuantity(raw.value,props.kind,props.min,props.max)
-    // Per-term units and named variables (`10mm+1in`, `2*pi*r`).
-    if(!result.valid&&result.reason!=='range'){const mixed=evaluateUnitExpression(raw.value,evaluateSafeMathExpression,{kind:props.kind,variables:props.variables,min:props.min,max:props.max});if(mixed.valid||mixed.reason!=='number')result=mixed}
+    const result=parseDocumentQuantity(raw.value,props)
     failure.value=result.valid?'':result.reason
     emit('validity',result.valid)
     if(result.valid){
       emittedValue=result.value
       if (normalizeDisplay && /[+\-*/^()]/.test(raw.value.trim().slice(1))) {
-        raw.value=String(Number(result.value.toFixed(6)))
+        raw.value=displayQuantity(result.value,props.kind,props.unit)
       }
       emit('update:modelValue',result.value)
     }
   } catch { failure.value='number';emit('validity',false) }
 }
 const text = computed({
-  get:()=>raw.value ?? String(props.modelValue),
+  get:()=>raw.value ?? displayQuantity(props.modelValue,props.kind,props.unit),
   set:(value:string|number)=>commitValue(value, false),
 })
 function onCommitChange() {
   if (raw.value !== null) commitValue(raw.value, true)
 }
+function resetText(){
+  emittedValue=undefined;raw.value=null;failure.value='';emit('validity',true)
+}
+watch(()=>props.kind==='length'?props.unit:props.kind,resetText)
 watch(()=>props.modelValue,value=>{
   // Keep the user's units and spelling when the parent echoes our own edit.
   if(Object.is(value,emittedValue)){emittedValue=undefined;return}
-  emittedValue=undefined;raw.value=null;failure.value='';emit('validity',true)
+  resetText()
 })
 onUnmounted(()=>emit('validity',true))
 </script>
 <template>
   <span class="quantity-field">
-    <input v-bind="$attrs" v-model="text" type="text" :aria-invalid="!!failure || $attrs['aria-invalid'] === 'true' || $attrs['aria-invalid'] === true" :aria-describedby="[$attrs['aria-describedby'], message ? errorId : undefined].filter(Boolean).join(' ') || undefined" :aria-errormessage="message ? errorId : undefined" :title="message || hint" autocomplete="off" spellcheck="false" @change="onCommitChange" />
+    <input v-bind="$attrs" v-model="text" type="text" :aria-invalid="!!failure || $attrs['aria-invalid'] === 'true' || $attrs['aria-invalid'] === true" :aria-describedby="[$attrs['aria-describedby'], message ? errorId : undefined].filter(Boolean).join(' ') || undefined" :aria-errormessage="message ? errorId : undefined" :data-unit="kind==='length'?unit:undefined" :title="message || (kind==='length' ? lengthUnitText(unit,locale==='ru')+' ('+hint+')' : hint)" autocomplete="off" spellcheck="false" @change="onCommitChange" />
     <small v-if="message" :id="errorId" role="alert">{{ message }}</small>
   </span>
 </template>

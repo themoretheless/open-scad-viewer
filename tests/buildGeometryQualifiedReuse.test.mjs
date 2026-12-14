@@ -52,6 +52,13 @@ test('canMaterializeQualifiedKernels preserves qualified runtime artifact unless
     rmSync(join(root, 'output'), { recursive: true, force: true })
     assert.equal(canMaterializeQualifiedKernels(root), true)
 
+    // The checked-in TypeScript evidence uses an unquoted property name.
+    write(
+      'src/core/currentRuntimeGeometryEvidence.ts',
+      `export const evidence = { wasmSha256: '${wasmHash}' } as const`,
+    )
+    assert.equal(canMaterializeQualifiedKernels(root), true)
+
     // Corrupted or missing archived artifact refuses materialization.
     write(`docs/qualification/artifacts/geometry-${wasmHash}.wasm`, Buffer.from('corrupt'))
     assert.equal(canMaterializeQualifiedKernels(root), false)

@@ -2,7 +2,7 @@ import { PendingWheel, type WheelResolver } from './wheelBuild'
 import { reparameterizeNurbsCurveExact } from '../../kernel/nurbsFoundation'
 import { approximateCurveEdit, approximateSurfaceEdit } from './approximateEdits'
 import { callGeometryRust } from '../../kernel/geometry/kernel'
-import { prepareExactFullRoundDisplay } from '../../kernel/geometry/brepExactDisplay'
+import { fullRoundMesh, prepareExactFullRoundDisplay } from '../../kernel/geometry/brepExactDisplay'
 import { buildProgressiveSweepNode } from './buildProgressiveSweepNode'
 import { buildDirectMiterNode } from './buildDirectMiterNode'
 import { readSweepCorrections } from './readSweepCorrections'
@@ -24,8 +24,6 @@ import type {
   Value,
 } from '../rushGraphNurbsKernel'
 import {
-  booleanNurbsBrep,
-  chamferNurbsBrepEdges,
   createBrepBox,
   createBrepCylinder,
   createBrepFrustum,
@@ -41,7 +39,6 @@ import {
   createProgressiveMiterBrepProfileBody,
   extrudeBrepCurves,
   extrudeBrepPolygon,
-  filletNurbsBrepEdges,
   reconstructCertifiedMiterStations,
   revolveBrepProfile,
   tessellateNurbsBrep,
@@ -184,11 +181,13 @@ import {
 import { tessellateSubdivision } from '../../kernel/geometry/subdivision'
 
 import { buildNativePrimitive } from './buildNativePrimitive'
-import { selectBrepEdges } from './selectBrepEdges'
+import { createDirectEdits } from './directEdits'
+import { retainedEdit } from './retainedEdits'
+import { reduceRevolvedSurface } from '../../kernel/geometry/analyticRecognition'
 type NativeNode = ReturnType<typeof compileRushGraphNurbs>['resolved_document']['nodes'][number]
 export function createOwnNurbsResolver(
   nodes: Map<string, NativeNode>,
-  _request: OwnNurbsRequest,
+  request: OwnNurbsRequest,
   resolveSweep?: SweepResolver,
   resolveBody?: BodyResolver,
   resolveMiter?: MiterResolver,
@@ -221,6 +220,7 @@ export function createOwnNurbsResolver(
     if (v.kind !== 'sdf') throw new Error('Expected SDF field')
     return v.data
   }
+  const editDirect = createDirectEdits(needBrep, needSurface)
   const measuredGearSources = new Map<string, string>()
   const igesFiles = new Map<string, string>()
   const sharedStepFiles = new Map<string, string>()
@@ -286,6 +286,17 @@ export function createOwnNurbsResolver(
           case 'curve_rebuild':
             result = { kind: 'curve', data: approximateCurveEdit(needCurve(n.input), n) }
             break
+          case 'surface_reduce_revolved': {
+            const { surface, ...report } = reduceRevolvedSurface(
+              needSurface(n.input),
+              n.tolerance_mm,
+              n.analytic_tolerance_mm,
+              n.max_work,
+            )
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
+            break
+          }
           case 'surface_remove_knot':
           case 'surface_reduce_degree':
           case 'surface_rebuild':
@@ -3292,7 +3303,10 @@ export function createOwnNurbsResolver(
           case 'nurbs_patches_tessellate': {
             const v = get(n.input)
             if (v.kind !== 'patches') throw new Error('Expected NURBS patch set')
-            result = { kind: 'mesh', data: tessellateNurbsPatches(v.data, n.segments) }
+            result = {
+              kind: 'mesh',
+              data: tessellateNurbsPatches(v.data, n.segments, !!request.display),
+            }
             break
           }
           case 'subdivision':
@@ -4073,20 +4087,58 @@ export function createOwnNurbsResolver(
               ),
             }
             break
-          case 'brep_boolean':
-            result = { kind: 'brep', data: booleanNurbsBrep(needBrep(n.inputs[0]), needBrep(n.inputs[1]), n.operation) }
-            break
-          case 'brep_chamfer': {
-            const model = needBrep(n.input)
-            result = { kind: 'brep', data: chamferNurbsBrepEdges(model, selectBrepEdges(model, n.edges), n.size) }
+          case 'brep_move_face':
+          case 'brep_offset_face':
+          case 'brep_replace_support':
+          case 'brep_rechart_face':
+          case 'brep_replace_surface':
+          case 'brep_tweak_face':
+          case 'brep_delete_face':
+          case 'brep_canonicalize':
+          case 'brep_simplify':
+          case 'brep_snap_face':
+          case 'brep_recognize_features':
+          case 'brep_remove_feature':
+          case 'brep_defeature':
+          case 'brep_split_face':
+          case 'brep_merge_grid':
+          case 'brep_join_faces':
+          case 'brep_split_edge':
+          case 'brep_join_edges':
+          case 'brep_lighten':
+          case 'brep_blend_edges':
+          case 'brep_round_edge':
+          case 'brep_bevel_edge':
+          case 'brep_history_start':
+          case 'brep_history_checkout':
+          case 'brep_history_suppress':
+          case 'brep_history_move':
+          case 'brep_history_remove': {
+            const { model, report } = editDirect.run(n)
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
-          case 'brep_fillet': {
-            const model = needBrep(n.input)
-            result = {
-              kind: 'brep',
-              data: filletNurbsBrepEdges(model, selectBrepEdges(model, n.edges), n.radius, n.segments),
-            }
+          case 'brep_move_with_clearance':
+          case 'brep_assemble_solids':
+          case 'brep_require_clearance':
+          case 'brep_boolean':
+          case 'brep_chamfer':
+          case 'brep_fillet':
+          case 'brep_ruled_solid':
+          case 'brep_ruled_boolean':
+          case 'brep_ruled_slice':
+          case 'brep_ruled_between':
+          case 'brep_ruled_trim':
+          case 'brep_ruled_ellipse':
+          case 'brep_graph_column':
+          case 'brep_ridge_corner':
+          case 'brep_finish_bore':
+          case 'brep_miter_shell':
+          case 'brep_thicken_surface': {
+            const { model, report } = retainedEdit(n, needBrep, needSurface, nodes, needCurve)
+            if (report) constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'brep_full_round_exact': {
@@ -4099,8 +4151,7 @@ export function createOwnNurbsResolver(
             result = {
               kind: 'mesh',
               data: normalizePolygonMesh({
-                positions: display.displayVertices,
-                indices: display.displayIndices,
+                ...fullRoundMesh(display),
                 report: display.report,
                 faceIds: display.faceIds,
                 topologyFaceIds: display.topologyFaceIds,
@@ -4114,9 +4165,9 @@ export function createOwnNurbsResolver(
             result = {
               kind: 'mesh',
               data:
-                input.displayMesh?.segments === n.segments
+                n.edge_tolerance_mm === undefined && input.displayMesh?.segments === n.segments
                   ? input.displayMesh.mesh
-                  : tessellateNurbsBrep(input.data, n.segments),
+                  : tessellateNurbsBrep(input.data, n.segments, n.edge_tolerance_mm),
             }
             break
           }
@@ -4240,5 +4291,13 @@ export function createOwnNurbsResolver(
     cache.set(key, result)
     return result
   }
-  return { get, cache, constructionReports, reconstructionReports, exactMiterPlacements, transferredTrimLoops }
+  return {
+    get,
+    cache,
+    directDocument: editDirect.document,
+    constructionReports,
+    reconstructionReports,
+    exactMiterPlacements,
+    transferredTrimLoops,
+  }
 }

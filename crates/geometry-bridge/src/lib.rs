@@ -131,41 +131,13 @@ use nurbs_core::{
     curve::Curve,
     surface::{Surface, SurfaceSampler},
 };
-use polygon_core::{
-    BuiltMesh, Mesh, Seams,
-    solid::tessellation::{self, Boundary, Options, ParametricSurface},
-};
+use polygon_core::{BuiltMesh, Mesh};
 use value_codec::{Value, json};
 
 use bridge_codec::{Deserialize, Routed, Router, Serialize, response};
 pub use math_core::{Error, Result};
-/// `brep_core::boolean`, falling back to the certified curved families of
-/// `brep-intersect` (off-axis sphere x torus, cylinder, frustum; cylinder or
-/// frustum x torus; tilted or off-axis torus x torus; a cylinder drilled
-/// through planar caps, in that order)
-/// when the core refuses the
-/// pair as unsupported. Any fallback refusal returns the core's error.
-pub(crate) fn curved_boolean(
-    a: &brep_core::Model,
-    b: &brep_core::Model,
-    operation: &str,
-) -> Result<brep_core::Model> {
-    match brep_core::boolean(a, b, operation) {
-        Err(error)
-            if matches!(error.code, "BREP_UNSUPPORTED_OPERATION" | "BREP_NURBS_BOOLEAN_UNPROVED") =>
-        {
-            brep_intersect::sphere_torus_boolean(a, b, operation)
-                .or_else(|_| brep_intersect::sphere_cylinder_boolean(a, b, operation))
-                .or_else(|_| brep_intersect::sphere_cone_boolean(a, b, operation))
-                .or_else(|_| brep_intersect::cylinder_torus_boolean(a, b, operation))
-                .or_else(|_| brep_intersect::cone_torus_boolean(a, b, operation))
-                .or_else(|_| brep_intersect::torus_torus_boolean(a, b, operation))
-                .or_else(|_| brep_intersect::cylinder_drill_boolean(a, b, operation))
-                .map_err(|_| error)
-        }
-        other => other,
-    }
-}
+/// All callers share the core's exact and certified traced routes.
+pub(crate) use brep_core::boolean as curved_boolean;
 
 fn input(message: impl Into<String>) -> Error {
     Error::new("GEOMETRY_INVALID_INPUT", message)
@@ -187,6 +159,7 @@ pub use nurbs_tessellation::{NurbsSurfaceAdapter, tessellate_nurbs, boundary_cur
 
 /// Domain crates tried before the local operations, in order.
 const DOMAINS: &[Router] = &[
+    bridge_cad::dispatch,
     bridge_cam::dispatch,
     bridge_analysis::dispatch,
     bridge_svg::dispatch,

@@ -119,6 +119,7 @@ pub mod editing {
     pub use crate::miter_section_correction;
     pub use crate::sweep_section_projection;
     pub use crate::section_circle_repair;
+    pub use crate::practical_operations;
 }
 
 /// Existing modules for joining.
@@ -176,6 +177,7 @@ pub mod queries {
     pub use crate::rational_pole_differential;
     pub use crate::surface_boundary_secant;
     pub use crate::surface_weight_profile;
+    pub use crate::trimmed_moments;
 
     pub use crate::frechet;
     pub use crate::curve_secant_trace;

@@ -4,57 +4,71 @@ use super::*;
 /// are interior to this face. Along a curved authored edge the face across
 /// it can pick the same chord between the same two samples, and the two
 /// meshes then share an edge that is not authored: four triangles on one 3D
-/// edge, no longer a manifold shell. Split every chord between two samples
-/// of one authored edge at its midpoint with a private interior vertex;
-/// chords lie inside the polygon, so the midpoint does. Samples of a
-/// straight edge are collinear and never chorded, so planar faces keep
-/// their boundary-only triangulation.
-pub(super) fn split_boundary_chords(mesh: &mut FaceMesh, edges_of: &[[usize; 2]]) {
+/// edge, no longer a manifold shell. A lens can also share chords across
+/// different arcs. Split only interior chords whose ends belong to the
+/// same authored edge or another common face. Private UV samples are
+/// evaluated on each carrier, keeping the authored seam untouched.
+pub(super) fn split_boundary_chords(
+    mesh: &mut FaceMesh, edges_of: &[[usize; 2]], face: usize, owners: &BoundaryOwners,
+) {
+    let incident = |p: usize| owners.at(mesh.shared[p].unwrap(), edges_of[p][0]);
+    // A triangular lens has no internal chord. Give it an interior
+    // sample if all three corners also occur on a single other face.
+    if let &[[a, b, c]] = mesh.triangles.as_slice() {
+        if incident(a).iter().any(|&f| f != face
+            && incident(b).binary_search(&f).is_ok() && incident(c).binary_search(&f).is_ok()) {
+            let m = mesh.uv.len();
+            mesh.uv.push(std::array::from_fn(|i| (mesh.uv[a][i] + mesh.uv[b][i] + mesh.uv[c][i]) / 3.));
+            mesh.shared.push(None);
+            mesh.triangles = vec![[a,b,m], [b,c,m], [c,a,m]];
+        }
+        return;
+    }
     let same_edge = |p: usize, q: usize| edges_of[p].iter().any(|e| edges_of[q].contains(e));
-    loop {
-        let mut incidence = BTreeMap::<[usize; 2], Vec<usize>>::new();
-        for (index, t) in mesh.triangles.iter().enumerate() {
-            for k in 0..3 {
-                let (p, q) = (t[k], t[(k + 1) % 3]);
-                incidence
-                    .entry([p.min(q), p.max(q)])
-                    .or_default()
-                    .push(index);
+    // A split only introduces edges incident on a private midpoint.
+    // Index the original chords once, then process each triangle in
+    // chord order. Rebuilding the entire incidence after every split
+    // was quadratic for densely sampled convex trims.
+    let key = |p: usize, q: usize| [p.min(q), p.max(q)];
+    let mut chords = BTreeMap::<[usize; 2], usize>::new();
+    for t in &mesh.triangles {
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            if same_edge(p,q) || owners.also_meet(face, incident(p), incident(q)) {
+                *chords.entry(key(p,q)).or_default() += 1;
             }
         }
-        let chord = incidence.iter().find(|([p, q], tris)| {
-            tris.len() == 2
-                && mesh.shared[*p].is_some()
-                && mesh.shared[*q].is_some()
-                && same_edge(*p, *q)
-        });
-        let Some((&[p, q], tris)) = chord else {
-            return;
-        };
-        let (first, second) = (tris[0].min(tris[1]), tris[0].max(tris[1]));
-        let m = mesh.uv.len();
+    }
+    chords.retain(|_, count| *count == 2);
+    if chords.is_empty() { return; }
+    for (&[p,q], midpoint) in &mut chords {
+        *midpoint = mesh.uv.len();
         mesh.uv.push([
             (mesh.uv[p][0] + mesh.uv[q][0]) / 2.,
             (mesh.uv[p][1] + mesh.uv[q][1]) / 2.,
         ]);
         mesh.shared.push(None);
-        let mut replacement = Vec::with_capacity(4);
-        for &index in &[first, second] {
-            let t = mesh.triangles[index];
-            let x = t.into_iter().find(|&v| v != p && v != q).expect("a triangle sharing edge p-q has a distinct third vertex");
-            // Keep the winding: p -> q -> x becomes p -> m -> x, m -> q -> x.
-            if (0..3).any(|k| t[k] == p && t[(k + 1) % 3] == q) {
-                replacement.push([p, m, x]);
-                replacement.push([m, q, x]);
-            } else {
-                replacement.push([q, m, x]);
-                replacement.push([m, p, x]);
+    }
+    let mut result = Vec::with_capacity(mesh.triangles.len() + 2 * chords.len());
+    for &[a,b,c] in &mesh.triangles {
+        let offset = result.len();
+        result.push([a,b,c]);
+        let mut edges = [key(a,b),key(b,c),key(c,a)];
+        edges.sort_unstable();
+        for edge in edges {
+            let Some(&m) = chords.get(&edge) else { continue };
+            // Exactly one descendant still contains this original edge.
+            for t in &mut result[offset..] {
+                if let Some(k) = (0..3).find(|&k| key(t[k], t[(k + 1) % 3]) == edge) {
+                    let (p,q,x) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                    *t = [p,m,x];
+                    result.push([m,q,x]);
+                    break;
+                }
             }
         }
-        mesh.triangles.swap_remove(second);
-        mesh.triangles.swap_remove(first);
-        mesh.triangles.extend(replacement);
     }
+    mesh.triangles = result;
 }
 
 pub(super) fn repair_collinear_triangles(mesh: &mut FaceMesh, points: &[[f64; 3]]) {

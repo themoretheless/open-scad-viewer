@@ -144,6 +144,7 @@ describe('first scene frame submission boundary', () => {
         // The render path resolves pipelines lazily through the cached factory.
         createShaderModule: () => ({}),
         createRenderPipeline: () => ({}),
+        createTexture: () => ({ createView: () => ({}), destroy() {} }),
       },
       ctx: { getCurrentTexture: () => ({ createView() {} }) },
       depth: { createView() {} },

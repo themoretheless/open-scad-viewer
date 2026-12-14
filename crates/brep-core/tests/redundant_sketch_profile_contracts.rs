@@ -294,7 +294,13 @@ fn planar_trim_boolean_obeys_set_area_identities() {
 
     let mut results = Vec::new();
     for operation in ["union", "intersection", "difference", "xor"] {
-        let result = planar_trim::boolean(&[a.clone()], &[b.clone()], operation, 1e-7).unwrap();
+        let result = planar_trim::boolean(
+            std::slice::from_ref(&a),
+            std::slice::from_ref(&b),
+            operation,
+            1e-7,
+        )
+        .unwrap();
         planar_trim::validate(&result, 1e-7).unwrap();
         let area = loops_area(&result);
         results.push((operation, area));
@@ -318,11 +324,25 @@ fn planar_trim_boolean_obeys_set_area_identities() {
 
     // Disjoint operands still have a valid empty intersection.
     let far = polygon_wire(vec![[10., 10.], [11., 10.], [11., 11.], [10., 11.]]).unwrap();
-    let empty = planar_trim::boolean(&[a.clone()], &[far], "intersection", 1e-7).unwrap();
+    let empty = planar_trim::boolean(
+        std::slice::from_ref(&a),
+        std::slice::from_ref(&far),
+        "intersection",
+        1e-7,
+    )
+    .unwrap();
     assert!(empty.is_empty());
     planar_trim::validate(&empty, 1e-7).unwrap();
     for operation in ["merge", "", "UNION"] {
-        assert!(planar_trim::boolean(&[a.clone()], &[b.clone()], operation, 1e-7).is_err());
+        assert!(
+            planar_trim::boolean(
+                std::slice::from_ref(&a),
+                std::slice::from_ref(&b),
+                operation,
+                1e-7
+            )
+            .is_err()
+        );
     }
     assert!(planar_trim::boolean(&[a], &[b], "union", 0.).is_err());
 }
@@ -333,7 +353,7 @@ fn planar_trim_offset_area_matches_analytic_parallel_region() {
     let base = loops_area(std::slice::from_ref(&square));
     assert_relative(base, 4., 1e-9, "base");
 
-    let outward = planar_trim::offset(&[square.clone()], 0.5, 1e-7).unwrap();
+    let outward = planar_trim::offset(std::slice::from_ref(&square), 0.5, 1e-7).unwrap();
     planar_trim::validate(&outward, 1e-7).unwrap();
     assert_relative(
         loops_area(&outward),
@@ -343,7 +363,7 @@ fn planar_trim_offset_area_matches_analytic_parallel_region() {
     );
     assert_eq!(outward[0].len(), 4 + 4, "four lines and four corner arcs");
 
-    let inward = planar_trim::offset(&[square.clone()], -0.25, 1e-7).unwrap();
+    let inward = planar_trim::offset(std::slice::from_ref(&square), -0.25, 1e-7).unwrap();
     planar_trim::validate(&inward, 1e-7).unwrap();
     assert_relative(
         loops_area(&inward),
@@ -353,7 +373,7 @@ fn planar_trim_offset_area_matches_analytic_parallel_region() {
     );
 
     assert_eq!(
-        planar_trim::offset(&[square.clone()], 0., 1e-7).unwrap(),
+        planar_trim::offset(std::slice::from_ref(&square), 0., 1e-7).unwrap(),
         vec![square]
     );
     assert!(
@@ -371,21 +391,23 @@ fn planar_trim_point_location_is_conservative_on_boundary_and_degenerate_inputs(
     use planar_trim::PointLocation;
     let square = polygon_wire(vec![[0., 0.], [2., 0.], [2., 2.], [0., 2.]]).unwrap();
     assert_eq!(
-        planar_trim::locate_point(&[square.clone()], [1., 1.], 1e-7).unwrap(),
+        planar_trim::locate_point(std::slice::from_ref(&square), [1., 1.], 1e-7).unwrap(),
         PointLocation::Inside
     );
     assert_eq!(
-        planar_trim::locate_point(&[square.clone()], [-1., 1.], 1e-7).unwrap(),
+        planar_trim::locate_point(std::slice::from_ref(&square), [-1., 1.], 1e-7).unwrap(),
         PointLocation::Outside
     );
     for point in [[0., 1.], [2., 1.], [1., 0.], [1., 2.]] {
         assert_eq!(
-            planar_trim::locate_point(&[square.clone()], point, 1e-7).unwrap(),
+            planar_trim::locate_point(std::slice::from_ref(&square), point, 1e-7).unwrap(),
             PointLocation::Boundary,
             "{point:?}"
         );
     }
-    assert!(planar_trim::locate_point(&[square], [f64::NAN, 0.], 1e-7).is_err());
+    assert!(
+        planar_trim::locate_point(std::slice::from_ref(&square), [f64::NAN, 0.], 1e-7).is_err()
+    );
     assert_eq!(
         planar_trim::locate_point(&[], [0., 0.], 1e-7).unwrap(),
         PointLocation::Outside

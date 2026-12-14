@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import {computed} from 'svet'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import type {NurbsBrep,PrismFinish} from '../kernel/geometry/brep'
+import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{edges:PrismFinish[];model:NurbsBrep;ru:boolean;unit:DocumentLengthUnit;revising:boolean}>()
+const emit=defineEmits<{validity:[string,boolean]}>()
+const t=(a:string,b:string)=>props.ru?a:b
+const types=computed(()=>[
+ {id:'round',label:t('Скругление','Circular round')},
+ {id:'chamfer',label:t('Фаска','Chamfer')},
+ {id:'g2',label:t('G2 · непрерывная кривизна','G2 · curvature')},
+ {id:'g3',label:t('G3 · изменение кривизны','G3 · curvature variation')}
+])
+const index=(ref:string|number)=>typeof ref==='number'?ref:props.model.topologyIds!.edges.indexOf(ref)
+function supports(ref:string|number){
+ const edge=index(ref)
+ return props.model.faces.flatMap((f,i)=>props.model.loops[f.outer]!.coedges.some(c=>c.edge===edge)?[i]:[])
+}
+function endpoints(ref:string|number){
+ const e=props.model.edges[index(ref)]
+ if(!e)return String(ref)
+ return e.vertices.map(v=>{
+    const p=props.model.vertices[v]!.point.map(x=>displayQuantity(x,'length',props.unit))
+    return '('+p.join(', ')+')'
+ }).join(' → ')+' '+lengthUnitText(props.unit,props.ru)
+}
+function fields(row:PrismFinish){
+ if(row.kind==='round')return [{name:t('Радиус','Radius'),values:row.radiiMm}]
+ return [{name:t('Отступ по выбранной грани','Selected face setback'),values:row.firstMm},
+   {name:t('Отступ по соседней грани','Other face setback'),values:row.otherMm}]
+}
+const available=computed(()=>props.model.edges.flatMap((e,i)=>e.degenerate||e.curve.degree!==1?[]:[i]))
+const used=computed(()=>new Set(props.edges.map(x=>index(x.edge))))
+// This only suggests a parallel candidate. Rust checks the complete stock.
+function direction(i:number){
+ const [a,b]=props.model.edges[i]!.vertices.map(v=>props.model.vertices[v]!.point)
+ const v=b!.map((x,k)=>x-a![k]!)
+ const len=Math.hypot(...v)
+ return v.map(x=>x/len)
+}
+const next=computed(()=>{
+ if(props.revising||!props.edges.length)return
+ const first=direction(index(props.edges[0]!.edge))
+ return available.value.find(i=>!used.value.has(i)&&
+   Math.abs(direction(i).reduce((sum,x,k)=>sum+x*first[k]!,0))>1-1e-10)
+})
+function changeEdge(row:PrismFinish,event:Event){
+ if(props.revising)return
+ const i=Number((event.target as HTMLSelectElement).value)
+ if(!available.value.includes(i)||used.value.has(i)) return
+ row.edge=i
+ if(row.kind!=='round')row.face=supports(i)[0]!
+}
+function changeKind(i:number,event:Event){
+ const row=props.edges[i]!,kind=(event.target as HTMLSelectElement).value as PrismFinish['kind']
+ if(props.revising||kind===row.kind)return
+ if(row.kind!=='round'&&kind!=='round'){row.kind=kind;return}
+ const values=fields(row)[0]!.values
+ props.edges[i]=kind==='round'?{kind,edge:row.edge,radiiMm:[...values]}:
+   {kind,edge:row.edge,face:supports(row.edge)[0]!,firstMm:[...values],otherMm:[...values]}
+}
+function add(){
+ const edge=next.value
+ if(props.revising||edge===undefined||props.edges.length>=128)return
+ props.edges.push({kind:'round',edge,radiiMm:[1,1]})
+}
+</script>
+
+<template>
+ <div class="blend-fields">
+  <small>{{t('Выберите параллельные рёбра выпуклой призмы. Задайте коэффициенты Бернштейна от начала к концу ребра.','Select parallel edges of a convex prism. Enter Bernstein coefficients from the start to the end of each edge.')}}</small>
+  <fieldset v-for="(row,i) in edges" :key="row.edge" :data-testid="'direct-blend-item-'+i">
+    <legend>{{t('Ребро','Edge')}} {{i+1}}</legend>
+    <small v-if="revising">{{row.edge}} · {{row.kind}}</small>
+    <template v-else>
+     <label>{{t('Номер ребра','Edge number')}}
+      <select :value="index(row.edge)" :data-testid="'direct-blend-edge-'+i" @change="changeEdge(row,$event)">
+       <option v-for="k in available" :value="k" :key="k" :disabled="used.has(k)&&k!==row.edge">#{{k+1}}</option>
+      </select>
+     </label>
+     <small>{{endpoints(row.edge)}}</small>
+     <label>{{t('Профиль','Profile')}}
+       <select :value="row.kind" :data-testid="'direct-blend-kind-'+i" @change="changeKind(i,$event)">
+        <option v-for="kind in types" :key="kind.id" :value="kind.id">{{kind.label}}</option>
+       </select>
+     </label>
+    </template>
+    <label v-if="row.kind!=='round'">{{t('Первая грань','First support')}}
+     <small v-if="revising">{{row.face}}</small>
+     <select v-else v-model="row.face" :data-testid="'direct-blend-face-'+i">
+      <option v-for="f in supports(row.edge)" :key="f" :value="f">#{{f+1}}</option>
+     </select>
+    </label>
+    <div v-for="(law,j) in fields(row)" :key="row.kind+j" class="law">
+      <span>{{law.name}}</span>
+      <label v-for="(_,k) in law.values" :key="k">
+        <span>{{law.values.length===1?t('Постоянно','Constant'):k===0?t('Начало','Start'):k===law.values.length-1?t('Конец','End'):'B'+k}}</span>
+        <CadQuantityInput v-model="law.values[k]" :locale="ru?'ru':'en'" :unit="unit" :min="1e-7"
+           :data-testid="'direct-blend-size-'+i+'-'+j+'-'+k" @validity="emit('validity','blend-'+row.edge+'-'+row.kind+'-'+j+'-'+k,$event)"/>
+      </label>
+      <div class="blend-actions">
+        <button type="button" :data-testid="'direct-blend-more-'+i+'-'+j" :disabled="law.values.length>=8" @click="law.values.push(law.values[law.values.length-1]!)">{{t('+ Коэффициент','+ Coefficient')}}</button>
+        <button type="button" :disabled="law.values.length<=1" @click="law.values.pop()">{{t('Убрать последний','Remove last')}}</button>
+      </div>
+    </div>
+    <button type="button" v-if="!revising&&edges.length>1" @click="edges.splice(i,1)">{{t('Убрать ребро','Remove edge')}}</button>
+  </fieldset>
+  <button v-if="!revising" type="button" data-testid="direct-blend-add" :disabled="next===undefined||edges.length>=128" @click="add">{{t('Добавить ребро','Add edge')}}</button>
+ </div>
+</template>
+
+<style scoped>
+.blend-fields,.law,fieldset,label{display:grid;gap:6px;min-width:0}
+fieldset{margin:0;border:1px solid var(--line,#8093ac59);border-radius:6px;padding:8px}
+small{overflow-wrap:anywhere}
+.law label{grid-template-columns:minmax(4em,auto) minmax(0,1fr);align-items:center}
+select,.law :deep(input){min-width:0;width:100%;box-sizing:border-box}
+.blend-actions{display:flex;gap:4px;flex-wrap:wrap}
+</style>

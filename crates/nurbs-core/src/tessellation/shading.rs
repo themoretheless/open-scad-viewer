@@ -5,7 +5,7 @@
 //! explicitly marked fallback, never presented as analytic CAD normals.
 use crate::{
     Error, Result, check,
-    surface::Surface,
+    surface::{Surface, SurfaceRefSampler},
     tessellation::surface_tessellation::{Report, Triangle},
 };
 use math_core::{cross, norm};
@@ -14,13 +14,18 @@ use math_core::{cross, norm};
 /// There the tangent along the collapsed boundary vanishes linearly, and the
 /// mixed derivative S_uv takes its place in the cross product, which gives
 /// the exact limiting normal. No finite-difference probe is used.
-pub(crate) fn analytic_normal(surface: &Surface, u: f64, v: f64) -> Result<Option<[f64; 3]>> {
-    let evaluation = surface.evaluate(u, v)?;
+pub(crate) fn analytic_normal(
+    sampler: &SurfaceRefSampler<'_>,
+    u: f64,
+    v: f64,
+) -> Result<Option<[f64; 3]>> {
+    let evaluation = sampler.evaluate(u, v)?;
     if let Some(n) = evaluation.unit_normal() {
         return Ok(Some(n));
     }
     // Exact derivatives exist even where the evaluator withholds them at a
     // singular point; the collapsed-boundary limit below needs S_uv too.
+    let surface = sampler.definition();
     let d = surface.derivatives(u, v, 2)?;
     let (du, dv, duv) = (d[1][0], d[0][1], d[1][1]);
 
@@ -141,10 +146,11 @@ pub fn shade(
             triangle.vertices.swap(1, 2);
         }
     }
+    let sampler = SurfaceRefSampler::new(surface)?;
     let mut normals = Vec::with_capacity(report.points.len());
     let mut unresolved = Vec::new();
     for (index, uv) in report.parameters.iter().enumerate() {
-        let analytic = analytic_normal(surface, uv[0], uv[1])?.map(|mut n| {
+        let analytic = analytic_normal(&sampler, uv[0], uv[1])?.map(|mut n| {
             if orientation == Orientation::Reversed {
                 n = n.map(|x| -x);
             }
@@ -204,3 +210,4 @@ pub fn shade(
         triangles,
     })
 }
+

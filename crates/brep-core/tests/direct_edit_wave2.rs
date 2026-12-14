@@ -627,3 +627,49 @@ fn incremental_rebuild_refuses_id_drift_and_transaction_rollback_is_exact() {
     assert_eq!(direct_edit_model_hash(&rolled_back), before_hash);
     assert_eq!(rolled_back, model);
 }
+
+#[test]
+fn snap_and_adjacency_use_the_directed_active_uv_interval_on_a_periodic_carrier() {
+    use brep_core::aag::face_geometry_hash;
+    for reverse in [false, true] {
+        let (mut model, side) = noisy_periodic_cylinder();
+        for wire in &mut model.loops {
+            for c in &mut wire.coedges {
+                let Some(mut trim) = c.trim() else {
+                    continue;
+                };
+                trim.curve_parameter = [0., 1.];
+                trim.pcurve_parameter = [0.25, 0.75];
+                for p in &mut c.pcurve.control_points {
+                    p[1] = 2. * p[1] - 0.5;
+                }
+                if reverse {
+                    c.pcurve.control_points.reverse();
+                    trim.pcurve_parameter.reverse();
+                }
+                *c = c.clone().with_trim(trim).unwrap();
+            }
+        }
+        model.validate().unwrap();
+        let before = model.clone();
+        let key = face_geometry_hash(&model, side);
+        let result = snap_face_to_analytic(&model, side, 1e-3, &budget()).unwrap();
+        result.model.validate_continuous(100_000).unwrap();
+        assert_eq!(result.model.loops, model.loops);
+        assert_eq!(result.model.1, model.1);
+        assert_eq!(model, before);
+        let wire = model.faces[side].outer;
+        let c = model.loops[wire]
+            .coedges
+            .iter_mut()
+            .find(|c| c.trim().is_some())
+            .unwrap();
+        let mut t = c.trim().unwrap();
+        t.periodic_lift[0][0] += 1;
+        *c = c.clone().with_trim(t).unwrap();
+        assert_ne!(key, face_geometry_hash(&model, side));
+        let bad = model.clone();
+        assert!(snap_face_to_analytic(&model, side, 1e-3, &budget()).is_err());
+        assert_eq!(bad, model);
+    }
+}

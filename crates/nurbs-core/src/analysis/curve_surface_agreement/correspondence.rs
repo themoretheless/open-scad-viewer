@@ -1,6 +1,6 @@
 //! Original-domain correspondence; no rounded trim/extraction is substituted.
-use super::{Status, curve_bounds, mapped};
 use super::CurveOnSurface;
+use super::{Status, curve_bounds, mapped};
 use crate::{
     Result, check,
     curve::Curve,
@@ -200,6 +200,59 @@ fn verify_impl(
         distance_upper: None,
         unresolved_relation: nodes.to_vec(),
     };
+    // A restricted pcurve can lie exactly on a nonperiodic domain limit
+    // or a periodic seam. Independent boxes around the clocks may straddle
+    // this boundary forever. Use a verified exact restriction when possible.
+    // Reversing the pcurve clock also reverses the normalized edge traversal.
+    if physical
+        && nodes.len() == 2
+        && max_cells >= 4
+        && !p.periodic
+        && [nodes[0][0], nodes[1][0]] == c.domain()
+    {
+        let range = [nodes[0][1].min(nodes[1][1]), nodes[0][1].max(nodes[1][1])];
+        if range == p.domain() {
+            let relation = super::verify(
+                c,
+                p,
+                s,
+                edge_reversed ^ !senses[1],
+                tolerance,
+                max_cells / 2,
+            )?;
+            report.cells += relation.cells;
+            if relation.status == Status::WithinTolerance {
+                report.status = relation.status;
+                report.distance_upper = Some(tolerance);
+                report.unresolved_relation.clear();
+                return Ok(report);
+            }
+        } else {
+            // One cell covers at most 128 bounded rational operations.
+            // Reserve at least half the budget for the original interval path.
+            let limit = ((max_cells / 4) as u64 * 128).min(100_000);
+            let restriction =
+                crate::editing::exact_curve_merge::clamp_exact_curve_on(p, range, limit)?;
+            report.cells += restriction.work_used.div_ceil(128) as usize;
+            if let Some(active) = restriction.curve.filter(|v| v.domain() == range) {
+                let relation = super::verify(
+                    c,
+                    &active,
+                    s,
+                    edge_reversed ^ !senses[1],
+                    tolerance,
+                    max_cells / 4,
+                )?;
+                report.cells += relation.cells;
+                if relation.status == Status::WithinTolerance {
+                    report.status = Status::WithinTolerance;
+                    report.distance_upper = Some(tolerance);
+                    report.unresolved_relation.clear();
+                    return Ok(report);
+                }
+            }
+        }
+    }
     let mut maximum = 0_f64;
     for pair in nodes.windows(2) {
         let mut stack = vec![[0., 1.]];

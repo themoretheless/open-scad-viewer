@@ -5,6 +5,7 @@ use super::*;
 use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Shell, Vertex};
 use num_traits::{FromPrimitive, Signed};
 pub mod display;
+mod exchange;
 mod geometry;
 pub mod solid;
 use geometry::Kind;

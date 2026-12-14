@@ -90,7 +90,7 @@ pub struct GearGeometry {
 // ---------------------------------------------------------------------------
 
 pub(super) fn polar(r: f64, a: f64) -> [f64; 2] {
-    [r * a.cos(), r * a.sin()]
+    [r * libm::cos(a), r * libm::sin(a)]
 }
 
 pub(super) fn line2(a: [f64; 2], b: [f64; 2]) -> Curve {
@@ -126,9 +126,9 @@ pub(super) fn tangent_fillet_control_point(
     t2: [f64; 2],
     fallback_p1: [f64; 2],
 ) -> [f64; 2] {
-    let chord = (p2[0] - p0[0]).hypot(p2[1] - p0[1]);
-    let l0 = t0[0].hypot(t0[1]);
-    let l2 = t2[0].hypot(t2[1]);
+    let chord = libm::hypot(p2[0] - p0[0], p2[1] - p0[1]);
+    let l0 = libm::hypot(t0[0], t0[1]);
+    let l2 = libm::hypot(t2[0], t2[1]);
     if chord <= 1e-9 || l0 <= 1e-12 || l2 <= 1e-12 {
         return fallback_p1;
     }
@@ -169,13 +169,13 @@ pub(super) fn round_flank_tip_corner(
     };
     let end = polar(high, tip_angle);
     // Tangent direction along the CCW tip circle at `tip_angle`
-    let tangent = [-tip_angle.sin(), tip_angle.cos()];
+    let tangent = [-libm::sin(tip_angle), libm::cos(tip_angle)];
     if is_rising {
         let p_in = [
             curve.control_points[n - 3][0],
             curve.control_points[n - 3][1],
         ];
-        let chord = (end[0] - p_in[0]).hypot(end[1] - p_in[1]);
+        let chord = libm::hypot(end[0] - p_in[0], end[1] - p_in[1]);
         let handle = (chord * 0.42).max(1e-6);
         let p_prev = [end[0] - handle * tangent[0], end[1] - handle * tangent[1]];
         curve.control_points[n - 1] = end.to_vec();
@@ -184,7 +184,7 @@ pub(super) fn round_flank_tip_corner(
             [0.5 * (p_in[0] + p_prev[0]), 0.5 * (p_in[1] + p_prev[1])].to_vec();
     } else {
         let p_in = [curve.control_points[2][0], curve.control_points[2][1]];
-        let chord = (p_in[0] - end[0]).hypot(p_in[1] - end[1]);
+        let chord = libm::hypot(p_in[0] - end[0], p_in[1] - end[1]);
         let handle = (chord * 0.42).max(1e-6);
         let p_next = [end[0] + handle * tangent[0], end[1] + handle * tangent[1]];
         curve.control_points[0] = end.to_vec();
@@ -215,12 +215,12 @@ pub(super) fn round_internal_flank_corners(
     let high_angle = center + sign * high_arc_half;
     let p_low = polar(low, low_angle);
     let p_high = polar(high, high_angle);
-    let t_low = [-low_angle.sin(), low_angle.cos()];
-    let t_high = [-high_angle.sin(), high_angle.cos()];
+    let t_low = [-libm::sin(low_angle), libm::cos(low_angle)];
+    let t_high = [-libm::sin(high_angle), libm::cos(high_angle)];
     if is_rising {
         // u=0 is at `low` (after preceding low arc), u=1 is at `high` (before high arc)
         let p2 = [curve.control_points[2][0], curve.control_points[2][1]];
-        let h0 = ((p2[0] - p_low[0]).hypot(p2[1] - p_low[1]) * 0.42).max(1e-6);
+        let h0 = (libm::hypot(p2[0] - p_low[0], p2[1] - p_low[1]) * 0.42).max(1e-6);
         let p1 = [p_low[0] + h0 * t_low[0], p_low[1] + h0 * t_low[1]];
         curve.control_points[0] = p_low.to_vec();
         curve.control_points[1] = p1.to_vec();
@@ -230,7 +230,7 @@ pub(super) fn round_internal_flank_corners(
             curve.control_points[n - 3][0],
             curve.control_points[n - 3][1],
         ];
-        let h1 = ((p_high[0] - p_in[0]).hypot(p_high[1] - p_in[1]) * 0.42).max(1e-6);
+        let h1 = (libm::hypot(p_high[0] - p_in[0], p_high[1] - p_in[1]) * 0.42).max(1e-6);
         let p_prev = [p_high[0] - h1 * t_high[0], p_high[1] - h1 * t_high[1]];
         curve.control_points[n - 1] = p_high.to_vec();
         curve.control_points[n - 2] = p_prev.to_vec();
@@ -239,7 +239,7 @@ pub(super) fn round_internal_flank_corners(
     } else {
         // u=0 is at `high` (after high arc), u=1 is at `low` (before low arc)
         let p2 = [curve.control_points[2][0], curve.control_points[2][1]];
-        let h0 = ((p2[0] - p_high[0]).hypot(p2[1] - p_high[1]) * 0.42).max(1e-6);
+        let h0 = (libm::hypot(p2[0] - p_high[0], p2[1] - p_high[1]) * 0.42).max(1e-6);
         let p1 = [p_high[0] + h0 * t_high[0], p_high[1] + h0 * t_high[1]];
         curve.control_points[0] = p_high.to_vec();
         curve.control_points[1] = p1.to_vec();
@@ -249,7 +249,7 @@ pub(super) fn round_internal_flank_corners(
             curve.control_points[n - 3][0],
             curve.control_points[n - 3][1],
         ];
-        let h1 = ((p_low[0] - p_in[0]).hypot(p_low[1] - p_in[1]) * 0.42).max(1e-6);
+        let h1 = (libm::hypot(p_low[0] - p_in[0], p_low[1] - p_in[1]) * 0.42).max(1e-6);
         let p_prev = [p_low[0] - h1 * t_low[0], p_low[1] - h1 * t_low[1]];
         curve.control_points[n - 1] = p_low.to_vec();
         curve.control_points[n - 2] = p_prev.to_vec();
@@ -266,7 +266,7 @@ pub(super) fn arc2(r: f64, from: f64, to: f64) -> Result<Curve> {
         return Err(invalid("Gear arc must sweep less than a half turn"));
     }
     let mid = (from + to) / 2.;
-    let w = (sweep / 2.).cos();
+    let w = libm::cos(sweep / 2.);
     Ok(Curve {
         degree: 2,
         knots: vec![0., 0., 0., 1., 1., 1.],
@@ -302,7 +302,7 @@ pub(super) fn arcs_clearing(r: f64, inner: f64) -> usize {
     if inner <= 0. || inner >= r {
         return 4;
     }
-    let half = (inner / r).acos();
+    let half = libm::acos(inner / r);
     ((PI / (2. * half)).ceil() as usize).clamp(4, 64)
 }
 
@@ -359,7 +359,7 @@ pub fn involute_flank(
             "Gear flank needs more than 32 controls at the requested tolerance",
         ));
     }
-    let (sin, cos) = angle.sin_cos();
+    let (sin, cos) = libm::sincos(angle);
     for point in &mut curve.control_points {
         let (x, y) = (point[0], reflection * point[1]);
         *point = vec![cos * x - sin * y, sin * x + cos * y];
@@ -417,7 +417,7 @@ pub fn profile_with_report(spec: &GearSpec) -> Result<(Vec<Vec<Curve>>, GearGeom
 }
 
 pub(super) fn rotate2(c: &Curve, theta: f64) -> Curve {
-    let (s, co) = theta.sin_cos();
+    let (s, co) = libm::sincos(theta);
     let mut r = c.clone();
     for p in &mut r.control_points {
         let (x, y) = (p[0], p[1]);

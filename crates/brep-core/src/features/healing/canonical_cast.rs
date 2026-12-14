@@ -1,11 +1,9 @@
-//! Atomic canonicalization of nearly planar B-spline faces.
+//! Atomic canonicalization of planar and rotational B-spline faces.
 //!
-//! The successful scope is deliberately plane-only. A best-fit plane is found
-//! from the complete control net, every control point must lie strictly inside
-//! the requested distance tolerance, and every trim pcurve is re-projected from
-//! its oriented 3D edge. Edges, vertices, topology and persistent IDs are never
-//! rewritten. Any failed fit, projection, area or validation gate discards the
-//! private staged model.
+//! Plane fits reproject the oriented 3D edges. Conical and cylindrical
+//! reductions retain both native UV clocks, so existing trims stay attached.
+//! Every changed wall must satisfy the distance, boundary and area budgets.
+//! Edges, vertices, topology and persistent IDs stay untouched.
 
 use crate::analysis::surface_classify::{
     SurfaceClass, SurfaceClassification, classify_surface, face_area,
@@ -20,6 +18,7 @@ use nurbs_core::analysis::ransac_primitives::{
     PrimitiveKind, PrimitiveParams, RansacOptions, detect_primitives,
 };
 use nurbs_core::curve_pullback;
+use nurbs_core::editing::rotational_reduction::{self, RotationalReduction};
 use nurbs_core::foundation::guards::Budget;
 use nurbs_core::surface::Surface;
 use nurbs_core::{Error, Result};
@@ -39,7 +38,7 @@ pub const CANONICAL_CAST_ANALYTIC_ANNOTATED: &str = "BREP_CANONICAL_CAST_ANALYTI
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CanonicalCastBudget {
-    /// Maximum absolute control-net distance to the best-fit plane.
+    /// Maximum plane control deviation or rotational displacement plus fit residual.
     pub tolerance_mm: f64,
     /// Maximum permitted absolute trimmed-face area change.
     pub area_delta_cap_mm2: f64,
@@ -477,7 +476,7 @@ fn unsupported_rotational(class: SurfaceClass) -> Result<()> {
         Err(fail(
             CANONICAL_CAST_UNSUPPORTED,
             format!(
-                "Near-{class:?} canonical cast is not implemented; no pcurves or topology were changed"
+                "No certified fixed-trim reduction of the near-{class:?} face fits the distance budget"
             ),
         ))
     } else {
@@ -511,12 +510,56 @@ fn check_area_delta(before: f64, after: f64, cap: f64) -> Result<f64> {
     Ok(delta)
 }
 
-fn classify_candidates(model: &Model, budget: CanonicalCastBudget) -> Result<(Vec<usize>, Vec<HealingStageSkip>)> {
+enum Cast {
+    Plane(usize),
+    Rotational(usize, Box<RotationalReduction>),
+}
+
+// Use the sampled classifier only for proposing plane fits and annotations.
+// An interior perturbation can make a reducible wall classify as freeform.
+fn rotational_candidate(
+    surface: &Surface,
+    budget: CanonicalCastBudget,
+) -> Result<Option<RotationalReduction>> {
+    if (surface.degree_u < 2 || surface.control_points[0].len() <= 2)
+        && (surface.degree_v < 2 || surface.control_points.len() <= 2)
+    {
+        return Ok(None);
+    }
+    let fit = match rotational_reduction::reduce_revolved_surface(
+        surface,
+        budget.tolerance_mm,
+        budget.tolerance_mm.min(1e-7),
+        &budget.work,
+    ) {
+        Ok(fit) => fit,
+        Err(e) if e.code == rotational_reduction::UNSUPPORTED => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    // Bring both quantities onto a common primitive by the triangle inequality.
+    let bound = (fit.deviation_upper_mm + fit.recognition.distance_upper).next_up();
+    Ok((fit.removed_poles > 0 && bound <= budget.tolerance_mm).then_some(fit))
+}
+
+fn classify_candidates(
+    model: &Model,
+    budget: CanonicalCastBudget,
+) -> Result<(Vec<Cast>, Vec<HealingStageSkip>)> {
     let mut candidates = Vec::new();
     let mut annotations = Vec::new();
     for face in 0..model.faces.len() {
         let surface = &model.faces[face].surface;
         if exact_affine_plane(surface) {
+            continue;
+        }
+        if let Some(fit) = rotational_candidate(surface, budget)? {
+            candidates.push(Cast::Rotational(face, Box::new(fit)));
+            if candidates.len() > budget.max_candidates {
+                return Err(fail(
+                    CANONICAL_CAST_BUDGET,
+                    "Too many canonical surface candidates",
+                ));
+            }
             continue;
         }
         let candidate = classify_surface(surface, budget.tolerance_mm, &budget.work)?;
@@ -541,7 +584,7 @@ fn classify_candidates(model: &Model, budget: CanonicalCastBudget) -> Result<(Ve
             unsupported_rotational(candidate.class)?;
         }
         if candidate.class == SurfaceClass::Plane {
-            candidates.push(face);
+            candidates.push(Cast::Plane(face));
         }
     }
     if candidates.len() > budget.max_candidates {
@@ -557,14 +600,31 @@ fn classify_candidates(model: &Model, budget: CanonicalCastBudget) -> Result<(Ve
     Ok((candidates, annotations))
 }
 
-/// Cast eligible near-plane faces to exact affine plane carriers.
-///
-/// The input is never mutated. Cylinder/cone faces whose coefficients are
-/// certified within `tolerance_mm` of the classified primitive are annotated
-/// in an `analyticRecognition` stage (geometry unchanged); uncertified
-/// cylinder/cone targets and subcurve coedge trims are typed unsupported
-/// refusals. Existing exact affine planes and already
-/// analytic rotational faces are left untouched, making replay idempotent.
+fn check_wall(model: &Model, face: usize, max_cells: usize) -> Result<()> {
+    let f = &model.faces[face];
+    for &wire in std::iter::once(&f.outer).chain(&f.holes) {
+        for slot in 0..model.loops[wire].coedges.len() {
+            let (status, _) = crate::boundary_agreement::verify_authored_use(
+                model,
+                face,
+                wire,
+                slot,
+                max_cells.min(100_000),
+            )?;
+            if status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
+                return Err(fail(
+                    CANONICAL_CAST_VALIDATION,
+                    format!("Unproved retained boundary on face {face}, loop {wire}, use {slot}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cast eligible faces to affine planes and ruled cylinders or cones.
+/// Already minimal rotational faces may be annotated without mutation.
+/// A failed area, boundary or validation check discards the whole batch.
 pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Result<HealingRun> {
     if !budget.tolerance_mm.is_finite()
         || budget.tolerance_mm <= 0.
@@ -591,7 +651,42 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
     let mut conversions = Vec::with_capacity(candidates.len());
     let mut before_deviation = 0_f64;
     let mut after_deviation = 0_f64;
-    for face in candidates {
+    let mut changed_wall = false;
+    for candidate in candidates {
+        let face = match candidate {
+            Cast::Plane(face) => face,
+            Cast::Rotational(face, reduced) => {
+                let family = match reduced.recognition.primitive {
+                    AnalyticPrimitive::Cone { .. } => "cone",
+                    AnalyticPrimitive::Cylinder { .. } => "cylinder",
+                    _ => {
+                        return Err(fail(
+                            CANONICAL_CAST_UNSUPPORTED,
+                            "Unexpected rotational support",
+                        ));
+                    }
+                };
+                let before = face_area(&staged, face, &budget.work)?;
+                staged.faces[face].surface = reduced.surface;
+                check_wall(&staged, face, budget.max_agreement_cells)?;
+                let after = face_area(&staged, face, &budget.work)?;
+                let delta = check_area_delta(before, after, budget.area_delta_cap_mm2)?;
+                let residual = reduced.recognition.distance_upper;
+                before_deviation =
+                    before_deviation.max((reduced.deviation_upper_mm + residual).next_up());
+                after_deviation = after_deviation.max(residual);
+                conversions.push(HealingConversion {
+                    entity_id: model.1.faces[face], from: "nurbsBSpline".into(),
+                    to: family.into(),
+                    rationale: format!(
+                        "Removed {} axial poles, displacement <= {:.9e} mm, support residual <= {:.9e} mm, trimmed area delta {:.9e} mm^2, native pcurves retained",
+                        reduced.removed_poles, reduced.deviation_upper_mm, residual, delta
+                    ),
+                });
+                changed_wall = true;
+                continue;
+            }
+        };
         let fit = fit_plane(&staged.faces[face].surface, budget)?;
         before_deviation = before_deviation.max(fit.max_deviation_mm);
         let target = target_plane(&staged, face, fit, budget.tolerance_mm)?;
@@ -641,6 +736,16 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
             format!("Final canonical-cast validation failed: {}", error.message),
         )
     })?;
+    if changed_wall {
+        // An authored use may describe only a diagnostic subinterval.
+        // Require full coverage even in the presence of such windows.
+        staged.validate_continuous(1_000_000).map_err(|error| {
+            fail(
+                CANONICAL_CAST_VALIDATION,
+                format!("Incomplete rotational boundary: {}", error.message),
+            )
+        })?;
+    }
     let fixed = conversions.len();
     let mut stages = vec![HealingStageReport {
         stage: "canonicalCast".into(),

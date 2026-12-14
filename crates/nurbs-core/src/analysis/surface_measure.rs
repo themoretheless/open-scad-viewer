@@ -16,6 +16,7 @@ mod trimmed_patch_set;
 pub use trimmed_patch_set::*;
 pub(crate) mod jets;
 pub(crate) mod first_jets;
+pub(crate) mod span_net_cache;
 use std::{cmp::Ordering, collections::BinaryHeap};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {

@@ -177,6 +177,17 @@ pub fn face_geometry_hash(model: &Model, face_index: usize) -> u64 {
         for coedge in &model.loops[wire].coedges {
             hash.write(&(coedge.edge as u64).to_le_bytes());
             hash.write(&[coedge.reversed as u8]);
+            if let Some(t) = coedge.trim() {
+                hash.write(&[1]);
+                for end in t.curve_parameter.into_iter().chain(t.pcurve_parameter) {
+                    hash.write_f64(end);
+                }
+                for lift in t.periodic_lift.into_iter().flatten() {
+                    hash.write(&lift.to_le_bytes());
+                }
+            } else {
+                hash.write(&[0]);
+            }
             let pcurve = &coedge.pcurve;
             hash.write(&(pcurve.degree as u64).to_le_bytes());
             for k in &pcurve.knots {
@@ -592,6 +603,11 @@ fn classify_edge(
             .map_err(|_| aag_error("AAG expects valid 2D pcurves"))?,
     ];
 
+    use crate::body_analysis::model_validation::{resolve_coedge_uv_window, sample_pcurve_uv};
+    let windows = [
+        resolve_coedge_uv_window(coedge_a, &pcurve_samplers[0], domain)?,
+        resolve_coedge_uv_window(coedge_b, &pcurve_samplers[1], domain)?,
+    ];
     let mut classes = Vec::with_capacity(samples);
     let (mut sign_min, mut sign_max) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut extent = 0f64;
@@ -625,11 +641,8 @@ fn classify_edge(
             // pcurves must therefore be sampled at the fraction that maps to
             // THIS sample's 3D point — coedge traversal directions along the
             // shared edge differ, so a bare shared t compares opposite ends.
-            let pcurve_domain = pcurve_samplers[side].domain();
             let f = if coedge.reversed { 1. - t } else { t };
-            let pu = pcurve_domain[0] + f * (pcurve_domain[1] - pcurve_domain[0]);
-            let uv = pcurve_samplers[side]
-                .point2(pu)
+            let uv = sample_pcurve_uv(&pcurve_samplers[side], windows[side], f)
                 .map_err(|_| aag_error("AAG expects 2D pcurves"))?;
             let uv = nurbs_core::periodic_trim::wrapped_surface_parameters(
                 &model.faces[uses[side].face].surface,

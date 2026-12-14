@@ -231,10 +231,8 @@ name = "brep-intersect"
 version = "0.1.0"
 dependencies = [
  "brep-core",
- "brep-topology",
  "nurbs-core",
  "nurbs-intersect",
- "value-codec",
 ]
 
 [[package]]
@@ -257,6 +255,26 @@ dependencies = [
  "mesh-section",
  "planar-geometry",
  "polygon-core",
+]
+
+[[package]]
+name = "bridge-cad"
+version = "0.1.0"
+dependencies = [
+ "brep-core",
+ "brep-intersect",
+ "bridge-codec",
+ "cad-step",
+ "math-core",
+ "mesh-query",
+ "mesh-topology",
+ "num-rational",
+ "num-traits",
+ "nurbs-core",
+ "nurbs-intersect",
+ "polygon-core",
+ "sha2",
+ "value-codec",
 ]
 
 [[package]]
@@ -374,6 +392,7 @@ dependencies = [
 name = "cad-step"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "brep-core",
  "brep-topology",
  "cad-predicates",
@@ -824,6 +843,7 @@ dependencies = [
  "brep-intersect",
  "brep-topology",
  "bridge-analysis",
+ "bridge-cad",
  "bridge-cam",
  "bridge-codec",
  "bridge-svg",
@@ -1679,8 +1699,10 @@ dependencies = [
  "brep-topology",
  "cad-predicates",
  "geometry-ops",
+ "libm",
  "math-core",
  "num-bigint",
+ "num-integer",
  "num-rational",
  "num-traits",
  "nurbs-foundation",
@@ -1722,7 +1744,12 @@ version = "0.1.0"
 dependencies = [
  "cad-predicates",
  "math-core",
+ "num-bigint",
+ "num-integer",
+ "num-rational",
+ "num-traits",
  "nurbs-core",
+ "nurbs-numerics",
  "value-codec",
 ]
 

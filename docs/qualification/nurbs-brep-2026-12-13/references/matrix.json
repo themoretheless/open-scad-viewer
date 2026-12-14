@@ -1,0 +1,473 @@
+{
+  "date": "2026-12-13",
+  "rea": "6.8.0",
+  "mode": "static",
+  "runtime_cases": 0,
+  "directories": {
+    "shapr3d": {
+      "bundle": "Shapr3D.app",
+      "inventory_evidence": "ev_dc1674bb649d6643de6686b8859f08d7ece4b99a8b7558cb26cddecd5284f5f7",
+      "entries_examined": 5058,
+      "inventory_digest": "57b256a005c02ce1f9d817a0c9536eb22b1dbf754f2e4b0b55dc10963e408a36",
+      "plists": [
+        {
+          "path": "Contents/Info.plist",
+          "evidence": "ev_c6db99222adeba0ae90d85ecd968b6fd16a66342df0d1dbba0ea9681e3ceab18",
+          "id": "com.shapr3d.shapr",
+          "version": "26.230.0",
+          "build": "12636",
+          "executable": "Shapr3D",
+          "sha256": "72ea6dd5a071eecb8c70051186de5756b43e30a312d6fcd2160cca69391ab14b"
+        },
+        {
+          "path": "Contents/Frameworks/Parasolid.framework/Resources/Info.plist",
+          "evidence": "ev_48a094b8d50c1ee39e396abd8a456d25aef51a8a612b72007debf22be8689b6a",
+          "id": "com.shapr3d.Parasolid",
+          "version": "1.0.0",
+          "build": "1",
+          "executable": "Parasolid",
+          "sha256": "4abc24a59eb43d4f77b17c1f14d17288d22145b629b810e9b444ebceb91d2fa7"
+        },
+        {
+          "path": "Contents/PlugIns/MacOSBridge.bundle/Contents/Info.plist",
+          "evidence": "ev_4bc1d4454530754d870d6737718bb3b9ee8024849bc4a3746e1c82c8e84fd9b5",
+          "id": "com.shapr3d.MacOSBridge",
+          "version": "1.0",
+          "build": "1",
+          "executable": "MacOSBridge",
+          "sha256": "2be62f6c77ee6b8ef6ad3bee8f741a27342eeab362b47df02a9f0ff7d6796ea1"
+        },
+        {
+          "path": "Contents/XPCServices/SpaceMouseBridge.xpc/Contents/Info.plist",
+          "evidence": "ev_65e6d6e9d6c7d662ff19e7d6e4a26a5340552e236fd3d6d0057258c8ec947367",
+          "id": "com.shapr3d.SpaceMouseBridge",
+          "executable": "SpaceMouseBridge",
+          "sha256": "2663f0ade1b861aa86ad385721fa197b7c127f9625a8d94700b0d8dc047740f2"
+        }
+      ]
+    },
+    "rhino": {
+      "bundle": "Rhino 9.app",
+      "inventory_evidence": "ev_ff64821308d8f29f22c54d10fb6f0132590173c187687363edd79a1736863c2d",
+      "entries_examined": 5436,
+      "inventory_digest": "dc9b76cc890460bd69920213ac03bdfd42325fa1d16963c547820d521bf90491",
+      "plists": [
+        {
+          "path": "Contents/Info.plist",
+          "evidence": "ev_e0e9411d56d321c377ac83b22f8abf183bf931ecfd8eabb04ce8493f8868ee9f",
+          "id": "com.mcneel.rhinoceros.9",
+          "version": "9.2",
+          "build": "9.2.26342.13002",
+          "executable": "Rhinoceros",
+          "sha256": "5383048833242a5b12f2104a6d8c75a0862167b9f3cd425e24c39726f48d0d8c"
+        },
+        {
+          "path": "Contents/Frameworks/OpenNURBS.framework/Resources/Info.plist",
+          "evidence": "ev_5804db2dfeee08ad18e4415be87852e42cdf53d5e715d06eb39a5fe406fd2a1d",
+          "id": "com.mcneel.opennurbs",
+          "version": "9.2",
+          "build": "1",
+          "executable": "OpenNURBS",
+          "sha256": "d5b15b8bbc0cbacd488e65378f4479a30c87b90539e6aa019659361026c89223"
+        },
+        {
+          "path": "Contents/Frameworks/RhinoLibrary.framework/Resources/Info.plist",
+          "evidence": "ev_c56b0fe101abbbf0f98f9266629e865e0197ca9307340fa682e1b8e58b97d663",
+          "id": "com.mcneel.RhinoLibrary",
+          "version": "9.2",
+          "build": "1",
+          "executable": "RhinoLibrary",
+          "sha256": "0a56e060ce058e9809931068c36d4cee51838456ad4a11c409688ad17ebad67f"
+        },
+        {
+          "path": "Contents/PlugIns/import_STEP.rhp/Contents/Info.plist",
+          "evidence": "ev_718a51c4e301000eca0bddd513adecb7c6364f4f9c18ab815a1933c5e575916f",
+          "id": "com.mcneel.rhinoceros.import-step",
+          "version": "9.2",
+          "executable": "import_STEP",
+          "sha256": "72f55a3b3deb2690726c632802862c2211c7023af336ae3daeb6937f36b01265"
+        },
+        {
+          "path": "Contents/PlugIns/export_STEP.rhp/Contents/Info.plist",
+          "evidence": "ev_787a40528ebd5dc8c31c4bba5dd609b39f4578e0f161017b7ccaa863f8c8a7ff",
+          "id": "com.mcneel.rhinoceros.9",
+          "version": "9.2",
+          "executable": "export_STEP",
+          "sha256": "c681d624ade341da529f5c5ac2b680861b560c8b8d9a41dc7b606eb0921ed96d"
+        },
+        {
+          "path": "Contents/PlugIns/import_IGES.rhp/Contents/Info.plist",
+          "evidence": "ev_68c00b27823cfc8df9805c29b851855f3e4bcb2d33279a37b807bc255be907e4",
+          "id": "com.mcneel.rhinoceros.9",
+          "version": "9.2",
+          "executable": "import_IGES",
+          "sha256": "8cb5a0d5fd3a654eff1d38f77af99cd3097cad7dd121a49c3dcf7cda1ff7779a"
+        },
+        {
+          "path": "Contents/PlugIns/IgesCoreLib.rhp/Contents/Info.plist",
+          "evidence": "ev_f94274e68ba85473e2f014c5b15f13a94533b17a23b32e983ae1e009538324d5",
+          "id": "com.mcneel.rhinoceros.IgesCoreLib",
+          "version": "9.2",
+          "executable": "IgesCoreLib",
+          "sha256": "15404e8e0b80d99b04da47a6229ac853f1b15bcd53d442789cff5c72bf18f141"
+        }
+      ]
+    }
+  },
+  "managed_assemblies": [
+    {
+      "path": "Contents/Frameworks/RhCore.framework/Versions/A/Resources/ManagedPlugIns/Commands.rhp/Commands.rhp",
+      "evidence": "ev_49c82203c0e41b109fb9b57e0332dc459e58e508a4572290648e532420429165",
+      "sha256": "f96478b364eb8b66cb7cdf9db2f4f1bc78cd04e85a80295d3e20e6712f682080"
+    },
+    {
+      "path": "Contents/Frameworks/RhCore.framework/Versions/A/Resources/ManagedPlugIns/export_IGES.rhp/export_IGES.rhp",
+      "evidence": "ev_332324fb5737f6b3d64f360dbdec45620eecf9e8e863acb630252ea64f9e04c1",
+      "sha256": "dac3affea959498e0d6c12b2e32fd74890582bd37bc04d46cb4ea5a5874cb490"
+    },
+    {
+      "path": "Contents/Frameworks/RhCore.framework/Versions/A/Resources/ManagedPlugIns/GrasshopperPlugin.rhp/GrasshopperPlugin.rhp",
+      "evidence": "ev_ed31fa2d18cb4f8a689a4e737dba02dd9b34d175d5eba99063c0a1ab7bf351d1",
+      "sha256": "319934d7d8b268432e53806221d3469a8aab8f881d5860c326defdac94ef13aa"
+    },
+    {
+      "path": "Contents/Frameworks/RhCore.framework/Versions/A/Resources/ManagedPlugIns/Grasshopper2Plugin.rhp/Grasshopper2Plugin.rhp",
+      "evidence": "ev_bbafddeef810dbfb33c3629764f563eea835f656782be084e27bc83430e4210c",
+      "sha256": "37c4b73b0d21235c34ef0601771bf95ec7f7ee280a88cfcad30a18627851bb67"
+    }
+  ],
+  "rhino_common": {
+    "path": "Contents/Frameworks/RhCore.framework/Versions/A/Resources/RhinoCommon.dll",
+    "sha256": "7cf7120bd7bb29f568ad1dc66babda58dbd35ac9b37dcc5960991575f958f19f",
+    "groups": [
+      {
+        "evidence": "ev_8b905941392b0450fe178be04bb7004f9fa09a32418e3725ba15605f2e733d3b",
+        "types": [
+          "Rhino.Geometry.Brep",
+          "Rhino.Geometry.BrepFace",
+          "Rhino.Geometry.BrepEdge",
+          "Rhino.Geometry.Surface",
+          "Rhino.Geometry.NurbsSurface",
+          "Rhino.Geometry.Curve",
+          "Rhino.Geometry.NurbsCurve",
+          "Rhino.Geometry.SubD",
+          "Rhino.Geometry.FilletSurface",
+          "Rhino.Geometry.Intersect.Intersection"
+        ],
+        "pages": 10,
+        "method_rows": 958,
+        "public_rows": 859,
+        "unmatched": [
+          "Rhino.Geometry.FilletSurface"
+        ]
+      },
+      {
+        "evidence": "ev_6c2fdffe128c313a6c20427e6ffafb0e0b2984b043a77bf7208f9d608dc20ba0",
+        "types": [
+          "Rhino.FileIO.FileStp",
+          "Rhino.FileIO.FileStpReadOptions",
+          "Rhino.FileIO.FileStpWriteOptions",
+          "Rhino.FileIO.FileIgs",
+          "Rhino.FileIO.FileIgsWriteOptions",
+          "Rhino.FileIO.File3dm",
+          "Rhino.FileIO.File3dmWriteOptions",
+          "Rhino.Geometry.SurfaceFillet",
+          "Rhino.Geometry.SurfaceFilletBase",
+          "Rhino.Geometry.SurfaceToRailFillet",
+          "Rhino.Geometry.BrepTrim",
+          "Rhino.Geometry.BrepLoop",
+          "Rhino.Geometry.MatchSrfSettings",
+          "Rhino.Geometry.CurveKinkDefinition",
+          "Rhino.Geometry.NurbsCurveFitParameters",
+          "Rhino.Geometry.BlendSurfaceOptions",
+          "Rhino.Geometry.Collections.NurbsSurfaceKnotList",
+          "Rhino.Geometry.Collections.NurbsCurveKnotList"
+        ],
+        "pages": 5,
+        "method_rows": 478,
+        "public_rows": 414,
+        "unmatched": []
+      },
+      {
+        "evidence": "ev_d51097d6b0b77323e17a43b5ae4b370ca90a42c11293af133830064d4eb1435e",
+        "types": [
+          "FilletSurfaceSettings",
+          "FilletSurfaceResults",
+          "VariationalPatchSettings",
+          "VariationalPatchResult",
+          "CurveConstraint",
+          "PointConstraint",
+          "Rhino.Geometry.Intersect.PlaneIntersectionCache",
+          "Rhino.Geometry.AreaMassProperties",
+          "Rhino.Geometry.VolumeMassProperties",
+          "Rhino.Geometry.BrepVertex",
+          "Rhino.Geometry.Collections.BrepEdgeList",
+          "Rhino.Geometry.Collections.BrepFaceList",
+          "Rhino.Geometry.Collections.BrepTrimList",
+          "Rhino.Geometry.Collections.BrepLoopList"
+        ],
+        "pages": 3,
+        "method_rows": 269,
+        "public_rows": 218,
+        "unmatched": []
+      }
+    ],
+    "public_by_type": {
+      "AreaMassProperties": 40,
+      "BlendSurfaceOptions": 19,
+      "Brep": 215,
+      "BrepEdge": 19,
+      "BrepFace": 46,
+      "BrepLoop": 8,
+      "BrepTrim": 19,
+      "BrepVertex": 5,
+      "Collections.BrepEdgeList": 14,
+      "Collections.BrepFaceList": 26,
+      "Collections.BrepLoopList": 7,
+      "Collections.BrepTrimList": 13,
+      "Collections.NurbsCurveKnotList": 21,
+      "Collections.NurbsSurfaceKnotList": 18,
+      "Curve": 256,
+      "CurveConstraint": 3,
+      "CurveKinkDefinition": 21,
+      "File3dm": 80,
+      "File3dmWriteOptions": 11,
+      "FileIgs": 1,
+      "FileIgsWriteOptions": 84,
+      "FileStp": 2,
+      "FileStpReadOptions": 8,
+      "FileStpWriteOptions": 12,
+      "FilletSurfaceResults": 6,
+      "FilletSurfaceSettings": 18,
+      "Intersect.Intersection": 68,
+      "Intersect.PlaneIntersectionCache": 3,
+      "MatchSrfSettings": 18,
+      "NurbsCurve": 49,
+      "NurbsCurveFitParameters": 67,
+      "NurbsSurface": 43,
+      "PointConstraint": 2,
+      "SubD": 66,
+      "Surface": 97,
+      "SurfaceFillet": 3,
+      "SurfaceFilletBase": 20,
+      "SurfaceToRailFillet": 2,
+      "VariationalPatchResult": 7,
+      "VariationalPatchSettings": 36,
+      "VolumeMassProperties": 38
+    },
+    "distinct_public_names": 1158
+  },
+  "native": [
+    {
+      "app": "shapr3d",
+      "path": "Contents/MacOS/Shapr3D",
+      "sha256": "a8c35c7b685824901080141c7dec9ba9897b0dd26316f48f28d365383349f54c",
+      "evidence": "ev_00f799034f63e6e1f61d8066df1a89b054ae9243c468ccbe7c2352945a70b087",
+      "observed": {
+        "arch": "arm64",
+        "dependencies": 77,
+        "imports": 8747,
+        "exports": 3022,
+        "parasolid_rows": 631,
+        "distinct_pk": 630,
+        "selected_imports": [
+          "PK_BCURVE_make_bsurf_lofted",
+          "PK_BODY_boolean_2",
+          "PK_BODY_fix_blends",
+          "PK_BODY_hollow_2",
+          "PK_BODY_make_lofted_body",
+          "PK_BODY_sew_bodies",
+          "PK_BODY_thicken_3",
+          "PK_CURVE_sweep",
+          "PK_EDGE_set_blend_chain",
+          "PK_FACE_delete_blends",
+          "PK_FACE_identify_blends",
+          "PK_FACE_imprint_curve",
+          "PK_FACE_intersect_face",
+          "PK_FACE_offset_2",
+          "PK_FACE_replace_surfs_3",
+          "PK_FACE_replace_with_sheet",
+          "PK_TOPOL_eval_mass_props"
+        ],
+        "exhaustive": false
+      }
+    },
+    {
+      "app": "rhino",
+      "path": "Contents/MacOS/Rhinoceros",
+      "sha256": "7a07b7b10d303738f12e34e864661f8b7f812801eb2a13b65031a4eb544a3801",
+      "evidence": "ev_012e31064c452aa238a7adf894acc52c1ad36d004b6beb6bd7ab41a6d7877768",
+      "observed": {
+        "arch": "arm64",
+        "dependencies": 7,
+        "imports": 27,
+        "exports": 6
+      }
+    },
+    {
+      "app": "rhino",
+      "path": "Contents/Frameworks/RhinoLibrary.framework/Versions/A/RhinoLibrary",
+      "sha256": "c8f8e9e3403ebb14397634732e809f6fd1a663763522382bd0ce9f760b1e5847",
+      "evidence": "ev_6c8a70399f1eee29b44ff56e227218f955b18f2d927c2ea2b4129bc6ca6a0264",
+      "observed": {
+        "arch": "arm64",
+        "dependencies": 6,
+        "imports": 44,
+        "exports": 52
+      }
+    },
+    {
+      "app": "rhino",
+      "path": "Contents/Frameworks/OpenNURBS.framework/Versions/A/OpenNURBS",
+      "sha256": "140b25c99e636e05be56a8380e6beb25c0e8cab169b3870ba134f94f25f327b8",
+      "evidence": "ev_f22e1589b03a1f700be9bc72bd40ef81702f1035dc543c3608c22173f3e579fe",
+      "observed": {
+        "arch": "arm64",
+        "dependencies": 7,
+        "imports": 275,
+        "exports": 25836
+      }
+    }
+  ],
+  "resources": {
+    "rhino": {
+      "rui_sha256": "c201c234716173843e49b110dbc5350070eba8a87ad08bf3b0d9d21d112fb8ef",
+      "scripts": 2270,
+      "script_mentions": {
+        "Intersect": 1,
+        "IntersectTwoSets": 1,
+        "Project": 8,
+        "Pull": 4,
+        "Split": 13,
+        "Trim": 7,
+        "Untrim": 11,
+        "UntrimHoles": 4,
+        "UntrimBorder": 0,
+        "ShrinkTrimmedSrf": 2,
+        "Join": 11,
+        "ShowEdges": 5,
+        "BooleanUnion": 3,
+        "BooleanDifference": 1,
+        "BooleanIntersection": 1,
+        "BooleanSplit": 1,
+        "Match": 2,
+        "MatchSrf": 2,
+        "BlendCrv": 2,
+        "BlendSrf": 1,
+        "NetworkSrf": 2,
+        "Loft": 2,
+        "Sweep1": 2,
+        "Sweep2": 2,
+        "Patch": 3,
+        "OffsetSrf": 1,
+        "Shell": 2,
+        "FilletEdge": 2,
+        "FilletSrf": 4,
+        "VariableFilletSrf": 2,
+        "WireCut": 2,
+        "Zebra": 1,
+        "GlobalEdgeContinuity": 2,
+        "Rebuild": 3,
+        "MatchSubD": 2,
+        "Knife": 2,
+        "Overlap": 2,
+        "Section": 1,
+        "QuadRemesh": 3
+      },
+      "rhino_common_xml_sha256": "9c1f23eb35aa1df0aa03728e39041b82c34f2559688e66d205224b258d8a9242",
+      "step_schema_fields": [
+        "SF_203",
+        "SF_214",
+        "SF_214_CC2",
+        "SF_242"
+      ]
+    },
+    "shapr3d": {
+      "sha256": {
+        "en": {
+          "ui": "c7accc9c69d1b298a8474d446ee9af8c7aade636e32b7435ad58fe62977bd5a7",
+          "kernel": "fcf1fb299d298dd3991fbe74632245239bffff415d439f47a07e1cbc79680ab5"
+        },
+        "ru": {
+          "ui": "a49d7bef82b2b209de3b9409aab7ea41256c525bbaec81f6220af9eaf33a30a6",
+          "kernel": "e1e55787dd0a88e98d3b3b9c5f20514c55308840c9523f79d5b1e2ea65cb607c"
+        }
+      },
+      "ui_keys": {
+        "en": 3610,
+        "ru": 3610,
+        "both": 3610
+      },
+      "kernel_keys": {
+        "en": 786,
+        "ru": 921,
+        "both": 786
+      },
+      "en_ui_prefixes": {
+        "DesignHistory.": 58,
+        "Overlay.SketchingSubMenu.": 143,
+        "Overlay.SearchCommands.": 96,
+        "Overlay.OrientationCubeMenu.DisplayModes.surfaceAnalysis.": 16,
+        "AssemblyLoader.": 33,
+        "SelectionInfos.": 31,
+        "Drawing.": 59,
+        "ImportExport.": 129
+      },
+      "en_history_step_prefixes": {
+        "Align": 3,
+        "Box": 7,
+        "BridgeCurve": 21,
+        "Chamfer": 13,
+        "CircularPattern": 17,
+        "Cone": 7,
+        "CreateCGAxis": 8,
+        "CreateCGAxisWithEdge": 4,
+        "CreateCGAxisWithFaceAndPoint": 9,
+        "CreateCGAxisWithRevolvedFace": 5,
+        "CreateCGAxisWithTwoFaces": 9,
+        "CreateCGAxisWithTwoPoints": 8,
+        "CreateCGPlane": 5,
+        "CreateCGPlaneWithCurveAndPoint": 7,
+        "CreateCGPlaneWithEdgeAndPoint": 9,
+        "CreateCGPlaneWithEdgeFaceAndAngle": 10,
+        "CreateCGPlaneWithFaceAndPoint": 9,
+        "CreateCGPlaneWithFaceOffset": 6,
+        "CreateCGPlaneWithMidPlane": 3,
+        "CreateCGPlaneWithThreePoints": 10,
+        "CustomBlend": 24,
+        "Cylinder": 6,
+        "DefaultName": 56,
+        "Delete": 4,
+        "Extrude": 30,
+        "Fillet": 24,
+        "Hole": 20,
+        "ImprintEdge": 7,
+        "Intersect": 9,
+        "IntersectionCurve": 8,
+        "LinearPattern": 24,
+        "Loft": 20,
+        "MaterializeSketchPlane": 8,
+        "Mirror": 8,
+        "OffsetFace": 19,
+        "PathPattern": 18,
+        "Pipe": 10,
+        "ReplaceFace": 9,
+        "Revolve": 10,
+        "Rotate": 8,
+        "Scale": 15,
+        "Shell": 8,
+        "SolidPatch": 8,
+        "Sphere": 5,
+        "Split": 8,
+        "Subtract": 9,
+        "Sweep": 22,
+        "Thread": 33,
+        "Transform": 17,
+        "Translate": 22,
+        "Union": 5,
+        "Variable": 1,
+        "WrapAndEmboss": 16
+      }
+    }
+  }
+}

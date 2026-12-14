@@ -299,7 +299,7 @@ pub fn qualify_paired_interior_loop(
 
 mod census;
 pub use census::{
-    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusOverlayCut, CensusRectangleReport, ClosedSsBooleanLimits,
     ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, PairedBooleanPatches,
     PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
     QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedPairedRootBoundary,

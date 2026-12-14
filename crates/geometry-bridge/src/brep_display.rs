@@ -1,14 +1,40 @@
 //! Native display conversion; these mesh metrics are estimates, not B-rep certificates.
 use super::{field, input, take_field, Mesh, Result, Value};
 use math_core::cross;
-use std::collections::BTreeMap;
 use value_codec::json;
 pub(crate) fn prepare(mesh: &Mesh) -> Result<(Vec<f32>, Vec<usize>, f64)> {
     mesh.validate()?;
     if mesh.indices.len() / 3 > 20_000 {
         return Err(input("B-rep scene exceeds 20000 display triangles"));
     }
-    let mut rounded = BTreeMap::new();
+    // Display bounds are capped at 20000 triangles, so the collision map has a
+    // few tens of thousands of Float32-bit keys; a word-mixing hasher avoids the
+    // default SipHash on a 12-byte key.
+    #[derive(Default)]
+    struct BitsHasher(u64);
+    impl std::hash::Hasher for BitsHasher {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.write_u64(u64::from(byte))
+            }
+        }
+        fn write_u64(&mut self, value: u64) {
+            self.0 = (self.0 ^ value).wrapping_mul(0x9e_37_79_b9_7f_4a_7c_15);
+            self.0 ^= self.0 >> 29;
+        }
+        fn write_u32(&mut self, value: u32) {
+            self.write_u64(u64::from(value))
+        }
+    }
+    type Rounded = std::collections::HashMap<
+        [u32; 3],
+        [u64; 3],
+        std::hash::BuildHasherDefault<BitsHasher>,
+    >;
+    let mut rounded = Rounded::default();
     for point in mesh.positions.as_chunks::<3>().0 {
         let float: [f32; 3] = std::array::from_fn(|i| point[i] as f32);
         if float.iter().any(|x| !x.is_finite()) {
@@ -71,7 +97,8 @@ pub(crate) fn prepare(mesh: &Mesh) -> Result<(Vec<f32>, Vec<usize>, f64)> {
     Ok((vertices, (0..mesh.indices.len()).collect(), area))
 }
 pub(crate) fn dispatch(mut v: Value) -> Result<Value> {
-    let tessellation = super::brep::nurbs(&take_field(&mut v, "model")?, field(&v, "segments")?)?;
+    let model: brep_core::Model = take_field(&mut v, "model")?;
+    let tessellation = super::brep::nurbs_structural(&model, field(&v, "segments")?)?;
     let (vertices, indices, area) = prepare(&tessellation.built.mesh)?;
     let mut value = json!({
         "report":tessellation.built.report,

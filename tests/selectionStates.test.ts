@@ -53,7 +53,9 @@ describe('selection state table', () => {
   })
 
   it('is applied to tree rows and the inspector', () => {
-    const source = readFileSync(resolve('src/features/DirectModeler.svt'), 'utf8')
+    // The Solid workbench template moved to the Forma project; the script in
+    // `DirectModeler.svt` still provides `sceneRowState`.
+    const source = readFileSync(resolve('forma-studio/project/SolidWorkbench.template.html'), 'utf8')
     expect(source).toContain(':data-sel-state="sceneRowState(row.item.id)"')
     expect(source).toMatch(/class="dock-props" :data-sel-state=/)
     expect(css).toMatch(/input\[aria-invalid=true\][^{]*\{[^}]*border-style:dashed/)

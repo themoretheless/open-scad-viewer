@@ -1,0 +1,125 @@
+//! AP242 metadata for a retained source document. Face bindings are resolved
+//! from the imported topology. Clients cannot provide their own entity map.
+use brep_core::TopoId;
+use bridge_codec::{
+    Result, Value, array_field, field, input, json, require_exact_fields, take_field,
+};
+use cad_step::{
+    StepDatumInput, StepImportWithPmi, StepToleranceInput, append_step_presentation,
+    append_step_tolerances, import_step_v10_with_pmi,
+    step_pmi::{GeometricToleranceKind, PmiPresentationLayout},
+};
+use std::collections::BTreeMap;
+
+fn target(v: &Value) -> Result<TopoId> {
+    TopoId::parse(&field::<String>(v, "faceId")?).map_err(input)
+}
+
+fn tolerance(v: &Value) -> Result<StepToleranceInput> {
+    require_exact_fields(
+        v,
+        &["name", "kind", "magnitudeMm", "faceId", "datums"],
+        "STEP tolerance",
+    )?;
+    let kind = GeometricToleranceKind::from_step(&field::<String>(v, "kind")?)
+        .ok_or_else(|| input("Unknown geometric tolerance kind"))?;
+    let refs = array_field(v, "datums")?;
+    if refs.len() > 3 {
+        return Err(input("Too many STEP datum references"));
+    }
+    let mut datums = Vec::new();
+    for r in refs {
+        require_exact_fields(r, &["label", "faceId"], "STEP datum")?;
+        datums.push(StepDatumInput {
+            label: field(r, "label")?,
+            face_id: target(r)?,
+        });
+    }
+    Ok(StepToleranceInput {
+        name: field(v, "name")?,
+        kind,
+        magnitude_mm: field(v, "magnitudeMm")?,
+        face_id: target(v)?,
+        datums,
+    })
+}
+
+fn layouts(v: &Value) -> Result<BTreeMap<usize, PmiPresentationLayout>> {
+    let rows = array_field(v, "layouts")?;
+    if !(1..=2048).contains(&rows.len()) {
+        return Err(input("Expected 1 to 2048 STEP frame layouts"));
+    }
+    let mut out = BTreeMap::new();
+    for row in rows {
+        require_exact_fields(row, &["entity", "anchorMm", "frameOriginMm"], "STEP layout")?;
+        let item = PmiPresentationLayout {
+            anchor: field(row, "anchorMm")?,
+            frame_origin: field(row, "frameOriginMm")?,
+        };
+        if out.insert(field(row, "entity")?, item).is_some() {
+            return Err(input("Duplicate STEP frame layout"));
+        }
+    }
+    Ok(out)
+}
+
+pub fn report(doc: &StepImportWithPmi) -> Result<Value> {
+    let ids: Vec<_> = doc.model.1.faces.iter().map(ToString::to_string).collect();
+    let (status, data, err) = match &doc.pmi {
+        Ok(model) => {
+            let status = if model.is_presentation_only() {
+                "presentation-only"
+            } else if !model.tolerances.is_empty() || !model.datum_features.is_empty() {
+                "semantic"
+            } else if !model.diagnostics.is_empty() {
+                "unresolved"
+            } else {
+                "empty"
+            };
+            let text = model.to_json().map_err(|e| input(e.to_string()))?;
+            let data: Value = value_codec::from_str_strict(&text)
+                .map_err(|_| input("Invalid STEP annotation report"))?;
+            (status, data, Value::Null)
+        }
+        Err(e) => (
+            "unresolved",
+            Value::Null,
+            json!({"kind":format!("{:?}",e.kind),"entity":e.entity,"message":e.message}),
+        ),
+    };
+    Ok(
+        json!({"schema":"step-bound-pmi/1","graphIdentity":doc.document.graph_identity,
+        "status":status,"units":"mm","faceIds":ids,"pmi":data,"error":err,"permitsTopologyChange":false}),
+    )
+}
+
+pub(super) fn run(mut v: Value) -> Result<Value> {
+    let action = field::<String>(&v, "action")?;
+    let keys: &[&str] = match action.as_str() {
+        "read" => &["op", "action", "text"],
+        "annotate" => &["op", "action", "text", "tolerances"],
+        "presentation" => &["op", "action", "text", "heightMm", "layouts"],
+        _ => return Err(input("Unknown AP242 annotation action")),
+    };
+    require_exact_fields(&v, keys, "STEP PMI request")?;
+    let text = take_field::<String>(&mut v, "text")?;
+    let doc = match action.as_str() {
+        "read" => import_step_v10_with_pmi(&text)?,
+        "annotate" => {
+            let rows = array_field(&v, "tolerances")?;
+            if !(1..=128).contains(&rows.len()) {
+                return Err(input("Expected 1 to 128 STEP tolerances"));
+            }
+            let changes = rows.iter().map(tolerance).collect::<Result<Vec<_>>>()?;
+            append_step_tolerances(&text, &changes)?
+        }
+        _ => append_step_presentation(&text, &layouts(&v)?, field(&v, "heightMm")?)?,
+    };
+    let result = report(&doc)?;
+    let text = if action == "read" {
+        None
+    } else {
+        Some(doc.document.source)
+    };
+    Ok(json!({"report":result,"text":text}))
+}

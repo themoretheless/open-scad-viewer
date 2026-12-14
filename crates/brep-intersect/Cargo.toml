@@ -7,13 +7,11 @@ publish.workspace = true
 
 [features]
 default = ["codec"]
-codec = ["dep:value-codec", "brep-core/codec", "nurbs-intersect/codec", "nurbs-core/codec", "nurbs-core/transport"]
+codec = ["brep-core/codec"]
 
 [dependencies]
 brep-core = { workspace = true }
-nurbs-intersect = { workspace = true }
-nurbs-core = { workspace = true }
-value-codec = { workspace = true, optional = true }
 
 [dev-dependencies]
-brep-topology = { workspace = true, features = ["codec"] }
+nurbs-intersect = { workspace = true }
+nurbs-core = { workspace = true }

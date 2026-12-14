@@ -1,5 +1,5 @@
 //! Outward restriction of an original complete Bernstein span.
-use crate::{Result, distance_bounds::Interval as I};
+use crate::{Result, distance_bounds::Interval as I, numeric_err};
 pub(super) fn is_complete_span(degree: usize, knots: &[f64], span: usize) -> bool {
     span >= degree && knots.get(span).zip(knots.get(span+1)).is_some_and(|(&a,&b)|
         a < b && knots[span-degree..=span].iter().all(|&x|x==a)
@@ -70,7 +70,12 @@ pub(super) fn restrict_into(
     out.clear();
     if domain==span { out.extend_from_slice(controls); return Ok(()); }
     if domain[0]==domain[1] && domain[0]==span[1] {
-        out.push(*controls.last().unwrap());
+        out.push(
+            controls
+                .last()
+                .copied()
+                .ok_or_else(|| numeric_err("Empty Bernstein control row"))?,
+        );
         return Ok(());
     }
     if domain[1]==span[0] { out.push(controls[0]); return Ok(()); }
@@ -85,7 +90,11 @@ pub(super) fn restrict_into(
     }
     split_into(controls, hi.div(width)?.intersect(0.,1.)?, weights, left, right)?;
     if domain[0]==domain[1] {
-        out.push(*left.last().unwrap());
+        out.push(
+            left.last()
+                .copied()
+                .ok_or_else(|| numeric_err("Empty Bernstein control row"))?,
+        );
         return Ok(());
     }
     if domain[0]==span[0] {

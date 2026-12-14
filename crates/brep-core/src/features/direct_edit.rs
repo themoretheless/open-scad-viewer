@@ -435,7 +435,7 @@ pub const REPLACE_INVALID: &str = "BREP_REPLACE_INVALID";
 pub const REPLACE_UNSUPPORTED: &str = "BREP_REPLACE_UNSUPPORTED";
 pub const REPLACE_OUT_OF_DOMAIN: &str = "BREP_REPLACE_OUT_OF_DOMAIN";
 mod replace;
-pub use replace::{EdgeCorrespondenceCertificate, ReplaceFaceReport, replace_face};
+pub use replace::{EdgeCorrespondenceCertificate, RechartOptions, ReplaceFaceReport, rechart_face, replace_face};
 
 pub const DELETE_INVALID: &str = "BREP_DELETE_INVALID";
 pub const DELETE_UNSUPPORTED: &str = "BREP_DELETE_UNSUPPORTED";
@@ -535,6 +535,8 @@ pub const OFFSET_UNSUPPORTED: &str = "BREP_OFFSET_UNSUPPORTED";
 /// Error code when the request itself is malformed.
 pub const OFFSET_INVALID: &str = "BREP_OFFSET_INVALID";
 
+mod carrier;
+pub use carrier::{CarrierChange, CarrierEditReport, edit_carrier, move_support};
 mod offset;
 pub use offset::{OffsetFaceReport, OffsetOptions, offset_face};
 

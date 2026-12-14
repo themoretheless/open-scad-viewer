@@ -8,7 +8,7 @@ pub fn export_planet_gear_occurrences_step(
     let placements: Vec<_> = assembly.placements().iter().copied().map(|matrix| (0, matrix)).collect();
     let (text, _, _) = export_step_direct_impl(
         assembly.prototype(), true, true, STEP_INTERCHANGE_V9_CAPABILITY,
-        None, Some(AssemblyExport { placements: &placements, groups: None, colours: None, names: None, definition_tolerances: &[assembly.prototype().tolerance_mm] }), false,
+        None, Some(AssemblyExport { placements: &placements, groups: None, colours: None, names: None, definition_tolerances: &[assembly.prototype().tolerance_mm] }), Encoding::default(),
     )?;
     Ok(text)
 }
@@ -37,13 +37,18 @@ pub fn export_planetary_gear_set_step(
 
 /// Serialize current shared definitions with their nonsingular orthogonal placements.
 pub fn export_step_shared_assembly(assembly: &crate::StepSharedAssembly) -> Result<String> {
-    export_shared_products(assembly, None, None, None)
+    export_step_shared_assembly_in_units(assembly, StepLengthUnit::Millimetre)
+}
+
+/// Export reusable definitions and translations with one common file unit.
+pub fn export_step_shared_assembly_in_units(assembly: &crate::StepSharedAssembly, unit: StepLengthUnit) -> Result<String> {
+    export_shared_products(assembly, None, None, None, unit)
 }
 
 /// Name the assembly and each reusable part definition in definition-index order.
 pub fn export_named_step_assembly(assembly: &crate::StepSharedAssembly, name: &str, parts: &[&str]) -> Result<String> {
     validate_part_names(assembly, name, parts)?;
-    export_shared_products(assembly, Some((name, parts)), None, None)
+    export_shared_products(assembly, Some((name, parts)), None, None, StepLengthUnit::Millimetre)
 }
 
 fn validate_part_names(assembly: &crate::StepSharedAssembly, name: &str, parts: &[&str]) -> Result<()> {
@@ -60,7 +65,7 @@ pub fn export_grouped_step_assembly(
     groups: &[&str],
     parents: &[Option<usize>],
 ) -> Result<String> {
-    export_grouped_with_styles(assembly, None, groups, parents, None)
+    export_grouped_step_assembly_in_units(assembly, groups, parents, None, StepLengthUnit::Millimetre)
 }
 
 /// Write occurrence-specific surface colours while sharing the underlying solid.
@@ -68,7 +73,15 @@ pub fn export_styled_step_assembly(
     assembly: &crate::StepSharedAssembly, groups: &[&str], parents: &[Option<usize>],
     colours: &[Option<StepOccurrenceColour<'_>>],
 ) -> Result<String> {
-    export_grouped_with_styles(assembly, None, groups, parents, Some(colours))
+    export_grouped_step_assembly_in_units(assembly, groups, parents, Some(colours), StepLengthUnit::Millimetre)
+}
+
+/// Write groups and optional per-occurrence styles in one physical length unit.
+pub fn export_grouped_step_assembly_in_units(
+    assembly: &crate::StepSharedAssembly, groups: &[&str], parents: &[Option<usize>],
+    colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit,
+) -> Result<String> {
+    export_grouped_with_styles(assembly, None, groups, parents, colours, unit)
 }
 
 /// Export product labels, one level of groups, and occurrence-specific colours
@@ -79,12 +92,12 @@ pub fn export_named_styled_step_assembly(
 ) -> Result<String> {
     let parts: Vec<_> = assembly.definition_names.iter().map(String::as_str).collect();
     validate_part_names(&assembly.assembly, &assembly.name, &parts)?;
-    export_grouped_with_styles(&assembly.assembly, Some((&assembly.name, &parts)), groups, parents, Some(colours))
+    export_grouped_with_styles(&assembly.assembly, Some((&assembly.name, &parts)), groups, parents, Some(colours), StepLengthUnit::Millimetre)
 }
 
 fn export_grouped_with_styles(
     assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: &[&str], parents: &[Option<usize>],
-    colours: Option<&[Option<StepOccurrenceColour<'_>>]>,
+    colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit,
 ) -> Result<String> {
     if let Some(colours) = colours
         && (colours.len() != parents.len() || colours.iter().flatten().any(|style|
@@ -103,12 +116,12 @@ fn export_grouped_with_styles(
         let (baked, sources) = assembly.with_baked_scales()?;
         let labels = names.map(|(_, parts)| sources.iter().map(|&i| parts[i]).collect::<Vec<_>>());
         let baked_names = names.zip(labels.as_deref()).map(|((name, _), parts)| (name, parts));
-        return export_shared_products(&baked, baked_names, Some((groups, parents)), colours);
+        return export_shared_products(&baked, baked_names, Some((groups, parents)), colours, unit);
     }
-    export_shared_products(assembly, names, Some((groups, parents)), colours)
+    export_shared_products(assembly, names, Some((groups, parents)), colours, unit)
 }
 
-fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: Option<(&[&str], &[Option<usize>])>, colours: Option<&[Option<StepOccurrenceColour<'_>>]>) -> Result<String> {
+fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: Option<(&[&str], &[Option<usize>])>, colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit) -> Result<String> {
     let definitions = assembly.definitions();
     let occurrences = assembly.occurrences();
     if definitions.is_empty() || occurrences.is_empty() || occurrences.len() > 256 {
@@ -125,7 +138,7 @@ fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&
     let model = crate::compose_step_v7_occurrences(definitions)?;
     let tolerances: Vec<_> = definitions.iter().map(|model| model.tolerance_mm).collect();
     let (text, _, _) = export_step_direct_impl(
-        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), false,
+        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), Encoding { unit, share_points: true },
     )?;
     Ok(text)
 }

@@ -117,20 +117,23 @@ fn clean_ring(ring: &[P]) -> Vec<P> {
             break;
         }
     }
-    // Cyclic closure.
+    // Cyclic closure. Do not repeatedly shift the array on a chain
+    // of spikes across the closing point.
+    let mut start = 0;
     loop {
         let n = out.len();
-        if n < 3 {
+        if n - start < 3 {
             break;
         }
-        if out[0] == out[n - 1] || is_spike(out[n - 2], out[n - 1], out[0]) {
+        if out[start] == out[n - 1] || is_spike(out[n - 2], out[n - 1], out[start]) {
             out.pop();
-        } else if is_spike(out[n - 1], out[0], out[1]) {
-            out.remove(0);
+        } else if is_spike(out[n - 1], out[start], out[start + 1]) {
+            start += 1;
         } else {
             break;
         }
     }
+    out.drain(..start);
     out
 }
 
@@ -205,14 +208,19 @@ impl Poly {
 
 /// Triangulates `rings[0]` minus `rings[1..]`. Positions are the cleaned ring
 /// vertices in input order; indices form CCW triangles.
-pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>]) -> Result<FillMesh> {
+pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>], authored: Option<usize>) -> Result<FillMesh> {
     check(
         outer.len() >= 3 && holes.iter().all(|h| h.len() >= 3),
         "Profile rings need at least three vertices",
     )?;
-    let vertex_count = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
+    let vertex_count = holes.iter().fold(outer.len(), |n,h| n.saturating_add(h.len()));
+    // Higher sample density does not grant any extra predicate work.
+    let fits = match authored {
+        Some(n) => n > holes.len() && n <= MAX_VERTICES && vertex_count <= 4 * MAX_VERTICES,
+        None => vertex_count <= MAX_VERTICES,
+    };
     check(
-        vertex_count <= MAX_VERTICES,
+        fits,
         "Profile triangulation budget exceeded",
     )?;
     check(
@@ -293,7 +301,7 @@ pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>]) -> Result<FillMesh> {
     let mut triangles = triangulate_faces(&poly, &diagonals, &mut work)?;
     let mut adjacency = Adjacency::new(&triangles);
     repair_degenerate(&poly, &mut triangles, &mut adjacency, &mut work)?;
-    delaunay_flips(&poly, &mut triangles, &mut adjacency, &mut work);
+    delaunay_flips(&poly.pos, 0, &mut triangles, &mut adjacency, &mut work);
 
     // A triangle joining two occurrences of one touching point only has
     // perturbed area; dropping it leaves the pinch conforming by position.
@@ -323,6 +331,26 @@ pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>]) -> Result<FillMesh> {
 
 mod ring_validation;
 use ring_validation::{check_conforming, relink_pinch, validate_containment, validate_edges};
+
+/// Rebalance a CCW triangulation after interior edge bisections. Only
+/// flip two-sided edges, and never create a chord with two endpoints in
+/// the protected prefix. The UV coordinates and triangle count are fixed.
+pub fn improve_refined_triangles(
+    points: &[P], boundary_len: usize, triangles: &mut [[usize; 3]],
+) -> Result<()> {
+    check(
+        boundary_len <= points.len() && points.len() <= u32::MAX as usize
+            && triangles.iter().flatten().all(|&i| i < points.len()),
+        "Invalid refined triangulation index",
+    )?;
+    let mut local: Vec<_> = triangles.iter().map(|t| t.map(|i| i as u32)).collect();
+    let mut adjacency = Adjacency::new(&local);
+    delaunay_flips(points, boundary_len, &mut local, &mut adjacency, &mut Work(0));
+    for (t, u) in triangles.iter_mut().zip(local) {
+        *t = u.map(|i| i as usize);
+    }
+    Ok(())
+}
 
 mod edge_flips;
 use edge_flips::{Adjacency, delaunay_flips, repair_degenerate};

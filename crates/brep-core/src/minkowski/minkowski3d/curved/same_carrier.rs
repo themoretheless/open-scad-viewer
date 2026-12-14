@@ -113,7 +113,7 @@ pub fn certify_same_carrier_merge(
         .map(|l| l.iter().map(|c| c.edge).collect())
         .collect();
     let reversed = plan::owner(source, selected[0])?.1;
-    let replaced = crate::region_replacement::replace(
+    let mut replaced = crate::region_replacement::replace(
         source,
         &selected,
         &source.faces[selected[0]].surface,
@@ -122,6 +122,12 @@ pub fn certify_same_carrier_merge(
         tol,
         100000,
         1000000,
+    )?;
+    crate::retained_uv_boolean::record_face_merge(
+        source,
+        &mut replaced.model,
+        &selected,
+        replaced.face,
     )?;
     let result_atlas = certify_source_atlas(&replaced.model, depth)?;
     let certificate = SameCarrierMergeCertificate {
@@ -260,19 +266,7 @@ fn stage_equivalent_carriers(
         if let Some(map) =
             crate::boolean_robustness::certify_nurbs_uv_equivalence(&canonical, &face.surface)
         {
-            for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-                for coedge in &mut staged.loops[wire].coedges {
-                    for uv in &mut coedge.pcurve.control_points {
-                        let point = <[f64; 2]>::try_from(uv.as_slice()).map_err(|_| {
-                            fail("equivalent-carrier pcurve is not two-dimensional")
-                        })?;
-                        *uv = map
-                            .second_to_first(&face.surface, &canonical, point)
-                            .to_vec();
-                    }
-                }
-            }
-            staged.faces[index].surface = canonical.clone();
+            crate::retained_uv_boolean::align_chart(source, &mut staged, index, &canonical, map)?;
             proofs.push((index, BoundedCarrierProof::EquivalentUv(map)));
             continue;
         }
@@ -302,40 +296,45 @@ pub fn bounded_component(source: &Model, seed: usize) -> Result<Vec<usize>> {
         .get(seed)
         .ok_or_else(|| fail("missing bounded carrier seed"))?;
     let owned = plan::owner(source, seed)?;
-    let candidates = (0..source.faces.len())
-        .filter(|&i| {
-            plan::owner(source, i).ok() == Some(owned)
-                && (source.faces[i].surface == face.surface
-                    || crate::boolean_robustness::certify_nurbs_uv_equivalence(
-                        &face.surface,
-                        &source.faces[i].surface,
-                    )
-                    .is_some()
-                    || same_parameterization(
-                        &face.surface,
-                        &source.faces[i].surface,
-                        source.tolerance_mm,
-                    )
-                    .is_some())
-        })
-        .collect::<Vec<_>>();
+    let mut uses = BTreeMap::<usize, Vec<usize>>::new();
     let edges = |i: usize| {
-        std::iter::once(source.faces[i].outer)
-            .chain(source.faces[i].holes.iter().copied())
+        let f = &source.faces[i];
+        std::iter::once(f.outer)
+            .chain(f.holes.iter().copied())
             .flat_map(|w| source.loops[w].coedges.iter().map(|c| c.edge))
-            .collect::<BTreeSet<_>>()
     };
-    let mut seen = BTreeSet::new();
+    for usage in &source.shells[owned.0].faces {
+        for edge in edges(usage.face) {
+            uses.entry(edge).or_default().push(usage.face);
+        }
+    }
+    let mut seen = BTreeSet::from([seed]);
+    let mut checked = seen.clone();
     let mut pending = vec![seed];
     while let Some(i) = pending.pop() {
-        if seen.insert(i) {
-            let own = edges(i);
-            pending.extend(
-                candidates
-                    .iter()
-                    .copied()
-                    .filter(|&j| !seen.contains(&j) && !own.is_disjoint(&edges(j))),
-            );
+        // Only topological neighbors can own a removable seam. Compare
+        // their normals after composing the UV and shell orientations.
+        for &j in edges(i).flat_map(|e| uses.get(&e).into_iter().flatten()) {
+            if !checked.insert(j) {
+                continue;
+            }
+            let (shell, reverse) = plan::owner(source, j)?;
+            if shell != owned.0 {
+                continue;
+            }
+            let other = &source.faces[j].surface;
+            let aligned = if *other == face.surface
+                || same_parameterization(&face.surface, other, source.tolerance_mm).is_some()
+            {
+                reverse == owned.1
+            } else {
+                crate::boolean_robustness::certify_nurbs_uv_equivalence(&face.surface, other)
+                    .is_some_and(|map| (reverse ^ map.opposite_normals) == owned.1)
+            };
+            if aligned {
+                seen.insert(j);
+                pending.push(j);
+            }
         }
     }
     Ok(seen.into_iter().collect())

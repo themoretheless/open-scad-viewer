@@ -1,12 +1,13 @@
 # brep-intersect
 
-Analytic pair intersections on retained B-rep models (layer 4, above
-`brep-core`): plane, sphere, cylinder, cone and torus against each other.
-Each `intersect_<a>_<b>(&Model, &Model, Options)` recognises both operands
-exactly through `brep_core::intersections::recognize_*`, computes the
-intersection in closed form, and reports it through the `nurbs-intersect`
-report schema with lifted UV traces on the canonical patches. Reports never
-authorise a topology change.
+This crate re-exports the public pair queries, component types and traced
+Boolean functions from [brep-core](../brep-core/src/intersection/pairs/mod.rs).
+The implementation lives next to the retained topology so
+`brep_core::boolean`, the native CAD tools and the geometry bridge use a
+single dispatch path. Existing `brep_intersect` imports remain valid.
 
-The sphere–sphere pair stays in `brep-core` (the analytic Booleans call it
-directly) and is re-exported here so `geometry-bridge` sees one API.
+Queries recognize retained analytic patches and report sections in the
+`nurbs-intersect` schema. A section by itself cannot authorize a solid edit.
+The Boolean path checks the lifts on both operands, sews the retained faces,
+validates the model and enforces the output tolerance contract. A pair
+outside the certified families can return an explicit refusal.

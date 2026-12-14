@@ -2,58 +2,37 @@
 use super::*;
 pub fn certify_step_v8_topology(model: &Model) -> Result<StepV8Certificate> {
     model.validate()?;
-    let mut seen = BTreeSet::new();
+    // Bind pole coverage to this exact chart. Other spherical bodies, even
+    // those with identical parameter domains, cannot supply its missing arcs.
+    let mut seen = BTreeMap::<u64, Vec<(usize, usize)>>::new();
+    let mut owners = Vec::<Vec<usize>>::new();
     let mut regularity = Vec::new();
-    for face in &model.faces {
-        if !seen.insert(format!("{:?}", face.surface)) {
+    for (i, face) in model.faces.iter().enumerate() {
+        let s = &face.surface;
+        if s.control_points.len() != 9 || s.degree_u != 2 {
             continue;
         }
-        if let Some(evidence) = certify_periodic_surface(&face.surface)? {
-            regularity.push(evidence)
+        let bucket = seen.entry(surface_fingerprint(s)).or_default();
+        if let Some(&(_, group)) = bucket
+            .iter()
+            .find(|&&(j, _)| surface_structurally_equal(s, &model.faces[j].surface))
+        {
+            owners[group].push(i);
+        } else if let Some(evidence) = certify_periodic_surface(s)? {
+            bucket.push((i, owners.len()));
+            owners.push(vec![i]);
+            regularity.push(evidence);
         }
     }
-    for evidence in &regularity {
-        for boundary in &evidence.collapsed_boundaries {
-            let boundary_value = if *boundary == "v-min" {
-                evidence.parameter_v[0]
-            } else {
-                evidence.parameter_v[1]
-            };
-            let mut intervals = Vec::<[f64; 2]>::new();
-            for face in &model.faces {
-                if !certify_periodic_surface(&face.surface)?
-                    .is_some_and(|candidate| candidate.carrier == evidence.carrier)
-                {
-                    continue;
+    for (evidence, group) in regularity.iter().zip(&owners) {
+        for &side in &evidence.collapsed_boundaries {
+            let low = side == "v-min";
+            let boundary = evidence.parameter_v[usize::from(!low)];
+            for &id in group {
+                let face = &model.faces[id];
+                for &wire in std::iter::once(&face.outer).chain(&face.holes) {
+                    pole_coverage(model, wire, low, boundary)?;
                 }
-                for loop_id in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-                    for coedge in &model.loops[loop_id].coedges {
-                        if !model.edges[coedge.edge].degenerate {
-                            continue;
-                        }
-                        let domain = coedge.pcurve.domain();
-                        let a = coedge.pcurve.evaluate(domain[0])?.point;
-                        let b = coedge.pcurve.evaluate(domain[1])?.point;
-                        if (a[1] - boundary_value).abs() <= 1e-12
-                            && (b[1] - boundary_value).abs() <= 1e-12
-                        {
-                            intervals.push([a[0].min(b[0]), a[0].max(b[0])])
-                        }
-                    }
-                }
-            }
-            intervals.sort_by(|left, right| left[0].total_cmp(&right[0]));
-            let mut covered = evidence.parameter_u[0];
-            for interval in intervals {
-                if interval[0] > covered + 1e-12 {
-                    break;
-                }
-                covered = covered.max(interval[1]);
-            }
-            if covered < evidence.parameter_u[1] - 1e-12 {
-                return Err(refuse(
-                    "STEP /8 pole topology does not cover the complete collapsed parameter interval",
-                ));
             }
         }
     }
@@ -78,4 +57,74 @@ pub fn certify_step_v8_topology(model: &Model) -> Result<StepV8Certificate> {
             "exhaustive_coupled_sense_matrix",
         ],
     })
+}
+
+/// A closed trim contained in a chart half-plane meets the bounding line
+/// only on its wire. Its intersection may be empty, the complete period,
+/// or several disjoint intervals (a trimmed sector). Verify each wire
+/// independently so another occurrence cannot fill in a missing pole.
+fn pole_coverage(model: &Model, wire: usize, low: bool, boundary: f64) -> Result<()> {
+    let mut intervals = Vec::new();
+    let mut contacts = Vec::new();
+    for c in &model.loops[wire].coedges {
+        let cp = &c.pcurve.control_points;
+        let inside = |p: &Vec<f64>| {
+            if low {
+                p[1] > boundary
+            } else {
+                p[1] < boundary
+            }
+        };
+        if cp.iter().all(inside) {
+            continue;
+        }
+        let uv = model.coedge_uv_sampler(c)?;
+        if cp.iter().all(|p| p[1] == boundary) {
+            if !model.edges[c.edge].degenerate {
+                return Err(refuse(
+                    "STEP /8 constant pole interval lacks a collapsed edge",
+                ));
+            }
+            // Model validation requires the entire pcurve to be a straight
+            // interval and the spatial curve to equal its pole.
+            let (a, b) = (uv(0.)?[0], uv(1.)?[0]);
+            intervals.push([a.min(b), a.max(b)]);
+            continue;
+        }
+        // Apart from the two endpoints all positive basis functions must
+        // remain strictly on the material side. This excludes an unmarked
+        // pole crossing at a knot or in the interior of a span.
+        let n = cp.len();
+        if cp[1..n - 1].iter().any(|p| !inside(p))
+            || [&cp[0], &cp[n - 1]]
+                .iter()
+                .any(|p| !inside(p) && p[1] != boundary)
+        {
+            return Err(refuse(
+                "STEP /8 cannot isolate the active pole contacts on this trim",
+            ));
+        }
+        for t in [0., 1.] {
+            let [u, v] = uv(t)?;
+            if v == boundary {
+                contacts.push(u)
+            }
+        }
+    }
+    intervals.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    contacts.sort_by(f64::total_cmp);
+    let mut next = 0;
+    let mut covered = f64::NEG_INFINITY;
+    for u in contacts {
+        while next < intervals.len() && intervals[next][0] <= u {
+            covered = covered.max(intervals[next][1]);
+            next += 1;
+        }
+        if u > covered {
+            return Err(refuse(
+                "STEP /8 pole topology does not cover the active collapsed parameter interval",
+            ));
+        }
+    }
+    Ok(())
 }

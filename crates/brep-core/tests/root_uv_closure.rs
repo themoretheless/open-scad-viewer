@@ -1711,6 +1711,77 @@ fn four_crossings_split_the_original_wire_and_both_shared_rims() {
 }
 
 #[test]
+fn crossed_hole_boolean_with_enclosing_stock_preserves_material() {
+    use brep_core::{closed_solid as solid, mixed_root_model as mixed};
+    use solid::BooleanMaterialOp::*;
+
+    let stock = brep_core::extrude_polygon_with_holes(
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[vec![[0.4, 0.1], [0.4, 0.9], [0.6, 0.9], [0.6, 0.1]]],
+        -1., 0.,
+    ).unwrap();
+    let stock = solid::qualify(stock, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let face = stock.model().faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    }).unwrap();
+    let contour = fixture::wire_on(stock.model().faces[face].surface.clone());
+    let cut = mixed::split_contour_crossing_iso_hole(
+        &stock, face, &contour, 0, None, Default::default(),
+    ).unwrap();
+    let enclosing = brep_core::cuboid([-1., -1., -2.], [2., 2., 1.]).unwrap();
+    let enclosing = solid::qualify(enclosing, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let limits = mixed::RootBoundaryVolumeLimits {
+        axis: 2, origin: 0., absolute_error: 0.02, arc_subdivisions: 32,
+        winding_queries: 4096, ..Default::default()
+    };
+    for (operation, bodies, cavities, expected) in [
+        (Union, 1, 0, 27.), (Intersection, 1, 0, 0.84),
+        (Difference, 0, 0, 0.), (Xor, 1, 1, 26.16),
+    ] {
+        let (result, [lo, hi]) = cut.boolean_with_separated_stock(&enclosing, operation, limits)
+            .unwrap_or_else(|error| panic!("{operation:?}: {error:?}"));
+        assert_eq!(result.as_ref().map_or(0, |m| m.topology().bodies.len()), bodies);
+        assert_eq!(result.as_ref().map_or(0, |m| m.topology().bodies.iter()
+            .map(|body| body.inner_shells.len()).sum::<usize>()), cavities);
+        assert!(lo <= expected && expected <= hi && hi - lo <= limits.absolute_error,
+            "{operation:?}: [{lo}, {hi}] does not enclose {expected}");
+        if let Some(result) = result {
+            assert!(result.topology().boundary_edges().is_empty());
+            assert!(result.topology().non_manifold_edges().is_empty());
+            if operation == Intersection {
+                assert_eq!(result.topology().faces.len(), cut.model.topology().faces.len());
+            }
+        }
+    }
+    let surrounding = brep_core::extrude_polygon_with_holes(
+        &[[-1., -1.], [3., -1.], [3., 3.], [-1., 3.]],
+        &[vec![[-0.5, -0.5], [-0.5, 1.5], [1.5, 1.5], [1.5, -0.5]]],
+        -2., 1.,
+    ).unwrap();
+    let surrounding = solid::qualify(surrounding, solid_policy::policy()).unwrap().into_solid().unwrap();
+    for (operation, bodies, expected) in [
+        (Union, 2, 36.84), (Intersection, 0, 0.),
+        (Difference, 1, 0.84), (Xor, 2, 36.84),
+    ] {
+        let (result, [lo, hi]) = cut.boolean_with_separated_stock(&surrounding, operation, limits)
+            .unwrap_or_else(|error| panic!("surrounding {operation:?}: {error:?}"));
+        assert_eq!(result.as_ref().map_or(0, |m| m.topology().bodies.len()), bodies);
+        assert!(lo <= expected && expected <= hi && hi - lo <= limits.absolute_error,
+            "surrounding {operation:?}: [{lo}, {hi}] does not enclose {expected}");
+    }
+    assert!(cut.boolean_with_separated_stock(&stock, Union, limits).is_err());
+    let crossing = brep_core::cuboid([-0.25, 0.25, -0.75], [0.25, 0.75, -0.25]).unwrap();
+    let crossing = solid::qualify(crossing, solid_policy::policy()).unwrap().into_solid().unwrap();
+    for operation in [Union, Intersection, Difference, Xor] {
+        let error = cut
+            .boolean_with_separated_stock(&crossing, operation, limits)
+            .expect_err("crossing operand must stay refused");
+        assert!(error.message.contains("Repeat Boolean needs a proved operand relation"),
+            "crossing {operation:?}: {error:?}");
+    }
+}
+
+#[test]
 fn four_crossings_on_one_rim_create_two_inner_faces() {
     use brep_core::{closed_solid as solid, mixed_root_model as mixed};
 

@@ -369,48 +369,31 @@ pub(super) fn surface_normal_bounds(surface: &Surface, iu: usize, iv: usize) -> 
         .collect()
 }
 
-pub(super) fn fully_bezier_surface(surface: &Surface) -> Result<Surface> {
-    let mut output = surface.clone();
-    for axis in [Axis::U, Axis::V] {
-        let (degree, knots, domain) = match axis {
-            Axis::U => (
-                output.degree_u,
-                output.knots_u.clone(),
-                [
-                    output.knots_u[output.degree_u],
-                    output.knots_u[output.control_points.len()],
-                ],
-            ),
-            Axis::V => (
-                output.degree_v,
-                output.knots_v.clone(),
-                [
-                    output.knots_v[output.degree_v],
-                    output.knots_v[output.control_points[0].len()],
-                ],
-            ),
-        };
-        let mut unique = Vec::<(f64, usize)>::new();
-        for knot in knots {
-            if knot <= domain[0] || knot >= domain[1] {
-                continue;
-            }
-            if let Some(last) = unique.last_mut().filter(|last| last.0 == knot) {
-                last.1 += 1;
-            } else {
-                unique.push((knot, 1));
-            }
-        }
-        for (knot, multiplicity) in unique {
-            if multiplicity < degree {
-                output =
-                    output.edit_axis(axis, |curve| curve.insert(knot, degree - multiplicity))?;
-            }
-        }
+/// A single active knot rectangle uses p+1 by q+1 poles, even on a
+/// non-clamped periodic axis. Keep its local knot windows and clamp
+/// only those windows. Global Bezier refinement can exceed 256 poles
+/// even when both the input and every cell are well within budget.
+pub(super) fn bezier_cell(s: &Surface, u: usize, v: usize) -> Result<Surface> {
+    let (p, q) = (s.degree_u, s.degree_v);
+    let mut cell = Surface {
+        degree_u: p,
+        degree_v: q,
+        knots_u: s.knots_u[u-p..=u+p+1].to_vec(),
+        knots_v: s.knots_v[v-q..=v+q+1].to_vec(),
+        control_points: s.control_points[u-p..=u].iter().map(|r| r[v-q..=v].to_vec()).collect(),
+        weights: s.weights[u-p..=u].iter().map(|r| r[v-q..=v].to_vec()).collect(),
+        periodic_u: false,
+        periodic_v: false,
+    };
+    let clamped = |k: &[f64], d: usize| k[0] == k[d] && k[d+1] == k[2*d+1];
+    if !clamped(&cell.knots_u,p) {
+        cell = cell.edit_axis(Axis::U, |c| c.trim(s.knots_u[u],s.knots_u[u+1]))?;
     }
-    Ok(output)
+    if !clamped(&cell.knots_v,q) {
+        cell = cell.edit_axis(Axis::V, |c| c.trim(s.knots_v[v],s.knots_v[v+1]))?;
+    }
+    Ok(cell)
 }
-
 
 #[derive(Clone)]
 pub(super) struct SurfaceBox {

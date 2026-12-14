@@ -182,9 +182,20 @@ pub fn assemble_closed_graph_annulus(
         let reversed = bodies[side].equivalent_body().reverse_orientation() ^ (side != minuend);
         fragments.push(report, face_keys, reversed)?;
     }
+    finish(fragments, bodies, minuend, &context, limits, budget)
+}
+
+fn finish(
+    mut fragments: AnnulusFragments,
+    bodies: [&crate::graph_body::QualifiedGraphBody<'_>; 2],
+    minuend: usize,
+    context: &ToleranceContext,
+    limits: GraphAnnulusLimits,
+    mut budget: AnnulusBudget,
+) -> Result<ClosedGraphAnnulus> {
     for strip in walls::build(bodies, minuend, &mut budget.spent, limits.operations)? {
         let report = face::assemble(
-            &context,
+            context,
             &strip.surface,
             &[strip.wire],
             limits.tolerance_uv,
@@ -201,7 +212,7 @@ pub fn assemble_closed_graph_annulus(
         })
         .collect();
     let boundary = shell::assemble(
-        &context,
+        context,
         &placements,
         &[bodies[0].source(), bodies[1].source()],
     )?;

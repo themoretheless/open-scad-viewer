@@ -10,6 +10,7 @@ pub(super) struct Domains {
     pub roots: Vec<[[f64; 2]; 2]>,
     bands: Vec<[[f64; 2]; 4]>,
     faces: Vec<FluxDomain>,
+    flux_integral: bool,
 }
 
 #[path="arc_cover.rs"]
@@ -22,7 +23,7 @@ struct FluxDomain {
     wires: Vec<ss::OriginalSsRootWire>,
     known: Vec<Known>,
     rational: Option<crate::face_domain::FaceDomain>,
-    rational_holes: Vec<nurbs_core::trim_domain::TrimDomain>,
+    rational_holes: Vec<crate::face_domain::FaceDomain>,
 }
 fn rectangle_disjoint(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
     (0..2).any(|k| a[k][1] < b[k][0] || b[k][1] < a[k][0])
@@ -44,7 +45,33 @@ fn rational_curves(
     }
     Ok(curves)
 }
+fn rational_domains(
+    surface: &crate::Surface,
+    rational: Vec<Vec<crate::Curve>>,
+    root_outer: bool,
+    tolerance: Option<f64>,
+) -> Result<(Option<crate::face_domain::FaceDomain>, Vec<crate::face_domain::FaceDomain>)> {
+    if rational.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let tolerance = tolerance.ok_or_else(|| unproved("Root flux domain contains a rational rim"))?;
+    let mut loops = rational.into_iter();
+    let outer = if root_outer { None } else { loops.next() };
+    let holes = loops
+        .map(|hole| crate::face_domain::FaceDomain::from_pcurves(surface, &[hole], tolerance))
+        .collect::<Result<Vec<_>>>()?;
+    let outer = outer
+        .map(|outer| crate::face_domain::FaceDomain::from_pcurves(surface, &[outer], tolerance))
+        .transpose()?;
+    Ok((outer, holes))
+}
+
 impl Domains {
+    pub(super) fn for_flux(mut self) -> Self {
+        self.flux_integral = true;
+        self
+    }
+
     pub fn new(
         boundary: &QualifiedPairedRootBoundary,
         limits: RootBoundaryVolumeLimits,
@@ -182,26 +209,8 @@ impl Domains {
                 wires.push(ss::OriginalSsRootWire::new(edges)?);
             }
             let surface = &face.surface;
-            let mut rational_holes = Vec::new();
-            let rational = if rational.is_empty() {
-                None
-            } else {
-                let tolerance = rational_tolerance
-                    .ok_or_else(|| unproved("Root flux domain contains a rational rim"))?;
-                let mut loops = rational.into_iter();
-                let outer = if root_outer { None } else { loops.next() };
-                for hole in loops {
-                    rational_holes.push(nurbs_core::trim_domain::TrimDomain::new(
-                        &[hole],
-                        tolerance,
-                    )?);
-                }
-                outer
-                    .map(|outer| {
-                        crate::face_domain::FaceDomain::from_pcurves(surface, &[outer], tolerance)
-                    })
-                    .transpose()?
-            };
+            let (rational, rational_holes) =
+                rational_domains(surface, rational, root_outer, rational_tolerance)?;
             roots.push(if root_outer && !mixed_outer {
                 root_bounds
             } else {
@@ -229,6 +238,7 @@ impl Domains {
             roots,
             bands,
             faces: domains,
+            flux_integral: false,
         }))
     }
 
@@ -242,7 +252,7 @@ impl Domains {
         let domain = &mut self.faces[face];
         let mixed = domain.mixed_gate(rectangle)?;
         if mixed != Some(true) { return Ok(mixed); }
-        let rational = domain.classify_rational(rectangle)?;
+        let rational = domain.classify_rational(rectangle, self.flux_integral)?;
         if rational != Some(true) {
             return Ok(rational);
         }
@@ -317,7 +327,7 @@ impl Domains {
         let domain = &mut self.faces[face];
         let mixed = domain.mixed_gate(rectangle)?;
         if mixed != Some(true) { return Ok(mixed); }
-        let rational = domain.classify_rational(rectangle)?;
+        let rational = domain.classify_rational(rectangle, self.flux_integral)?;
         if rational != Some(true) {
             return Ok(rational);
         }
@@ -391,7 +401,7 @@ impl FluxDomain {
         }
         Ok(Some(true))
     }
-    fn classify_rational(&self, rectangle: [[f64; 2]; 2]) -> Result<Option<bool>> {
+    fn classify_rational(&self, rectangle: [[f64; 2]; 2], flux_integral: bool) -> Result<Option<bool>> {
         use nurbs_core::trim_domain::Location;
         if let Some(rational) = &self.rational {
             if !rational.contains_closed_rectangle(rectangle) {
@@ -402,10 +412,17 @@ impl FluxDomain {
                 }
             }
         }
-        // Each authored hole is a standalone winding domain. Only a box
-        // proved outside every hole can use the retained SS-domain bound.
         let mut unresolved_hole = false;
         for hole in &self.rational_holes {
+            // Literal rectangle boundaries have zero area in the flux integral.
+            if let Some(bounds) = hole.literal_rectangle().filter(|_| flux_integral) {
+                if hole.contains_closed_rectangle(rectangle) {
+                    return Ok(Some(false));
+                }
+                if (0..2).any(|k| rectangle[k][1] <= bounds[k][0] || bounds[k][1] <= rectangle[k][0]) {
+                    continue;
+                }
+            }
             match hole.classify(rectangle, 100000)?.location {
                 Location::Inside => return Ok(Some(false)),
                 Location::Outside => (),
@@ -416,5 +433,129 @@ impl FluxDomain {
             return Ok(None);
         }
         Ok(Some(true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FluxDomain;
+    use crate::{face_domain::FaceDomain, Curve, Surface};
+
+    const RECTANGLE: [[f64; 2]; 4] = [
+        [0.25, 0.25],
+        [0.75, 0.25],
+        [0.75, 0.75],
+        [0.25, 0.75],
+    ];
+
+    fn with_hole(points: &[[f64; 2]]) -> FluxDomain {
+        let surface = Surface {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0., 0., 1., 1.],
+            knots_v: vec![0., 0., 1., 1.],
+            control_points: [0., 1.]
+                .map(|u| [0., 1.].map(|v| vec![u, v, 0.]).to_vec())
+                .to_vec(),
+            weights: vec![vec![1.; 2]; 2],
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let curves = (0..points.len())
+            .map(|i| {
+                Curve::from_polyline(vec![
+                    points[i].to_vec(),
+                    points[(i + 1) % points.len()].to_vec(),
+                ])
+                .unwrap()
+            })
+            .collect();
+        FluxDomain {
+            mixed: Vec::new(),
+            mixed_outer: false,
+            support: 0,
+            root_outer: false,
+            wires: Vec::new(),
+            known: Vec::new(),
+            rational: None,
+            rational_holes: vec![FaceDomain::from_pcurves(&surface, &[curves], 1e-9).unwrap()],
+        }
+    }
+
+    #[test]
+    fn rational_rectangle_hole_excludes_closed_contained_boxes() {
+        let domain = with_hole(&RECTANGLE);
+        for rectangle in [
+            [[0.375, 0.625]; 2],
+            [[0.25, 0.5]; 2],
+            [[0.25, 0.75]; 2],
+        ] {
+            assert_eq!(domain.classify_rational(rectangle, true).unwrap(), Some(false));
+        }
+    }
+
+    #[test]
+    fn rational_rectangle_hole_allows_exterior_edge_touch() {
+        let domain = with_hole(&RECTANGLE);
+        for rectangle in [
+            [[0., 0.25], [0.375, 0.625]],
+            [[0.75, 1.], [0.375, 0.625]],
+            [[0.375, 0.625], [0., 0.25]],
+            [[0.375, 0.625], [0.75, 1.]],
+        ] {
+            assert_eq!(domain.classify_rational(rectangle, true).unwrap(), Some(true));
+        }
+    }
+
+    #[test]
+    fn rational_rectangle_hole_crossing_is_unresolved() {
+        let domain = with_hole(&RECTANGLE);
+        assert_eq!(
+            domain.classify_rational([[0.125, 0.375], [0.375, 0.625]], true).unwrap(),
+            None,
+        );
+    }
+
+    #[test]
+    fn rational_rectangle_hole_orientation_is_irrelevant() {
+        let forward = with_hole(&RECTANGLE);
+        let mut reversed = RECTANGLE;
+        reversed.reverse();
+        let backward = with_hole(&reversed);
+        for (rectangle, expected) in [
+            ([[0.25, 0.75]; 2], Some(false)),
+            ([[0., 0.25], [0.375, 0.625]], Some(true)),
+            ([[0.125, 0.375], [0.375, 0.625]], None),
+        ] {
+            assert_eq!(forward.classify_rational(rectangle, true).unwrap(), expected);
+            assert_eq!(backward.classify_rational(rectangle, true).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn rational_hole_boundary_remains_unresolved_for_point_queries() {
+        let domain = with_hole(&RECTANGLE);
+        for rectangle in [
+            [[0.25, 0.25], [0.375, 0.625]],
+            [[0., 0.25], [0.375, 0.625]],
+            [[0.25, 0.5]; 2],
+        ] {
+            assert_eq!(domain.classify_rational(rectangle, false).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn rational_triangle_hole_retains_generic_classification() {
+        let domain = with_hole(&[[0.25, 0.25], [0.75, 0.25], [0.25, 0.75]]);
+        assert_eq!(domain.rational_holes[0].literal_rectangle(), None);
+        for (rectangle, expected) in [
+            ([[0.3125, 0.375]; 2], Some(false)),
+            ([[0.625, 0.6875]; 2], Some(true)),
+            ([[0.4375, 0.5625]; 2], None),
+            // Unlike a literal rectangle, boundary contact remains unresolved.
+            ([[0.375, 0.5], [0.125, 0.25]], None),
+        ] {
+            assert_eq!(domain.classify_rational(rectangle, true).unwrap(), expected);
+        }
     }
 }

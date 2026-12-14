@@ -82,6 +82,13 @@ impl TopoId {
         self.kind
     }
 
+    /// Builds an id from raw bytes for work-in-progress models whose real
+    /// identities are only assigned after assembly; callers must keep the
+    /// bytes unique per kind and replace these ids before publishing.
+    pub const fn from_bytes(kind: TopoKind, bytes: [u8; 16]) -> Self {
+        Self { kind, bytes }
+    }
+
     pub fn parse(value: &str) -> Result<Self, &'static str> {
         let (prefix, hex) = value
             .split_once(':')
@@ -182,7 +189,7 @@ impl fmt::Debug for TopoId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChangeKind {
     Persisted,
     Generated,
@@ -217,14 +224,14 @@ impl ChangeKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ChangeProvenance {
     pub operation: String,
     pub operand: Option<String>,
     pub occurrence: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TopologyChange {
     pub kind: ChangeKind,
     pub topo_kind: TopoKind,
@@ -251,6 +258,10 @@ impl ChangeSet {
             }
         }
         let all_unique = |slice: &[TopoId]| -> bool {
+            if slice.len() > 8 {
+                let mut seen = FxHashSet::with_capacity_and_hasher(slice.len(), Default::default());
+                return slice.iter().all(|&id| seen.insert(id));
+            }
             for i in 0..slice.len() {
                 if slice[i + 1..].contains(&slice[i]) {
                     return false;
@@ -258,10 +269,8 @@ impl ChangeSet {
             }
             true
         };
-        let mut edges = FxHashMap::<TopoId, Vec<TopoId>>::with_capacity_and_hasher(
-            self.changes.len(),
-            Default::default(),
-        );
+        let mut edges = FxHashMap::<TopoId, Vec<TopoId>>::default();
+        let mut incoming = FxHashMap::<TopoId, usize>::default();
         for change in &self.changes {
             if change.provenance.operation.is_empty()
                 || change.provenance.occurrence.is_empty()
@@ -311,45 +320,34 @@ impl ChangeSet {
             for parent in &change.parents {
                 for child in &change.children {
                     if parent != child {
-                        let list = edges.entry(*parent).or_default();
-                        if !list.contains(child) {
-                            list.push(*child);
-                        }
+                        // Multiple operations can record the same edge.
+                        // Count and consume each occurrence exactly once.
+                        edges.entry(*parent).or_default().push(*child);
+                        *incoming.entry(*child).or_default() += 1;
                     }
                 }
             }
         }
-        fn visit(
-            node: TopoId,
-            edges: &FxHashMap<TopoId, Vec<TopoId>>,
-            visiting: &mut FxHashSet<TopoId>,
-            visited: &mut FxHashSet<TopoId>,
-        ) -> bool {
-            if visited.contains(&node) {
-                return true;
-            }
-            if !visiting.insert(node) {
-                return false;
-            }
+        // An imported journal can contain a path much deeper than the
+        // worker's call stack. Topologically peel the nontrivial edges.
+        let mut ready: Vec<_> = edges
+            .keys()
+            .filter(|id| !incoming.contains_key(*id))
+            .copied()
+            .collect();
+        while let Some(node) = ready.pop() {
             if let Some(children) = edges.get(&node) {
-                for &child in children {
-                    if !visit(child, edges, visiting, visited) {
-                        return false;
+                for child in children {
+                    let count = incoming.get_mut(child).expect("each edge contributes once");
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.push(*child);
                     }
                 }
             }
-            visiting.remove(&node);
-            visited.insert(node);
-            true
         }
-        let mut visiting =
-            FxHashSet::with_capacity_and_hasher(self.nodes.len(), Default::default());
-        let mut visited =
-            FxHashSet::with_capacity_and_hasher(self.nodes.len(), Default::default());
-        for node in self.nodes.keys() {
-            if !visit(*node, &edges, &mut visiting, &mut visited) {
-                return Err(fail("Topology lineage must be acyclic"));
-            }
+        if incoming.values().any(|&n| n != 0) {
+            return Err(fail("Topology lineage must be acyclic"));
         }
         Ok(())
     }

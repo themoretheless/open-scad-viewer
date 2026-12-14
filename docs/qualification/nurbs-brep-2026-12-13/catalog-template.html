@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>NURBS и B-rep · Проверки каталога</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7fa,#151819);--fg:light-dark(#172735,#e8e9ef);--sub:light-dark(#4d6072,#b5c2ce);--paper:light-dark(#fff,#1d2227);--line:light-dark(#d2dae4,#39434e);--blue:light-dark(#254b97,#a8c6ff);--green:light-dark(#17694e,#6bd6ac);--gold:light-dark(#8b520e,#eeb562)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:30px clamp(14px,3vw,32px)}
+header,nav,.stats,footer{display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
+nav{justify-content:flex-start}a{color:var(--blue);text-underline-offset:3px}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.04em;line-height:1.12;margin:18px 0 12px}
+.stats{justify-content:flex-start;gap:6px 24px;margin:4px 0 24px}
+small,label,footer,.detail,p{color:var(--sub)}
+form{display:grid;grid-template-columns:1.6fr 1fr 1.35fr 1.4fr;gap:12px;margin-bottom:16px}
+input,select,button{font:inherit;color:var(--fg);background:var(--paper);border:1px solid var(--line);padding:9px 12px;border-radius:7px;min-height:42px}
+button,select,summary{cursor:pointer}
+input,select{width:100%;margin-top:4px;min-width:0}
+button:disabled{opacity:.45;cursor:default}
+label,small,footer,.tag{font-size:14px;min-width:0}
+summary{display:flex;align-items:baseline;gap:12px;padding:13px 16px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';width:1em;text-align:center}
+details[open] summary:after{content:'−'}
+details{border-top:1px solid var(--line);background:var(--paper)}
+details[open] summary,summary:hover{background:color-mix(in srgb,var(--blue) 6%,var(--paper))}
+.id{font-variant-numeric:tabular-nums;color:var(--sub);flex:0 0 52px}
+.name{flex:1;font-weight:550;min-width:0}
+.tag{color:var(--sub)}.tag.s0{color:var(--green)}.tag.s1{color:var(--gold)}
+#results{margin:10px 0 20px;overflow-wrap:anywhere}
+.detail{padding:14px 16px 18px 80px;font-size:14px}
+.detail p{margin:9px 0 0}.detail ul{margin:4px 0;padding-left:20px}.detail nav{margin-top:9px}
+.detail b{color:var(--fg)}
+footer{justify-content:center}#found{font-variant-numeric:tabular-nums}
+@media(max-width:790px){form{grid-template-columns:1fr 1fr}.name{font-size:15px}summary{padding:12px}.detail{padding:12px}}
+@media(max-width:540px){summary{display:grid;grid-template-columns:45px minmax(0,1fr) 18px;gap:3px 9px}.tag{grid-column:2;grid-row:2}summary:after{grid-column:3;grid-row:1}form{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+  <header>
+    <nav><a href="../../../docs/design/nurbs-brep-development-plan-2026-12-13.md">План разработки</a>
+    <a href="../../../docs/design/nurbs-brep-catalog-queue-2026-12-13.md">Приёмка</a>
+    <a href="../../../docs/qualification/nurbs-brep-2026-12-13/README.md">Запуски</a></nav>
+    <small>13 декабря 2026</small>
+  </header>
+  <h1>Каталог NURBS и B-rep</h1>
+  <div class="stats" id="stats"></div>
+  <form id="pick" role="search">
+    <label>Номер, название или API<input type="search" autocomplete="off" id="query" placeholder="Например, 85 или свип"></label>
+    <label>Библиотека<select id="owner"><option value="">Все библиотеки</option></select></label>
+    <label>Состояние<select id="state"><option value="">Все позиции</option></select></label>
+    <label>Очередь<select id="group"><option value="">Все очереди</option></select></label>
+  </form>
+  <header><span id="found" aria-live="polite"></span><button id="reset" type="button">Сбросить</button></header>
+  <section id="results" aria-label="Задачи"></section>
+  <footer><button type="button" id="back">Назад</button><span id="page"></span><button type="button" id="next">Дальше</button></footer>
+</main>
+<script type="application/json" id="data"><!--CATALOG--></script>
+<script>
+const el = id => document.getElementById(id)
+const {plans,entries} = JSON.parse(el('data').textContent)
+const states = ['Принято','Остались условия','Нет протокола']
+const groups = ['А · Округление','Б · Условия примеров','В · Первая сотня','Г · Первые 150','Д · №151–1000']
+const count = xs => xs.length.toLocaleString('ru')
+function add(parent, tag, text, cls = '') {
+  const node = document.createElement(tag)
+  node.className = cls
+  node.textContent = text
+  parent.append(node)
+  return node
+}
+function section(item) {return plans[item[4]]?.[0] ?? ''}
+for (const owner of [...new Set(entries.map(x => x[2].split('::')[0]))].sort())
+  el('owner').add(new Option(owner,owner))
+states.forEach((state,i) => {
+  el('state').add(new Option(state,String(i)))
+  add(el('stats'),'span',state+' · '+count(entries.filter(x => x[3]===i)),'tag s'+i)
+})
+for (const label of groups) el('group').add(new Option(label,label[0]))
+function itemRow(x) {
+  const [id,name,api,state,group,pending,links] = x
+  const row = document.createElement('details')
+  const head = add(row,'summary','')
+  add(head,'span','№'+id,'id')
+  add(head,'span',name,'name')
+  add(head,'span',states[state],'tag s'+state)
+  const body = add(row,'div','','detail')
+  add(body,'code',api)
+  if(group>=0){
+    const [key,range,part,check] = plans[group]
+    add(body,'p','Очередь '+key+' · №'+range+(part?' · '+part:''))
+    add(body,'p',check)
+  }
+  if(pending.length){
+    add(body,'p','Открытые условия из исходной карточки')
+    const list = add(body,'ul','')
+    for (const entry of pending) add(list,'li',entry)
+  } else if(state) add(body,'p','В карточке нет перечня условий. Предложенные критерии см. в плане приёмки.')
+  const nav = add(body,'nav','')
+  for(const path of links){
+    if(!/^(crates|docs|examples|tests)\//.test(path) || path.split('/').includes('..')) continue
+    const a=add(nav,'a',path.split('/').slice(-2).join('/'))
+    a.href='../../../'+path.split('/').map(encodeURIComponent).join('/')
+  }
+  return row
+}
+let page = 1
+const size = 12
+function render() {
+  const raw = el('query').value.trim().toLowerCase()
+  const n = raw.match(/^(?:nurbs-|№\s*)?(\d+)$/)
+  const owner=el('owner').value, status=el('state').value, group=el('group').value
+  const rows = entries.filter(x =>
+    (!owner || x[2].split('::')[0]===owner) && (!status || String(x[3])===status) &&
+    (!group || section(x)===group) && (!raw || (n ? Number(n[1])===x[0] : (x[1]+' '+x[2]).toLowerCase().includes(raw))))
+  const pages = Math.ceil(rows.length/size)
+  page = Math.max(1, Math.min(page,pages))
+  el('found').textContent='Найдено '+count(rows)+' из '+count(entries)
+  const list=el('results')
+  list.replaceChildren(...rows.slice((page-1)*size,page*size).map(itemRow))
+  if(rows.length===1) list.firstElementChild.open=true
+  if(!rows.length) add(list,'p','Нет совпадений. Проверьте номер или измените условия.')
+  el('page').textContent=pages?'Страница '+page+' из '+pages:''
+  el('next').disabled=page>=pages
+  el('back').disabled=page<=1
+}
+el('pick').oninput=()=>{page=1;render()}
+el('pick').onsubmit=e=>e.preventDefault()
+el('reset').onclick=()=>{el('pick').reset();page=1;render()}
+for(const [id,jump] of [['back',-1],['next',1]]) el(id).onclick=()=>{
+  page+=jump
+  render()
+  el('found').scrollIntoView({block:'nearest'})
+}
+render()
+</script>
+</html>

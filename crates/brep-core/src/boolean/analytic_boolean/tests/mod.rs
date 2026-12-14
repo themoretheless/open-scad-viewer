@@ -1,3 +1,4 @@
+mod cylinders;
 use super::*;
 use crate::{cylinder, extrude_polygon, sphere};
 
@@ -291,16 +292,20 @@ fn touching_or_overlapping_cones_and_tori_still_refuse() {
     for (a, b) in [
         (torus.clone(), shifted(&torus, [5., 0., 0.])),
         (cone.clone(), shifted(&cone, [1., 0., 1.])),
-        // Control boxes overlap although the solids may not touch: refused,
-        // never guessed disjoint.
-        (cone.clone(), shifted(&torus, [0., 0., 3.5])),
     ] {
         let error = analytic_boolean(&a, &b, "union").unwrap_err();
         // Either the analytic matrix or the solid audit refuses; nothing is
-        // guessed. (A coaxial cone inside a torus's hole gives two bodies
-        // whose boxes overlap, which the audit does not admit.)
+        // guessed.
         assert!(error.code.ends_with("_REFUSED"), "{}", error.code);
     }
+    // Control boxes overlap, but the cone sits inside the torus hole and the
+    // ring clearance proof separates the actual surfaces: the union is
+    // certified with two bodies rather than guessed disjoint.
+    let moved = shifted(&torus, [0., 0., 3.5]);
+    let (model, certificate) = analytic_boolean(&cone, &moved, "union").unwrap();
+    assert!(certificate.all_complete() && certificate.solid_audit_ok);
+    assert_eq!(model.bodies.len(), 2);
+    model.validate().unwrap();
 }
 
 #[test]
@@ -402,7 +407,10 @@ fn multi_body_union_preserves_solidset() {
 fn imprint_reports_use_cap_planes_not_only_midplane() {
     let a = cylinder(2., 4.).unwrap();
     let b = cylinder(1., 4.).unwrap();
-    let reports = imprint_reports(&a, &b).unwrap();
+    let reports = cylinder_frame::Frame::new(&a, &b)
+        .unwrap()
+        .reports()
+        .unwrap();
     assert!(reports.len() >= 4);
     assert!(reports.iter().all(|r| r.coverage == Coverage::Complete));
 }

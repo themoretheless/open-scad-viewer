@@ -3,6 +3,8 @@ use crate::profile_certificate::original_restriction::plane;
 use crate::{Error, Model, Result};
 use nurbs_core::radial_bounds::piecewise_axis_radius_bounds;
 use std::collections::BTreeSet;
+mod finish;
+pub use finish::{AnnularChannel, BoreEnd, BoreFinish, FinishedBore, finish_bore};
 
 /// Sew the cylindrical replacement into a single shell bounded by affine
 /// horizontal caps at 0 and height. Returns a validated B-rep; does not
@@ -26,6 +28,20 @@ fn cylindrical_region(
     height: f64,
     region: Region,
 ) -> Result<Model> {
+    let cutter = crate::cylinder(radius, height)?;
+    graft(source, caps, height, region, &cutter, None)
+}
+
+// Only an explicit finish operation can meet the existing cylindrical wall.
+// The Boolean routes continue to require strict whole-carrier separation.
+fn graft(
+    source: &Model,
+    caps: [usize; 2],
+    height: f64,
+    region: Region,
+    cutter: &Model,
+    finishing: Option<f64>,
+) -> Result<Model> {
     let keep_exterior = matches!(region, Region::Outside | Region::Filled);
     let refuse = || {
         Error::new(
@@ -47,7 +63,6 @@ fn cylindrical_region(
     {
         return Err(refuse());
     }
-    let cutter = crate::cylinder(radius, height)?;
     let wall: BTreeSet<_> = old_wall.into_iter().collect();
     let mut removed_faces = BTreeSet::new();
     let mut removed_loops = BTreeSet::new();
@@ -57,13 +72,13 @@ fn cylindrical_region(
         let face = &source.faces[cap];
         let z = if end == 0 { 0. } else { height };
         let chart = plane::chart(&face.surface)?;
+        let mirrored = chart.jacobian_sign() < 0;
         if face.holes.len() != 1
             || face.surface.control_points[0][0][2] != z
-            || chart.jacobian_sign() != 1
             || !source.shells[0]
                 .faces
                 .iter()
-                .any(|f| f.face == cap && f.reversed == (end == 0))
+                .any(|f| f.face == cap && f.reversed == ((end == 0) ^ mirrored))
         {
             return Err(refuse());
         }
@@ -75,10 +90,10 @@ fn cylindrical_region(
             .ok_or_else(refuse)?;
         cutter_caps.insert(index);
         let rim = plane::pullback::stored_affine_loop(
-            &cutter,
+            cutter,
             tool_cap.outer,
             &face.surface,
-            keep_exterior,
+            keep_exterior ^ mirrored,
             source.tolerance_mm,
         )?;
         new_loops.push((cap, tool_cap.outer, rim));
@@ -104,7 +119,12 @@ fn cylindrical_region(
         }
         let r = radial(f)?;
         if wall.contains(&index) {
-            if r[1] >= tool[0] {
+            if let Some(old) = finishing {
+                let tol = source.tolerance_mm;
+                if r[0] < (old - tol).next_up() || r[1] > (old + tol).next_down() {
+                    return Err(refuse());
+                }
+            } else if r[1] >= tool[0] {
                 return Err(refuse());
             }
         } else if r[0] <= tool[1] {
@@ -144,7 +164,7 @@ fn cylindrical_region(
         }
         return compact_region(source, &stage, &removed_faces, &removed_loops);
     }
-    let mut stage = crate::boolean_support::concatenate_bodies(source, &cutter)?;
+    let mut stage = crate::boolean_support::stage_bodies(source, cutter);
     for (cap, l, mut wire) in new_loops {
         for c in &mut wire.coedges {
             c.edge += source.edges.len();

@@ -1,6 +1,9 @@
 //! Lossless exact Full Round through the shared native/WASM operation router.
 use crate::{Result, Value, field, input};
-use brep_core::{Model, feature_ops::{full_round_curved::admitted::transport, full_round_exact}, profile_certificate::original_restriction::wire::material::Limits};
+use brep_core::{
+    Model,
+    feature_ops::{full_round_curved::admitted::transport, full_round_exact},
+};
 fn allowed(v: &Value, keys: &[&str]) -> Result<()> {
     let object = v
         .as_object()
@@ -20,29 +23,7 @@ fn max_bytes(v: &Value) -> Result<usize> {
     }
     Ok(limit)
 }
-pub(crate) fn limits(v: &Value) -> Result<Limits> {
-    let Some(l) = v.get("limits") else {
-        return Ok(Limits::default());
-    };
-    allowed(
-        l,
-        &[
-            "maxPairProjections",
-            "maxAtoms",
-            "maxRayCells",
-            "refinements",
-            "radiusHalvings",
-        ],
-    )?;
-    let d = Limits::default();
-    Ok(Limits {
-        max_pair_projections: optional(l, "maxPairProjections")?.unwrap_or(d.max_pair_projections),
-        max_atoms: optional(l, "maxAtoms")?.unwrap_or(d.max_atoms),
-        max_ray_cells: optional(l, "maxRayCells")?.unwrap_or(d.max_ray_cells),
-        refinements: optional(l, "refinements")?.unwrap_or(d.refinements),
-        radius_halvings: optional(l, "radiusHalvings")?.unwrap_or(d.radius_halvings),
-    })
-}
+use bridge_cad::full_round::limits;
 pub(crate) fn construct(v: Value) -> Result<Value> {
     allowed(&v, &["op", "source", "faces", "limits", "maxBytes"])?;
     let bytes = max_bytes(&v)?;
@@ -60,8 +41,16 @@ pub(crate) fn restore(v: Value) -> Result<Value> {
     transport::export(&body, bytes)
 }
 
-/// The artifact is restored and proved before sampling; no f64 BRep is created.
-pub(crate) fn display(v: Value) -> Result<Value> {
+pub(crate) struct IndexedDisplay {
+    pub mesh: crate::Mesh,
+    report: polygon_core::Report,
+    face_ids: Vec<usize>,
+    ids: Vec<String>,
+}
+
+/// The artifact is restored and proved before sampling. The shared-index
+/// mesh is distinct from the per-corner interleaved renderer buffer.
+pub(crate) fn sample(v: Value) -> Result<IndexedDisplay> {
     allowed(
         &v,
         &["op", "artifact", "segments", "maxTriangles", "maxBytes"],
@@ -89,7 +78,6 @@ pub(crate) fn display(v: Value) -> Result<Value> {
             "Exact display sampling failed closed oriented mesh admission",
         ));
     }
-    let (vertices, indices, area) = crate::brep_display::prepare(&mesh)?;
     let ids = body
         .lineage()?
         .identities
@@ -97,9 +85,26 @@ pub(crate) fn display(v: Value) -> Result<Value> {
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
+    Ok(IndexedDisplay {
+        mesh,
+        report,
+        face_ids: sampled.face_ids,
+        ids,
+    })
+}
+
+pub(crate) fn display(v: Value) -> Result<Value> {
+    let IndexedDisplay {
+        mesh,
+        report,
+        face_ids,
+        ids,
+    } = sample(v)?;
+    let (vertices, indices, area) = crate::brep_display::prepare(&mesh)?;
     Ok(
         value_codec::json!({"representation":"display-mesh", "sourceRepresentation":"rational-brep",
-        "displayVertices":vertices,"displayIndices":indices,"faceIds":sampled.face_ids,"topologyFaceIds":ids,
+        "mesh":{"positions":mesh.positions,"indices":mesh.indices},
+        "displayVertices":vertices,"displayIndices":indices,"faceIds":face_ids,"topologyFaceIds":ids,
         "report":report,"surfaceArea":area,"geometricErrorCertified":false}),
     )
 }

@@ -10,7 +10,12 @@ default = ["codec"]
 codec = ["dep:value-codec", "nurbs-core/codec", "cad-predicates/codec"]
 
 [dependencies]
+num-bigint = "0.4.8"
+num-integer = "0.1.47"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
 math-core = { workspace = true }
 nurbs-core = { workspace = true }
+nurbs-numerics = { workspace = true }
 cad-predicates = { workspace = true }
 value-codec = { workspace = true, optional = true }

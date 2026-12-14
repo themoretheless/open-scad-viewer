@@ -603,22 +603,23 @@ impl KnotCrossings<'_> {
 }
 
 /// The outer Green integral must break wherever a trim crosses either surface
-/// knot family. Splitting only the inner U integral misses arbitrarily narrow
-/// V spans and can falsely report quadrature convergence.
+/// knot family. Splitting only the inner integral misses arbitrarily narrow
+/// spans on the other axis and can falsely report quadrature convergence.
 pub(super) fn trim_intervals(
     curve: &Curve,
     surface_grid: &[Vec<f64>; 2],
+    differential_axis: usize,
     tolerance: f64,
     budget: &mut Budget,
 ) -> Result<Vec<[f64; 2]>> {
     let domain = curve.domain();
     let mut breaks = conditioned_curve_breaks(curve, budget)?;
     let base_spans = spans(&breaks, domain);
-    // This boundary contributes Q dv = 0 identically.
+    // A constant coordinate in the chosen differential contributes zero.
     if curve
         .control_points
         .iter()
-        .all(|p| p[1] == curve.control_points[0][1])
+        .all(|p| p[differential_axis] == curve.control_points[0][differential_axis])
     {
         return Ok(base_spans);
     }

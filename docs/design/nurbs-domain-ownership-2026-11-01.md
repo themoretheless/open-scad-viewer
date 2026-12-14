@@ -15,8 +15,8 @@
 | validation | `profile_expression_radius` | Полная проверка закона радиуса корректируемого выражения |
 | parameterization | `curve_coordinate_clock` | Строгая монотонность координаты на полном исходном параметрическом интервале |
 
-Проверка `node scripts/map-nurbs-api.mjs --check` теперь покрывает
-242 публичных модуля и 200 записей каталога. Это проверка полноты назначения
+Проверка `node scripts/map-nurbs-api.mjs --check` на 13 декабря 2026 года
+покрывает 250 публичных модулей и 1000 записей каталога. Это проверка полноты назначения
 разделов и актуальности карты; она не расширяет геометрические контракты
 модулей и не доказывает общий паритет библиотек Plasticity.
 
@@ -137,3 +137,12 @@ Pending torsion-field construction remains under editing: exact targets in
 `bounded_differential::torsion`. The public bounded Field enum is unchanged.
 Original nonzero binormal must be proved before quotient cancellation. This
 constructs a scalar field, not a sampled point-query or a unit Frenet frame.
+
+NURBS-0253: два новых публичных корня без каталожных пунктов.
+`practical_operations` принадлежит `editing`: практические правки и
+согласование существующих кривых и поверхностей (разбиение, совместимость,
+ограниченное упрощение, локальные смещения, мосты), а служебные построения
+не расширяют каталожные права. `trimmed_moments` принадлежит `queries`:
+интегралы площади и моментов по обрезанным патчам, используемые анализом тел.
+Проверка `node scripts/map-nurbs-api.mjs --check` покрывает 250 публичных
+модулей и 1000 записей каталога; геометрические и B-rep полномочия не меняются.

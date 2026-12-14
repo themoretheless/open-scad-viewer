@@ -15,9 +15,7 @@
 //!   polygonal model, cancels their shared edges and removes vertices left
 //!   collinear between exactly two edges, then rebuilds valid topology.
 use super::*;
-use crate::boolean_robustness::{
-    CoincidentFaceClass, preclassify_coincident_faces, surface_uv_domains,
-};
+use crate::boolean_robustness::{CoincidentFaceClass, surface_uv_domains};
 use crate::same_surface_uv_boolean::{
     SameSurfaceUvLimits, UvBooleanOperation, UvRegion, boolean_uv_regions,
 };
@@ -275,118 +273,10 @@ fn recognize(surface: &Surface, tolerance: f64) -> Result<Option<Recognition>> {
         }))
 }
 
-/// Classify whether two faces share a carrier, before any marching.
-pub fn classify_carrier_coincidence(
-    a: &Model,
-    face_a: usize,
-    b: &Model,
-    face_b: usize,
-) -> Result<CarrierCoincidence> {
-    let tolerance = a.tolerance_mm.max(b.tolerance_mm);
-    match preclassify_coincident_faces(a, face_a, b, face_b)? {
-        CoincidentFaceClass::IdenticalCarrier => {
-            return Ok(CarrierCoincidence::Coincident {
-                kind: CarrierKind::SameNurbs,
-                opposite_normals: false,
-                deviation_mm: 0.,
-            });
-        }
-        CoincidentFaceClass::EquivalentNurbs(map) => {
-            return Ok(CarrierCoincidence::Coincident {
-                kind: CarrierKind::SameNurbs,
-                opposite_normals: map.opposite_normals,
-                deviation_mm: 0.,
-            });
-        }
-        CoincidentFaceClass::CoincidentPlane { opposite_normals } => {
-            return Ok(CarrierCoincidence::Coincident {
-                kind: CarrierKind::Plane,
-                opposite_normals,
-                deviation_mm: 0.,
-            });
-        }
-        CoincidentFaceClass::CoincidentCylinder {
-            opposite_normals,
-            max_deviation_mm,
-        } => {
-            return Ok(CarrierCoincidence::Coincident {
-                kind: CarrierKind::Cylinder,
-                opposite_normals,
-                deviation_mm: max_deviation_mm,
-            });
-        }
-        CoincidentFaceClass::NearCoincident | CoincidentFaceClass::NonCoincident => {}
-    }
-    let (sa, sb) = (&a.faces[face_a].surface, &b.faces[face_b].surface);
-    let (Some(ra), Some(rb)) = (recognize(sa, tolerance)?, recognize(sb, tolerance)?) else {
-        return Ok(CarrierCoincidence::Distinct);
-    };
-    let (la, ha) = surface_box(sa);
-    let (lb, hb) = surface_box(sb);
-    let size = norm(sub(ha, la)).max(norm(sub(hb, lb))).max(1.);
-    let Some(mismatch) = primitive_mismatch(&ra.primitive, &rb.primitive, size) else {
-        return Ok(CarrierCoincidence::Distinct);
-    };
-    let deviation = mismatch + ra.distance_upper + rb.distance_upper;
-    let kind = kind_of(&ra.primitive);
-    if deviation > tolerance * 4. {
-        return Ok(CarrierCoincidence::Distinct);
-    }
-    if deviation > tolerance {
-        return Ok(CarrierCoincidence::NearCoincident {
-            kind,
-            deviation_mm: deviation,
-        });
-    }
-    let (Some((pa, na)), Some((pb, nb))) = (sample_point_normal(sa), sample_point_normal(sb))
-    else {
-        return Ok(CarrierCoincidence::Distinct);
-    };
-    let h = (size * 1e-6).max(1e-9);
-    // Material side: surface normal combined with the shell face sense.
-    let side =
-        |p, n, reversed: bool| (dot(implicit_gradient(&ra.primitive, p, h), n) >= 0.) != reversed;
-    Ok(CarrierCoincidence::Coincident {
-        kind,
-        opposite_normals: side(pa, na, face_use_reversed(a, face_a))
-            != side(pb, nb, face_use_reversed(b, face_b)),
-        deviation_mm: deviation,
-    })
-}
-
-/// Face pairs of two operands partitioned before SSI marching.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct FacePairRouting {
-    /// Same-carrier pairs, resolved by 2D CSG on the shared carrier.
-    pub coincident: Vec<(usize, usize, CarrierCoincidence)>,
-    /// Pairs inside the arbitration band. They are never marched.
-    pub near_coincident: Vec<(usize, usize, CarrierCoincidence)>,
-    /// Remaining box-overlapping pairs that need surface/surface marching.
-    pub marching: Vec<(usize, usize)>,
-}
-
-/// Route every box-overlapping face pair of `a` and `b`.
-pub fn route_face_pairs(a: &Model, b: &Model) -> Result<FacePairRouting> {
-    let tolerance = a.tolerance_mm.max(b.tolerance_mm);
-    let boxes = |m: &Model| -> Vec<_> { m.faces.iter().map(|f| surface_box(&f.surface)).collect() };
-    let (ba, bb) = (boxes(a), boxes(b));
-    let mut routing = FacePairRouting::default();
-    for (i, (la, ha)) in ba.iter().enumerate() {
-        for (j, (lb, hb)) in bb.iter().enumerate() {
-            if (0..3).any(|k| la[k] > hb[k] + 4. * tolerance || lb[k] > ha[k] + 4. * tolerance) {
-                continue;
-            }
-            match classify_carrier_coincidence(a, i, b, j)? {
-                c @ CarrierCoincidence::Coincident { .. } => routing.coincident.push((i, j, c)),
-                c @ CarrierCoincidence::NearCoincident { .. } => {
-                    routing.near_coincident.push((i, j, c))
-                }
-                CarrierCoincidence::Distinct => routing.marching.push((i, j)),
-            }
-        }
-    }
-    Ok(routing)
-}
+mod routing;
+#[cfg(test)]
+pub(crate) use routing::hulls_overlap;
+pub use routing::{FacePairRouting, classify_carrier_coincidence, route_face_pairs};
 
 /// A planar region in model space: outer loop counter-clockwise about
 /// `normal`, holes clockwise.

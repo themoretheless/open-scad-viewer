@@ -1,7 +1,8 @@
 import { MAX_NATIVE_GEOMETRY_CHARACTERS } from '../core/nativeGeometry'
 import { warmGeometryKernel } from '../kernel/geometry/kernel'
 import { compileRushGraphNurbs } from './rushGraphNurbsCompiler'
-import { transformNurbsSurfacePatches } from '../kernel/nurbsSurface'
+import { shadeNurbsChart, shadeNurbsPatches } from './rushSurfaceNormals'
+import { transformNurbsSurfacePatches, type NurbsSurface } from '../kernel/nurbsSurface'
 import type { ProgressiveSweepPreview } from '../kernel/nurbsConstructors'
 /** Publish an own-kernel mesh directly to the viewer, without a SCAD/Manifold pass. */
 import { buildOwnNurbsAsync, collectSdfJobs, type OwnNurbsBuildControl } from './rushGraphNurbsKernel'
@@ -57,7 +58,18 @@ export async function buildTextNurbsScene(
     evaluated = performance.now()
   const nativeGeometry = 'nativeGeometry' in result ? result.nativeGeometry : undefined
   const entityId = `entity:native/${nativeGeometry?.nodeId ?? result.report.root}` as const
-  const { mesh: output, surfaceArea } = ownNurbsDisplayMesh(mesh, entityId, nativeGeometry)
+  const definition =
+    nativeGeometry?.kind === 'surface' || nativeGeometry?.kind === 'patches'
+      ? result.report.definitions[nativeGeometry.nodeId]
+      : undefined
+  let chart: NurbsSurface | NurbsSurface[] | undefined
+  if (definition?.kind === 'surface') {
+    const { kind: _kind, ...geometry } = definition as { kind: 'surface' } & NurbsSurface
+    chart = geometry
+  } else if (definition?.kind === 'patches') {
+    chart = (definition as { kind: 'patches'; patches: NurbsSurface[] }).patches
+  }
+  const { mesh: output, surfaceArea } = ownNurbsDisplayMesh(mesh, entityId, nativeGeometry, chart)
   let reportCharacters = 0
   const measurements = Object.entries(result.report.construction ?? {}).flatMap(([node, entry]) => {
     if (!('measurement' in entry)) return []
@@ -171,12 +183,15 @@ export function ownNurbsDisplayMesh(
   mesh: ReturnType<typeof import('../kernel/geometry/tessellation').tessellateNurbsSurface>,
   entityId: import('../core/mesh').SceneEntityId,
   nativeGeometry?: import('../core/nativeGeometry').NativeGeometryArtifact,
+  chart?: NurbsSurface | NurbsSurface[],
 ) {
   const posArray = mesh.positions instanceof Float64Array ? mesh.positions : Float64Array.from(mesh.positions)
   const idxArray = mesh.indices instanceof Uint32Array ? mesh.indices : Uint32Array.from(mesh.indices)
   const { vertices, indices, surfaceArea } = mesh.sharedPatchVertices
     ? indexedPatchDisplay(posArray, idxArray)
     : expandFlatTrianglesInKernel(posArray, idxArray)
+  if (Array.isArray(chart)) shadeNurbsPatches(chart, mesh, vertices)
+  else if (chart) shadeNurbsChart(chart, mesh, vertices)
   const edges = extractSemanticEdges(vertices, indices)
   const output = {
     vertices,

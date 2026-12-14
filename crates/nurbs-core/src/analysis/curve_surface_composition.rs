@@ -5,9 +5,9 @@ use crate::{Result, curve::Curve, distance_bounds::Interval, surface::Surface};
 type Poly = Vec<Interval>;
 #[path = "curve_surface_composition/exact_trace.rs"]
 mod exact_trace;
-mod polynomial_trace;
 #[path = "curve_surface_composition/graph_trace.rs"]
 pub(crate) mod graph_trace;
+mod polynomial_trace;
 pub(crate) use crate::numerics::bernstein_product::{choose, mul};
 
 fn powers(p: &Poly, n: usize) -> Result<Vec<Poly>> {
@@ -59,10 +59,16 @@ pub(crate) fn upper(c: &Curve, p: &Curve, s: &Surface, reversed: bool) -> Result
         [s.knots_u[du], s.knots_u[du + 1]],
         [s.knots_v[dv], s.knots_v[dv + 1]],
     ];
-    // Positive rational convex hull proves that the lift stays in this chart.
+    // A positive rational convex hull is sufficient, but a pcurve tangent
+    // to a chart boundary can have controls across it. In this case prove
+    // the four homogeneous inequalities on the original clock. The bound
+    // below remains valid at a collapsed side and for non-dyadic contacts.
     if p.control_points
         .iter()
         .any(|cp| (0..2).any(|k| cp[k] < domains[k][0] || cp[k] > domains[k][1]))
+        && crate::exact_geometry::exact_projective::certify_pcurve_chart_domain(p, domains, 100_000)?
+            .inside
+            != Some(true)
     {
         return Ok(None);
     }
@@ -173,8 +179,10 @@ pub(crate) fn restricted_ends(c: &Curve, ends: [Interval; 2]) -> Result<Option<V
     }
     Ok(Some(out))
 }
-pub(crate) use crate::distance::homogeneous_net::{surface_net, surface_net_on, surface_net_on_bernstein,
-    surface_net_on_centered, surface_net_on_with_weights, surface_net_on_with_weights_centered};
+pub(crate) use crate::distance::homogeneous_net::{
+    surface_net, surface_net_on, surface_net_on_bernstein, surface_net_on_centered,
+    surface_net_on_with_weights, surface_net_on_with_weights_centered,
+};
 /// Optional bound on one normalized interval. Every intersected surface chart
 /// contributes an extension bound; unsupported cases retain general coverage.
 pub(crate) fn upper_cell(
@@ -186,7 +194,9 @@ pub(crate) fn upper_cell(
 ) -> Result<Option<f64>> {
     use crate::curve_surface_agreement::mapped;
     upper_mapped_cell(
-        c, p, s,
+        c,
+        p,
+        s,
         [
             mapped(c, Interval::point(t[0]), reversed)?,
             mapped(c, Interval::point(t[1]), reversed)?,
@@ -206,9 +216,7 @@ pub(crate) fn upper_mapped_cell(
     pcurve_ends: [Interval; 2],
 ) -> Result<Option<f64>> {
     let (du, dv) = (s.degree_u, s.degree_v);
-    if p.degree.saturating_mul(du.saturating_add(dv)) > 144
-        || c.degree > 16
-    {
+    if p.degree.saturating_mul(du.saturating_add(dv)) > 144 || c.degree > 16 {
         return Ok(None);
     }
     let Some(curve) = restricted_ends(c, edge_ends)? else {
@@ -344,23 +352,33 @@ pub(crate) fn lift_coefficients(
 pub(crate) fn trace_candidate(p: &Curve, s: &Surface) -> Result<Option<Curve>> {
     p.validate()?;
     s.validate()?;
-    if let Some(c) = polynomial_trace::candidate(p, s) { return Ok(Some(c)); }
+    if let Some(c) = polynomial_trace::candidate(p, s) {
+        return Ok(Some(c));
+    }
     if s.periodic_u || s.periodic_v {
         // Candidate-only view of the same natural-domain basis. Admission
         // still checks the complete original periodic support in lift().
-        let mut chart=s.clone();chart.periodic_u=false;chart.periodic_v=false;
-        return trace_candidate(p,&chart);
+        let mut chart = s.clone();
+        chart.periodic_u = false;
+        chart.periodic_v = false;
+        return trace_candidate(p, &chart);
     }
-    if p.control_points.len()>p.degree+1 && !p.periodic {
-        return multi_trace::piecewise(p,s);
+    if p.control_points.len() > p.degree + 1 && !p.periodic {
+        return multi_trace::piecewise(p, s);
     }
-    if p.degree>1 || p.weights.iter().any(|w|*w!=p.weights[0])
-        || s.weights.iter().flatten().any(|w|*w!=s.weights[0][0]) {
-        if let Some(c)=cell_trace::candidate(p,s)? {return Ok(Some(c));}
+    if p.degree > 1
+        || p.weights.iter().any(|w| *w != p.weights[0])
+        || s.weights.iter().flatten().any(|w| *w != s.weights[0][0])
+    {
+        if let Some(c) = cell_trace::candidate(p, s)? {
+            return Ok(Some(c));
+        }
     }
     let (du, dv) = (s.degree_u, s.degree_v);
-    if !bezier(&s.knots_u,du,s.control_points.len()) || !bezier(&s.knots_v,dv,s.control_points[0].len()) {
-        return multi_trace::trace(p,s);
+    if !bezier(&s.knots_u, du, s.control_points.len())
+        || !bezier(&s.knots_v, dv, s.control_points[0].len())
+    {
+        return multi_trace::trace(p, s);
     }
 
     if p.control_points[0].len() != 2
@@ -378,8 +396,8 @@ pub(crate) fn trace_candidate(p: &Curve, s: &Surface) -> Result<Option<Curve>> {
     {
         return Ok(None);
     }
-    if p.weights[0]==p.weights[1] && s.weights.iter().flatten().all(|&w|w==s.weights[0][0]) {
-        return multi_trace::trace(p,s);
+    if p.weights[0] == p.weights[1] && s.weights.iter().flatten().all(|&w| w == s.weights[0][0]) {
+        return multi_trace::trace(p, s);
     }
     let domains = [
         [s.knots_u[du], s.knots_u[du + 1]],
@@ -434,85 +452,121 @@ pub(crate) fn trace_candidate(p: &Curve, s: &Surface) -> Result<Option<Curve>> {
 #[cfg(test)]
 mod coefficient_plan_regression {
     use super::*;
-fn original_surface_net_on(
-    s: &Surface,
-    span: [usize; 2],
-    domain: [[f64; 2]; 2],
-) -> Result<Vec<Vec<[Interval; 4]>>> {
-    let [iu, iv] = span;
-    let (p, q) = (s.degree_u, s.degree_v);
-    let mut controls = Vec::new();
-    let mut weights = [f64::INFINITY, 0_f64];
-    for i in iu - p..=iu {
-        let mut row = Vec::new();
-        for j in iv - q..=iv {
-            let w = Interval::point(s.weights[i][j]);
-            weights[0] = weights[0].min(w.lo);
-            weights[1] = weights[1].max(w.hi);
-            let cp = &s.control_points[i][j];
-            row.push([
-                Interval::point(cp[0]).exact_mul(w)?,
-                Interval::point(cp[1]).exact_mul(w)?,
-                Interval::point(cp[2]).exact_mul(w)?,
-                w,
-            ]);
+    fn original_surface_net_on(
+        s: &Surface,
+        span: [usize; 2],
+        domain: [[f64; 2]; 2],
+    ) -> Result<Vec<Vec<[Interval; 4]>>> {
+        let [iu, iv] = span;
+        let (p, q) = (s.degree_u, s.degree_v);
+        let mut controls = Vec::new();
+        let mut weights = [f64::INFINITY, 0_f64];
+        for i in iu - p..=iu {
+            let mut row = Vec::new();
+            for j in iv - q..=iv {
+                let w = Interval::point(s.weights[i][j]);
+                weights[0] = weights[0].min(w.lo);
+                weights[1] = weights[1].max(w.hi);
+                let cp = &s.control_points[i][j];
+                row.push([
+                    Interval::point(cp[0]).exact_mul(w)?,
+                    Interval::point(cp[1]).exact_mul(w)?,
+                    Interval::point(cp[2]).exact_mul(w)?,
+                    w,
+                ]);
+            }
+            controls.push(row);
         }
-        controls.push(row);
-    }
-    let mut out = vec![vec![[Interval::point(0.); 4]; q + 1]; p + 1];
-    for v in 0..=q {
-        let vs = (0..q)
-            .map(|k| domain[1][usize::from(k >= q - v)])
-            .collect::<Vec<_>>();
-        let rows = controls
-            .iter()
-            .map(|r| {
-                crate::surface_distance::interpolate(r.clone(), q, &s.knots_v, iv, &vs, weights)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        for u in 0..=p {
-            let us = (0..p)
-                .map(|k| domain[0][usize::from(k >= p - u)])
+        let mut out = vec![vec![[Interval::point(0.); 4]; q + 1]; p + 1];
+        for v in 0..=q {
+            let vs = (0..q)
+                .map(|k| domain[1][usize::from(k >= q - v)])
                 .collect::<Vec<_>>();
-            out[u][v] = crate::surface_distance::interpolate(
-                rows.clone(),
-                p,
-                &s.knots_u,
-                iu,
-                &us,
-                weights,
-            )?;
+            let rows = controls
+                .iter()
+                .map(|r| {
+                    crate::surface_distance::interpolate(r.clone(), q, &s.knots_v, iv, &vs, weights)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            for u in 0..=p {
+                let us = (0..p)
+                    .map(|k| domain[0][usize::from(k >= p - u)])
+                    .collect::<Vec<_>>();
+                out[u][v] = crate::surface_distance::interpolate(
+                    rows.clone(),
+                    p,
+                    &s.knots_u,
+                    iu,
+                    &us,
+                    weights,
+                )?;
+            }
         }
+        Ok(out)
     }
-    Ok(out)
-}
 
     #[test]
     fn retained_surface_net_coefficient_plans_keep_original_bits() {
-        for p in 0..=8 { for q in 0..=8 {
-            let s = Surface {
-                degree_u:p, degree_v:q,
-                knots_u:(0..2*p+4).map(|i|i as f64 * 0.25 - 2.).collect(),
-                knots_v:(0..2*q+4).map(|i|i as f64 * 0.125 - 1.).collect(),
-                control_points:(0..p+3).map(|i|(0..q+3).map(|j|
-                    vec![i as f64 * 0.125 - 0.5,j as f64 * 0.25 - 1.,(i*j) as f64 * 0.0625]).collect()).collect(),
-                weights:(0..p+3).map(|i|(0..q+3).map(|j|0.5+((i+2*j)%7) as f64*0.125).collect()).collect(),
-                periodic_u:false, periodic_v:false,
-            };
-            for iu in p..p+3 { for iv in q..q+3 {
-                let span=[iu,iv];
-                for fractions in [[0.,1.],[0.125,0.875],[0.5,0.5]] {
-                    let domain=[(&s.knots_u,iu),(&s.knots_v,iv)].map(|(knots,index)| {
-                        fractions.map(|t|knots[index]+(knots[index+1]-knots[index])*t)
-                    });
-                    let expected=original_surface_net_on(&s,span,domain).unwrap();
-                    let actual=surface_net_on(&s,span,domain).unwrap();
-                    let bits=|net:Vec<Vec<[Interval;4]>>|net.into_iter().flatten()
-                        .flat_map(|point|point.map(|x|[x.lo.to_bits(),x.hi.to_bits()])).collect::<Vec<_>>();
-                    assert_eq!(bits(actual),bits(expected),"degrees={p},{q}, span={span:?}, domain={domain:?}");
+        for p in 0..=8 {
+            for q in 0..=8 {
+                let s = Surface {
+                    degree_u: p,
+                    degree_v: q,
+                    knots_u: (0..2 * p + 4).map(|i| i as f64 * 0.25 - 2.).collect(),
+                    knots_v: (0..2 * q + 4).map(|i| i as f64 * 0.125 - 1.).collect(),
+                    control_points: (0..p + 3)
+                        .map(|i| {
+                            (0..q + 3)
+                                .map(|j| {
+                                    vec![
+                                        i as f64 * 0.125 - 0.5,
+                                        j as f64 * 0.25 - 1.,
+                                        (i * j) as f64 * 0.0625,
+                                    ]
+                                })
+                                .collect()
+                        })
+                        .collect(),
+                    weights: (0..p + 3)
+                        .map(|i| {
+                            (0..q + 3)
+                                .map(|j| 0.5 + ((i + 2 * j) % 7) as f64 * 0.125)
+                                .collect()
+                        })
+                        .collect(),
+                    periodic_u: false,
+                    periodic_v: false,
+                };
+                for iu in p..p + 3 {
+                    for iv in q..q + 3 {
+                        let span = [iu, iv];
+                        for fractions in [[0., 1.], [0.125, 0.875], [0.5, 0.5]] {
+                            let domain =
+                                [(&s.knots_u, iu), (&s.knots_v, iv)].map(|(knots, index)| {
+                                    fractions.map(|t| {
+                                        knots[index] + (knots[index + 1] - knots[index]) * t
+                                    })
+                                });
+                            let expected = original_surface_net_on(&s, span, domain).unwrap();
+                            let actual = surface_net_on(&s, span, domain).unwrap();
+                            let bits = |net: Vec<Vec<[Interval; 4]>>| {
+                                net.into_iter()
+                                    .flatten()
+                                    .flat_map(|point| {
+                                        point.map(|x| [x.lo.to_bits(), x.hi.to_bits()])
+                                    })
+                                    .collect::<Vec<_>>()
+                            };
+                            assert_eq!(
+                                bits(actual),
+                                bits(expected),
+                                "degrees={p},{q}, span={span:?}, domain={domain:?}"
+                            );
+                        }
+                    }
                 }
-            }}
-        }}
+            }
+        }
     }
 }
 
@@ -521,45 +575,109 @@ mod bernstein_section_tests {
     use super::*;
     #[test]
     fn restricted_rational_tensor_coefficients_enclose_independent_monomials() {
-        let mut comparisons=0;
-        for (p,q) in [(1,1),(2,13),(13,2),(13,13)] {
-            let mut s=Surface{degree_u:p,degree_v:q,knots_u:[vec![2.;p+1],vec![6.;p+1]].concat(),
-                knots_v:[vec![-2.;q+1],vec![2.;q+1]].concat(),control_points:vec![vec![vec![0.;3];q+1];p+1],
-                weights:vec![vec![1.;q+1];p+1],periodic_u:false,periodic_v:false};
-            s.weights[p][q]=2.;s.control_points[p][q]=vec![0.5,1.,-0.5];s.validate().unwrap();
-            for u in [[0.,1.],[0.25,0.75],[0.,0.5],[0.5,1.],[0.5,0.5],[0.,0.],[1.,1.]] {
-                for v in [[0.,1.],[0.25,0.75],[0.5,0.5],[0.,0.],[1.,1.]] {
-                    let domain=[[2.+4.*u[0],2.+4.*u[1]],[-2.+4.*v[0],-2.+4.*v[1]]];
-                    let net=surface_net_on_bernstein(&s,[p,q],domain).unwrap().unwrap();
-                    assert_eq!(net.len(),p+1);assert!(net.iter().all(|row|row.len()==q+1));
-                    for i in 0..=p {for j in 0..=q {
-                        // Closed-form Bernstein coefficients of u^p v^q.
-                        // All powers/products here are exactly representable dyadics.
-                        let m=u[0].powi((p-i) as i32)*u[1].powi(i as i32)*v[0].powi((q-j) as i32)*v[1].powi(j as i32);
-                        for (k,exact) in [m,2.*m,-m,1.+m].into_iter().enumerate() {
-                            assert!(net[i][j][k].lo<=exact&&exact<=net[i][j][k].hi,"p={p},q={q},i={i},j={j},k={k},domain={domain:?}");comparisons+=1;
+        let mut comparisons = 0;
+        for (p, q) in [(1, 1), (2, 13), (13, 2), (13, 13)] {
+            let mut s = Surface {
+                degree_u: p,
+                degree_v: q,
+                knots_u: [vec![2.; p + 1], vec![6.; p + 1]].concat(),
+                knots_v: [vec![-2.; q + 1], vec![2.; q + 1]].concat(),
+                control_points: vec![vec![vec![0.; 3]; q + 1]; p + 1],
+                weights: vec![vec![1.; q + 1]; p + 1],
+                periodic_u: false,
+                periodic_v: false,
+            };
+            s.weights[p][q] = 2.;
+            s.control_points[p][q] = vec![0.5, 1., -0.5];
+            s.validate().unwrap();
+            for u in [
+                [0., 1.],
+                [0.25, 0.75],
+                [0., 0.5],
+                [0.5, 1.],
+                [0.5, 0.5],
+                [0., 0.],
+                [1., 1.],
+            ] {
+                for v in [[0., 1.], [0.25, 0.75], [0.5, 0.5], [0., 0.], [1., 1.]] {
+                    let domain = [
+                        [2. + 4. * u[0], 2. + 4. * u[1]],
+                        [-2. + 4. * v[0], -2. + 4. * v[1]],
+                    ];
+                    let net = surface_net_on_bernstein(&s, [p, q], domain)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(net.len(), p + 1);
+                    assert!(net.iter().all(|row| row.len() == q + 1));
+                    for i in 0..=p {
+                        for j in 0..=q {
+                            // Closed-form Bernstein coefficients of u^p v^q.
+                            // All powers/products here are exactly representable dyadics.
+                            let m = u[0].powi((p - i) as i32)
+                                * u[1].powi(i as i32)
+                                * v[0].powi((q - j) as i32)
+                                * v[1].powi(j as i32);
+                            for (k, exact) in [m, 2. * m, -m, 1. + m].into_iter().enumerate() {
+                                assert!(
+                                    net[i][j][k].lo <= exact && exact <= net[i][j][k].hi,
+                                    "p={p},q={q},i={i},j={j},k={k},domain={domain:?}"
+                                );
+                                comparisons += 1;
+                            }
                         }
-                    }}
+                    }
                 }
             }
-            if p>0 {s.knots_u[p+1]=4.;assert!(surface_net_on_bernstein(&s,[p,q],[[2.,4.],[-2.,2.]]).unwrap().is_none());}
+            if p > 0 {
+                s.knots_u[p + 1] = 4.;
+                assert!(
+                    surface_net_on_bernstein(&s, [p, q], [[2., 4.], [-2., 2.]])
+                        .unwrap()
+                        .is_none()
+                );
+            }
         }
-        assert_eq!(comparisons,39760);
-        let invalid=Surface{degree_u:0,degree_v:0,knots_u:vec![0.,1.],knots_v:vec![0.,1.],
-            control_points:vec![vec![vec![0.;3]]],weights:vec![vec![1.]],periodic_u:false,periodic_v:false};
+        assert_eq!(comparisons, 39760);
+        let invalid = Surface {
+            degree_u: 0,
+            degree_v: 0,
+            knots_u: vec![0., 1.],
+            knots_v: vec![0., 1.],
+            control_points: vec![vec![vec![0.; 3]]],
+            weights: vec![vec![1.]],
+            periodic_u: false,
+            periodic_v: false,
+        };
         assert!(invalid.validate().is_err());
     }
 }
 
+mod cell_trace;
 #[path = "curve_surface_composition/multi_trace.rs"]
 mod multi_trace;
-mod cell_trace;
 
-pub(crate) fn upper_cell_on(c:&Curve,p:&Curve,s:&Surface,reversed:bool,t:[f64;2],source_interval:[f64;2])->Result<Option<f64>> {
-    use crate::curve_surface_agreement::{mapped,mapped_range};
-    upper_mapped_cell(c,p,s,
-        [mapped(c,Interval::point(t[0]),reversed)?,mapped(c,Interval::point(t[1]),reversed)?],
-        [mapped_range(source_interval,Interval::point(t[0]),false)?,mapped_range(source_interval,Interval::point(t[1]),false)?])
+pub(crate) fn upper_cell_on(
+    c: &Curve,
+    p: &Curve,
+    s: &Surface,
+    reversed: bool,
+    t: [f64; 2],
+    source_interval: [f64; 2],
+) -> Result<Option<f64>> {
+    use crate::curve_surface_agreement::{mapped, mapped_range};
+    upper_mapped_cell(
+        c,
+        p,
+        s,
+        [
+            mapped(c, Interval::point(t[0]), reversed)?,
+            mapped(c, Interval::point(t[1]), reversed)?,
+        ],
+        [
+            mapped_range(source_interval, Interval::point(t[0]), false)?,
+            mapped_range(source_interval, Interval::point(t[1]), false)?,
+        ],
+    )
 }
 
 use crate::distance::homogeneous_net::ExactIdentities;

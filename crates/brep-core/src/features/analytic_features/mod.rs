@@ -65,3 +65,6 @@ pub use frame_law_ruled_sweep::*;
 
 mod independent_corners;
 pub use independent_corners::*;
+
+mod single_edge;
+pub use single_edge::{EdgeFinish, finish_edge};

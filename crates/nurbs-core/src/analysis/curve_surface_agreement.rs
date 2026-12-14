@@ -159,11 +159,21 @@ fn verify_on_direct(
         witness_distance: None,
     };
     if source_interval==p.domain() {
+        if structured_boundary::same_full_border(c,p,s,reversed) {
+            report.status=Status::WithinTolerance; report.cells=1; return Ok(report);
+        }
         if let Some(upper)=product_iso::upper(c,p,s,reversed)? {
             if upper<=tolerance {
                 report.status=Status::WithinTolerance;
                 report.cells=1;
                 return Ok(report);
+            }
+        }
+        // Try the correlated outward enclosure before expanding the exact
+        // rational polynomial. This is the common single-span exchange case.
+        if let Ok(Some(upper))=crate::curve_surface_composition::upper(c,p,s,reversed) {
+            if upper<=tolerance {
+                report.status=Status::WithinTolerance; report.cells=1; return Ok(report);
             }
         }
         let mut rational_work=rational_boundary_residual::Work::new(max_cells);
@@ -190,16 +200,12 @@ fn verify_on_direct(
     // Keep the common parameter correlated before trying Cartesian boxes.
     // An unavailable or numerically inconclusive optional bound falls back to
     // the full-span interval traversal; it never turns into a success.
-    let complete_bound = if source_interval==p.domain() {
-        crate::curve_surface_composition::upper(c,p,s,reversed)
-    } else {
-        crate::curve_surface_composition::upper_cell_on(c,p,s,reversed,[0.,1.],source_interval)
-    };
-    if let Ok(Some(upper)) = complete_bound {
-        if upper <= tolerance {
-            report.status = Status::WithinTolerance;
-            report.cells += 1;
-            return Ok(report);
+    if source_interval!=p.domain() {
+        let bound=crate::curve_surface_composition::upper_cell_on(c,p,s,reversed,[0.,1.],source_interval);
+        if let Ok(Some(upper))=bound {
+            if upper<=tolerance {
+                report.status=Status::WithinTolerance; report.cells+=1; return Ok(report);
+            }
         }
     }
     // Identical original clocks can be covered directly at their literal

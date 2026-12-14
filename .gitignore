@@ -52,6 +52,7 @@ src/generated/vr-core/
 !/docs/qualification/sweep-publication-native-owned-2026-10-04/ui*/matrix.json
 !/docs/qualification/sweep-publication-native-owned-2026-10-04/logs/*.log
 src/generated/photogrammetry/.wasm-pack-stamp*
+src/generated/photogrammetry/kernel_bg.wasm
 # Generated qualification evidence stays local; retain summaries and source fixtures.
 docs/qualification/**/*.json
 docs/qualification/**/*.step
@@ -62,6 +63,11 @@ docs/qualification/**/*.txt
 !docs/qualification/**/matrix.json
 !docs/qualification/**/opencascade-sweep.json
 !docs/qualification/**/occt-report.json
+# Reviewed NURBS reference summary and contact sheets. Raw frames and STEP stay local.
+!docs/qualification/nurbs-reference-v1/receipt.json
+!docs/qualification/nurbs-reference-v1/review-[1-5].jpg
+!docs/qualification/nurbs-construction-v1/receipt.json
+!docs/qualification/nurbs-construction-v1/review-[1-5].jpg
 !docs/qualification/local-artifact-index-2026-10-07.jsonl
 
 __pycache__/

@@ -870,7 +870,9 @@ it('imports STEP through the Solid file input and keeps Undo independent of the 
     before = ui.doc()
   vi.stubGlobal('indexedDB', new IDBFactory())
   const text = readFileSync(resolve('tests/fixtures/step-v6/self-authored-ap242-assembly.step'), 'utf8')
-  const input = ui.all().find(n => n.tag === 'input' && n.props.accept === '.step,.stp')!
+  const input = ui
+    .all()
+    .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
   const target = { files: [{ size: Buffer.byteLength(text), text: async () => text }], value: 'assembly.step' }
   await input.props.onChange({ target })
   await nextTick()
@@ -899,7 +901,9 @@ it('does not overwrite scene edits made while a STEP original is being saved', a
   })
   try {
     const text = readFileSync(resolve('tests/fixtures/step-v6/self-authored-ap242-assembly.step'), 'utf8')
-    const input = ui.all().find(n => n.tag === 'input' && n.props.accept === '.step,.stp')!
+    const input = ui
+      .all()
+      .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
     const importing = input.props.onChange({
       target: { files: [{ size: Buffer.byteLength(text), text: async () => text }], value: '' },
     })
@@ -920,7 +924,9 @@ it('does not overwrite scene edits made while a STEP original is being saved', a
 it('refuses oversized and malformed STEP files without changing the scene or leaving import busy', async () => {
   const ui = await mount(),
     before = ui.doc()
-  const input = ui.all().find(n => n.tag === 'input' && n.props.accept === '.step,.stp')!
+  const input = ui
+    .all()
+    .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
   const read = vi.fn(async () => 'not STEP')
   const target = { files: [{ size: 16 * 1024 * 1024 + 1, text: read }], value: 'large.step' }
   await input.props.onChange({ target })
@@ -12587,10 +12593,20 @@ it.each(['en', 'ru'])(
     expect(parseDirectDocument(stringifyMeshJson(ui.doc())).bodies.find(b => b.id === id)!.exactFullRound).toEqual(
       body.exactFullRound,
     )
-    // A single native revision has no step: the command explains why it is disabled.
-    const disabled = ui.commands().find(c => c.id === 'full-round')!
-    expect(disabled.enabled).toBe(false)
-    expect(disabled.disabledReason).toBeTruthy()
+    // Even a one-revision body can be edited. Undo and redo themselves
+    // stay unavailable until there is another native revision.
+    const edit = ui.commands().find(c => c.id === 'full-round')!
+    expect(edit.enabled).not.toBe(false)
+    await ui.click(edit.label)
+    await settle()
+    const text = ui.text(ui.all()[0])
+    expect(text).toContain(locale === 'ru' ? 'Изменить грани' : 'Reselect faces')
+    expect(text).toContain(locale === 'ru' ? 'Изменить источник' : 'Rebase source')
+    await ui.click(locale === 'ru' ? 'Изменить источник' : 'Rebase source')
+    await settle()
+    expect(ui.text(ui.all()[0])).toContain(locale === 'ru' ? 'Масштаб высоты по Z' : 'Height scale along Z')
+    await commandKey(ui, 'Escape')
+    expect(ui.doc().bodies.find((b: { id: string }) => b.id === id).exactFullRound).toEqual(body.exactFullRound)
     await ui.click('↶')
     expect(ui.doc().bodies.find((b: { id: string }) => b.id === id).brep).toBeTruthy()
     expect(ui.doc().bodies.find((b: { id: string }) => b.id === id).exactFullRound).toBeUndefined()
@@ -13513,7 +13529,9 @@ it('commits STEP bodies in the worker and keeps the import busy until that commi
     const ui = await mount(),
       before = ui.doc()
     const commits = holdWorkerCommits()
-    const input = ui.all().find(n => n.tag === 'input' && n.props.accept === '.step,.stp')!
+    const input = ui
+      .all()
+      .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
     const target = { files: [{ size: 8, text: async () => 'ISO-10303-21;' }], value: 'a.step' }
     const done = input.props.onChange({ target })
     await waitForCommits(commits, 1)
@@ -14499,6 +14517,37 @@ it('N5 units picker stores the document unit, round-trips it and refuses unknown
   expect('units' in ui.doc()).toBe(false)
 })
 
+it('N5 shares document units, validity and keyboard steps between the tool and its overlay', async () => {
+  const ui = await mount()
+  await ui.click('Cube')
+  const changeUnits = async (value: string) => {
+    const picker = ui.all().find(n => n.tag === 'select' && n.props['aria-label'] === 'Document units')!
+    picker.props.onChange({ target: { value } })
+    await flushClearance()
+  }
+  const bodies = ui.doc().bodies
+  await changeUnits('in')
+  await ui.click('Split')
+  const field = () => quantityField(ui, 'Distance, in')
+  const grip = () =>
+    ui.all().find(n => n.props.role === 'slider' && n.props['aria-label'] === 'Dimension at manipulator, in')!
+  expect(field().props['data-unit']).toBe('in')
+  field().props['onUpdate:modelValue']('2*0.1')
+  await nextTick()
+  expect(grip().props['aria-valuetext']).toBe('0.2 in')
+  grip().props.onKeydown({ key: 'ArrowRight', shiftKey: true, preventDefault() {}, stopPropagation() {} })
+  await nextTick()
+  expect(Number(field().value)).toBeCloseTo(0.3)
+  field().props['onUpdate:modelValue']('1 deg')
+  await nextTick()
+  expect(field().props['aria-invalid']).toBe(true)
+  await changeUnits('cm')
+  const centimetres = quantityField(ui, 'Distance, cm')
+  expect(centimetres.props['aria-invalid']).toBe(false)
+  expect(Number(centimetres.value)).toBeCloseTo(0.762)
+  expect(ui.doc().bodies).toEqual(bodies)
+})
+
 it('N5 STL import and export use the document unit', async () => {
   const { importMeshFile } = await import('../src/exchange/meshImport')
   previewWorkerRun.mockImplementation((job, options) =>
@@ -14559,3 +14608,696 @@ it('N5 sketch dimension labels show the document unit', async () => {
   const svg = ui.all().find(n => n.tag === 'svg' && n.props['aria-label'] === '2D sketch canvas')!
   expect(ui.all(svg).some(n => n.tag === 'text' && ui.text(n) === '2.50 cm')).toBe(true)
 })
+
+if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+  const roof = (name: string, z: number) => ({
+    id: name,
+    name,
+    segmentsU: 4,
+    segmentsV: 4,
+    surface: {
+      degreeU: 1,
+      degreeV: 1,
+      knotsU: [0, 0, 1, 1],
+      knotsV: [0, 0, 1, 1],
+      weights: [
+        [1, 1],
+        [1, 1],
+      ],
+      controlPoints: [0, 4].map(x => [0, 4].map(y => [x, y, z])),
+    },
+  })
+  const freeStepFile = readFileSync('crates/cad-step/tests/fixtures/nurbs-wire-ap242.step', 'utf8')
+  function readLooseStep(ui: Awaited<ReturnType<typeof mount>>, text: string) {
+    const input = ui
+      .all()
+      .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
+    const target = { files: [{ size: Buffer.byteLength(text), text: async () => text }], value: 'free.step' }
+    return input.props.onChange({ target })
+  }
+
+  it.each(['curves', 'surfaces'])(
+    'N4 candidate imports loose %s and exports the selected STEP geometry as an undoable edit',
+    async family => {
+      resetWorkers()
+      const { exportStepSplines, importStepSplines } = await import('../src/kernel/cadStepSplines')
+      const helpers = await import('../src/features/directModeler/helpers')
+      const text =
+        family === 'curves'
+          ? freeStepFile
+          : exportStepSplines(
+              {
+                kind: 'surfaces',
+                surfaces: [roof('Original', 2).surface],
+              },
+              'cm',
+            ).text
+      const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, units: 'in', sketches: [], bodies: [] }))
+      await settle()
+      const initial = ui.doc()
+      await readLooseStep(ui, text)
+      await settle()
+      const after = ui.doc()
+      expect(
+        after[family as 'curves' | 'surfaces'],
+        ui
+          .all()
+          .filter(n => n.props.role === 'alert')
+          .map(ui.text)
+          .join(' '),
+      ).toHaveLength(1)
+      expect(after.bodies).toHaveLength(0)
+      expect(after.units).toBe('in')
+      const send = vi.spyOn(helpers, 'download').mockImplementation(() => {})
+      try {
+        const control = ui.button('Export selected NURBS ' + family + ' to STEP')
+        expect(control.props.disabled).toBeFalsy()
+        await control.props.onClick({})
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1), { timeout: 15000 })
+        const [contents, name] = send.mock.calls[0]!
+        expect(name).toBe('nurbs-' + family + '.step')
+        const read = importStepSplines(contents)
+        expect(read.report).toMatchObject({ kind: family, mmPerUnit: 25.4, solid: false })
+        expect(read.geometry).toEqual(importStepSplines(text).geometry)
+        expect(ui.doc()).toEqual(after)
+      } finally {
+        send.mockRestore()
+      }
+      await ui.click('↶')
+      await settle()
+      expect(ui.doc()).toEqual(initial)
+      await ui.click('↷')
+      await settle()
+      expect(ui.doc()).toEqual(after)
+    },
+  )
+
+  it('N4 candidate aborts a loose STEP import and accepts a fresh request', async () => {
+    resetWorkers()
+    const client = await import('../src/kernel/retainedCadClient')
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [] }))
+    await settle()
+    const initial = ui.doc()
+    let signal: AbortSignal | undefined
+    const spy = vi.spyOn(client, 'importStepSplinesInWorker').mockImplementationOnce((_text, _family, s) => {
+      signal = s
+      return new Promise((_, reject) => s!.addEventListener('abort', () => reject(s!.reason), { once: true }))
+    })
+    try {
+      const importing = readLooseStep(ui, freeStepFile)
+      await vi.waitFor(
+        () =>
+          expect(
+            signal?.aborted,
+            ui
+              .all()
+              .filter(n => n.props.role === 'alert')
+              .map(ui.text)
+              .join(' '),
+          ).toBe(false),
+        { timeout: 10000 },
+      )
+      await ui.click('Cancel import')
+      await importing
+      await settle()
+      expect(signal!.aborted).toBe(true)
+      expect(ui.doc()).toEqual(initial)
+      expect(ui.button('Import STEP').props.disabled).toBeFalsy()
+    } finally {
+      spy.mockRestore()
+    }
+    await readLooseStep(ui, freeStepFile)
+    await settle()
+    expect(ui.doc().curves).toHaveLength(1)
+  })
+  it.each([true, false])('N4 candidate adds a retained surface body with app undo (two inputs %s)', async pair => {
+    await import('../src/components/SurfaceBodyPanel.svt')
+    resetWorkers()
+    const surfaces = [roof('Roof A', 3), roof('Roof B', 2)]
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [], surfaces }))
+    await ui.click('Roof A')
+    if (pair) await ui.click('Roof B', true)
+    await settle()
+    const initial = ui.doc()
+    const press = async (name: string) => {
+      const control = ui.all().find(n => n.props['data-testid'] === 'surface-body-' + name)
+      if (!control) throw Error('Missing surface body ' + name + ' in ' + ui.text(ui.all()[0]).slice(-1500))
+      expect(control.props.disabled).toBeFalsy()
+      control.props.onClick({})
+      await settle()
+    }
+    await press('open')
+    await press('preview')
+    const wire = () => ui.all().find(n => n.props['data-diagnostic'] === 'surface-body-preview')
+    const waitForPreview = () =>
+      vi.waitFor(
+        () => {
+          expect(wire(), ui.text(ui.all()[0]).slice(-1500)).toBeDefined()
+          expect(ui.text(ui.all()[0])).not.toContain('Checking geometry…')
+        },
+        { timeout: 10000 },
+      )
+    await waitForPreview()
+    expect(ui.doc()).toEqual(initial)
+    await press('open')
+    expect(wire()).toBeUndefined()
+    expect(ui.doc()).toEqual(initial)
+    await press('open')
+    await press('preview')
+    await waitForPreview()
+    await press('apply')
+    await vi.waitFor(() => expect(ui.doc().bodies).toHaveLength(1), { timeout: 10000 })
+    const current = ui.doc()
+    expect(current.bodies).toHaveLength(1)
+    expect(current.bodies[0]?.brep?.shells[0]?.closed).toBe(true)
+    expect(current.bodies[0]?.brep?.faces).toHaveLength(6)
+    expect(current.surfaces).toEqual(initial.surfaces)
+    expect(wire()).toBeUndefined()
+    await ui.click('↶')
+    await settle()
+    expect(ui.doc()).toEqual(initial)
+    await ui.click('↷')
+    await settle()
+    expect(ui.doc()).toEqual(current)
+  })
+  it('N4 candidate shell edits the chosen B-rep without leaking a cancelled preview', async () => {
+    await import('../src/components/ShellOpeningControls.svt')
+    resetWorkers()
+    const ui = await mount({ locale: 'en' })
+    await ui.click('Box')
+    await settle()
+    const original = ui.doc().bodies.at(-1)!
+    const shell = ui.commands().find(c => c.id === 'shell')!
+    expect(shell.enabled).not.toBe(false)
+    await ui.click(shell.label)
+    await settle()
+    expect(ui.text(ui.all()[0])).toContain('Closed cavity')
+    await ui.click('Outward')
+    await ui.click('Open')
+    await settle()
+    expect(ui.text(ui.all()[0])).toContain('Close all')
+    await commandKey(ui, 'Escape')
+    expect(ui.doc().bodies.find(b => b.id === original.id)).toEqual(original)
+    await ui.click(shell.label)
+    await settle()
+    expect(ui.text(ui.all()[0])).toContain('Closed cavity')
+    expect(ui.button('Inward').props['aria-pressed']).toBeTruthy()
+    await ui.click('Open')
+    await settle()
+    expect(ui.button('Apply · Enter').props.disabled).toBeFalsy()
+    await ui.click('Apply · Enter')
+    await settle()
+    const hollow = ui.doc().bodies.find(b => b.id === original.id)!
+    expect(hollow.brep!.faces.length).toBeGreaterThan(original.brep!.faces.length)
+    expect(hollow.brep!.shells).toHaveLength(1)
+    expect(hollow.brep!.shells[0]!.closed).toBe(true)
+    await ui.click('↶')
+    expect(ui.doc().bodies.find(b => b.id === original.id)).toEqual(original)
+    await ui.click('↷')
+    expect(ui.doc().bodies.find(b => b.id === original.id)).toEqual(hollow)
+  })
+}
+
+if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+  it('N4 candidate previews and resets an annotated AP242 copy without changing the active bodies', async () => {
+    await import('../src/components/StepPmiPanel.svt')
+    resetWorkers()
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [] }))
+    const before = ui.doc(),
+      text = readFileSync('crates/cad-step/tests/fixtures/curved-bracket-ap242.step', 'utf8')
+    const find = (id: string) => ui.all().find(n => n.props['data-testid'] === 'pmi-' + id)
+    const state = () => ui.text(ui.all()[0]).slice(0, 1800)
+    const wait = (id: string) => vi.waitFor(() => expect(!!find(id), state()).toBe(true), { timeout: 20000 })
+    const press = async (id: string) => {
+      const button = find(id)!
+      expect(button.props.disabled, state()).toBeFalsy()
+      await button.props.onClick({})
+      await settle()
+    }
+    await wait('input')
+    const target = {
+      value: 'external.step',
+      files: [{ name: 'external.step', size: text.length, text: async () => text }],
+    }
+    find('input')!.props.onChange({ target })
+    await wait('projection')
+    expect(target.value).toBe('')
+    const face = ui.all().find(t => t.tag === 'path' && Number(t.props['data-face']) === 8)
+    expect(!!face, state()).toBe(true)
+    await face!.props.onClick({})
+    await settle()
+    await press('annotate')
+    await wait('save')
+    await press('propose')
+    await wait('draw')
+    await press('draw')
+    await vi.waitFor(
+      () =>
+        expect(
+          ui.all(find('projection')!).some(n => n.tag === 'polyline'),
+          state(),
+        ).toBe(true),
+      { timeout: 20000 },
+    )
+    expect(ui.doc()).toEqual(before)
+    await press('reset')
+    expect(!!find('save')).toBe(false)
+    expect(ui.all(find('projection')!).some(n => n.tag === 'polyline')).toBe(false)
+    expect(ui.doc()).toEqual(before)
+  }, 90000)
+}
+
+if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+  it('N4 candidate reopens a blend revision, blocks stale previews and commits a single undo step', async () => {
+    await import('../src/components/RetainedFeaturePanel.svt')
+    resetWorkers()
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [], units: 'cm' }))
+    const item = (key: string) => ui.all().find(n => n.props['data-testid'] === 'feature-' + key)
+    const press = async (key: string) => {
+      const b = item(key)
+      if (!b) throw Error('Missing feature ' + key + ' in ' + ui.text(ui.all()[0]).slice(0, 1600))
+      expect(b.props.disabled).toBeFalsy()
+      b.props.onClick({})
+      await settle()
+    }
+    const waitFor = async (key: string) =>
+      vi.waitFor(() => expect(item(key), ui.text(ui.all()[0]).slice(0, 1600)).toBeDefined(), { timeout: 60000 })
+    const wire = () => ui.all().find(n => n.props['data-diagnostic'] === 'retained-feature-preview')
+    const change = async (value: string) => {
+      item('radius-0')!.props['onUpdate:modelValue'](value)
+      await settle()
+    }
+    await waitFor('open')
+    await press('open')
+    await press('preview')
+    await waitFor('report')
+    expect(wire()).toBeDefined()
+    expect(ui.doc().bodies).toHaveLength(0)
+    await change('10deg')
+    expect(item('apply')).toBeUndefined()
+    expect(item('preview')!.props.disabled).toBe(true)
+    expect(wire()).toBeUndefined()
+    await change('0.7cm')
+    await press('preview')
+    await waitFor('report')
+    expect(ui.text(item('report')!)).toContain('48')
+    await press('apply')
+    await vi.waitFor(() => expect(ui.doc().bodies).toHaveLength(1), { timeout: 60000 })
+    const first = ui.doc().bodies[0]!
+    expect(first.brep?.faces).toHaveLength(48)
+    expect(first.featureHistory?.cursor).toBe(0)
+    expect(wire()).toBeUndefined()
+    await waitFor('mode')
+    expect(item('mode')!.props.value).toBe('edit')
+    await change('2mm')
+    await press('preview')
+    await waitFor('report')
+    await press('cancel')
+    expect(wire()).toBeUndefined()
+    expect(ui.doc().bodies[0]!.featureHistory?.cursor).toBe(0)
+    await press('preview')
+    await waitFor('report')
+    await press('apply')
+    await vi.waitFor(() => expect(ui.doc().bodies[0]!.featureHistory?.cursor).toBe(1), { timeout: 60000 })
+    expect(ui.doc().bodies).toHaveLength(1)
+    expect(ui.doc().bodies[0]!.id).toBe(first.id)
+    const h = ui.doc().bodies[0]!.featureHistory!
+    expect(h.kind === 'ridge' && h.revisions[1]!.radiiMm[0]).toBe(2)
+    await ui.click('↶')
+    await settle()
+    expect(ui.doc().bodies[0]!.featureHistory).toEqual(first.featureHistory)
+    await ui.click('↷')
+    await settle()
+    expect(ui.doc().bodies[0]!.featureHistory).toEqual(h)
+    await press('prev')
+    expect(item('next')!.props.disabled).toBeFalsy()
+    expect(item('apply')).toBeUndefined()
+  }, 240000)
+}
+
+if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+  it('N4 candidate cancels a pending bore and revises the two mouths independently', async () => {
+    await import('../src/components/RetainedFeaturePanel.svt')
+    const client = await import('../src/kernel/retainedCadClient')
+    resetWorkers()
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [], units: 'in' }))
+    const item = (key: string) => ui.all().find(n => n.props['data-testid'] === 'feature-' + key)
+    const waitFor = async (key: string) =>
+      vi.waitFor(() => expect(item(key), ui.text(ui.all()[0]).slice(0, 1600)).toBeDefined(), { timeout: 60000 })
+    const press = async (key: string) => {
+      const b = item(key)!
+      expect(b.props.disabled).toBeFalsy()
+      b.props.onClick({})
+      await settle()
+    }
+    const select = async (key: string, value: string) => {
+      item(key)!.props.onChange({ target: { value } })
+      await settle()
+    }
+    await waitFor('open')
+    await press('open')
+    await select('mode', 'sleeve')
+    let signal: AbortSignal | undefined
+    const spy = vi.spyOn(client, 'retainedFeatureInWorker').mockImplementationOnce((_r, s) => {
+      signal = s
+      return new Promise((_, reject) => s!.addEventListener('abort', () => reject(s!.reason), { once: true }))
+    })
+    try {
+      await press('preview')
+      await waitFor('cancel')
+      expect(signal?.aborted).toBe(false)
+      await press('cancel')
+      expect(signal?.aborted).toBe(true)
+      expect(item('apply')).toBeUndefined()
+      expect(ui.doc().bodies).toHaveLength(0)
+    } finally {
+      spy.mockRestore()
+    }
+    await select('end-1', 'counterbore')
+    item('end-radius-1')!.props['onUpdate:modelValue']('0.25in')
+    item('channel')!.props.onChange({ target: { checked: true } })
+    await settle()
+    await press('preview')
+    await waitFor('report')
+    await press('apply')
+    await vi.waitFor(() => expect(ui.doc().bodies).toHaveLength(1), { timeout: 30000 })
+    const first = ui.doc().bodies[0]!
+    expect(first.brep!.shells).toHaveLength(2)
+    const h = first.featureHistory!
+    expect(h.kind === 'bore' && h.revisions[0]!.ends).toMatchObject([
+      { kind: 'round', radiusMm: 0.75 },
+      { kind: 'counterbore', radiusMm: 6.35 },
+    ])
+    expect(item('mode')!.props.value).toBe('edit')
+    await select('end-0', 'sharp')
+    await press('preview')
+    await waitFor('report')
+    await press('apply')
+    await vi.waitFor(() => expect(ui.doc().bodies[0]!.featureHistory?.cursor).toBe(1), { timeout: 30000 })
+    const next = ui.doc().bodies[0]!.featureHistory!
+    expect(next.kind === 'bore' && next.revisions[1]!.ends).toMatchObject([
+      { kind: 'sharp' },
+      { kind: 'counterbore', radiusMm: 6.35 },
+    ])
+    expect(ui.doc().bodies[0]!.id).toBe(first.id)
+  }, 240000)
+}
+
+if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+  async function directPanel() {
+    await import('../src/components/DirectEditPanel.svt')
+    resetWorkers()
+    const ui = await mount({ locale: 'en' }, JSON.stringify({ version: 1, sketches: [], bodies: [], units: 'cm' }))
+    const item = (k: string) => ui.all().find(n => n.props['data-testid'] === 'direct-' + k)
+    const wait = async (k: string) =>
+      vi.waitFor(() => expect(item(k), item('error') ? ui.text(item('error')!) : 'Missing ' + k).toBeDefined(), {
+        timeout: 45000,
+      })
+    const press = async (k: string) => {
+      const button = item(k)
+      if (!button) throw Error('Missing ' + k + ' in ' + ui.text(ui.all()[0]).slice(0, 1200))
+      expect(button.props.disabled, k).toBeFalsy()
+      button.props.onClick({})
+      await settle()
+    }
+    const choose = async (k: string, value: string) => {
+      item(k)!.props.onChange({ target: { value } })
+      await settle()
+    }
+    const enter = async (k: string, value: string) => {
+      item(k)!.props['onUpdate:modelValue'](value)
+      await settle()
+    }
+    const current = () => ui.doc().bodies[0]?.directJournal
+    const apply = async (index: number) => {
+      await wait('apply')
+      await press('apply')
+      await vi.waitFor(() => expect(current()?.cursor).toBe(index), { timeout: 45000 })
+      await settle()
+    }
+    await wait('open')
+    await press('open')
+    return { ui, item, press, choose, enter, wait, apply, current }
+  }
+
+  it('N4 candidate edits inner and outer sleeve radii and restores both application and operation history', async () => {
+    const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
+    const wire = () => ui.all().find(n => n.props['data-diagnostic'] === 'direct-edit-preview')
+    await choose('mode', 'tube')
+    await press('preview')
+    await apply(0)
+    expect(item('mode')!.props.value).toBe('selected')
+    const id = ui.doc().bodies[0]!.id
+    await choose('kind', 'replace')
+    await press('highlight')
+    await vi.waitFor(() => expect(wire()).toBeDefined(), { timeout: 45000 })
+    expect(item('apply')).toBeUndefined()
+    await enter('outer', '2.1cm')
+    await enter('inner', '0.8cm')
+    await press('preview')
+    await wait('apply')
+    expect(current()?.cursor).toBe(0)
+    await enter('inner', '25deg')
+    expect(item('preview')!.props.disabled).toBe(true)
+    expect(wire()).toBeUndefined()
+    await enter('inner', '8mm')
+    await press('preview')
+    await apply(1)
+    expect(ui.doc().bodies).toHaveLength(1)
+    expect(ui.doc().bodies[0]!.id).toBe(id)
+    expect(current()!.events[0]!.change).toMatchObject({
+      type: 'append',
+      edit: { kind: 'replace', target: { kind: 'tube', innerMm: 8, outerMm: 21 } },
+    })
+    await press('revise-0')
+    await enter('outer', '17mm')
+    await press('preview')
+    await apply(2)
+    expect(current()!.events[1]!.change).toMatchObject({ type: 'revise', edit: { target: { outerMm: 17 } } })
+    await press('undo')
+    await wait('apply')
+    await press('cancel')
+    expect(current()!.cursor).toBe(2)
+    await press('undo')
+    await apply(1)
+    expect(current()!.events.length).toBe(2)
+    await press('redo')
+    await apply(2)
+    await press('suppress-0')
+    await apply(3)
+    expect(current()!.events[2]!.change).toMatchObject({ type: 'suppress', suppressed: true })
+    await ui.click('↶')
+    await vi.waitFor(() => expect(current()!.cursor).toBe(2))
+    await ui.click('↷')
+    await vi.waitFor(() => expect(current()!.cursor).toBe(3))
+  }, 300000)
+
+  it('N4 candidate removes a recognized fillet after preview and protects the producer in the tree', async () => {
+    const { ui, item, press, choose, wait, apply, current } = await directPanel()
+    await press('preview')
+    await apply(0)
+    await choose('kind', 'fillet')
+    await press('preview')
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(7)
+    await press('recognize')
+    await wait('erase-0')
+    expect(item('apply')).toBeUndefined()
+    await press('erase-0')
+    await apply(2)
+    expect(current()!.events[1]!.change).toMatchObject({
+      dependsOn: ['op1'],
+      edit: { kind: 'remove', feature: 'fillet' },
+    })
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    expect(item('remove-0')!.props.disabled).toBe(true)
+    expect(item('up-1')!.props.disabled).toBe(true)
+    await press('suppress-0')
+    await apply(3)
+    expect(ui.text(item('tree')!)).toContain('Skipped dependency')
+  }, 240000)
+  it('N4 candidate moves a sun gear pole in document units, revises the flank and recovers the original', async () => {
+    const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
+    await choose('mode', 'gear')
+    await press('preview')
+    await apply(0)
+    const sun = ui.doc().bodies[0]!
+    expect(sun.brep!.faces.length).toBe(418)
+    await choose('kind', 'tooth')
+    await enter('tooth-X', '2deg')
+    expect(item('preview')!.props.disabled).toBe(true)
+    await enter('tooth-X', '0.0001cm')
+    await enter('tooth-Y', '-0.0005mm')
+    await press('preview')
+    await wait('tooth-position')
+    expect(current()?.cursor).toBe(0)
+    await apply(1)
+    const updated = ui.doc().bodies[0]!
+    expect(updated.id).toBe(sun.id)
+    expect(updated.brep!.topologyIds).toEqual(sun.brep!.topologyIds)
+    expect(current()!.events[0]!.change).toMatchObject({
+      type: 'append',
+      edit: {
+        kind: 'tooth',
+        flank: 0,
+        pole: 2,
+        offsetMm: [0.001, -0.0005],
+        preserveTangents: true,
+        gear: { teeth: 32, bore: 44 },
+      },
+    })
+    expect(updated.brep!.edges[1]).not.toEqual(sun.brep!.edges[1])
+    expect(updated.brep!.edges[7]).toEqual(sun.brep!.edges[7])
+    await press('revise-0')
+    await enter('tooth-X', '0.002mm')
+    await press('preview')
+    await apply(2)
+    expect(current()!.events[1]!.change).toMatchObject({ type: 'revise', edit: { offsetMm: [0.002, -0.0005] } })
+    await press('undo')
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.edges[1]).toEqual(updated.brep!.edges[1])
+    await press('undo')
+    await apply(0)
+    expect(ui.doc().bodies[0]!.brep!.edges[1]).toEqual(sun.brep!.edges[1])
+  }, 600000)
+  it('N4 candidate cuts a blind grid, edits its two skins, then restores the original pockets', async () => {
+    const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
+    await choose('mode', 'block')
+    await press('preview')
+    await apply(0)
+    await choose('kind', 'lighten')
+    await enter('cell-ribMm', '-1mm')
+    expect(item('preview')!.props.disabled).toBe(true)
+    await enter('cell-ribMm', '1.5mm')
+    await enter('cell-cellMm', '2cm')
+    await enter('cell-bottomMm', '2mm')
+    await press('preview')
+    await wait('cuts')
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(26)
+    expect(current()!.events[0]!.change).toMatchObject({ edit: { kind: 'lighten', cellMm: 20, bottomMm: 2, topMm: 0 } })
+    await press('revise-0')
+    await enter('cell-topMm', '0.3cm')
+    await press('preview')
+    await apply(2)
+    expect(ui.doc().bodies[0]!.brep!.bodies[0]!.innerShells.length).toBe(4)
+    await press('undo')
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.bodies[0]!.innerShells.length).toBe(0)
+  }, 240000)
+  it('N4 candidate edits simultaneous Bernstein edge laws in document units and revises their common step', async () => {
+    const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
+    await choose('mode', 'block')
+    await press('preview')
+    await apply(0)
+    await choose('kind', 'blend')
+    await enter('blend-size-0-0-0', '0.1cm')
+    await enter('blend-size-0-0-1', '2mm')
+    await press('blend-more-0-0')
+    await enter('blend-size-0-0-2', '0.15cm')
+    await press('blend-add')
+    await choose('blend-kind-1', 'g3')
+    expect(item('blend-face-1')).toBeDefined()
+    await enter('blend-size-1-1-0', '-1mm')
+    expect(item('preview')!.props.disabled).toBe(true)
+    await enter('blend-size-1-1-0', '1.5mm')
+    await press('preview')
+    await wait('blend-volume')
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(8)
+    expect(current()!.events[0]!.change).toMatchObject({
+      edit: {
+        kind: 'blend',
+        edges: [
+          { kind: 'round', edge: expect.stringMatching(/^e:/), radiiMm: [1, 2, 1.5] },
+          { kind: 'g3', edge: expect.stringMatching(/^e:/), face: expect.stringMatching(/^f:/), otherMm: [1.5, 1] },
+        ],
+      },
+    })
+    await press('revise-0')
+    expect(item('blend-add')).toBeUndefined()
+    await enter('blend-size-0-0-1', '0.25cm')
+    await press('preview')
+    await apply(2)
+    await press('undo')
+    await apply(1)
+    expect(current()!.events[1]!.change).toMatchObject({
+      type: 'revise',
+      edit: { kind: 'blend', edges: [{ radiiMm: [1, 2.5, 1.5] }, { kind: 'g3' }] },
+    })
+  }, 240000)
+  it('N4 candidate validates the displayed face numbers and restores the cylinder after merging a complete grid', async () => {
+    const { ui, item, press, choose, wait, apply, current } = await directPanel()
+    const faces = async (value: string) => {
+      item('grid-faces')!.props.onInput({ target: { value } })
+      await settle()
+    }
+    await choose('mode', 'cylinder')
+    await press('preview')
+    await apply(0)
+    const initial = ui.doc().bodies[0]!.brep!
+    expect(initial.faces.length).toBe(6)
+    await choose('kind', 'merge-grid')
+    for (const bad of ['0,1', '1-4,2', '3-1', '1-99', '1']) {
+      await faces(bad)
+      expect(item('preview')!.props.disabled).toBe(true)
+    }
+    await faces('1–3, 4')
+    await press('highlight')
+    await vi.waitFor(
+      () => expect(ui.all().some(n => n.props['data-diagnostic'] === 'direct-edit-preview')).toBe(true),
+      { timeout: 45000 },
+    )
+    expect(item('apply')).toBeUndefined()
+    await press('preview')
+    await wait('apply')
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(3)
+    expect(current()!.events[0]!.change).toMatchObject({
+      edit: { kind: 'merge-grid', faceIds: initial.topologyIds!.faces.slice(0, 4) },
+    })
+    await press('undo')
+    await apply(0)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    await press('redo')
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(3)
+  }, 240000)
+
+  it('N4 candidate splits a face with explicit vertices and rejoins both child faces in the editor', async () => {
+    const { ui, item, press, choose, wait, apply, current } = await directPanel()
+    await choose('mode', 'block')
+    await press('preview')
+    await apply(0)
+    await choose('kind', 'split-face')
+    expect(item('vertex-0')!.props.value).not.toBe(item('vertex-1')!.props.value)
+    await press('preview')
+    await wait('apply')
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    await apply(1)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(7)
+    expect(current()!.events[0]!.change).toMatchObject({
+      edit: { kind: 'split-face', vertices: [expect.stringMatching(/^v:/), expect.stringMatching(/^v:/)] },
+    })
+    await choose('kind', 'join-faces')
+    await press('preview')
+    await apply(2)
+    expect(ui.doc().bodies[0]!.brep!.faces.length).toBe(6)
+    expect(current()!.events[1]!.change).toMatchObject({ dependsOn: ['op1'] })
+    await choose('kind', 'split-edge')
+    expect(item('parameter')).toBeDefined()
+    await press('preview')
+    await apply(3)
+    expect(ui.doc().bodies[0]!.brep!.edges.length).toBe(13)
+    await choose('kind', 'join-edges')
+    await press('preview')
+    await apply(4)
+    expect(ui.doc().bodies[0]!.brep!.edges.length).toBe(12)
+    await press('undo')
+    await apply(3)
+    expect(ui.doc().bodies[0]!.brep!.edges.length).toBe(13)
+  }, 240000)
+}

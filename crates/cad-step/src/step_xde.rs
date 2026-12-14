@@ -157,7 +157,7 @@ pub fn decode_step_string(input: &str) -> Result<String> {
         if let Some(tail) = escape.strip_prefix("\\X2\\") {
             let end = tail.find("\\X0\\").ok_or_else(|| super::refuse("Unterminated STEP \\X2\\ escape"))?;
             let hex = &tail[..end];
-            if hex.len() % 4 != 0 {
+            if !hex.is_ascii() || hex.len() % 4 != 0 {
                 return Err(super::refuse("Malformed STEP UTF-16 escape"));
             }
             let units = (0..hex.len())
@@ -171,8 +171,11 @@ pub fn decode_step_string(input: &str) -> Result<String> {
                 output.push(character.map_err(|_| super::refuse("Invalid STEP UTF-16 surrogate"))?);
             }
             rest = &tail[end + 4..];
+        } else if let Some(tail) = escape.strip_prefix("\\\\") {
+            output.push('\\');
+            rest = tail;
         } else if let Some(tail) = escape.strip_prefix("\\X\\") {
-            if tail.len() < 2 {
+            if !tail.is_char_boundary(2) {
                 return Err(super::refuse("Truncated STEP \\X\\ escape"));
             }
             let byte = u8::from_str_radix(&tail[..2], 16)

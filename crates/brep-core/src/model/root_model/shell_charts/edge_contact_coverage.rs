@@ -40,6 +40,7 @@ impl QualifiedRootShellCharts {
         if shared.is_empty() {
             return Err(unproved("SS census has no shared shell edges"));
         }
+        let pass = winding::WindingCache::new(&self.source);
         let mut refinement_cells = 4096;
         let projected_clocks = std::sync::OnceLock::new();
         for (chart, mut root) in coverage.root_enclosures()? {
@@ -106,7 +107,7 @@ impl QualifiedRootShellCharts {
             let outside_trim = |window: [[f64; 2]; 4]| {
                 faces.into_iter().enumerate().any(|(side, face)| {
                     let query = [window[side * 2], window[side * 2 + 1]];
-                    self.trim_domain(face).classify_box(query).is_ok_and(|region| {
+                    self.trim_domain(face).classify_box(query, Some(&pass)).is_ok_and(|region| {
                         matches!(
                             region,
                             RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)

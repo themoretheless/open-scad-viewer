@@ -233,12 +233,17 @@ impl QualifiedInteriorSsCensus {
         ];
         let infer_phase = periodic.iter().any(|&value| value);
         let mut remaining = max_bind_attempts;
+        let mut proposals_remaining = max_bind_attempts;
         let mut anchors = Vec::with_capacity(coverage.fibers().len());
         for (chart, fiber) in coverage.fibers().iter().enumerate() {
             let curve = Arc::new(ss::OriginalSsRootCurve::from_quotient(fiber.clone()));
             let [lo, hi] = curve.parameter_domain();
             let mut anchor = None;
-            'witness: for fraction in [0.5, 0.25, 0.75] {
+            'witness: for sample in 1..=max_bind_attempts {
+                proposals_remaining = proposals_remaining.checked_sub(1)
+                    .ok_or_else(|| unproved("Automatic SS anchor proposal allowance exhausted"))?;
+                let scale = 1usize << sample.ilog2();
+                let fraction = (2 * (sample - scale) + 1) as f64 / (2 * scale) as f64;
                 let parameter = lo * (1. - fraction) + hi * fraction;
                 if !(lo < parameter && parameter < hi) {
                     continue;
@@ -683,7 +688,7 @@ pub use regions::{CensusRectangleReport, QualifiedCensusMaterialRectangle};
 
 mod arrangement;
 pub use arrangement::{
-    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, QualifiedArrangementMaterialRectangle,
+    split_closed_branch_arrangement, CensusOverlayCut, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, QualifiedArrangementMaterialRectangle,
 };
 
 mod sew;

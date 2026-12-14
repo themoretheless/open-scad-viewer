@@ -124,13 +124,13 @@ pub struct IgesV2UnitReport {
 }
 
 impl IgesV2UnitReport {
-    fn export_millimeters() -> Self {
+    fn exported(unit: IgesLengthUnit) -> Self {
         Self {
-            declared_unit: IgesLengthUnit::Millimeter,
-            applied_unit: IgesLengthUnit::Millimeter,
-            declared_flag: IgesLengthUnit::Millimeter.flag(),
-            declared_scale_to_mm: 1.,
-            applied_scale_to_mm: 1.,
+            declared_unit: unit,
+            applied_unit: unit,
+            declared_flag: unit.flag(),
+            declared_scale_to_mm: unit.scale_to_mm(),
+            applied_scale_to_mm: unit.scale_to_mm(),
             overridden: false,
             warning: None,
         }
@@ -143,8 +143,11 @@ pub struct IgesV2DiscardReport {
     pub dependent_without_owner: usize,
 }
 
+use crate::TrimRepair;
+
 #[derive(Clone, Debug)]
 pub struct IgesV2Report {
+    pub trim_repairs: Vec<TrimRepair>,
     pub identity: crate::step_interchange::StepIdentityReport,
     pub ignored_metadata: Vec<String>,
     pub entity_count: usize,
@@ -441,6 +444,12 @@ fn parse(text: &str) -> Result<(BTreeMap<usize, Entity>, IgesLengthUnit, f64)> {
         if positive(field(b, 0, 8), "repeated entity type")? != ty {
             return Err(refuse("IGES directory type mismatch"));
         }
+        let mut form = positive(field(b, 32, 40), "form")?;
+        // Old in-tree writers used 0 for closed shells and interchanged
+        // forms 1/2. Gate that interpretation on both sender and S record.
+        if ty == 514 && matches!(writer_version, Some("IGES2" | "IGES2.1" | "IGES2.2" | "IGES2.3")) {
+            form = match form { 0 | 2 => 1, 1 => 2, other => other };
+        }
         directories.insert(
             de,
             Directory {
@@ -448,7 +457,7 @@ fn parse(text: &str) -> Result<(BTreeMap<usize, Entity>, IgesLengthUnit, f64)> {
                 parameter: positive(field(a, 8, 16), "parameter pointer")?,
                 transform: positive(field(a, 48, 56), "transformation pointer")?,
                 color: integer(field(b, 16, 24), "color")? as i32,
-                form: positive(field(b, 32, 40), "form")?,
+                form,
                 label: field(b, 56, 64).trim().to_string(),
                 status: parse_directory_status(de, field(a, 64, 72))?,
             },
@@ -560,7 +569,20 @@ fn entity_references(de: usize, entity: &Entity) -> Result<Vec<EntityReference>>
         Ok(())
     };
     match entity.directory.ty {
-        100 | 502 | 110 | 124 | 126 | 128 | 141 | 314 => {}
+        100 | 502 | 110 | 124 | 126 | 128 | 314 => {}
+        141 => {
+            let boundary = bounded_surface::parse(de, entity)?;
+            refs.push(EntityReference{target:boundary.surface,role:"141 surface"});
+            for segment in boundary.segments {
+                refs.push(EntityReference{target:segment.model,role:"141 model curve"});
+                refs.extend(segment.parameters.into_iter().map(|target|EntityReference{target,role:"141 parameter curve"}));
+            }
+        }
+        143 if bounded_surface::standard(entity) => {
+            let (_,surface,boundaries) = bounded_surface::references(de,entity)?;
+            refs.push(EntityReference{target:surface,role:"143 surface"});
+            refs.extend(boundaries.into_iter().map(|target|EntityReference{target,role:"143 boundary"}));
+        }
         142 => {
             exact_count(6, 0, 0, "curve on parametric surface")?;
             push(2, "parametric surface")?;
@@ -911,6 +933,7 @@ mod circular_arc;
 mod placement;
 mod natural_boundary;
 mod affine_boundary;
+mod bounded_surface;
 mod composite_join;
 
 struct CurveDispatcher<'a> {
@@ -1243,30 +1266,23 @@ fn verify_correspondence(
     pcurve: &Curve,
     surface: &Surface,
     reversed: bool,
+    work: &mut usize,
 ) -> Result<()> {
-    let d3 = edge.curve.domain();
-    let d2 = pcurve.domain();
-    for sample in 0..=8 {
-        let q = sample as f64 / 8.;
-        let t3 = if reversed {
-            d3[1] - q * (d3[1] - d3[0])
-        } else {
-            d3[0] + q * (d3[1] - d3[0])
-        };
-        let uv = pcurve.evaluate(d2[0] + q * (d2[1] - d2[0]))?.point;
-        if uv.len() != 2 {
-            return Err(refuse("IGES pcurve is not two-dimensional"));
-        }
-        let a = edge.curve.evaluate(t3)?.point;
-        let b = surface.evaluate(uv[0], uv[1])?.point;
-        let error = (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
-        if !error.is_finite() || error > 1e-5 {
-            return Err(refuse(format!(
-                "Independent IGES curve-pcurve correspondence failed ({error:.3e})"
-            )));
-        }
+    use nurbs_core::curve_surface_agreement::{Status, verify};
+    let report = verify(
+        &edge.curve,
+        pcurve,
+        surface,
+        reversed,
+        IMPORT_TOLERANCE_MM,
+        MAX_GRAPH_WORK.saturating_sub(*work).min(100_000),
+    )?;
+    graph_work(work, report.cells + 1)?;
+    match report.status {
+        Status::WithinTolerance => Ok(()),
+        Status::Mismatch => Err(refuse("Independent IGES curve-pcurve correspondence failed")),
+        _ => Err(refuse("Continuous IGES curve-pcurve correspondence could not be proved")),
     }
-    Ok(())
 }
 
 struct Builder<'a> {
@@ -1285,6 +1301,7 @@ struct Builder<'a> {
     face_de: Vec<usize>,
     shell_de: Vec<usize>,
     body_de: Vec<usize>,
+    trim_repairs: Vec<TrimRepair>,
 }
 impl<'a> Builder<'a> {
     fn curve(&self, de: usize, dim: usize) -> Result<Curve> {
@@ -1656,26 +1673,18 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn build(mut self) -> Result<(Model, TopologyMapping)> {
-        self.reject_boundary_141()?;
+    fn build(mut self) -> Result<(Model, TopologyMapping, Vec<TrimRepair>)> {
         let vertex_lists = self.collect_vertex_lists()?;
         let (edge_lists, curve_edges) = self.build_edge_lists(&vertex_lists)?;
         let loop_map = self.build_edge_loops(&edge_lists)?;
         let mut face_map = self.build_loop_faces(&loop_map)?;
         self.build_trimmed_faces(&curve_edges, &mut face_map)?;
         let shell_map = self.build_shells(&face_map)?;
+        self.standalone_sheets(&face_map)?;
         self.build_bodies(&shell_map)?;
-        self.finish()
-    }
-
-    fn reject_boundary_141(&self) -> Result<()> {
-        if let Some((&de, _)) = self.e.iter().find(|(_, e)| e.directory.ty == 141) {
-            return Err(trimmed_unsupported(
-                de,
-                "IGES 141 boundary entities are not admitted; use 143 or 142 with both curve representations",
-            ));
-        }
-        Ok(())
+        let repairs = std::mem::take(&mut self.trim_repairs);
+        let (model, map) = self.finish()?;
+        Ok((model, map, repairs))
     }
 
     fn entities_of_type(&self, ty: usize) -> impl Iterator<Item = (usize, &'a Entity)> + use<'a> {
@@ -1784,7 +1793,7 @@ impl<'a> Builder<'a> {
         Ok(Coedge::new(edge, reversed, pcurve))
     }
 
-    fn verify_face_loops(&self, loops: &[usize], surface: &Surface) -> Result<()> {
+    fn verify_face_loops(&self, loops: &[usize], surface: &Surface, work: &mut usize) -> Result<()> {
         for loop_index in loops {
             let face_loop = self
                 .loops
@@ -1795,7 +1804,7 @@ impl<'a> Builder<'a> {
                     .edges
                     .get(coedge.edge)
                     .ok_or_else(|| refuse("Invalid IGES edge-list reference"))?;
-                verify_correspondence(edge, &coedge.pcurve, surface, coedge.reversed)?;
+                verify_correspondence(edge, &coedge.pcurve, surface, coedge.reversed, work)?;
             }
         }
         Ok(())
@@ -1827,6 +1836,7 @@ impl<'a> Builder<'a> {
         loop_map: &BTreeMap<usize, usize>,
     ) -> Result<BTreeMap<usize, usize>> {
         let mut face_map = BTreeMap::new();
+        let mut boundary_work = 0;
         for (de, e) in self.entities_of_type(510) {
             let v = &e.values;
             let surface = surface128(self.e, u(v, 1, "face surface")?, self.scale)?;
@@ -1842,7 +1852,7 @@ impl<'a> Builder<'a> {
                         .ok_or_else(|| refuse("Missing IGES face loop"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            self.verify_face_loops(&loops, &surface)?;
+            self.verify_face_loops(&loops, &surface, &mut boundary_work)?;
             self.push_face(de, surface, &loops, &mut face_map)?;
         }
         Ok(face_map)
@@ -1863,6 +1873,10 @@ impl<'a> Builder<'a> {
             {
                 continue;
             }
+            if bounded_surface::standard(e) {
+                self.bounded_face(de, e, curve_edges, face_map, &mut boundary_work)?;
+                continue;
+            }
             let (surface_de, boundaries) = trimmed_face_boundaries(de, e)?;
             let mut loops = Vec::with_capacity(boundaries.len());
             let surface = surface128(self.e, surface_de, self.scale)?;
@@ -1880,7 +1894,7 @@ impl<'a> Builder<'a> {
                 Self::orient_trimmed_loop(boundary, coedges, loops.is_empty())?;
                 loops.push(index);
             }
-            self.verify_face_loops(&loops, &surface).map_err(|error| {
+            self.verify_face_loops(&loops, &surface, &mut boundary_work).map_err(|error| {
                 trimmed_error(
                     "BREP_IGES_V2_TRIMMED_DANGLING",
                     format!("IGES trimmed/bounded DE {de}: {}", error.message),
@@ -1915,8 +1929,11 @@ impl<'a> Builder<'a> {
             let index = self.shells.len();
             self.shells.push(Shell {
                 faces,
-                // IGES 514 form 1 is an open shell; form 2 (and legacy form 0) is closed.
-                closed: e.directory.form != 1,
+                // IGES 5.3 §4.147. Legacy forms are normalized during parsing.
+                closed: match e.directory.form {
+                    1 => true, 2 => false,
+                    _ => return Err(refuse("IGES 514 requires closed form 1 or open form 2")),
+                },
             });
             self.shell_de.push(de);
             shell_map.insert(de, index);
@@ -1954,7 +1971,7 @@ impl<'a> Builder<'a> {
     fn finish(self) -> Result<(Model, TopologyMapping)> {
         if self.bodies.is_empty() && self.shells.iter().all(|shell| shell.closed) {
             return Err(refuse(
-                "IGES contains neither a manifold solid B-rep (186) nor an open shell (514 form 1)",
+                "IGES contains neither a manifold solid B-rep (186) nor an open shell (514 form 2)",
             ));
         }
         let count = self.vertices.len()
@@ -2238,27 +2255,7 @@ fn restore_identity(
             TopoKind::ControlPoint => unreachable!(),
         }
     }
-    model.1.change_set.nodes = model
-        .1
-        .change_set
-        .nodes
-        .iter()
-        .map(|(id, kind)| (remap.get(id).copied().unwrap_or(*id), *kind))
-        .collect();
-    for change in &mut model.1.change_set.changes {
-        for id in change.parents.iter_mut().chain(&mut change.children) {
-            if let Some(next) = remap.get(id) {
-                *id = *next
-            }
-        }
-    }
-    for relation in &mut model.1.lineage {
-        for id in relation.parents.iter_mut().chain(&mut relation.children) {
-            if let Some(next) = remap.get(id) {
-                *id = *next
-            }
-        }
-    }
+    model.remap_identity_lineage(&remap);
     Ok(crate::step_interchange::StepIdentityReport {
         preserved: true,
         source: "internal-metadata",
@@ -2409,9 +2406,11 @@ pub fn import_iges_v2_with_options(
         face_de: vec![],
         shell_de: vec![],
         body_de: vec![],
+        trim_repairs: vec![],
     };
-    let (mut model, map) = builder.build()?;
-    let identity = restore_identity(&entities, &map, &mut model)?;
+    let (mut model, map, mut trim_repairs) = builder.build()?;
+    let mut identity = restore_identity(&entities, &map, &mut model)?;
+    crate::periodic_import::poles::repair(&mut model,&map,&mut identity,&mut trim_repairs)?;
     let topology_count = map.len();
     let warning = unit_mismatch_warning(&model, declared_unit, applied_unit);
     Ok((
@@ -2428,6 +2427,7 @@ pub fn import_iges_v2_with_options(
             ],
         },
         IgesV2Report {
+            trim_repairs,
             identity,
             ignored_metadata: ignored.into_iter().collect(),
             entity_count,
@@ -2447,7 +2447,7 @@ pub fn import_iges_v2_with_options(
 }
 
 mod export;
-pub use export::export_iges_v2;
+pub use export::{export_iges_v2, export_iges_v2_in_units};
 #[cfg(test)]
 use export::{Writer, curve_values, hollerith, number, pad_record, parameter_records, render, surface_values};
 

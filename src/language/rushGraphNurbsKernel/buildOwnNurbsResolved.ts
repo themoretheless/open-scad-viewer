@@ -10,6 +10,8 @@ import { packNativeGeometrySnapshot } from '../../kernel/nativeGeometrySnapshot'
 import type { StationResolver, Value } from '../rushGraphNurbsKernel'
 import { createOwnNurbsResolver } from './createOwnNurbsResolver'
 import type { BodyResolver, Mesh, MiterResolver, OwnNurbsRequest, SweepResolver } from '../rushGraphNurbsKernel'
+import { cadCandidateActive } from '../../kernel/cadCandidate'
+import { exportStepSplines, type StepSplineSet } from '../../kernel/cadStepSplines'
 import { exportDirectStepV9 } from '../../kernel/cadNurbsStep'
 import { evaluateNurbsCurve, nurbsCurveBounds } from '../../kernel/nurbsCurve'
 import { evaluateNurbsSurface, nurbsSurfaceBounds } from '../../kernel/nurbsSurface'
@@ -136,13 +138,30 @@ function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
       artifact: { format: 'json', mime_type: 'application/json', text: stringifyMeshJson(compiled.document, 2) },
     }
   if (request.format === 'step') {
-    if (root.kind !== 'brep')
-      throw new Error('STEP export requires an exact B-rep root; mesh/curve/surface STEP conversion is not supported.')
-    inspectNurbsBrep(root.data)
-    const text = root.stepText ?? exportDirectStepV9(root.data).text
+    let text: string
+    if (root.kind === 'brep') {
+      inspectNurbsBrep(root.data)
+      text = root.stepText ?? exportDirectStepV9(root.data).text
+    } else if (
+      (cadCandidateActive || request.prepareSplineStep) &&
+      (root.kind === 'curve' || root.kind === 'surface' || root.kind === 'patches')
+    ) {
+      const geometry: StepSplineSet =
+        root.kind === 'curve'
+          ? { kind: 'curves', curves: [root.data] }
+          : { kind: 'surfaces', surfaces: root.kind === 'surface' ? [root.data] : root.data.patches }
+      if (request.prepareSplineStep) return { ...base, stepSplines: geometry }
+      text = exportStepSplines(geometry).text
+    } else {
+      throw new Error(
+        'STEP export requires an exact B-rep root or, with the CAD candidate, a NURBS curve or surface root.',
+      )
+    }
     if (new TextEncoder().encode(text).byteLength > 4 * 1024 * 1024) throw new Error('STEP export exceeds 4 MiB.')
     return { ...base, artifact: { format: 'step', mime_type: 'model/step', extension: 'step', text } }
   }
+  if (request.format && root.kind === 'patches')
+    root = { kind: 'mesh', data: tessellateNurbsPatches(root.data, 'auto') }
   if (!request.format || root.kind !== 'mesh')
     throw new Error('STL export requires a closed tessellated mesh. Export JSON to retain native NURBS definitions.')
   if (request.format !== 'stl') {
@@ -226,7 +245,11 @@ function buildOwnNurbsDisplayResult<Base extends Record<string, unknown>>(
   if (root.kind === 'brep')
     mesh = root.displayMesh?.segments === segments ? root.displayMesh.mesh : tessellateNurbsBrep(root.data, segments)
   if (root.kind === 'subdivision') mesh = tessellateSubdivision(root.data, subdivisionLevels)
-  if (root.kind === 'patches') mesh = tessellateNurbsPatches(root.data, segments)
+  if (root.kind === 'patches') {
+    // Explicit tessellations keep the requested settings. Previewing a raw
+    // set shares the triangle budget across all its patches.
+    mesh = tessellateNurbsPatches(root.data, 'auto', true)
+  }
   let sourceNode = compiled.document.root
   let sourceValue = root
   const rootNode = nodes.get(sourceNode)!
@@ -259,11 +282,13 @@ function buildOwnNurbsDisplayResult<Base extends Record<string, unknown>>(
   const replayOwner = resolver.exactMiterPlacements.get(sourceNode)?.body
   const sweepMiterReplay = replayOwner ? readMiterAffineReplayRouting(replayOwner) : null
   const sweepPlanarCapFaces = sourceValue.kind === 'brep' ? readNativeSweepPlanarCapFaces(sourceValue.data) : undefined
+  const directJournal = sourceValue.kind === 'brep' ? resolver.directDocument(sourceNode) : undefined
   const nativeGeometry = createNativeGeometryArtifact(
     sourceNode,
     sourceValue.kind,
     {
       geometry: sourceValue.data,
+      ...(directJournal ? { directJournal } : {}),
       boundary,
       ...(sweepMiterReplay ? { sweepMiterReplay } : {}),
       ...(sweepPlanarCapFaces !== undefined ? { sweepPlanarCapFaces } : {}),
@@ -343,8 +368,31 @@ export function buildOwnNurbsResolved(
     report,
     evaluations,
   }
-  if (request.action === 'export') return exportOwnNurbsArtifact(root, compiled, request, base)
+  if (request.action === 'export') {
+    if (request.format === 'step' && (cadCandidateActive || request.prepareSplineStep)) {
+      // Only a terminal display operation can be removed. A trimmed chart
+      // cannot be represented by exporting its whole underlying basis.
+      const last = nodes.get(compiled.document.root)!
+      if (last.op === 'tessellate' && (last.trim || last.trim_curves))
+        throw new Error('STEP export of a trimmed display surface requires an exact B-rep with its trim loops.')
+      const id =
+        last.op === 'tessellate' || last.op === 'nurbs_patches_tessellate' || last.op === 'brep_tessellate'
+          ? last.input
+          : last.id
+      if (resolver.transferredTrimLoops.has(id))
+        throw new Error('STEP export cannot omit transferred trim loops. Supply the bounded B-rep.')
+      return exportOwnNurbsArtifact(resolver.get(id), compiled, request, {
+        ...base,
+        report: { ...report, step_source: id },
+      })
+    }
+    return exportOwnNurbsArtifact(root, compiled, request, base)
+  }
   if (request.action === 'build' && request.display)
     return buildOwnNurbsDisplayResult(compiled, nodes, root, resolver, needCurve, request.display, base)
+  if (request.action === 'build' && root.kind === 'patches') {
+    const mesh = tessellateNurbsPatches(root.data, 'auto')
+    return { ...base, report: { ...report, mesh: mesh.report }, mesh }
+  }
   return { ...base, ...(request.action === 'build' && root.kind === 'mesh' ? { mesh: root.data } : {}) }
 }

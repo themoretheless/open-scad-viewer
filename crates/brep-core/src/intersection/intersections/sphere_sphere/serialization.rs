@@ -14,6 +14,22 @@ impl value_codec::Serialize for SpherePatchCircle {
 impl value_codec::Serialize for SphereSphereComponent {
     fn to_value(&self) -> value_codec::Value {
         match self {
+            Self::Point {
+                point,
+                relation,
+                multiplicity,
+                first_uv,
+                second_uv,
+                max_sample_residual,
+            } => {
+                let relation = match relation {
+                    SupportRelation::External => "external",
+                    SupportRelation::FirstInsideSecond => "first_inside_second",
+                    SupportRelation::SecondInsideFirst => "second_inside_first",
+                };
+                value_codec::json!({"kind":"point","point":point,"contact":"tangent","multiplicity":multiplicity,
+                    "relation":relation,"firstUv":first_uv,"secondUv":second_uv,"maxSampleResidual":max_sample_residual})
+            }
             Self::Circle {
                 curve,
                 center,

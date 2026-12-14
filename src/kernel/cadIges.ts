@@ -1,6 +1,6 @@
 import { callGeometryRust } from './geometry/kernel'
 import type { NurbsBrep } from './geometry/brep'
-import type { StepIdentityReport } from './cadAnalyticStep'
+import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
 
 export interface DirectIgesV2Certificate {
   capability: 'iges-interchange/2'
@@ -8,6 +8,7 @@ export interface DirectIgesV2Certificate {
   notes: string[]
 }
 export interface DirectIgesV2Report {
+  trimRepairs?: CadTrimRepair[]
   identity: StepIdentityReport
   ignoredMetadata: string[]
   entityCount: number

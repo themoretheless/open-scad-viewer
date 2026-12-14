@@ -13,6 +13,8 @@ interface StaticImport {
 
 const productionRuntimeFiles: readonly SourceFile[] = [
   { name: 'src/mcp/server.ts', url: new URL('../src/mcp/server.ts', import.meta.url) },
+  { name: 'src/mcp/serverMain.ts', url: new URL('../src/mcp/serverMain.ts', import.meta.url) },
+  { name: 'src/mcp/cadKernel/runtime.ts', url: new URL('../src/mcp/cadKernel/runtime.ts', import.meta.url) },
   { name: 'src/mcp/createServer.ts', url: new URL('../src/mcp/createServer.ts', import.meta.url) },
   { name: 'src/mcp/geometryService.ts', url: new URL('../src/mcp/geometryService.ts', import.meta.url) },
   {
@@ -29,7 +31,8 @@ const productionRuntimeFiles: readonly SourceFile[] = [
   },
 ]
 
-const productionServer = productionRuntimeFiles.find(file => file.name === 'src/mcp/server.ts')!
+const entryPoint = productionRuntimeFiles.find(file => file.name === 'src/mcp/server.ts')!
+const productionServer = productionRuntimeFiles.find(file => file.name === 'src/mcp/serverMain.ts')!
 const directWorker = productionRuntimeFiles.find(file => file.name === 'src/mcp/directGeometry.worker.ts')!
 const directSupervisor = productionRuntimeFiles.find(file => file.name === 'src/mcp/directGeometrySupervisor.ts')!
 
@@ -175,6 +178,9 @@ describe('MCP production geometry isolation contract', () => {
   })
 
   it('wires the disposable supervisor into the production headless service', async () => {
+    const entry = await readFile(entryPoint.url, 'utf8')
+    expect(entry).toContain("await import('./serverMain.ts')")
+    expect(entry).toContain('serverModule.main()')
     const source = await readFile(productionServer.url, 'utf8')
     const imports = staticImports(source)
 

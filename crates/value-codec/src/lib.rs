@@ -49,20 +49,47 @@ impl Number {
         }
     }
 }
+/// Shortest round-trip float text on the wire: a positive exponent carries an
+/// explicit `+`. Formats into a stack buffer, so no per-number allocation.
+fn write_float(out: &mut dyn fmt::Write, v: f64) -> fmt::Result {
+    use std::fmt::Write as _;
+    struct Buffer {
+        bytes: [u8; 48],
+        len: usize,
+    }
+    impl fmt::Write for Buffer {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let end = self.len + text.len();
+            if end > self.bytes.len() {
+                return Err(fmt::Error);
+            }
+            self.bytes[self.len..end].copy_from_slice(text.as_bytes());
+            self.len = end;
+            Ok(())
+        }
+    }
+    let mut buffer = Buffer {
+        bytes: [0; 48],
+        len: 0,
+    };
+    write!(buffer, "{v:?}")?;
+    let text = std::str::from_utf8(&buffer.bytes[..buffer.len]).map_err(|_| fmt::Error)?;
+    if let Some(position) = text.find('e') {
+        let exponent = &text[position + 1..];
+        if !exponent.starts_with('-') {
+            out.write_str(&text[..=position])?;
+            out.write_str("+")?;
+            return out.write_str(exponent);
+        }
+    }
+    out.write_str(text)
+}
 impl fmt::Display for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unsigned(v) => write!(f, "{v}"),
             Self::Signed(v) => write!(f, "{v}"),
-            Self::Float(v) => {
-                let s = format!("{v:?}");
-                if let Some((a, b)) = s.split_once('e')
-                    && !b.starts_with('-')
-                {
-                    return write!(f, "{a}e+{b}");
-                }
-                f.write_str(&s)
-            }
+            Self::Float(v) => write_float(f, *v),
         }
     }
 }
@@ -253,6 +280,11 @@ impl<I: ValueIndex> IndexMut<I> for Value {
 }
 pub trait Serialize {
     fn to_value(&self) -> Value;
+    /// Encodes straight into a writer. The default builds a `Value`; types
+    /// with a native representation (notably `Value` itself) override it.
+    fn write_json(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        write!(out, "{}", self.to_value())
+    }
 }
 pub trait Deserialize<'a>: Sized {
     fn from_value(v: Value) -> Result<Self>;
@@ -267,6 +299,9 @@ impl Serialize for Value {
     fn to_value(&self) -> Value {
         self.clone()
     }
+    fn write_json(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        self.write_json_into(out)
+    }
 }
 impl<'a> Deserialize<'a> for Value {
     fn from_value(v: Value) -> Result<Self> {
@@ -276,6 +311,9 @@ impl<'a> Deserialize<'a> for Value {
 impl<T: Serialize + ?Sized> Serialize for &T {
     fn to_value(&self) -> Value {
         (**self).to_value()
+    }
+    fn write_json(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        (**self).write_json(out)
     }
 }
 impl Serialize for str {
@@ -395,6 +433,9 @@ impl<T: Serialize + ?Sized> Serialize for Box<T> {
     fn to_value(&self) -> Value {
         (**self).to_value()
     }
+    fn write_json(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        (**self).write_json(out)
+    }
 }
 impl<'a, T: Deserialize<'a>> Deserialize<'a> for Box<T> {
     fn from_value(v: Value) -> Result<Self> {
@@ -432,55 +473,68 @@ impl<A: Serialize, B: Serialize> Serialize for (A, B) {
     }
 }
 pub fn to_string<T: Serialize + ?Sized>(v: &T) -> Result<String> {
-    Ok(v.to_value().to_string())
+    let mut out = String::new();
+    v.write_json(&mut out)
+        .map_err(|_| error("JSON encoding exceeded the output buffer"))?;
+    Ok(out)
 }
 pub fn to_string_pretty<T: Serialize + ?Sized>(v: &T) -> Result<String> {
     to_string(v)
 }
-impl fmt::Display for Value {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Value {
+    /// Writes JSON without intermediate strings or key clones; the bytes match
+    /// the previous `Display` implementation exactly.
+    pub fn write_json_into(&self, out: &mut dyn fmt::Write) -> fmt::Result {
+        fn escaped(out: &mut dyn fmt::Write, text: &str) -> fmt::Result {
+            out.write_str("\"")?;
+            for c in text.chars() {
+                match c {
+                    '"' => out.write_str("\\\"")?,
+                    '\\' => out.write_str("\\\\")?,
+                    '\n' => out.write_str("\\n")?,
+                    '\r' => out.write_str("\\r")?,
+                    '\t' => out.write_str("\\t")?,
+                    '\u{8}' => out.write_str("\\b")?,
+                    '\u{c}' => out.write_str("\\f")?,
+                    c if c < ' ' => write!(out, "\\u{:04x}", c as u32)?,
+                    c => write!(out, "{c}")?,
+                }
+            }
+            out.write_str("\"")
+        }
         match self {
-            Self::Null => f.write_str("null"),
-            Self::Bool(v) => write!(f, "{v}"),
-            Self::Number(v) => write!(f, "{v}"),
-            Self::String(s) => {
-                f.write_str("\"")?;
-                for c in s.chars() {
-                    match c {
-                        '"' => f.write_str("\\\""),
-                        '\\' => f.write_str("\\\\"),
-                        '\n' => f.write_str("\\n"),
-                        '\r' => f.write_str("\\r"),
-                        '\t' => f.write_str("\\t"),
-                        '\u{8}' => f.write_str("\\b"),
-                        '\u{c}' => f.write_str("\\f"),
-                        c if c < ' ' => write!(f, "\\u{:04x}", c as u32),
-                        c => write!(f, "{c}"),
-                    }?
-                }
-                f.write_str("\"")
-            }
-            Self::Array(v) => {
-                f.write_str("[")?;
-                for (i, v) in v.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(",")?
+            Self::Null => out.write_str("null"),
+            Self::Bool(v) => write!(out, "{v}"),
+            Self::Number(v) => write!(out, "{v}"),
+            Self::String(text) => escaped(out, text),
+            Self::Array(values) => {
+                out.write_str("[")?;
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        out.write_str(",")?;
                     }
-                    write!(f, "{v}")?
+                    value.write_json_into(out)?;
                 }
-                f.write_str("]")
+                out.write_str("]")
             }
-            Self::Object(v) => {
-                f.write_str("{")?;
-                for (i, (k, v)) in v.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(",")?
+            Self::Object(values) => {
+                out.write_str("{")?;
+                for (index, (key, value)) in values.iter().enumerate() {
+                    if index > 0 {
+                        out.write_str(",")?;
                     }
-                    write!(f, "{}:{v}", Self::String(k.clone()))?
+                    escaped(out, key)?;
+                    out.write_str(":")?;
+                    value.write_json_into(out)?;
                 }
-                f.write_str("}")
+                out.write_str("}")
             }
         }
+    }
+}
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_json_into(f)
     }
 }
 pub fn from_str<T: for<'a> Deserialize<'a>>(s: &str) -> Result<T> {
@@ -764,6 +818,41 @@ impl ValueIndex for &&str {
     }
 }
 /// Versioned little-endian value wire format; JSON is only for authored files.
+/// Packs an all-Float (finite) or all-Unsigned-u32 array as raw little-endian
+/// numbers; returns false when the array keeps the general element encoding.
+fn compact_numbers(a: &[Value], o: &mut Vec<u8>) -> bool {
+    if a.len() < 8 {
+        return false;
+    }
+    if a
+        .iter()
+        .all(|v| matches!(v, Value::Number(Number::Unsigned(n)) if *n <= u32::MAX as u64))
+    {
+        o.push(10);
+        o.extend((a.len() as u32).to_le_bytes());
+        for v in a {
+            if let Value::Number(Number::Unsigned(n)) = v {
+                o.extend((*n as u32).to_le_bytes())
+            }
+        }
+        return true;
+    }
+    if a
+        .iter()
+        .all(|v| matches!(v, Value::Number(Number::Float(f)) if f.is_finite()))
+    {
+        o.push(9);
+        o.extend((a.len() as u32).to_le_bytes());
+        for v in a {
+            if let Value::Number(Number::Float(f)) = v {
+                o.extend(f.to_le_bytes())
+            }
+        }
+        return true;
+    }
+    false
+}
+
 pub fn encode_binary(value: &Value) -> Result<Vec<u8>> {
     let mut out = b"MGV1".to_vec();
     fn put(v: &Value, o: &mut Vec<u8>, d: usize) -> Result<()> {
@@ -794,10 +883,18 @@ pub fn encode_binary(value: &Value) -> Result<Vec<u8>> {
                 o.extend(s.as_bytes())
             }
             Value::Array(a) => {
-                o.push(5);
-                o.extend((a.len() as u32).to_le_bytes());
-                for v in a {
-                    put(v, o, d + 1)?
+                // Compact numeric arrays: geometry payloads carry hundreds of
+                // thousands of finite floats and u32-size ids, where one tag
+                // and one length per element dominate both the encode and the
+                // host decode. Tags 9/10 keep the exact Value shape (Float
+                // stays Float, Unsigned stays Unsigned), only the transport
+                // gets denser.
+                if !compact_numbers(a, o) {
+                    o.push(5);
+                    o.extend((a.len() as u32).to_le_bytes());
+                    for v in a {
+                        put(v, o, d + 1)?
+                    }
                 }
             }
             Value::Object(a) => {
@@ -871,6 +968,26 @@ pub fn decode_binary(bytes: &[u8]) -> Result<Value> {
                             .map_err(|_| error("Invalid binary UTF-8"))?
                             .into(),
                     )
+                }
+                9 => {
+                    let n = self.count()?;
+                    let mut a = Vec::with_capacity(n.min(4096));
+                    for _ in 0..n {
+                        let f = f64::from_le_bytes(self.read(8)?.try_into().unwrap());
+                        a.push(Value::Number(
+                            Number::from_f64(f).ok_or_else(|| error("Nonfinite binary number"))?,
+                        ))
+                    }
+                    Value::Array(a)
+                }
+                10 => {
+                    let n = self.count()?;
+                    let mut a = Vec::with_capacity(n.min(4096));
+                    for _ in 0..n {
+                        let v = u32::from_le_bytes(self.read(4)?.try_into().unwrap());
+                        a.push(Value::Number(Number::Unsigned(u64::from(v))))
+                    }
+                    Value::Array(a)
                 }
                 5 | 6 => {
                     let n = self.count()?;

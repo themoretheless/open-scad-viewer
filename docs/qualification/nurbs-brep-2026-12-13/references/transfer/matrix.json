@@ -1,0 +1,2216 @@
+{
+  "scope": "OCCT fixtures. Counts and sampled geometry exclude assembly semantics and UI.",
+  "reader": "OCP 8.0.1.0",
+  "source": {
+    "creator": "OCCT via OCP 8.0.1.0",
+    "archive_sha256": "618ba2b5b2e7a65684c1e4afecbb50232bf1277f832f786ae3bb41e39d972504",
+    "files": [
+      {
+        "name": "M1-before-AP203.step",
+        "profile": "CONFIG_CONTROL_DESIGN",
+        "sha256": "a7d560d840bad9c218a794b664c3dede4526c8282add6cdde4113c3960c98589",
+        "bytes": 20537,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47396.81421051076,
+        "volume_mm3": 47396.814210510835,
+        "center_mm": [
+          40.25452587881124,
+          25.000000000000004,
+          6.000000000000001
+        ]
+      },
+      {
+        "name": "M1-before-AP214IS.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "10964cfe66d89ccdb421747363c9db15a946b22913c37c5387bddf4103141cf6",
+        "bytes": 19030,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47396.81421051076,
+        "volume_mm3": 47396.814210510835,
+        "center_mm": [
+          40.25452587881124,
+          25.000000000000004,
+          6.000000000000001
+        ]
+      },
+      {
+        "name": "M1-before-AP242DIS.step",
+        "profile": "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF {1 0 10303 442 1 1 4 }",
+        "sha256": "3676765c63e9005d33a7856abd48b6b6d8b8efee8ecb9d0b6591adf32a8b1908",
+        "bytes": 19065,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47396.81421051076,
+        "volume_mm3": 47396.814210510835,
+        "center_mm": [
+          40.25452587881124,
+          25.000000000000004,
+          6.000000000000001
+        ]
+      },
+      {
+        "name": "M1-after-D10.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "91815300495480bddadb86a836d0454a5b1640aeba0df3957251a0cc757c684e",
+        "bytes": 19030,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47057.522203923065,
+        "volume_mm3": 47057.52220392316,
+        "center_mm": [
+          40.400564140199585,
+          25.0,
+          6.000000000000001
+        ]
+      },
+      {
+        "name": "M1-after-D10-X25.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "81dff78f93f938df293ae549b59cbcdaf7462c8356177e396c5172ca8575b2d1",
+        "bytes": 19030,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47057.522203923065,
+        "volume_mm3": 47057.52220392312,
+        "center_mm": [
+          40.3004231051497,
+          24.999999999999996,
+          6.0
+        ]
+      },
+      {
+        "name": "M1-before-sheets.igs",
+        "profile": "IGES mode 0",
+        "sha256": "7d59c074103b9fd2fad70747b7bf1aea6f75dfd1ff1710af1a7e991e321ebb82",
+        "bytes": 18306,
+        "solids": 0,
+        "faces": 7,
+        "occt_valid": true
+      },
+      {
+        "name": "M1-before-solid.igs",
+        "profile": "IGES mode 1",
+        "sha256": "a6586d9a493eac405bdf1d85f503d43c00f0dc0976e3d55ae62feebad22f4524",
+        "bytes": 17901,
+        "solids": 1,
+        "faces": 7,
+        "occt_valid": true,
+        "analytic_mm3": 47396.81421051076,
+        "volume_mm3": 47396.814210510754,
+        "center_mm": [
+          40.254525878811265,
+          25.0,
+          6.0
+        ]
+      },
+      {
+        "name": "M2-torus-plane.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "c3a2f8e693307589b2996b0c2876124625882fa9796290c20c2d96616f5367b7",
+        "bytes": 10330,
+        "solids": 1,
+        "faces": 2,
+        "occt_valid": true,
+        "analytic_mm3": 888.2643960980422,
+        "volume_mm3": 888.2643960980694,
+        "center_mm": [
+          1.545430450278218e-13,
+          -1.3608482195585277e-16,
+          3.6398265498532946e-17
+        ]
+      },
+      {
+        "name": "M3-smooth.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "ac4ce27eb2d00f54f14eb9a80d206e00cd3e9afa711b5920cd01264ec4202434",
+        "bytes": 11153,
+        "solids": 0,
+        "faces": 2,
+        "occt_valid": true,
+        "gap_mm": 1.0347278589506459e-12,
+        "normal_angle_rad": 1.034727858950646e-13,
+        "curvature_jump_per_mm": 0.0
+      },
+      {
+        "name": "M3-gap.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "505afb7de5a971ba504ab7c1913227e4ed29f83e82da3d355b6502370e5d12c0",
+        "bytes": 11123,
+        "solids": 0,
+        "faces": 2,
+        "occt_valid": true,
+        "gap_mm": 0.09999999999999964,
+        "normal_angle_rad": 1.034727858950646e-13,
+        "curvature_jump_per_mm": 0.0
+      },
+      {
+        "name": "M3-angle.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "8726953ba89407044512698b5a609c51d281d9bacfacff7e7f58784e029dbf0c",
+        "bytes": 11345,
+        "solids": 0,
+        "faces": 2,
+        "occt_valid": true,
+        "gap_mm": 1.0348902027635448e-12,
+        "normal_angle_rad": 0.052359877559682515,
+        "curvature_jump_per_mm": 0.0
+      },
+      {
+        "name": "M3-curvature.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "cdd9571b3e3dfd696aeecfa62ebcd59a6d1354b0306e3e2c17591fe432bf94d8",
+        "bytes": 11118,
+        "solids": 0,
+        "faces": 2,
+        "occt_valid": true,
+        "gap_mm": 1.0348503236305607e-12,
+        "normal_angle_rad": 1.034727858950646e-13,
+        "curvature_jump_per_mm": 0.016666666666666677
+      },
+      {
+        "name": "M4-elbow.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "9cdda40b7ee940dd739e018239758150c106847aa4d980fdb3dcb96a98260276",
+        "bytes": 24382,
+        "solids": 1,
+        "faces": 8,
+        "occt_valid": true,
+        "analytic_mm3": 2645.4016688351016,
+        "volume_mm3": 2645.4016688350575,
+        "center_mm": [
+          4.117592899590103,
+          -1.226460182291581,
+          -2.413669488686204e-14
+        ]
+      },
+      {
+        "name": "M5-assembly.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "8049ce9b1f1a9a1a7c3fa0ed7f0a0c2bd3f9cdfdc4740e8bbe900bf6801ee1fa",
+        "bytes": 21148,
+        "solids": 2,
+        "faces": 14,
+        "occt_valid": true,
+        "analytic_mm3": 94115.04440784613,
+        "volume_mm3": 94115.0444078463,
+        "center_mm": [
+          90.40056414019959,
+          25.000000000000004,
+          6.000000000000002
+        ],
+        "definitions": 1,
+        "translations_mm": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            100.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      {
+        "name": "M6-sections-guides.step",
+        "profile": "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+        "sha256": "33dc7e3d36cdd9ddf011c7e0bd3eebdb5dcb110e30a4c3c05c1a5eccc7e0e51d",
+        "bytes": 11924,
+        "solids": 0,
+        "faces": 0,
+        "occt_valid": true,
+        "profile_height_radius_mm": [
+          [
+            0.0,
+            10.0
+          ],
+          [
+            20.0,
+            14.0
+          ],
+          [
+            50.0,
+            9.0
+          ]
+        ],
+        "guide_x_at_z20_mm": [
+          -13.9999999999968,
+          14.00000000000016
+        ]
+      }
+    ],
+    "assembly": {
+      "is_assembly": true,
+      "components": 2,
+      "shared_definitions": 1,
+      "offsets_mm": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          100.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "nauo": 2,
+      "solid_brep": 1
+    }
+  },
+  "runs": [
+    {
+      "geometrySha256": "3ecc5112abb6fd21b5d8d866c705bc8fa06bd9c48c060f32fd60b72c92edd787",
+      "semantics": "Local import, M1 strict offset and STEP geometry export. No UI or semantic conformance claim.",
+      "languageSha256": "9d96bbad9b52c64fdc265f4bb37dbea64cf3d9786d0b6baa0eafee9b6635a77d",
+      "controls": [
+        {
+          "name": "sphere-ap203.step",
+          "bytes": 3558,
+          "sha256": "195662536ab7083ff6af36833fb3e80a3c6466a669a047370ae1842d20f6bb0d",
+          "format": "step",
+          "route": "retained-ap203-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 1,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap203.geometry_only"
+          ]
+        },
+        {
+          "name": "torus-ap214.step",
+          "bytes": 4135,
+          "sha256": "ea2ccd4580152c514131afc4496875bec7f07648ba6087b5d4c1f9f67f8eb33c",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 1,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "name": "inclined-bore-ap242.step",
+          "bytes": 22259,
+          "sha256": "81c48f6c829bf6a8247083ee69e1cd4c0ad612688c2ea2eab14296b3a497fa62",
+          "format": "step",
+          "route": "retained-ap242-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": "empty",
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style"
+          ]
+        },
+        {
+          "name": "boundary-pair.igs",
+          "bytes": 5265,
+          "sha256": "17a8150d7b5569d1e15257b2dc9d162374bcde56fa970b347920d115944185d9",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "read",
+          "bodies": 0,
+          "faces": 1,
+          "ignoredMetadata": []
+        },
+        {
+          "name": "split-rational-edge.igs",
+          "bytes": 59049,
+          "sha256": "4ba47734aee5d10d251ae49e2ab90151ebebdb5af5d80abfe8305e140a7a685c",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "read",
+          "bodies": 1,
+          "faces": 6,
+          "ignoredMetadata": [
+            "entity-406"
+          ]
+        }
+      ],
+      "files": [
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47057.52220395287,
+              "centroidMm": [
+                40.30042310514952,
+                25,
+                6
+              ],
+              "estimateMm3": 4.652509574043506e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M1-after-D10-X25.step.returned.step",
+              "sha256": "bada86cd371f422f505b8d0b7f61f5c9f5140dddd2c750d29f922d4580d29139",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47032.971945338846,
+              "adaptive_mm3": 47057.52220377589,
+              "adaptive_estimate": 9.567011952449706e-16,
+              "gk_mm3": 47057.52220392306,
+              "gk_estimate": 4.469362707365635e-13,
+              "center_mm": [
+                40.300423105149704,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 7.105427357601002e-15,
+              "sample_radial_error_mm": 5.329070518200751e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-after-D10-X25.step",
+          "bytes": 19030,
+          "sha256": "81dff78f93f938df293ae549b59cbcdaf7462c8356177e396c5172ca8575b2d1",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47057.52220395287,
+              "centroidMm": [
+                40.400564140199364,
+                25,
+                6
+              ],
+              "estimateMm3": 4.6525089715032664e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M1-after-D10.step.returned.step",
+              "sha256": "00f7b8a7db9377c2a3f655f60a63fe9225318c9c76ca454cc26f23c46c3002e1",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47024.944989452284,
+              "adaptive_mm3": 47057.52220377589,
+              "adaptive_estimate": 1.0581695038315586e-15,
+              "gk_mm3": 47057.52220392306,
+              "gk_estimate": 4.501012443173848e-13,
+              "center_mm": [
+                40.40056414019961,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.865666069755988e-14,
+              "sample_radial_error_mm": 2.6645352591003757e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-after-D10.step",
+          "bytes": 19030,
+          "sha256": "91815300495480bddadb86a836d0454a5b1640aeba0df3957251a0cc757c684e",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "code": "BREP_INVALID_TOPOLOGY",
+              "error": "pcurve/surface and 3D edge disagree at sampled parameters"
+            },
+            "exported": {
+              "name": "M1-before-AP203.step.returned.step",
+              "sha256": "bfdb87f98c5da518c1c49c709b1edafa110d1975991c948c8b8a0febca315b5b",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47370.82754148207,
+              "adaptive_mm3": 47396.81421041656,
+              "adaptive_estimate": 8.563065206525314e-16,
+              "gk_mm3": 47396.814210510754,
+              "gk_estimate": 3.5324923034474543e-13,
+              "center_mm": [
+                40.25452587881127,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.930988785010413e-14,
+              "sample_radial_error_mm": 3.552713678800501e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP203.step",
+          "bytes": 20537,
+          "sha256": "a7d560d840bad9c218a794b664c3dede4526c8282add6cdde4113c3960c98589",
+          "format": "step",
+          "route": "retained-ap203-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap203.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "code": "BREP_INVALID_TOPOLOGY",
+              "error": "pcurve/surface and 3D edge disagree at sampled parameters"
+            },
+            "exported": {
+              "name": "M1-before-AP214IS.step.returned.step",
+              "sha256": "bfdb87f98c5da518c1c49c709b1edafa110d1975991c948c8b8a0febca315b5b",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47370.82754148207,
+              "adaptive_mm3": 47396.81421041656,
+              "adaptive_estimate": 8.563065206525314e-16,
+              "gk_mm3": 47396.814210510754,
+              "gk_estimate": 3.5324923034474543e-13,
+              "center_mm": [
+                40.25452587881127,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.930988785010413e-14,
+              "sample_radial_error_mm": 3.552713678800501e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP214IS.step",
+          "bytes": 19030,
+          "sha256": "10964cfe66d89ccdb421747363c9db15a946b22913c37c5387bddf4103141cf6",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": true,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "code": "BREP_INVALID_TOPOLOGY",
+              "error": "pcurve/surface and 3D edge disagree at sampled parameters"
+            },
+            "exported": {
+              "name": "M1-before-AP242DIS.step.returned.step",
+              "sha256": "3676765c63e9005d33a7856abd48b6b6d8b8efee8ecb9d0b6591adf32a8b1908",
+              "bytes": 19065
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47396.814210510835,
+              "adaptive_mm3": 47396.814210510754,
+              "adaptive_estimate": 4.2407395752846904e-16,
+              "gk_mm3": 47396.81421051084,
+              "gk_estimate": 7.677302415433973e-16,
+              "center_mm": [
+                40.25452587881123,
+                25.0,
+                6.0
+              ],
+              "analytic_error_mm3": 8.003553375601768e-11,
+              "center_error_mm": 1.467511591522657e-14,
+              "sample_radial_error_mm": 2.220446049250313e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP242DIS.step",
+          "bytes": 19065,
+          "sha256": "3676765c63e9005d33a7856abd48b6b6d8b8efee8ecb9d0b6591adf32a8b1908",
+          "format": "step",
+          "route": "retained-ap242-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": "empty",
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M1-before-sheets.igs",
+          "bytes": 18306,
+          "sha256": "7d59c074103b9fd2fad70747b7bf1aea6f75dfd1ff1710af1a7e991e321ebb82",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_IGES_V2_REFUSED",
+          "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M1-before-solid.igs",
+          "bytes": 17901,
+          "sha256": "a6586d9a493eac405bdf1d85f503d43c00f0dc0976e3d55ae62feebad22f4524",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_IGES_V2_REFUSED",
+          "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "massError": "Mass properties require closed body shells",
+            "exported": {
+              "name": "M2-torus-plane.step.returned.step",
+              "sha256": "4b74b6ae7bfabc70548706c7c8619bca6944964b43630f4d8cee19265a9bd4e5",
+              "bytes": 22975
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 1,
+              "fixed_order_mm3": 890.5741869799336,
+              "adaptive_mm3": 888.2643963061112,
+              "adaptive_estimate": 1.7278327439715455e-15,
+              "gk_mm3": 888.2643960980444,
+              "gk_estimate": 1.4842294900695382e-08,
+              "center_mm": [
+                -3.552713678800501e-15,
+                -2.85614680716313e-16,
+                2.100245146136239e-16
+              ],
+              "analytic_error_mm3": 2.1600499167107046e-12,
+              "center_error_mm": 1.5809592476175843e-13,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M2-torus-plane.step",
+          "bytes": 10330,
+          "sha256": "c3a2f8e693307589b2996b0c2876124625882fa9796290c20c2d96616f5367b7",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-angle.step.returned.step",
+              "sha256": "51060c8ef9968afc11c4eaa9147f81ea8fd9f7d7e7191ce617cee02207c66db2",
+              "bytes": 17492
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 8.570982288556169e-13,
+                "normal_angle_rad": 0.05235987755970018,
+                "curvature_jump_per_mm": 5.551115123125783e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-angle.step",
+          "bytes": 11345,
+          "sha256": "8726953ba89407044512698b5a609c51d281d9bacfacff7e7f58784e029dbf0c",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-curvature.step.returned.step",
+              "sha256": "c9c6a82d9a21dfb3f8d375106d0ad86e51ef1960426ab9bd9a8f2214a348277c",
+              "bytes": 17472
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 1.0344468073194376e-12,
+                "normal_angle_rad": 1.0360866280692415e-13,
+                "curvature_jump_per_mm": 0.016666666666666663
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-curvature.step",
+          "bytes": 11118,
+          "sha256": "cdd9571b3e3dfd696aeecfa62ebcd59a6d1354b0306e3e2c17591fe432bf94d8",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-gap.step.returned.step",
+              "sha256": "192ea399dc3a5c4fb93f2b57d5fdc9331494ded0c289d3f0fd035da39eddd8b5",
+              "bytes": 17472
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 0.09999999999999787,
+                "normal_angle_rad": 1.036383403034372e-13,
+                "curvature_jump_per_mm": 4.163336342344337e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-gap.step",
+          "bytes": 11123,
+          "sha256": "505afb7de5a971ba504ab7c1913227e4ed29f83e82da3d355b6502370e5d12c0",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-smooth.step.returned.step",
+              "sha256": "84a654a6855641b42d432d80f73e62f612e74d10decdb8ae5a0f7ec47e85ea9d",
+              "bytes": 14849
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 1.0344468073194376e-12,
+                "normal_angle_rad": 1.0360866280692415e-13,
+                "curvature_jump_per_mm": 4.163336342344337e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-smooth.step",
+          "bytes": 11153,
+          "sha256": "ac4ce27eb2d00f54f14eb9a80d206e00cd3e9afa711b5920cd01264ec4202434",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M4-elbow.step",
+          "bytes": 24382,
+          "sha256": "9cdda40b7ee940dd739e018239758150c106847aa4d980fdb3dcb96a98260276",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_STEP_V3_REFUSED",
+          "error": "EDGE_CURVE #107 on surface #32: Independent 3D curve\u2194pcurve correspondence unresolved over the full edge"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 94115.04440790578,
+              "centroidMm": [
+                90.40056414019936,
+                25,
+                6
+              ],
+              "estimateMm3": 9.305019671046466e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M5-assembly.step.returned.step",
+              "sha256": "83a01b12557fb26189dc07e372e3d182f60b2c2c7733fa034bfe6fba3868a17c",
+              "bytes": 59577
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 14,
+              "bodies": 2
+            },
+            "independent": {
+              "valid": true,
+              "faces": 14,
+              "solids": 2,
+              "fixed_order_mm3": 94049.88997890457,
+              "adaptive_mm3": 94115.04440755176,
+              "adaptive_estimate": 1.0581695038315586e-15,
+              "gk_mm3": 94115.0444078461,
+              "gk_estimate": 4.5010000915621005e-13,
+              "center_mm": [
+                90.40056414019963,
+                25.000000000000004,
+                6.000000000000001
+              ],
+              "analytic_error_mm3": 2.9103830456733704e-11,
+              "center_error_mm": 4.264181500047145e-14,
+              "assembly": {
+                "is_assembly": false,
+                "components": 0,
+                "shared_definitions": 0,
+                "offsets_mm": [],
+                "nauo": 0,
+                "solid_brep": 2
+              },
+              "preserved_assembly": false,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M5-assembly.step",
+          "bytes": 21148,
+          "sha256": "8049ce9b1f1a9a1a7c3fa0ed7f0a0c2bd3f9cdfdc4740e8bbe900bf6801ee1fa",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 2,
+          "faces": 14,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M6-sections-guides.step",
+          "bytes": 11924,
+          "sha256": "33dc7e3d36cdd9ddf011c7e0bd3eebdb5dcb110e30a4c3c05c1a5eccc7e0e51d",
+          "format": "step",
+          "route": "unsupported-product",
+          "splineError": "Direct retained B-rep requires declared AP242 schema",
+          "status": "failed",
+          "stage": "import",
+          "code": "STEP_UNSUPPORTED_ROOT",
+          "error": "STEP product root is outside retained B-rep, faceted B-rep, tessellated shape, and recognized semantic CSG routes."
+        }
+      ],
+      "summary": {
+        "controls_read": 5,
+        "preflight": 15,
+        "step_read": 11,
+        "iges_read": 0,
+        "m1_edits": 0,
+        "reopened": 11,
+        "occt_valid": 11,
+        "geometry_matches": 11,
+        "assembly_preserved": false,
+        "exported": 11
+      }
+    },
+    {
+      "geometrySha256": "b9b78e7e2ba8ef0c2afdf0d1534f9169c28c5124ed2117ecd6ceec6a62fd1523",
+      "semantics": "Local import, M1 strict offset and STEP geometry export. No UI or semantic conformance claim.",
+      "languageSha256": "9d96bbad9b52c64fdc265f4bb37dbea64cf3d9786d0b6baa0eafee9b6635a77d",
+      "controls": [
+        {
+          "name": "sphere-ap203.step",
+          "bytes": 3558,
+          "sha256": "195662536ab7083ff6af36833fb3e80a3c6466a669a047370ae1842d20f6bb0d",
+          "format": "step",
+          "route": "retained-ap203-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 1,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap203.geometry_only"
+          ]
+        },
+        {
+          "name": "torus-ap214.step",
+          "bytes": 4135,
+          "sha256": "ea2ccd4580152c514131afc4496875bec7f07648ba6087b5d4c1f9f67f8eb33c",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 1,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "name": "inclined-bore-ap242.step",
+          "bytes": 22259,
+          "sha256": "81c48f6c829bf6a8247083ee69e1cd4c0ad612688c2ea2eab14296b3a497fa62",
+          "format": "step",
+          "route": "retained-ap242-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": "empty",
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style"
+          ]
+        },
+        {
+          "name": "boundary-pair.igs",
+          "bytes": 5265,
+          "sha256": "17a8150d7b5569d1e15257b2dc9d162374bcde56fa970b347920d115944185d9",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "read",
+          "bodies": 0,
+          "faces": 1,
+          "ignoredMetadata": []
+        },
+        {
+          "name": "split-rational-edge.igs",
+          "bytes": 59049,
+          "sha256": "4ba47734aee5d10d251ae49e2ab90151ebebdb5af5d80abfe8305e140a7a685c",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "read",
+          "bodies": 1,
+          "faces": 6,
+          "ignoredMetadata": [
+            "entity-406"
+          ]
+        }
+      ],
+      "files": [
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47057.52220395287,
+              "centroidMm": [
+                40.30042310514952,
+                25,
+                6
+              ],
+              "estimateMm3": 4.652509574043506e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M1-after-D10-X25.step.returned.step",
+              "sha256": "bada86cd371f422f505b8d0b7f61f5c9f5140dddd2c750d29f922d4580d29139",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47032.971945338846,
+              "adaptive_mm3": 47057.52220377589,
+              "adaptive_estimate": 9.567011952449706e-16,
+              "gk_mm3": 47057.52220392306,
+              "gk_estimate": 4.469362707365635e-13,
+              "center_mm": [
+                40.300423105149704,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 7.105427357601002e-15,
+              "sample_radial_error_mm": 5.329070518200751e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-after-D10-X25.step",
+          "bytes": 19030,
+          "sha256": "81dff78f93f938df293ae549b59cbcdaf7462c8356177e396c5172ca8575b2d1",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47057.52220395287,
+              "centroidMm": [
+                40.400564140199364,
+                25,
+                6
+              ],
+              "estimateMm3": 4.6525089715032664e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M1-after-D10.step.returned.step",
+              "sha256": "00f7b8a7db9377c2a3f655f60a63fe9225318c9c76ca454cc26f23c46c3002e1",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47024.944989452284,
+              "adaptive_mm3": 47057.52220377589,
+              "adaptive_estimate": 1.0581695038315586e-15,
+              "gk_mm3": 47057.52220392306,
+              "gk_estimate": 4.501012443173848e-13,
+              "center_mm": [
+                40.40056414019961,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.865666069755988e-14,
+              "sample_radial_error_mm": 2.6645352591003757e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-after-D10.step",
+          "bytes": 19030,
+          "sha256": "91815300495480bddadb86a836d0454a5b1640aeba0df3957251a0cc757c684e",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "result": {
+                "retainedDocument": false,
+                "mass": {
+                  "volumeMm3": 47057.52220395287,
+                  "centroidMm": [
+                    40.400564140199364,
+                    25,
+                    6
+                  ],
+                  "estimateMm3": 4.6525089715032664e-05,
+                  "status": "converged_estimate",
+                  "geometry": "not_certified"
+                },
+                "exported": {
+                  "name": "M1-before-AP203.step.D10.returned.step",
+                  "sha256": "19682c35dd8d0cd37efe6b75b8a7656706a634eeb74caf6e5aaf70fa487144e8",
+                  "bytes": 34279
+                },
+                "reopened": {
+                  "route": "retained-ap242-brep",
+                  "retained": true,
+                  "faces": 7,
+                  "bodies": 1
+                },
+                "independent": {
+                  "valid": true,
+                  "faces": 7,
+                  "solids": 1,
+                  "fixed_order_mm3": 47024.944989452284,
+                  "adaptive_mm3": 47057.52220377589,
+                  "adaptive_estimate": 1.0581695038315586e-15,
+                  "gk_mm3": 47057.52220392306,
+                  "gk_estimate": 4.501012443173848e-13,
+                  "center_mm": [
+                    40.40056414019961,
+                    24.999999999999996,
+                    6.0
+                  ],
+                  "analytic_error_mm3": 7.275957614183426e-12,
+                  "center_error_mm": 2.865666069755988e-14,
+                  "sample_radial_error_mm": 2.6645352591003757e-15,
+                  "checks": {
+                    "valid": true,
+                    "counts": true,
+                    "volume": true,
+                    "center": true,
+                    "editor_mass": true,
+                    "radial_sample": true
+                  },
+                  "measured_geometry_matches": true
+                }
+              }
+            },
+            "exported": {
+              "name": "M1-before-AP203.step.returned.step",
+              "sha256": "bfdb87f98c5da518c1c49c709b1edafa110d1975991c948c8b8a0febca315b5b",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47370.82754148207,
+              "adaptive_mm3": 47396.81421041656,
+              "adaptive_estimate": 8.563065206525314e-16,
+              "gk_mm3": 47396.814210510754,
+              "gk_estimate": 3.5324923034474543e-13,
+              "center_mm": [
+                40.25452587881127,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.930988785010413e-14,
+              "sample_radial_error_mm": 3.552713678800501e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP203.step",
+          "bytes": 20537,
+          "sha256": "a7d560d840bad9c218a794b664c3dede4526c8282add6cdde4113c3960c98589",
+          "format": "step",
+          "route": "retained-ap203-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap203.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "result": {
+                "retainedDocument": false,
+                "mass": {
+                  "volumeMm3": 47057.52220395287,
+                  "centroidMm": [
+                    40.400564140199364,
+                    25,
+                    6
+                  ],
+                  "estimateMm3": 4.6525089715032664e-05,
+                  "status": "converged_estimate",
+                  "geometry": "not_certified"
+                },
+                "exported": {
+                  "name": "M1-before-AP214IS.step.D10.returned.step",
+                  "sha256": "19682c35dd8d0cd37efe6b75b8a7656706a634eeb74caf6e5aaf70fa487144e8",
+                  "bytes": 34279
+                },
+                "reopened": {
+                  "route": "retained-ap242-brep",
+                  "retained": true,
+                  "faces": 7,
+                  "bodies": 1
+                },
+                "independent": {
+                  "valid": true,
+                  "faces": 7,
+                  "solids": 1,
+                  "fixed_order_mm3": 47024.944989452284,
+                  "adaptive_mm3": 47057.52220377589,
+                  "adaptive_estimate": 1.0581695038315586e-15,
+                  "gk_mm3": 47057.52220392306,
+                  "gk_estimate": 4.501012443173848e-13,
+                  "center_mm": [
+                    40.40056414019961,
+                    24.999999999999996,
+                    6.0
+                  ],
+                  "analytic_error_mm3": 7.275957614183426e-12,
+                  "center_error_mm": 2.865666069755988e-14,
+                  "sample_radial_error_mm": 2.6645352591003757e-15,
+                  "checks": {
+                    "valid": true,
+                    "counts": true,
+                    "volume": true,
+                    "center": true,
+                    "editor_mass": true,
+                    "radial_sample": true
+                  },
+                  "measured_geometry_matches": true
+                }
+              }
+            },
+            "exported": {
+              "name": "M1-before-AP214IS.step.returned.step",
+              "sha256": "bfdb87f98c5da518c1c49c709b1edafa110d1975991c948c8b8a0febca315b5b",
+              "bytes": 34279
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47370.82754148207,
+              "adaptive_mm3": 47396.81421041656,
+              "adaptive_estimate": 8.563065206525314e-16,
+              "gk_mm3": 47396.814210510754,
+              "gk_estimate": 3.5324923034474543e-13,
+              "center_mm": [
+                40.25452587881127,
+                24.999999999999996,
+                6.0
+              ],
+              "analytic_error_mm3": 7.275957614183426e-12,
+              "center_error_mm": 2.930988785010413e-14,
+              "sample_radial_error_mm": 3.552713678800501e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP214IS.step",
+          "bytes": 19030,
+          "sha256": "10964cfe66d89ccdb421747363c9db15a946b22913c37c5387bddf4103141cf6",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": true,
+            "mass": {
+              "volumeMm3": 47396.8142105298,
+              "centroidMm": [
+                40.25452587881117,
+                25,
+                6
+              ],
+              "estimateMm3": 2.9776012468119006e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "edit": {
+              "request": {
+                "kind": "offset",
+                "scope": "strict",
+                "face": 6,
+                "distanceMm": 1
+              },
+              "result": {
+                "retainedDocument": false,
+                "mass": {
+                  "volumeMm3": 47057.52220395287,
+                  "centroidMm": [
+                    40.400564140199364,
+                    25,
+                    6
+                  ],
+                  "estimateMm3": 4.6525089715032664e-05,
+                  "status": "converged_estimate",
+                  "geometry": "not_certified"
+                },
+                "exported": {
+                  "name": "M1-before-AP242DIS.step.D10.returned.step",
+                  "sha256": "19682c35dd8d0cd37efe6b75b8a7656706a634eeb74caf6e5aaf70fa487144e8",
+                  "bytes": 34279
+                },
+                "reopened": {
+                  "route": "retained-ap242-brep",
+                  "retained": true,
+                  "faces": 7,
+                  "bodies": 1
+                },
+                "independent": {
+                  "valid": true,
+                  "faces": 7,
+                  "solids": 1,
+                  "fixed_order_mm3": 47024.944989452284,
+                  "adaptive_mm3": 47057.52220377589,
+                  "adaptive_estimate": 1.0581695038315586e-15,
+                  "gk_mm3": 47057.52220392306,
+                  "gk_estimate": 4.501012443173848e-13,
+                  "center_mm": [
+                    40.40056414019961,
+                    24.999999999999996,
+                    6.0
+                  ],
+                  "analytic_error_mm3": 7.275957614183426e-12,
+                  "center_error_mm": 2.865666069755988e-14,
+                  "sample_radial_error_mm": 2.6645352591003757e-15,
+                  "checks": {
+                    "valid": true,
+                    "counts": true,
+                    "volume": true,
+                    "center": true,
+                    "editor_mass": true,
+                    "radial_sample": true
+                  },
+                  "measured_geometry_matches": true
+                }
+              }
+            },
+            "exported": {
+              "name": "M1-before-AP242DIS.step.returned.step",
+              "sha256": "3676765c63e9005d33a7856abd48b6b6d8b8efee8ecb9d0b6591adf32a8b1908",
+              "bytes": 19065
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 7,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 7,
+              "solids": 1,
+              "fixed_order_mm3": 47396.814210510835,
+              "adaptive_mm3": 47396.814210510754,
+              "adaptive_estimate": 4.2407395752846904e-16,
+              "gk_mm3": 47396.81421051084,
+              "gk_estimate": 7.677302415433973e-16,
+              "center_mm": [
+                40.25452587881123,
+                25.0,
+                6.0
+              ],
+              "analytic_error_mm3": 8.003553375601768e-11,
+              "center_error_mm": 1.467511591522657e-14,
+              "sample_radial_error_mm": 2.220446049250313e-15,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true,
+                "radial_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M1-before-AP242DIS.step",
+          "bytes": 19065,
+          "sha256": "3676765c63e9005d33a7856abd48b6b6d8b8efee8ecb9d0b6591adf32a8b1908",
+          "format": "step",
+          "route": "retained-ap242-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 7,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": "empty",
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M1-before-sheets.igs",
+          "bytes": 18306,
+          "sha256": "7d59c074103b9fd2fad70747b7bf1aea6f75dfd1ff1710af1a7e991e321ebb82",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_IGES_V2_REFUSED",
+          "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M1-before-solid.igs",
+          "bytes": 17901,
+          "sha256": "a6586d9a493eac405bdf1d85f503d43c00f0dc0976e3d55ae62feebad22f4524",
+          "format": "iges",
+          "route": "iges-interchange/2",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_IGES_V2_REFUSED",
+          "error": "Unsupported IGES DE 1 associativity form 1: back-pointer parameters are not safely separable"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "massError": "Mass properties require closed body shells",
+            "exported": {
+              "name": "M2-torus-plane.step.returned.step",
+              "sha256": "4b74b6ae7bfabc70548706c7c8619bca6944964b43630f4d8cee19265a9bd4e5",
+              "bytes": 22975
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 1
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 1,
+              "fixed_order_mm3": 890.5741869799336,
+              "adaptive_mm3": 888.2643963061112,
+              "adaptive_estimate": 1.7278327439715455e-15,
+              "gk_mm3": 888.2643960980444,
+              "gk_estimate": 1.4842294900695382e-08,
+              "center_mm": [
+                -3.552713678800501e-15,
+                -2.85614680716313e-16,
+                2.100245146136239e-16
+              ],
+              "analytic_error_mm3": 2.1600499167107046e-12,
+              "center_error_mm": 1.5809592476175843e-13,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M2-torus-plane.step",
+          "bytes": 10330,
+          "sha256": "c3a2f8e693307589b2996b0c2876124625882fa9796290c20c2d96616f5367b7",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 1,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-angle.step.returned.step",
+              "sha256": "51060c8ef9968afc11c4eaa9147f81ea8fd9f7d7e7191ce617cee02207c66db2",
+              "bytes": 17492
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 8.570982288556169e-13,
+                "normal_angle_rad": 0.05235987755970018,
+                "curvature_jump_per_mm": 5.551115123125783e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-angle.step",
+          "bytes": 11345,
+          "sha256": "8726953ba89407044512698b5a609c51d281d9bacfacff7e7f58784e029dbf0c",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-curvature.step.returned.step",
+              "sha256": "c9c6a82d9a21dfb3f8d375106d0ad86e51ef1960426ab9bd9a8f2214a348277c",
+              "bytes": 17472
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 1.0344468073194376e-12,
+                "normal_angle_rad": 1.0360866280692415e-13,
+                "curvature_jump_per_mm": 0.016666666666666663
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-curvature.step",
+          "bytes": 11118,
+          "sha256": "cdd9571b3e3dfd696aeecfa62ebcd59a6d1354b0306e3e2c17591fe432bf94d8",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-gap.step.returned.step",
+              "sha256": "192ea399dc3a5c4fb93f2b57d5fdc9331494ded0c289d3f0fd035da39eddd8b5",
+              "bytes": 17472
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 0.09999999999999787,
+                "normal_angle_rad": 1.036383403034372e-13,
+                "curvature_jump_per_mm": 4.163336342344337e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-gap.step",
+          "bytes": 11123,
+          "sha256": "505afb7de5a971ba504ab7c1913227e4ed29f83e82da3d355b6502370e5d12c0",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "exported": {
+              "name": "M3-smooth.step.returned.step",
+              "sha256": "84a654a6855641b42d432d80f73e62f612e74d10decdb8ae5a0f7ec47e85ea9d",
+              "bytes": 14849
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 2,
+              "bodies": 0
+            },
+            "independent": {
+              "valid": true,
+              "faces": 2,
+              "solids": 0,
+              "seam_midpoint": {
+                "gap_mm": 1.0344468073194376e-12,
+                "normal_angle_rad": 1.0360866280692415e-13,
+                "curvature_jump_per_mm": 4.163336342344337e-17
+              },
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "seam_sample": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M3-smooth.step",
+          "bytes": 11153,
+          "sha256": "ac4ce27eb2d00f54f14eb9a80d206e00cd3e9afa711b5920cd01264ec4202434",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 0,
+          "faces": 2,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M4-elbow.step",
+          "bytes": 24382,
+          "sha256": "9cdda40b7ee940dd739e018239758150c106847aa4d980fdb3dcb96a98260276",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "failed",
+          "stage": "import",
+          "code": "BREP_STEP_V3_REFUSED",
+          "error": "EDGE_CURVE #107 on surface #32: Independent 3D curve\u2194pcurve correspondence unresolved over the full edge"
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "transfer": {
+            "retainedDocument": false,
+            "mass": {
+              "volumeMm3": 94115.04440790578,
+              "centroidMm": [
+                90.40056414019936,
+                25,
+                6
+              ],
+              "estimateMm3": 9.305019671046466e-05,
+              "status": "converged_estimate",
+              "geometry": "not_certified"
+            },
+            "exported": {
+              "name": "M5-assembly.step.returned.step",
+              "sha256": "83a01b12557fb26189dc07e372e3d182f60b2c2c7733fa034bfe6fba3868a17c",
+              "bytes": 59577
+            },
+            "reopened": {
+              "route": "retained-ap242-brep",
+              "retained": true,
+              "faces": 14,
+              "bodies": 2
+            },
+            "independent": {
+              "valid": true,
+              "faces": 14,
+              "solids": 2,
+              "fixed_order_mm3": 94049.88997890457,
+              "adaptive_mm3": 94115.04440755176,
+              "adaptive_estimate": 1.0581695038315586e-15,
+              "gk_mm3": 94115.0444078461,
+              "gk_estimate": 4.5010000915621005e-13,
+              "center_mm": [
+                90.40056414019963,
+                25.000000000000004,
+                6.000000000000001
+              ],
+              "analytic_error_mm3": 2.9103830456733704e-11,
+              "center_error_mm": 4.264181500047145e-14,
+              "assembly": {
+                "is_assembly": false,
+                "components": 0,
+                "shared_definitions": 0,
+                "offsets_mm": [],
+                "nauo": 0,
+                "solid_brep": 2
+              },
+              "preserved_assembly": false,
+              "checks": {
+                "valid": true,
+                "counts": true,
+                "volume": true,
+                "center": true,
+                "editor_mass": true
+              },
+              "measured_geometry_matches": true
+            }
+          },
+          "name": "M5-assembly.step",
+          "bytes": 21148,
+          "sha256": "8049ce9b1f1a9a1a7c3fa0ed7f0a0c2bd3f9cdfdc4740e8bbe900bf6801ee1fa",
+          "format": "step",
+          "route": "retained-ap214-brep",
+          "status": "read",
+          "retained": true,
+          "bodies": 2,
+          "faces": 14,
+          "displayBodies": 1,
+          "semanticConformance": "not-checked",
+          "pmi": null,
+          "metadataLoss": [
+            "topology.occurrence_instance_ids_created",
+            "presentation_style",
+            "ap214.geometry_only"
+          ]
+        },
+        {
+          "source": "transfer-models",
+          "preflight": "admitted",
+          "name": "M6-sections-guides.step",
+          "bytes": 11924,
+          "sha256": "33dc7e3d36cdd9ddf011c7e0bd3eebdb5dcb110e30a4c3c05c1a5eccc7e0e51d",
+          "format": "step",
+          "route": "unsupported-product",
+          "splineError": "Direct retained B-rep requires declared AP242 schema",
+          "status": "failed",
+          "stage": "import",
+          "code": "STEP_UNSUPPORTED_ROOT",
+          "error": "STEP product root is outside retained B-rep, faceted B-rep, tessellated shape, and recognized semantic CSG routes."
+        }
+      ],
+      "summary": {
+        "controls_read": 5,
+        "preflight": 15,
+        "step_read": 11,
+        "iges_read": 0,
+        "m1_edits": 3,
+        "reopened": 14,
+        "occt_valid": 14,
+        "geometry_matches": 14,
+        "assembly_preserved": false,
+        "exported": 14
+      }
+    }
+  ],
+  "external": {
+    "baseline_sha256": "3eab8aceab5f606b0f68f3cf3077e0d9a2ffdb99d9765b086146379041b5bfa8",
+    "current_probe_sha256": "cd7880b5b398169a61444318cb3d842fd7e8d9f89cd4fc13d8a939012625a169",
+    "baseline_module": "3ecc5112abb6fd21b5d8d866c705bc8fa06bd9c48c060f32fd60b72c92edd787",
+    "current_module": "b9b78e7e2ba8ef0c2afdf0d1534f9169c28c5124ed2117ecd6ceec6a62fd1523",
+    "controls_unchanged": true,
+    "changed": [],
+    "files": 40,
+    "opened": 0
+  }
+}

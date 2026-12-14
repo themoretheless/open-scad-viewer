@@ -1,4 +1,7 @@
 import type { MeshData } from '../core/mesh'
+import { isDirectJournal } from '../app/directJournal'
+import { directHistory } from './geometry/brep/directEdit'
+import { readNativeGeometryData } from './nativeGeometrySnapshot'
 import { isNativeGeometryArtifact } from '../core/nativeGeometry'
 import { inspectProgressiveSweepSolidAdmission } from './sweepSolidAdmission'
 import type { DirectBody, DirectDocument } from '../app/directModeling'
@@ -50,7 +53,7 @@ export function meshDataToPolygonBody(mesh: MeshData, name: string, id: string):
   const polygon = meshDataToPolygon(mesh)
   if (mesh.nativeGeometry?.kind === 'brep') {
     if (!isNativeGeometryArtifact(mesh.nativeGeometry)) throw new Error('Invalid native B-rep snapshot.')
-    const data = JSON.parse(mesh.nativeGeometry.geometryJson) as { geometry?: NurbsBrep }
+    const data = readNativeGeometryData(mesh.nativeGeometry) as { geometry?: NurbsBrep; directJournal?: unknown }
     if (!data || !data.geometry) throw new Error('Missing native B-rep geometry.')
     const model = data.geometry
     inspectNurbsBrep(model)
@@ -63,12 +66,18 @@ export function meshDataToPolygonBody(mesh: MeshData, name: string, id: string):
     }
     if (!polygon) throw new Error('A nonempty B-rep requires a display mesh for Solid.')
     const identity = mesh.transform.every((v, i) => v === (i % 5 === 0 ? 1 : 0))
-    const brep = identity
-      ? model
-      : transformNurbsBrep(
-          model,
-          Array.from({ length: 4 }, (_, row) => Array.from(mesh.transform.slice(row * 4, row * 4 + 4))),
-        )
+    const matrix = Array.from({ length: 4 }, (_, row) => Array.from(mesh.transform.slice(row * 4, row * 4 + 4)))
+    if (data.directJournal !== undefined) {
+      if (!isDirectJournal(data.directJournal)) throw Error('Invalid direct edit history in the native B-rep.')
+      const state = directHistory({
+        ...(identity ? { action: 'replay' as const } : { action: 'place' as const, matrix }),
+        document: data.directJournal,
+        current: model,
+      })
+      inspectProgressiveSweepSolidAdmission(mesh.nativeGeometry, state.model)
+      return { id, name, mesh: polygon, brep: state.model, directJournal: state.document }
+    }
+    const brep = identity ? model : transformNurbsBrep(model, matrix)
     inspectProgressiveSweepSolidAdmission(mesh.nativeGeometry, brep)
     return { id, name, mesh: polygon, brep }
   }

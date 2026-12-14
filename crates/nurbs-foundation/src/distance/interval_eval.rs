@@ -13,7 +13,7 @@ use crate::surface::Surface;
 use crate::{Result, check, numeric_err};
 #[path = "../curve_chord_error.rs"]
 mod chord_error;
-pub use chord_error::curve_affine_error_upper;
+pub use chord_error::{AffineChordBound, curve_affine_error_upper};
 
 /// Outward-rounded binary64 interval, promoted from the shared distance
 /// machinery for public use.
@@ -85,10 +85,7 @@ pub fn evaluate_surface_interval(
             if la >= lb || lb < v.lo || la > v.hi {
                 continue;
             }
-            let domain = [
-                [u.lo.max(ka), u.hi.min(kb)],
-                [v.lo.max(la), v.hi.min(lb)],
-            ];
+            let domain = [[u.lo.max(ka), u.hi.min(kb)], [v.lo.max(la), v.hi.min(lb)]];
             let part = crate::surface_distance::enclosure(surface, [iu, iv], domain)?;
             enclosure = Some(match enclosure {
                 None => part,
@@ -152,32 +149,16 @@ mod tests {
     /// A curved bicubic-ish test surface on [0,1]² with rational weights.
     fn test_surface() -> Surface {
         let control_points = vec![
-            vec![
-                vec![0., 0., 0.],
-                vec![0., 0.5, 1.],
-                vec![0., 1., 0.],
-            ],
-            vec![
-                vec![0.5, 0., 1.],
-                vec![0.5, 0.5, 2.],
-                vec![0.5, 1., 1.],
-            ],
-            vec![
-                vec![1., 0., 0.],
-                vec![1., 0.5, 1.],
-                vec![1., 1., 0.],
-            ],
+            vec![vec![0., 0., 0.], vec![0., 0.5, 1.], vec![0., 1., 0.]],
+            vec![vec![0.5, 0., 1.], vec![0.5, 0.5, 2.], vec![0.5, 1., 1.]],
+            vec![vec![1., 0., 0.], vec![1., 0.5, 1.], vec![1., 1., 0.]],
         ];
         let s = Surface {
             degree_u: 2,
             degree_v: 2,
             knots_u: vec![0., 0., 0., 1., 1., 1.],
             knots_v: vec![0., 0., 0., 1., 1., 1.],
-            weights: vec![
-                vec![1., 1.5, 1.],
-                vec![1.5, 2., 1.5],
-                vec![1., 1.5, 1.],
-            ],
+            weights: vec![vec![1., 1.5, 1.], vec![1.5, 2., 1.5], vec![1., 1.5, 1.]],
             control_points,
             periodic_u: false,
             periodic_v: false,
@@ -234,11 +215,17 @@ mod tests {
     fn surface_enclosure_contains_all_samples() {
         let s = test_surface();
         let mut rng = Rng(29);
-        let (u, v) = (Interval::new(0.1, 0.9).unwrap(), Interval::new(0.2, 0.8).unwrap());
+        let (u, v) = (
+            Interval::new(0.1, 0.9).unwrap(),
+            Interval::new(0.2, 0.8).unwrap(),
+        );
         let box_ = evaluate_surface_interval(&s, u, v).unwrap();
         assert_eq!(box_.len(), 3);
         for _ in 0..256 {
-            let p = s.evaluate(rng.range(0.1, 0.9), rng.range(0.2, 0.8)).unwrap().point;
+            let p = s
+                .evaluate(rng.range(0.1, 0.9), rng.range(0.2, 0.8))
+                .unwrap()
+                .point;
             for axis in 0..3 {
                 assert!(
                     box_[axis].contains(p[axis]),

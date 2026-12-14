@@ -1,3 +1,4 @@
+import { developmentManifest } from '../../core/geometryExecution/developmentManifest'
 import { GEOMETRY_MANIFEST_ARCHIVE, geometryEngineClassForLanguageContract } from '../../core/geometryExecution'
 import type { GeometryExecutionDescriptor } from '../../core/geometryExecution'
 import type { GeometryQuality } from '../../core/build'
@@ -59,9 +60,12 @@ export function isExecutionDescriptor(
   )
     return false
 
-  const manifest = GEOMETRY_MANIFEST_ARCHIVE[value.capabilityManifestVersion as keyof typeof GEOMETRY_MANIFEST_ARCHIVE]
+  const manifest =
+    developmentManifest(value.engineClass) ??
+    GEOMETRY_MANIFEST_ARCHIVE[value.capabilityManifestVersion as keyof typeof GEOMETRY_MANIFEST_ARCHIVE]
   if (
     !manifest ||
+    value.capabilityManifestVersion !== manifest.capabilityManifestVersion ||
     value.engineClass !== manifest.engineClass ||
     value.engineKey !== manifest.engineKey ||
     value.kernelFingerprint !== manifest.kernelFingerprint ||

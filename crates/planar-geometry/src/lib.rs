@@ -27,6 +27,7 @@ pub mod scissors;
 pub mod stroke;
 pub mod tessellation;
 pub mod triangulation;
+pub mod voronoi;
 
 pub use math_core::{Error, Result};
 

@@ -33,64 +33,8 @@ pub fn decimate(v: Value) -> Result<Value> {
     )?)
 }
 
-pub fn lightening(v: Value) -> Result<Value> {
-    let body: Value = field(&v, "body")?;
-    let mesh: Mesh = field(&body, "mesh")?;
-    let spatial = matches!(
-        v["pattern"].as_str(),
-        Some("bone" | "spatial" | "bcc" | "octet")
-    );
-    let options = polygon_core::lattice_tools::LighteningOptions {
-        pattern: field(&v, "pattern")?,
-        axis: field(&v, "axis")?,
-        cell: field(&v, "cell")?,
-        rib: field(&v, "rib")?,
-        rim: field(&v, "rim")?,
-        bottom: field(&v, "bottom")?,
-        top: field(&v, "top")?,
-        seed: field(&v, "seed")?,
-        jitter: field(&v, "jitter")?,
-        line_width: field(&v, "lineWidth")?,
-        perimeters: field(&v, "perimeters")?,
-        skin: if spatial && v.get("skin").is_some_and(|v| !v.is_null()) {
-            field(&v, "skin")?
-        } else {
-            0.
-        },
-        step: if spatial && v.get("step").is_some_and(|v| !v.is_null()) {
-            field(&v, "step")?
-        } else {
-            0.
-        },
-        wall_depth: if spatial && v.get("wallDepth").is_some_and(|v| !v.is_null()) {
-            field(&v, "wallDepth")?
-        } else {
-            0.
-        },
-        open_top: if spatial && v.get("openTop").is_some_and(|v| !v.is_null()) {
-            field(&v, "openTop")?
-        } else {
-            false
-        },
-        keep_core: if spatial && v.get("keepCore").is_some_and(|v| !v.is_null()) {
-            field(&v, "keepCore")?
-        } else {
-            false
-        },
-        diagonals: if spatial && v.get("diagonals").is_some_and(|v| !v.is_null()) {
-            field(&v, "diagonals")?
-        } else {
-            false
-        },
-    };
-    let mesh = polygon_core::lattice_tools::lighten(mesh, options)?;
-    let mut output = body
-        .as_object()
-        .ok_or_else(|| input("Expected body record"))?
-        .clone();
-    output.insert("mesh".into(), encode(mesh)?);
-    Ok(Value::Object(output))
-}
+mod lighten;
+pub use lighten::lightening;
 
 /// User-facing admission message, kept identical to the pre-migration TS text.
 const PRINT_SETTINGS_MESSAGE: &str = "Проверьте сопло, высоту слоя, число линий и длину моста.";

@@ -1,3 +1,5 @@
+import type { SurfaceEvidence } from '../surfaceInspection'
+import type { FullRoundExchange, GraphSnapshot } from '../retainedCad'
 import type { ClosedSsNetworkBooleanReport } from '../closedSsBoolean'
 import type { IsolatedSsContactReport } from '../isolatedSsContact'
 import type { PeriodicBandReport, PeriodicStockIntersectionReport } from '../periodicBand'
@@ -66,6 +68,15 @@ import type { AxialScreeningRow, ThermalStrengthResult, ValidatedPrintProfile } 
 import type { NominalLatticeGraph } from '../../fabrication/latticeGraphProtocol'
 
 export interface MainSolidResults {
+  directHistory: import('../directEditPreview').DirectEditPreview
+  retainedFeature: import('../retainedFeature').RetainedFeaturePreview
+  stepPmi: import('../stepPmiDrawing').StepPmiReply
+  surfaceBody: import('../surfaceBodyPreview').SurfaceBodyPreview
+  surfaceAudit: SurfaceEvidence
+  graphSnapshot: GraphSnapshot
+  fullRoundExchange: FullRoundExchange
+  stepExport: { text: string }
+  stepImportSplines: import('../cadStepSplines').StepSplineImport
   closedSsNetworkBoolean: ClosedSsNetworkBooleanReport
   isolatedSsContact: IsolatedSsContactReport
   periodicBand: PeriodicBandReport

@@ -45,7 +45,7 @@ pub fn boolean(v: Value) -> Result<Value> {
 fn mesh_boolean(bodies: Vec<Value>, operation: &str) -> Result<Value> {
     use polygon_core::{
         Mesh,
-        solid::boolean::{Operation, Options, boolean, difference_many, union_many},
+        solid::boolean::{Operation, union_many},
     };
     let op = match operation {
         "union" => Operation::Union,
@@ -67,15 +67,16 @@ fn mesh_boolean(bodies: Vec<Value>, operation: &str) -> Result<Value> {
             Ok(m)
         })
         .collect::<Result<Vec<_>>>()?;
-    let mut pairwise = |a: &Mesh, b: &Mesh| Ok(boolean(a, b, op, &Options::default())?.mesh);
+    // Same policy as `mesh::combine_solids`: the exact planar arrangement and
+    // the one-joined-cutter shortcut run before the general Boolean, which
+    // would otherwise re-fragment a drilled cap on every step.
+    let mut pairwise = |a: &Mesh, b: &Mesh| super::mesh::boolean(a, b, operation);
     let mesh = match op {
         Operation::Union => union_many(&meshes, &mut pairwise)?,
-        Operation::Difference => difference_many(
-            &meshes[0],
-            &meshes[1..],
-            &mut pairwise,
-            super::mesh::DIFFERENCE_BATCH,
-        )?,
+        Operation::Difference => {
+            let cutters: Vec<&Mesh> = meshes[1..].iter().collect();
+            super::mesh::difference_solids(&meshes[0], &cutters, &mut pairwise)?
+        }
         Operation::Intersection => {
             let mut m = meshes[0].clone();
             for next in &meshes[1..] {

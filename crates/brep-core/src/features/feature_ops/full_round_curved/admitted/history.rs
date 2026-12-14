@@ -7,6 +7,7 @@ use std::sync::Arc;
 #[cfg(feature = "codec")]
 pub mod codec;
 mod regenerate;
+mod placement;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Budget {
@@ -26,7 +27,7 @@ impl Default for Budget {
     }
 }
 impl Budget {
-    fn validate(self) -> Result<()> {
+    pub fn validate(self) -> Result<()> {
         let l = self.material;
         if !(1..=32).contains(&self.max_revisions)
             || !(1..=4 << 20).contains(&self.max_bytes)

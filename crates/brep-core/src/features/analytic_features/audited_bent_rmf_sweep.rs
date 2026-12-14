@@ -368,7 +368,7 @@ pub(super) fn place_axial(
     )
 }
 
-pub(super) type AnalyticTube = (f64, f64, f64, [f64; 3], [f64; 3], [[f64; 3]; 2]);
+pub(crate) type AnalyticTube = (f64, f64, f64, [f64; 3], [f64; 3], [[f64; 3]; 2]);
 
 /// Experimental preview construction for one top outer quarter-rim edge.
 /// This returns no feature certificate: result boundary proof and complete

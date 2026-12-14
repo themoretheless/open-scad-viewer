@@ -1,11 +1,72 @@
 //! Validate-once evaluation and immutable sampling. Public paths remain in surface.
 use super::*;
 use crate::curve::{
-    CompensatedSum, find_span_hinted, rounding_bound, stack_basis_at_span_validated,
+    CompensatedSum, StackBasis, find_span_hinted, rounding_bound, stack_basis_at_span_validated,
 };
 
 /// Validate-once surface evaluator with cached U/V span hints and compensated
 /// local-basis accumulation. The borrowed definition is never copied.
+/// Accumulate the point and derivative homogeneous sums of one evaluation.
+///
+/// Only the point and its homogeneous weight feed the public rounding bound, so
+/// they keep compensated accumulation; the five derivative accumulators use
+/// plain f64 sums (the validated fast path does the same for every accumulator).
+fn accumulate_homogeneous(
+    surface: &Surface,
+    scale: f64,
+    uniform_weights: bool,
+    origin: &[f64],
+    bu: &StackBasis,
+    bv: &StackBasis,
+) -> ([CompensatedSum; 4], [[f64; 4]; 5]) {
+    let derivatives = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
+    let uj = [&bu.basis[..bu.len], &bu.d1[..bu.len], &bu.d2[..bu.len]];
+    let vj = [&bv.basis[..bv.len], &bv.d1[..bv.len], &bv.d2[..bv.len]];
+    let mut point_h: [CompensatedSum; 4] = std::array::from_fn(|_| CompensatedSum::new());
+    let mut derivative_h = [[0.; 4]; 5];
+    // Hoist the weight ratio out of the per-derivative loop: it depends only on
+    // the control index, not on which derivative is accumulated. The per-output
+    // accumulation order stays row-major, so the sums are bitwise unchanged.
+    for (j, _) in bu.basis[..bu.len].iter().enumerate() {
+        let iu = bu.base + j;
+        for (k, _) in bv.basis[..bv.len].iter().enumerate() {
+            let iv = bv.base + k;
+            let weight = if uniform_weights {
+                1.
+            } else {
+                surface.weights[iu][iv] / scale
+            };
+            // The origin-relative control offset is shared by all six
+            // derivative accumulators; precompute it once per term.
+            let control = &surface.control_points[iu][iv];
+            let delta = [
+                control[0] - origin[0],
+                control[1] - origin[1],
+                control[2] - origin[2],
+            ];
+            for (slot, (ou, ov)) in derivatives.iter().enumerate() {
+                let coefficient = uj[*ou][j] * vj[*ov][k] * weight;
+                if coefficient == 0. {
+                    continue;
+                }
+                if slot == 0 {
+                    point_h[3].add(coefficient);
+                    for d in 0..3 {
+                        point_h[d].add(coefficient * delta[d]);
+                    }
+                } else {
+                    let out = &mut derivative_h[slot - 1];
+                    out[3] += coefficient;
+                    for d in 0..3 {
+                        out[d] += coefficient * delta[d];
+                    }
+                }
+            }
+        }
+    }
+    (point_h, derivative_h)
+}
+
 pub struct SurfaceEvaluator<'a> {
     surface: &'a Surface,
     domain_u: [f64; 2],
@@ -85,56 +146,14 @@ impl<'a> SurfaceEvaluator<'a> {
             .position(|value| *value > 0.)
             .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
         let origin = &self.surface.control_points[bu.base + first_u][bv.base + first_v];
-        let uj = [&bu.basis[..bu.len], &bu.d1[..bu.len], &bu.d2[..bu.len]];
-        let vj = [&bv.basis[..bv.len], &bv.d1[..bv.len], &bv.d2[..bv.len]];
-        let derivatives = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
-        // Only the point (and its homogeneous weight) feeds the public rounding
-        // bound, so it keeps compensated accumulation; the five derivative
-        // accumulators use plain f64 sums (the fast validated path does the
-        // same for every accumulator).
-        let mut point_h: [CompensatedSum; 4] = std::array::from_fn(|_| CompensatedSum::new());
-        let mut derivative_h = [[0.; 4]; 5];
-        // Hoist the weight ratio out of the per-derivative loop: it depends only
-        // on the control index, not on which derivative is accumulated. The
-        // per-output accumulation order stays row-major, so the compensated
-        // sums are bitwise unchanged.
-        for (j, _) in bu.basis[..bu.len].iter().enumerate() {
-            let iu = bu.base + j;
-            for (k, _) in bv.basis[..bv.len].iter().enumerate() {
-                let iv = bv.base + k;
-                let weight = if self.uniform_weights {
-                    1.
-                } else {
-                    self.surface.weights[iu][iv] / self.scale
-                };
-                // The origin-relative control offset is shared by all six
-                // derivative accumulators; precompute it once per term.
-                let control = &self.surface.control_points[iu][iv];
-                let delta = [
-                    control[0] - origin[0],
-                    control[1] - origin[1],
-                    control[2] - origin[2],
-                ];
-                for (slot, (ou, ov)) in derivatives.iter().enumerate() {
-                    let coefficient = uj[*ou][j] * vj[*ov][k] * weight;
-                    if coefficient == 0. {
-                        continue;
-                    }
-                    if slot == 0 {
-                        point_h[3].add(coefficient);
-                        for d in 0..3 {
-                            point_h[d].add(coefficient * delta[d]);
-                        }
-                    } else {
-                        let out = &mut derivative_h[slot - 1];
-                        out[3] += coefficient;
-                        for d in 0..3 {
-                            out[d] += coefficient * delta[d];
-                        }
-                    }
-                }
-            }
-        }
+        let (point_h, derivative_h) = accumulate_homogeneous(
+            self.surface,
+            self.scale,
+            self.uniform_weights,
+            origin,
+            &bu,
+            &bv,
+        );
         let h: [[f64; 4]; 6] = [
             std::array::from_fn(|i| point_h[i].value()),
             derivative_h[0],
@@ -287,6 +306,37 @@ impl<'a> SurfaceRefSampler<'a> {
     pub fn evaluate_first(&self, u: f64, v: f64) -> Result<([f64; 3], [f64; 3], [f64; 3])> {
         self.surface
             .evaluate_first_validated_with(self.domain_u, self.domain_v, self.scale, u, v)
+    }
+    /// Normal of the selected one-sided chart. A singular tangent pair has
+    /// no normal. Scale each tangent separately before taking the cross.
+    pub fn unit_normal_sided(
+        &self,
+        u: f64,
+        v: f64,
+        sides: [crate::derivatives::Side; 2],
+    ) -> Result<Option<[f64; 3]>> {
+        let (_, tu, tv) = self.surface.first_with_sides(
+            self.domain_u,
+            self.domain_v,
+            self.scale,
+            [u, v],
+            sides,
+        )?;
+        let unit = |x: [f64; 3]| {
+            let scale = x.iter().map(|c| c.abs()).fold(0., f64::max);
+            if scale == 0. {
+                return None;
+            }
+            let y = x.map(|c| c / scale);
+            let len = norm(y);
+            Some(y.map(|c| c / len))
+        };
+        let (Some(a), Some(b)) = (unit(tu), unit(tv)) else {
+            return Ok(None);
+        };
+        let direction = cross(a, b);
+        let length = norm(direction);
+        Ok((length > 1e-12).then(|| direction.map(|c| c / length)))
     }
     pub fn point(&self, u: f64, v: f64) -> Result<[f64; 3]> {
         self.surface

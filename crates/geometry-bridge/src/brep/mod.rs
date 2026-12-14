@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 #[path = "../tests/brep_registry.rs"]
 mod registry_tests;
 
+#[cfg(test)]
+#[path = "../tests/polar_chart.rs"]
+mod polar_chart_tests;
+
 mod tessellation;
 mod nurbs;
 mod polygons;

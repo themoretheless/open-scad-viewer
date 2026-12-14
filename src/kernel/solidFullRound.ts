@@ -3,9 +3,9 @@
  */
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
 import { stringifyMeshJson } from '../exchange/meshJson'
+import { transformNurbsBrep, type NurbsBrep } from './geometry/brep/core'
 import { callGeometryRust } from './geometry/kernel'
-import { normalizePolygonMesh } from './geometry/polygon'
-import { prepareExactFullRoundDisplay } from './geometry/brepExactDisplay'
+import { fullRoundMesh, prepareExactFullRoundDisplay } from './geometry/brepExactDisplay'
 import {
   createExactFullRoundHistory,
   currentExactFullRoundArtifact,
@@ -21,12 +21,15 @@ export {
   type DirectExactFullRound,
 } from '../app/directExactFullRound'
 
-export type SolidFullRoundAction = 'create' | 'undo' | 'redo'
+export type SolidFullRoundAction = 'create' | 'undo' | 'redo' | 'branch' | 'rebase-source' | 'reselect'
 export interface SolidFullRoundOptions {
   id: string
   action: SolidFullRoundAction
   faces: [number, number, number]
   segments: number
+  /** Select an independent replacement body, or use the current revision's frozen source. */
+  sourceId?: string
+  sourceScaleZ?: number
 }
 function validFaces(faces: unknown): faces is [number, number, number] {
   return (
@@ -44,7 +47,7 @@ function withHistory(body: DirectBody, state: ExactFullRoundHistoryState, segmen
   const { brep: _exactReplacesBrep, ...rest } = body
   return {
     ...rest,
-    mesh: normalizePolygonMesh({ positions: display.displayVertices, indices: display.displayIndices }),
+    mesh: fullRoundMesh(display),
     exactFullRound: { history: structuredClone(state.document) as ExactFullRoundHistoryDocument, segments },
   }
 }
@@ -60,6 +63,8 @@ export function applySolidFullRound(document: DirectDocument, p: SolidFullRoundO
   if (body.instance) throw Error('Full Round needs an independent body, not a linked instance.')
   let state: ExactFullRoundHistoryState
   if (p.action === 'create') {
+    if (body.featureHistory || body.directJournal)
+      throw Error('Create Full Round on an independent copy of this retained body.')
     if (!body.brep) throw Error('Full Round needs a B-rep body.')
     if (!validFaces(p.faces)) throw Error('Full Round needs three distinct face indices.')
     const artifact = callGeometryRust<Readonly<Record<string, unknown>>>('cad_full_round_exact', {
@@ -70,7 +75,33 @@ export function applySolidFullRound(document: DirectDocument, p: SolidFullRoundO
   } else {
     if (!body.exactFullRound) throw Error('Select a Full Round body.')
     const restored = restoreExactFullRoundHistory(body.exactFullRound.history)
-    state = editExactFullRoundHistory(restored, { action: p.action })
+    const source = currentExactFullRoundArtifact(restored).source as NurbsBrep
+    if (p.action === 'reselect') {
+      if (!validFaces(p.faces)) throw Error('Full Round needs three distinct face indices.')
+      const faceIds = p.faces.map(index => source.topologyIds?.faces[index])
+      if (faceIds.some(id => !id)) throw Error('Unknown Full Round source face index.')
+      state = editExactFullRoundHistory(restored, { action: 'reselect', faceIds: faceIds as [string, string, string] })
+    } else if (p.action === 'rebase-source') {
+      const replacement = p.sourceId ? d.bodies.find(candidate => candidate.id === p.sourceId) : undefined
+      if (p.sourceId && (!replacement?.brep || replacement.instance || replacement.id === p.id))
+        throw Error('Select an independent Full Round replacement B-rep.')
+      const scale = p.sourceScaleZ ?? 1
+      if (!Number.isFinite(scale) || scale <= 0) throw Error('Full Round source scale must be positive.')
+      let next = replacement?.brep ?? source
+      if (scale !== 1) {
+        const min = next.vertices.reduce((lowest, v) => Math.min(lowest, v.point[2]), Infinity)
+        next = transformNurbsBrep(next, [
+          [1, 0, 0, 0],
+          [0, 1, 0, 0],
+          [0, 0, scale, min * (1 - scale)],
+          [0, 0, 0, 1],
+        ])
+      }
+      state = editExactFullRoundHistory(restored, { action: 'rebase-source', source: next })
+    } else {
+      if (!['undo', 'redo', 'branch'].includes(p.action)) throw Error('Invalid Full Round edit.')
+      state = editExactFullRoundHistory(restored, { action: p.action })
+    }
   }
   d.bodies[index] = withHistory(body, state, p.segments)
   return parseDirectDocument(stringifyMeshJson(d))

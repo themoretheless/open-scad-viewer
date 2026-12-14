@@ -27,7 +27,7 @@ use crate::tessellation::lod::Level;
 use crate::tessellation::shading::{NormalSource, Orientation, VertexNormal, analytic_normal};
 use crate::numerics::progress::Control;
 use crate::tessellation::shared_tessellation::{self, Seam};
-use crate::{Error, Result, check, surface::Surface};
+use crate::{Error, Result, check, surface::{Surface, SurfaceRefSampler}};
 use math_core::{cross, norm, sub};
 use std::collections::BTreeMap;
 
@@ -168,11 +168,15 @@ fn vertex_normals(
             }
         }
     }
+    let samplers = surfaces
+        .iter()
+        .map(SurfaceRefSampler::new)
+        .collect::<Result<Vec<_>>>()?;
     charts
         .iter()
         .zip(fallback)
         .map(|(&(patch, [u, v]), area)| {
-            if let Some(mut n) = analytic_normal(&surfaces[patch], u, v)? {
+            if let Some(mut n) = analytic_normal(&samplers[patch], u, v)? {
                 if orientations[patch] == Orientation::Reversed {
                     n = n.map(|x| -x);
                 }

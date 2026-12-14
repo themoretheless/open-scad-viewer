@@ -5,7 +5,6 @@ import {
   exportDirectStepV10,
   importDirectStepV10,
   importDirectStepScene,
-  importDirectStepLod0,
   type DirectStepV10Document,
   type DirectStepSceneTree,
   type DirectStepDisplay,
@@ -17,13 +16,22 @@ import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
 import { inspectNurbsBrep } from './geometry/brep'
 import type { DirectBody } from '../app/directModeling'
 import { storageGet, storageRemove, storageSet } from '../core/safeStorage'
-import { stepLod0Cache, type CachedStepLod0Import } from '../exchange/stepLod0Cache'
+import type { CachedStepLod0Import } from '../exchange/stepLod0Cache'
+import { importProtocolGeometry, retainedName, retainedRoute, type RetainedRoute } from './stepProtocolGeometry'
+import { scanStepPart21 } from '../language/parserInputBudgets'
+import {
+  isStepReplica,
+  readStepReplica,
+  replicaDiagnostics,
+  retainedPreview,
+  replicaCacheKeys,
+} from './stepReplicaDisplay'
 
-export type StepRoute =
-  'retained-ap242-brep' | 'faceted-brep' | 'tessellated-shape' | 'semantic-csg' | 'unsupported-product'
+export type StepRoute = RetainedRoute | 'faceted-brep' | 'tessellated-shape' | 'semantic-csg' | 'unsupported-product'
 export interface StepCapabilityReport {
   route: StepRoute
   retained: boolean
+  trimRepairs?: import('./cadAnalyticStep').CadTrimRepair[]
   refusalBoundary: string[]
   identityLoss: string[]
   metadataLoss: string[]
@@ -40,6 +48,7 @@ export interface StepCapabilityReport {
   lod0ShellCacheKeys?: string[]
 }
 export interface RoutedStepImport {
+  pmi?: import('./cadStepPmi').StepPmiReport
   bodies: DirectBody[]
   retainedModel?: NurbsBrep
   retainedDocument?: DirectStepV10Document | undefined
@@ -98,22 +107,39 @@ const decodeRecord = (text: string | null): RetainedStepRecord | undefined => {
   }
 }
 
-const TESSELLATED_STEP_RE = /\b(TESSELLATED_SHAPE_REPRESENTATION|TESSELLATED_SHELL|TESSELLATED_SOLID)\s*\(/i
-const FACETED_STEP_RE = /\b(FACETED_BREP|FACETED_BREP_SHAPE_REPRESENTATION)\s*\(/i
-const EXACT_BREP_STEP_RE = /\b(ADVANCED_FACE|MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS)\s*\(/i
-const CSG_STEP_RE =
-  /\b(CSG_SOLID|CONSTRUCTIVE_SOLID_GEOMETRY_REPRESENTATION|BOOLEAN_RESULT|BLOCK|RIGHT_CIRCULAR_CYLINDER)\s*\(/i
-const RETAINED_REP_STEP_RE = /\b(ADVANCED_BREP_SHAPE_REPRESENTATION|MANIFOLD_SURFACE_SHAPE_REPRESENTATION)\s*\(/i
-const DOCUMENT_FILE_RE = /\bDOCUMENT_FILE\s*\(/i
+// Route on entity declarations. Names, comments and descriptions are not product roots.
+function stepProducts(text: string) {
+  const { entities, schemas } = scanStepPart21(text)
+  const types = new Set(entities.map(e => e.type))
+  const has = (...names: string[]) => names.some(name => types.has(name))
+  const retained = has(
+    'ADVANCED_BREP_SHAPE_REPRESENTATION',
+    'MANIFOLD_SURFACE_SHAPE_REPRESENTATION',
+    'GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION',
+  )
+  const exact = has('ADVANCED_FACE', 'MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'CURVE_BOUNDED_SURFACE')
+  const tessellated = has('TESSELLATED_SHAPE_REPRESENTATION') || Array.from(types).some(isStepReplica)
+  const route = (): StepRoute => {
+    if (retained && exact) return retainedRoute(schemas)
+    if (tessellated) return 'tessellated-shape'
+    if (has('FACETED_BREP', 'FACETED_BREP_SHAPE_REPRESENTATION')) return 'faceted-brep'
+    if (
+      has(
+        'CSG_SOLID',
+        'CONSTRUCTIVE_SOLID_GEOMETRY_REPRESENTATION',
+        'BOOLEAN_RESULT',
+        'BLOCK',
+        'RIGHT_CIRCULAR_CYLINDER',
+      )
+    )
+      return 'semantic-csg'
+    return retained ? retainedRoute(schemas) : 'unsupported-product'
+  }
+  return { route: route(), tessellated, external: has('DOCUMENT_FILE') }
+}
 
 export function inspectStepRoute(text: string): StepRoute {
-  // AP242 may carry baked tessellation beside the authoritative exact B-rep.
-  if (EXACT_BREP_STEP_RE.test(text) && RETAINED_REP_STEP_RE.test(text)) return 'retained-ap242-brep'
-  if (TESSELLATED_STEP_RE.test(text)) return 'tessellated-shape'
-  if (FACETED_STEP_RE.test(text)) return 'faceted-brep'
-  if (CSG_STEP_RE.test(text)) return 'semantic-csg'
-  if (!RETAINED_REP_STEP_RE.test(text)) return 'unsupported-product'
-  return 'retained-ap242-brep'
+  return stepProducts(text).route
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -127,26 +153,6 @@ const sceneMetadataLoss = (scene: DirectStepSceneTree) => [
     item => `Unsupported STEP XDE ${item.code}${item.entity === null ? '' : ` #${item.entity}`}: ${item.detail}`,
   ),
 ]
-const lodMetadataLoss = (lod: CachedStepLod0Import) => [
-  ...lod.diagnostics.map(item => `AP242 LOD-0 ${item.severity} ${item.code}: ${item.message}`),
-  ...lod.schemaDiagnostics.map(item => `AP242 schema ${item.severity} ${item.code}: ${item.message}`),
-]
-const combineLod0 = (lod: CachedStepLod0Import) => {
-  if (!lod.lod0Shells.length) throw Error('AP242 LOD-0 contains no display shells.')
-  const positions: number[] = [],
-    indices: number[] = []
-  for (const shell of lod.lod0Shells) {
-    const offset = positions.length / 3
-    if (
-      positions.length + shell.mesh.positions.length > 300_000 ||
-      indices.length + shell.mesh.indices.length > 300_000
-    )
-      throw Error('AP242 LOD-0 exceeds the direct document mesh budget.')
-    for (const position of shell.mesh.positions) positions.push(position)
-    for (const index of shell.mesh.indices) indices.push(index + offset)
-  }
-  return { positions: Float64Array.from(positions), indices: Uint32Array.from(indices) }
-}
 const color = (rgba: StepRgba | null) => {
   if (!rgba) return
   const channel = (value: number) =>
@@ -186,7 +192,7 @@ const applySceneToBody = (
 
 /** Content-aware workbench import. The retained model remains authoritative; the mesh is preview-only. */
 export function importStepForWorkbench(text: string): RoutedStepImport {
-  const route = inspectStepRoute(text)
+  const { route, tessellated, external } = stepProducts(text)
   if (route === 'faceted-brep')
     return {
       bodies: importFacetedStep(text),
@@ -208,12 +214,14 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     return {
       bodies: imported.bodies,
       tessellatedPresentation: imported.presentation,
+      ...(imported.lod0 ? { lod0: imported.lod0 } : {}),
       report: {
         route,
         retained: false,
         refusalBoundary: ['analytic B-rep', 'procedural/CSG evaluation'],
         identityLoss: [],
         metadataLoss: imported.metadataLoss,
+        ...(imported.lod0 ? replicaCacheKeys(imported.lod0) : {}),
         definitionIdentities: [],
         occurrenceIdentities: [],
         productHierarchy: [],
@@ -231,13 +239,18 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       'STEP_UNSUPPORTED_ROOT',
       'STEP product root is outside retained B-rep, faceted B-rep, tessellated shape, and recognized semantic CSG routes.',
     )
-  const imported = importDirectStepV10(text)
-  if (DOCUMENT_FILE_RE.test(text)) {
+  if (external) {
     throw Error(
       'Retained STEP import contains external references; resolve them through an explicitly authorized resolver before workbench import.',
     )
   }
+  if (route !== 'retained-ap242-brep') return importProtocolGeometry(text, route)
+  const imported = importDirectStepV10(text)
   const metadataLoss = [...imported.document.metadataLoss]
+  if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)
+  for (const note of imported.pmi?.pmi?.diagnostics ?? []) {
+    if (note.kind === 'UnsupportedPresentation' || note.kind === 'AmbiguousFaceBinding') metadataLoss.push(note.message)
+  }
   let sceneTree: DirectStepSceneTree | undefined,
     display: DirectStepDisplay | undefined,
     xde: DirectStepSceneProduct[] | undefined
@@ -251,11 +264,12 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     metadataLoss.push(`STEP scene/XDE metadata unavailable: ${errorText(error)}`)
   }
   let lod0: CachedStepLod0Import | undefined, mesh: DirectBody['mesh'] | undefined
-  if (TESSELLATED_STEP_RE.test(text)) {
+  if (tessellated) {
     try {
-      lod0 = stepLod0Cache.getDocument(text) ?? stepLod0Cache.putDocument(text, importDirectStepLod0(text))
-      metadataLoss.push(...lodMetadataLoss(lod0))
-      mesh = combineLod0(lod0)
+      const candidate = readStepReplica(text)
+      metadataLoss.push(...replicaDiagnostics(candidate))
+      mesh = retainedPreview(candidate, imported)
+      lod0 = candidate
     } catch (error) {
       metadataLoss.push(`AP242 LOD-0 display unavailable; exact B-rep was tessellated instead: ${errorText(error)}`)
     }
@@ -279,6 +293,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       ],
       identityLoss: [],
       metadataLoss: unique(metadataLoss),
+      ...(imported.document.trimRepairs?.length ? { trimRepairs: imported.document.trimRepairs } : {}),
       definitionIdentities: imported.document.definitionIdentities,
       occurrenceIdentities: imported.document.occurrenceIdentities,
       productHierarchy: imported.document.productHierarchy,
@@ -287,11 +302,10 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       ...(sceneTree
         ? { sceneTree, ...(display !== undefined ? { display } : {}), ...(xde !== undefined ? { xde } : {}) }
         : {}),
-      ...(lod0
-        ? { lod0CacheKey: lod0.cacheKey, lod0ShellCacheKeys: lod0.lod0Shells.map(shell => shell.cacheKey) }
-        : {}),
+      ...(lod0 ? replicaCacheKeys(lod0) : {}),
     },
     retainedDocument: imported.document,
+    ...(imported.pmi ? { pmi: imported.pmi } : {}),
     sceneTree,
     display,
     xde,
@@ -317,7 +331,7 @@ export const retainedStepSession = {
     if (!record) return candidate
     return sameArrayValues(candidate.mesh.positions, record.preview.positions) &&
       sameArrayValues(candidate.mesh.indices, record.preview.indices)
-      ? { ...candidate, name: 'Retained AP242 STEP', brep: record.model }
+      ? { ...candidate, name: retainedName(record.report.route), brep: record.model }
       : candidate
   },
   set: (model: NurbsBrep | undefined, report?: StepCapabilityReport, document?: DirectStepV10Document) => {

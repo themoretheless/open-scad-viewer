@@ -203,7 +203,11 @@ fn variable_weight_frustum_stack_tessellation_is_certified() {
 
 #[test]
 fn natural_loft_tessellation_is_certified() {
-    check_certified(&natural_loft(), 0.05);
+    let model=natural_loft();
+    let coarse=certified_general_tessellation_deviation(&model,1).unwrap_err();
+    assert!(coarse.message.contains("C1"));
+    assert!(certified_general_tessellation_deviation(&model,2).is_ok());
+    check_certified(&model, 0.05);
 }
 
 #[test]

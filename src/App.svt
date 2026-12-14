@@ -161,6 +161,7 @@ const rendering = ref(false)
 const renderingQuality = ref<GeometryQuality>('full')
 const renderedQuality = ref<GeometryQuality>('full')
 const renderedSource = ref('')
+const renderedProjectKey = ref('')
 const notice = ref('')
 const showNotice=useTransientNotice(notice)
 const fileName = ref(props.initialWorkspace.fileName)
@@ -317,11 +318,12 @@ const projectFiles = useProjectFiles({
   },
   onProjectChanged: () => {
     advanceBuildGeneration(performance.now())
+    getRenderer()?.setSourceHighlight(null)
     if (autoRender.value) scheduleRender()
   },
 })
-const stale = computed(() => renderedSource.value !== '' && (renderedSource.value !== code.value || renderedQuality.value === 'preview'))
-const sourceMatchesEditor = computed(() => renderedSource.value !== '' && renderedSource.value === code.value)
+const sourceMatchesEditor = computed(() => renderedSource.value !== '' && renderedSource.value === code.value && renderedProjectKey.value === projectFiles.projectKey.value)
+const stale = computed(() => renderedSource.value !== '' && (!sourceMatchesEditor.value || renderedQuality.value === 'preview'))
 const exportEligibility = computed(() => geometryExportEligibility({
   meshCount: sceneMeshes.value.length,
   rendering: rendering.value,
@@ -329,6 +331,8 @@ const exportEligibility = computed(() => geometryExportEligibility({
   renderedQuality: renderedQuality.value,
   renderedSource: renderedSource.value,
   currentSource: code.value,
+  renderedProjectKey: renderedProjectKey.value,
+  currentProjectKey: projectFiles.projectKey.value,
 }))
 const canExport = computed(() => exportEligibility.value.allowed)
 const {
@@ -337,7 +341,7 @@ const {
   code, editor, selectedEditorName, sceneMeshes, sourceMatchesEditor, getRenderer: () => getRenderer(), showNotice, translate: t
 })
 const build = useBuildAndRendererLifecycle({
-  canvasRef, code, project: () => projectFiles.project.value, lang, autoRender, sourceViewportVisible, viewportController, sceneController, sceneMeshes, meshVisibility, selectedMesh, selectedHit, isolated,
+  canvasRef, code, project: () => projectFiles.project.value, projectKey: projectFiles.projectKey, renderedProjectKey, lang, autoRender, sourceViewportVisible, viewportController, sceneController, sceneMeshes, meshVisibility, selectedMesh, selectedHit, isolated,
   measurement, measureActive, displayMode, shadingModel, matcapId, envId, shadowsEnabled, renderThemeId, selectionMode, gridVisible, gridStep, error, editorDiagnostic,
   measurements, warnings, meshCount, triangleCount, volume, surfaceArea, renderDuration, rendering, renderingQuality, renderedQuality, renderedSource, gpuOk, rendererInitializing,
   rendererUnavailableMessage, mainSelectedIndices, mainShiftSelection, sweepViewportProgress, defaultMaterialState, effectiveCanvasColor, applySection, syncSectionRange,
@@ -412,7 +416,7 @@ function undoMainOrScene(redo = false) {
   }
   undoMainGeometry(redo)
 }
-watch(renderedSource, () => {
+watch([renderedSource, renderedProjectKey], () => {
   sceneMovePast.value = []
   sceneMoveFuture.value = []
 })
@@ -510,7 +514,9 @@ onMounted(async () => {
   const needsSpinnerSafeLoad = fileName.value === 'spinner.r' && (!code.value.includes('param inner_rim') || !code.value.includes('planet_backlash'))
   const needsBushingLoad = fileName.value === 'bushing.scad' && (!code.value.includes('is_tube_mf') || !code.value.includes('max_mf_teeth'))
   if (generatorQuery === 'box' || generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi' || generatorQuery === 'bushing' || generatorQuery === 'spinner' || generatorQuery === 'spinner_safe' || generatorQuery === 'spinner1' || generatorQuery === 'planetary_spinner' || needsSpinnerSafeLoad || needsBushingLoad) {
-    await resolveWorkspaceConflict(true)
+    if (workspaceConflict.value) return
+    await resolveWorkspaceConflict()
+    if (workspaceConflict.value || workspacePersistenceStatus.value !== 'saved') return
     if (generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi') {
       const defaultSkadisParams = SKADIS_VORONOI_PRESETS.find(p => p.id === 'skadis_mod_l_sm')?.params ?? SKADIS_VORONOI_BOX_DEFAULTS
       await loadMechanicalModel(generateSkadisVoronoiBox(defaultSkadisParams, lang.value), 'skadis-voronoi-box.scad')
@@ -525,7 +531,7 @@ onMounted(async () => {
     } else {
       await loadMechanicalModel(generateSpinnerSafe(SPINNER_SAFE_DEFAULTS), 'spinner.r')
     }
-    await resolveWorkspaceConflict(true)
+    await resolveWorkspaceConflict()
   }
 })
 

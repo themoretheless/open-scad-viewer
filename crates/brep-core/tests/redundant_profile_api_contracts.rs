@@ -606,7 +606,7 @@ fn extrude_concave_l_profile_matches_rectangle_decomposition() {
 fn extrude_single_hole_matches_annulus_oracles_and_hole_loops() {
     let outer = ccw_ring([0., 0.], [4., 4.]);
     let hole = cw_ring([1., 1.], [3., 3.]);
-    let model = extrude_polygon_with_holes(&outer, &[hole.clone()], -1., 3.).unwrap();
+    let model = extrude_polygon_with_holes(&outer, std::slice::from_ref(&hole), -1., 3.).unwrap();
 
     let area = ring_area(&outer).abs() - ring_area(&hole).abs();
     let perimeter = ring_perimeter(&outer) + ring_perimeter(&hole);
@@ -1738,7 +1738,10 @@ fn loft_invalid_section_matrices_are_typed_refusals() {
         (|sections: &[Vec<[f64; 3]>]| faceted_loft(sections)) as fn(&[Vec<[f64; 3]>]) -> _,
     ] {
         let base = section_center(1., 0.);
-        expect_refusal(constructor(&[base.clone()]), "BREP_UNSUPPORTED_OPERATION");
+        expect_refusal(
+            constructor(std::slice::from_ref(&base)),
+            "BREP_UNSUPPORTED_OPERATION",
+        );
         expect_refusal(
             constructor(&[
                 base.clone(),
@@ -1831,7 +1834,7 @@ fn faceted_sweep_straight_paths_match_profile_area_times_length() {
         (model.vertices.len(), model.edges.len(), model.faces.len()),
         (8, 16, 10)
     );
-    assert_eq!(model.faces.len(), 2 * 4 * (2 - 1) + 2);
+    assert_eq!(model.faces.len(), 10);
     assert_ball(&model);
 
     // Three collinear stations: total swept length 1 + 2.

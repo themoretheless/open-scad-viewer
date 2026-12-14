@@ -2,6 +2,50 @@ use super::*;
 use nurbs_core::curve::CurveSampler;
 use nurbs_core::surface::SurfaceRefSampler;
 mod periodic_grid;
+pub(super) use periodic_grid::lift as lift_grid;
+
+type Gauss = &'static [(f64, f64)];
+struct Rule {
+    inner_axis: usize,
+    outer: Gauss,
+    inner: Gauss,
+}
+
+// A ruled patch can be rational in the angular parameter and polynomial
+// along each generator. Integrate along the generator first, using -P du
+// in place of Q dv when it runs in V. The flux for volume, first moments
+// and inertia along a ruling has degree at most four. The norm of the
+// normal can still vary non-polynomially, so keep both independent
+// refinement tests, the full span schedule and budget every evaluation.
+fn rule(surface: &nurbs_core::surface::Surface, grid: &[Vec<f64>; 2]) -> Rule {
+    let constant_u = surface.weights.iter().all(|row| row == &surface.weights[0]);
+    let constant_v = surface
+        .weights
+        .iter()
+        .all(|row| row.iter().all(|&w| w == row[0]));
+    if constant_u && constant_v {
+        return Rule {
+            inner_axis: 0,
+            outer: &GAUSS_POLYNOMIAL,
+            inner: &GAUSS_POLYNOMIAL,
+        };
+    }
+    let ruled_v = !surface.periodic_u
+        && !surface.periodic_v
+        && surface.degree_v == 1
+        && grid[1].len() <= grid[0].len()
+        && constant_v;
+    let ruled_u = surface.degree_u == 1 && constant_u;
+    Rule {
+        inner_axis: usize::from(ruled_v),
+        outer: &GAUSS_RATIONAL,
+        inner: if ruled_u || ruled_v {
+            &GAUSS_POLYNOMIAL
+        } else {
+            &GAUSS_RATIONAL
+        },
+    }
+}
 
 pub(super) fn face_integral(
     model: &Model,
@@ -18,39 +62,46 @@ pub(super) fn face_integral(
     // quadrature node. The public `Surface::evaluate` and `Curve::evaluate`
     // entry points revalidate their full definition on every call.
     let surface_sampler = SurfaceRefSampler::new(surface)?;
-    // Constant homogeneous weights cancel to a polynomial patch; retain the
-    // cheaper rule for these faces. Varying positive weights need the higher
-    // order rational rule. Both routes use the same directional convergence
-    // estimates, conditioning schedules and shared evaluation budget.
-    let quadrature: &[(f64, f64)] = if surface
-        .weights
-        .iter()
-        .flatten()
-        .all(|weight| *weight == surface.weights[0][0])
-    {
-        &GAUSS_POLYNOMIAL
+    let domains = [
+        [
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.knots_u.len() - surface.degree_u - 1],
+        ],
+        [
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.knots_v.len() - surface.degree_v - 1],
+        ],
+    ];
+    let grid = &integration_grids[use_.face];
+    let Rule {
+        inner_axis,
+        outer: quadrature,
+        inner: inner_rule,
+    } = rule(surface, grid);
+    let lower = if [surface.periodic_u, surface.periodic_v][inner_axis] {
+        grid[inner_axis][0]
     } else {
-        &GAUSS_RATIONAL
-    };
-    let u0 = if surface.periodic_u {
-        integration_grids[use_.face][0][0]
-    } else {
-        surface.knots_u[surface.degree_u]
+        domains[inner_axis][0]
     };
     let mut result = [0.; 11];
     for &wire in std::iter::once(&face.outer).chain(&face.holes) {
         for (coedge_index, coedge) in model.loops[wire].coedges.iter().enumerate() {
             // Pcurves already follow their loop; coedge.reversed applies to the 3D carrier only.
             let curve = CurveSampler::new(&coedge.pcurve)?;
+            let clamp_uv = curve.definition().control_points.iter().all(|point| {
+                (0..2)
+                    .all(|axis| point[axis] >= domains[axis][0] && point[axis] <= domains[axis][1])
+            });
             for &[start, end] in &integration_spans[&wire][coedge_index] {
                 for part in 0..divisions[0] {
                     let a = start + (end - start) * part as f64 / divisions[0] as f64;
                     let b = start + (end - start) * (part + 1) as f64 / divisions[0] as f64;
                     for &(x, w) in quadrature {
-                        let (point, first) =
-                            curve.evaluate_first2(((a + b) / 2. + x * (b - a) / 2.).clamp(a, b))?;
-                        let dv = first[1];
-                        if dv == 0. {
+                        let (point, first) = curve.evaluate_first2(
+                            ((a + b) / 2. + x * (b - a) / 2.).clamp(a.min(b), a.max(b)),
+                        )?;
+                        let differential = if inner_axis == 0 { first[1] } else { -first[0] };
+                        if differential == 0. {
                             continue;
                         }
                         let mut uv = point;
@@ -58,45 +109,38 @@ pub(super) fn face_integral(
                         // World-coordinate charts can round an endpoint one ULP
                         // outside the surface. Clamp only when the complete
                         // original trim hull proves containment in that domain.
-                        let domains = [
-                            [
-                                surface.knots_u[surface.degree_u],
-                                surface.knots_u[surface.knots_u.len() - surface.degree_u - 1],
-                            ],
-                            [
-                                surface.knots_v[surface.degree_v],
-                                surface.knots_v[surface.knots_v.len() - surface.degree_v - 1],
-                            ],
-                        ];
-                        if curve
-                            .definition()
-                            .control_points
-                            .iter()
-                            .all(|p| (0..2).all(|k| p[k] >= domains[k][0] && p[k] <= domains[k][1]))
-                        {
-                            for k in 0..2 {
-                                uv[k] = uv[k].clamp(domains[k][0], domains[k][1]);
+                        if clamp_uv {
+                            for axis in 0..2 {
+                                uv[axis] = uv[axis].clamp(domains[axis][0], domains[axis][1]);
                             }
                         }
-                        let [u, v] = uv;
-                        for [low, high] in spans(&integration_grids[use_.face][0], [u0, u]) {
+                        for window in grid[inner_axis].windows(2) {
+                            let low = window[0].max(lower);
+                            let high = window[1].min(uv[inner_axis]);
+                            if low >= high {
+                                continue;
+                            }
                             for inner in 0..divisions[1] {
                                 let l = low + (high - low) * inner as f64 / divisions[1] as f64;
                                 let h =
                                     low + (high - low) * (inner + 1) as f64 / divisions[1] as f64;
-                                for &(ix, iw) in quadrature {
+                                for &(ix, iw) in inner_rule {
+                                    // Every quadrature node lies in its admitted interval.
+                                    // Rounding on a narrow world-coordinate span may
+                                    // otherwise place it one ULP before the lower knot.
+                                    let mut node = uv;
+                                    node[inner_axis] =
+                                        ((l + h) / 2. + ix * (h - l) / 2.).clamp(l, h);
                                     let values = flux(
                                         &surface_sampler,
-                                        // Every quadrature node lies in its admitted interval.
-                                        // Rounding on a narrow world-coordinate span may
-                                        // otherwise place it one ULP before the lower knot.
-                                        ((l + h) / 2. + ix * (h - l) / 2.).clamp(l, h),
-                                        v,
+                                        node[0],
+                                        node[1],
                                         origin,
                                         if use_.reversed { -1. } else { 1. },
                                         budget,
                                     )?;
-                                    let weight = w * (b - a) / 2. * dv * iw * (h - l) / 2.;
+                                    let weight =
+                                        w * (b - a) / 2. * differential * iw * (h - l) / 2.;
                                     for i in 0..11 {
                                         result[i] += weight * values[i];
                                     }
@@ -130,7 +174,7 @@ type Integrals = [f64; INTEGRALS];
 type Spans = BTreeMap<usize, Vec<Vec<[f64; 2]>>>;
 
 /// Conservative axis-aligned box of every surface control point.
-fn control_bounds(model: &Model) -> [[f64; 3]; 2] {
+pub(super) fn control_bounds(model: &Model) -> [[f64; 3]; 2] {
     let mut bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
     for p in model
         .faces
@@ -163,6 +207,58 @@ fn integral_scales(bounds: &[[f64; 3]; 2]) -> Integrals {
     })
 }
 
+/// Use the active directed window of the pcurve only for a whole physical
+/// edge. A partial world proof is a diagnostic, not a cut in the wire.
+pub(super) fn directed_intervals(
+    model: &Model,
+    c: &crate::Coedge,
+    grid: &[Vec<f64>; 2],
+    differential_axis: usize,
+    relative_tolerance: f64,
+    budget: &mut Budget,
+) -> Result<Vec<[f64; 2]>> {
+    let mut spans = trim_intervals(
+        &c.pcurve,
+        grid,
+        differential_axis,
+        relative_tolerance,
+        budget,
+    )?;
+    if c.trim().is_none() {
+        return Ok(spans);
+    }
+    let domain = model
+        .edges
+        .get(c.edge)
+        .ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Unknown integration edge"))?
+        .curve
+        .domain();
+    if let Some([a, b]) = crate::body_analysis::model_validation::resolve_coedge_uv_window(
+        c,
+        &CurveSampler::new(&c.pcurve)?,
+        domain,
+    )? {
+        spans.retain_mut(|[lo, hi]| {
+            *lo = lo.max(a.min(b));
+            *hi = hi.min(a.max(b));
+            *lo < *hi
+        });
+        if a > b {
+            spans.reverse();
+            for pair in &mut spans {
+                pair.reverse();
+            }
+        }
+        if spans.is_empty() {
+            return Err(Error::new(
+                "BREP_TRIM_DOMAIN",
+                "Empty physical integration window",
+            ));
+        }
+    }
+    Ok(spans)
+}
+
 /// Trim-parameter integration spans of every loop, keyed by loop index.
 fn integration_spans(
     model: &Model,
@@ -172,14 +268,17 @@ fn integration_spans(
 ) -> Result<Spans> {
     let mut integration_spans = BTreeMap::new();
     for (face_index, face) in model.faces.iter().enumerate() {
+        let differential_axis = 1 - rule(&face.surface, &integration_grids[face_index]).inner_axis;
         for &wire in std::iter::once(&face.outer).chain(&face.holes) {
             let schedule = model.loops[wire]
                 .coedges
                 .iter()
                 .map(|c| {
-                    trim_intervals(
-                        &c.pcurve,
+                    directed_intervals(
+                        model,
+                        c,
                         &integration_grids[face_index],
+                        differential_axis,
                         relative_tolerance,
                         budget,
                     )

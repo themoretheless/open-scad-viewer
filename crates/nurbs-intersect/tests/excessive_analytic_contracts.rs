@@ -516,13 +516,11 @@ fn sphere_pairs_publish_tangent_point_circle_and_empty() {
         assert_eq!(report.coverage, Coverage::Complete);
         assert!(matches!(report.components[0], AnalyticSsComponent::Empty));
     }
-    // Coincident spheres have no isolated intersection to publish.
+    // Coincident spheres retain their two-dimensional parameter domain.
     let report = sphere_sphere([0., 0., 0.], 2., [0., 0., 0.], 2., default_options()).unwrap();
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::NearCoincidence
-    );
+    verify_complete_report(&report,false).unwrap();
+    assert!(matches!(report.components.as_slice(),[AnalyticSsComponent::CoincidentSphere{radius:2.,..}]));
+    assert_point(report.components[0].evaluate_at(0.25,1.).unwrap(), [0.,0.,2.],1e-15);
     for radius in [0., -1., f64::NAN] {
         assert!(sphere_sphere([0., 0., 0.], radius, [1., 0., 0.], 1., default_options()).is_err());
         assert!(sphere_sphere([0., 0., 0.], 1., [1., 0., 0.], radius, default_options()).is_err());
@@ -537,7 +535,7 @@ fn parallel_cylinder_pairs_publish_empty_coincident_generators() {
         radius,
         height: [-1., 1.],
     };
-    // Coincident walls have no isolated intersection.
+    // Equal-radius coincident walls retain their two-dimensional common band.
     let report = cylinder_cylinder(
         cylinder([0., 0., 0.], 1.),
         cylinder([0., 0., 0.], 1.),
@@ -545,7 +543,13 @@ fn parallel_cylinder_pairs_publish_empty_coincident_generators() {
     )
     .unwrap();
     assert_eq!(report.coverage, Coverage::Complete);
-    assert!(matches!(report.components[0], AnalyticSsComponent::Empty));
+    assert!(matches!(report.components.as_slice(),[AnalyticSsComponent::CoincidentBand{heights:[-1.,1.],radii:[1.,1.],..}]));
+    for k in 0..=12 {
+        let t=f64::from(k)/12.;
+        let [x,y,z]=report.components[0].evaluate_at(t,t).unwrap();
+        assert_close(x.hypot(y),1.,1e-14,"shared cylinder radius");
+        assert_close(z,2.*t-1.,1e-14,"shared cylinder station");
+    }
     // Clearly separated parallel cylinders miss.
     let report = cylinder_cylinder(
         cylinder([0., 0., 0.], 1.),
@@ -580,7 +584,7 @@ fn parallel_cylinder_pairs_publish_empty_coincident_generators() {
             other => panic!("expected a generator line, got {other:?}"),
         }
     }
-    // Skew and non-parallel pairs are outside the frozen matrix.
+    // Perpendicular skew walls at distance two have one double contact.
     let skew = cylinder_cylinder(
         cylinder([0., 0., 0.], 1.),
         FiniteCylinder {
@@ -591,7 +595,9 @@ fn parallel_cylinder_pairs_publish_empty_coincident_generators() {
         },
         default_options(),
     );
-    assert!(skew.is_err() || skew.unwrap().coverage != Coverage::Complete);
+    let skew=skew.unwrap();
+    assert_eq!(skew.coverage,Coverage::Complete);
+    assert!(matches!(skew.components.as_slice(),[AnalyticSsComponent::Point{point:[0.,1.,0.],contact:Contact::Tangent{multiplicity:2}}]));
     for radius in [0., -1., f64::NAN] {
         assert!(
             cylinder_cylinder(
@@ -616,11 +622,13 @@ fn cone_pairs_and_tori_keep_unsupported_pairs_explicit() {
     assert_eq!(report.coverage, Coverage::Complete);
     assert!(matches!(report.components[0], AnalyticSsComponent::Empty));
     let overlapping = cone_cone(cone([0., 0., 0.]), cone([0., 0., 0.]), default_options()).unwrap();
-    assert_eq!(overlapping.coverage, Coverage::Incomplete);
-    assert_eq!(
-        overlapping.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
+    assert_eq!(overlapping.coverage,Coverage::Complete);
+    assert!(matches!(overlapping.components.as_slice(),[AnalyticSsComponent::CoincidentBand{heights:[0.,1.],radii:[0.,1.],..}]));
+    for k in 0..=20 {
+        let t=f64::from(k)/20.;
+        let [x,y,z]=overlapping.components[0].evaluate_at(t,t).unwrap();
+        assert_close(x.hypot(y),z,1e-14,"shared cone generatrix");
+    }
     assert!(
         cone_cone(
             FiniteCone {
@@ -679,29 +687,15 @@ fn cone_pairs_and_tori_keep_unsupported_pairs_explicit() {
 }
 
 #[test]
-fn plane_torus_publishes_the_equator_circle_and_empty_misses() {
-    // The perpendicular mid-plane is the exact equator circle of radius major.
-    let report = plane_torus(
-        z_plane(0.),
-        [0., 0., 0.],
-        [0., 0., 1.],
-        2.,
-        0.5,
-        default_options(),
-    )
-    .unwrap();
-    assert_eq!(report.coverage, Coverage::Complete);
-    match &report.components[0] {
-        AnalyticSsComponent::Circle {
-            center,
-            normal,
-            radius,
-        } => {
-            assert_point(*center, [0., 0., 0.], 1e-15);
-            assert_close(normal[2].abs(), 1., 1e-15, "torus equator normal");
-            assert_close(*radius, 2., 1e-15, "torus equator radius");
-        }
-        other => panic!("expected the equator circle, got {other:?}"),
+fn plane_torus_publishes_the_two_parallels_and_empty_misses() {
+    let report=plane_torus(z_plane(0.),[0.;3],[0.,0.,1.],2.,0.5,default_options()).unwrap();
+    assert_eq!(report.coverage,Coverage::Complete);
+    assert_eq!(report.components.len(),2);
+    for (component,expected) in report.components.iter().zip([1.5,2.5]) {
+        let AnalyticSsComponent::Circle{center,normal,radius}=component else {panic!("{component:?}")};
+        assert_point(*center,[0.;3],1e-15);
+        assert_close(normal[2].abs(),1.,1e-15,"torus equator normal");
+        assert_close(*radius,expected,1e-15,"torus profile intersection");
     }
     // Far away planes miss.
     let report = plane_torus(
@@ -714,7 +708,7 @@ fn plane_torus_publishes_the_equator_circle_and_empty_misses() {
     )
     .unwrap();
     assert!(matches!(report.components[0], AnalyticSsComponent::Empty));
-    // Non-equatorial cuts are explicit Incomplete, not a fabricated curve.
+    // At z=0.25 the two radial offsets are ±sqrt(0.5²−0.25²).
     let offset = plane_torus(
         z_plane(0.25),
         [0., 0., 0.],
@@ -724,11 +718,13 @@ fn plane_torus_publishes_the_equator_circle_and_empty_misses() {
         default_options(),
     )
     .unwrap();
-    assert_eq!(offset.coverage, Coverage::Incomplete);
-    assert_eq!(
-        offset.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
+    assert_eq!(offset.coverage,Coverage::Complete);
+    assert_eq!(offset.components.len(),2);
+    for (component,sign) in offset.components.iter().zip([-1.,1.]) {
+        let AnalyticSsComponent::Circle{center,radius,..}=component else {panic!("{component:?}")};
+        assert_point(*center,[0.,0.,0.25],1e-15);
+        assert_close(*radius,2.+sign*0.1875_f64.sqrt(),1e-15,"offset torus parallel");
+    }
     for (major, minor) in [(0.5, 0.5), (2., 0.), (2., -1.), (f64::NAN, 0.5)] {
         assert!(
             plane_torus(
@@ -746,9 +742,8 @@ fn plane_torus_publishes_the_equator_circle_and_empty_misses() {
 
 #[test]
 fn cylinder_sphere_pairs_publish_circle_and_empty_outcomes() {
-    // Sphere centred on the axis with a radius larger than the cylinder wall:
-    // the frozen Complete branch publishes one axis-normal circle of the
-    // cylinder radius in the sphere-centre plane.
+    // A cylinder wall of radius one meets a concentric sphere of radius
+    // two at z²=3. Both circles must be in the closed height interval.
     let report = cylinder_sphere(
         [0., 0., 0.],
         [0., 0., 1.],
@@ -760,19 +755,14 @@ fn cylinder_sphere_pairs_publish_circle_and_empty_outcomes() {
     )
     .unwrap();
     assert_eq!(report.coverage, Coverage::Complete);
-    match &report.components[0] {
-        AnalyticSsComponent::Circle {
-            center,
-            normal,
-            radius,
-        } => {
-            assert_point(*center, [0., 0., 0.], 1e-15);
-            assert_close(normal[2].abs(), 1., 1e-15, "cylinder/sphere normal");
-            assert_close(*radius, 1., 1e-15, "cylinder/sphere radius");
-        }
-        other => panic!("expected a circle, got {other:?}"),
+    assert_eq!(report.components.len(),2);
+    for (component,sign) in report.components.iter().zip([-1.,1.]) {
+        let AnalyticSsComponent::Circle{center,normal,radius}=component else {panic!("{component:?}")};
+        assert_point(*center,[0.,0.,sign*3_f64.sqrt()],1e-15);
+        assert_close(normal[2].abs(),1.,1e-15,"cylinder/sphere normal");
+        assert_close(*radius,1.,1e-15,"cylinder/sphere radius");
     }
-    // The equal-radius boundary is retained as an explicit near-coincidence.
+    // Equal radii coalesce into one double circle.
     let equal = cylinder_sphere(
         [0., 0., 0.],
         [0., 0., 1.],
@@ -783,11 +773,9 @@ fn cylinder_sphere_pairs_publish_circle_and_empty_outcomes() {
         default_options(),
     )
     .unwrap();
-    assert_eq!(equal.coverage, Coverage::Incomplete);
-    assert_eq!(
-        equal.unresolved[0].reason,
-        UnresolvedReason::NearCoincidence
-    );
+    assert_eq!(equal.coverage,Coverage::Complete);
+    assert!(matches!(equal.components.as_slice(),[AnalyticSsComponent::TangentCircle{center,normal,radius:1.,multiplicity:2}]
+        if *center==[0.;3] && *normal==[0.,0.,1.]));
     // Axially and radially separated pairs are Complete-empty.
     for center in [[0., 0., 10.], [10., 0., 0.]] {
         let report = cylinder_sphere(
@@ -848,32 +836,21 @@ fn coverage_verifier_audits_complete_empty_and_incomplete_reports() {
     let audit = verify_complete_report(&truly_empty, true).unwrap();
     assert!(audit.notes.contains(&"empty_intersection_admitted"));
 
-    // Incomplete refusals require a typed reason and a non-empty parameter
-    // box; the cone/cone refusal carries both.
-    let incomplete = cone_cone(
-        FiniteCone {
-            apex: [0., 0., 0.],
-            axis: [0., 0., 1.],
-            radius: 1.,
-            height: 1.,
-        },
-        FiniteCone {
-            apex: [0., 0., 0.],
-            axis: [0., 0., 1.],
-            radius: 1.,
-            height: 1.,
-        },
-        default_options(),
-    )
-    .unwrap();
+    // Insufficient work for the finite crossed-cylinder arrangement
+    // must leave the original domain and a typed reason.
+    let incomplete = cylinder_cylinder(
+        FiniteCylinder{origin:[0.;3], direction:[0.,0.,1.], radius:1., height:[-1.,1.]},
+        FiniteCylinder{origin:[0.,0.25,0.], direction:[1.,0.,0.], radius:1., height:[-1.,1.]},
+        Options{max_boxes:1,..default_options()},
+    ).unwrap();
+    assert_eq!(incomplete.unresolved[0].reason,UnresolvedReason::BudgetExceeded);
     assert_eq!(incomplete.coverage, Coverage::Incomplete);
     let audit = verify_incomplete_refusal(&incomplete).unwrap();
     assert!(!audit.complete);
     assert_eq!(audit.unresolved_count, 1);
     assert!(audit.notes.contains(&"typed_refusal_ok"));
-    // The torus/torus refusal currently leaves an empty parameter box and is
-    // therefore rejected by the independent incomplete verifier. Keep that
-    // inconsistency visible instead of silently accepting it.
+    // The orientation-free torus query leaves both normalized charts
+    // unresolved. A missing chart remains an audit failure.
     let torus_refusal = torus_torus(
         [0., 0., 0.],
         2.,
@@ -885,8 +862,11 @@ fn coverage_verifier_audits_complete_empty_and_incomplete_reports() {
     )
     .unwrap();
     assert_eq!(torus_refusal.coverage, Coverage::Incomplete);
-    assert!(torus_refusal.unresolved[0].parameter_box.is_empty());
-    assert!(verify_incomplete_refusal(&torus_refusal).is_err());
+    assert_eq!(torus_refusal.unresolved[0].parameter_box,vec![0.,1.,0.,1.,0.,1.,0.,1.]);
+    verify_incomplete_refusal(&torus_refusal).unwrap();
+    let mut missing_chart=torus_refusal;
+    missing_chart.unresolved[0].parameter_box.clear();
+    assert!(verify_incomplete_refusal(&missing_chart).is_err());
     // A Complete report cannot pass the negative verifier.
     assert!(verify_incomplete_refusal(&circle).is_err());
     // An Incomplete report without unresolved boxes is internally inconsistent.

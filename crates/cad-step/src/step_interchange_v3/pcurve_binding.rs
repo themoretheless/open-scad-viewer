@@ -11,9 +11,10 @@ pub(super) struct EdgeUse<'a> {
 }
 impl DirectBuilder<'_> {
     pub(super) fn matching_pcurves(
-        &self,
+        &mut self,
         associations: &Value,
         surface_id: usize,
+        usage:parameter_edges::Use,
     ) -> Result<Vec<Curve>> {
         let mut matching = Vec::new();
         for p in list(associations, "SURFACE_CURVE pcurves")? {
@@ -22,34 +23,44 @@ impl DirectBuilder<'_> {
                 return Err(refuse("Malformed PCURVE"));
             }
             if one_ref(&pa[1], "PCURVE surface")? == surface_id {
-                let mut curve_id = one_ref(&pa[2], "PCURVE reference_to_curve")?;
+                let rep = one_ref(&pa[2], "PCURVE reference_to_curve")?;
+                let mut curve_id=rep;
                 if self.ap242_composition {
-                    let (reference_type, reference_args) = call(self.entities, curve_id)?;
-                    if reference_type != "DEFINITIONAL_REPRESENTATION" || reference_args.len() != 3
-                    {
-                        return Err(refuse(
-                            "AP242 PCURVE reference_to_curve must be a DEFINITIONAL_REPRESENTATION",
-                        ));
-                    }
-                    let items = list(&reference_args[1], "DEFINITIONAL_REPRESENTATION items")?;
-                    if items.len() != 1 {
-                        return Err(refuse(
-                            "PCURVE definitional representation must contain one curve",
-                        ));
-                    }
-                    curve_id = one_ref(&items[0], "DEFINITIONAL_REPRESENTATION curve")?;
+                    curve_id = chart_units::parameter_item(self.entities, curve_id)?;
                 }
-                matching.push(if self.ap242_composition {
-                    curve_v5(
-                        self.entities,
-                        curve_id,
-                        2,
-                        1.,
-                        self.interior_point_selectors,
-                    )?
+                // The export shares identical pcurves between coedges; build
+                // each pcurve entity once and clone it for every use.
+                let pcurve = if let Some(cached) = self.pcurve_cache.get(&curve_id) {
+                    cached.clone()
                 } else {
-                    curve(self.entities, curve_id, 2, 1.)?
-                });
+                    let built = if self.ap242_composition {
+                        curve_v5(
+                            self.entities,
+                            curve_id,
+                            2,
+                            1.,
+                            self.interior_point_selectors,
+                        )?
+                    } else {
+                        curve(self.entities, curve_id, 2, 1.)?
+                    };
+                    self.pcurve_cache.insert(curve_id, built.clone());
+                    built
+                };
+                // The same parameter geometry may be instanced on two charts
+                // with different dimensional meanings. Cache unscaled data.
+                matching.push(if self.ap242_composition {
+                    if let Some(ellipse)=usage.ellipse && let Some(arc)=self.elliptic_lift(surface_id,curve_id,ellipse,&pcurve)? {
+                        matching.push(if usage.reversed {arc.reverse()?}else{arc});
+                        continue;
+                    }
+                    let pc=chart_units::chart(self.entities, surface_id, pcurve, self.scale, self.angle)?;
+                    if let Some(bounded)=usage.bound(self,surface_id,curve_id,&pc)? {
+                        bounded
+                    } else if usage.reversed {
+                        parameter_edges::loop_clock(self.entities,rep,pc)?
+                    } else {pc}
+                } else { pcurve });
             }
         }
         if matching.is_empty() {
@@ -91,9 +102,9 @@ impl DirectBuilder<'_> {
             return match checked {
                 Ok(_) => Ok(pc),
                 Err(original) if repairable => {
-                    let repaired = rebuild_pcurve(id, world, &pc, surface, reversed)
-                        .map_err(|_| original)?;
-                    verify_correspondence(
+                    let repaired =
+                        rebuild_pcurve(id, world, &pc, surface, reversed).map_err(|_| original)?;
+                    let agreement_cells = verify_correspondence(
                         world,
                         &repaired,
                         surface,
@@ -101,6 +112,13 @@ impl DirectBuilder<'_> {
                         self.whole_domain_proofs,
                         false,
                     )?;
+                    self.trim_repairs.push(crate::TrimRepair {
+                        entity: surface_id,
+                        curve: Some(id),
+                        action: "rebuildPCurve",
+                        chart_origin: None,
+                        agreement_cells,
+                    });
                     Ok(repaired)
                 }
                 Err(original) => Err(original),
@@ -220,7 +238,7 @@ fn choose_regular_with_budget(
                 ));
             }
             Status::WithinTolerance => {
-                verify_correspondence(world, pc, surface, reversed, whole, require_exact)?;
+                correspondence::validated_trim(world, pc, surface, reversed, whole, require_exact)?;
                 candidates.push(i);
             }
         }
@@ -270,6 +288,26 @@ mod tests {
         }
     }
     #[test]
+    fn full_edge_proof_detects_a_deviation_between_all_nine_legacy_nodes() {
+        let s = surface();
+        for y in [0., 0.25] {
+            let c = crate::line(vec![0., y, 0.], vec![1., y, 0.]);
+            let mut pc =
+                Curve::from_polyline((0..=16).map(|i| vec![i as f64 / 16., y]).collect()).unwrap();
+            verify_correspondence(&c, &pc, &s, false, true, false).unwrap();
+            pc.control_points[1][1] += 0.125;
+            for i in 0..=8 {
+                let t = i as f64 / 8.;
+                assert_eq!(pc.evaluate(16. * t).unwrap().point, vec![t, y]);
+            }
+            for whole in [true, false] {
+                let e = verify_correspondence(&c, &pc, &s, false, whole, false).unwrap_err();
+                assert!(e.message.contains("correspondence"), "{e:?}");
+            }
+        }
+    }
+
+    #[test]
     fn association_order_does_not_replace_oriented_correspondence_or_reuse_a_pcurve() {
         let s = surface();
         let world = crate::line(vec![0., 0.25, 0.], vec![1., 0.25, 0.]);
@@ -303,17 +341,35 @@ mod tests {
             p[1] += 1e-10;
         }
         assert!(
-            choose_regular(&world, &s, WHOLE, &[pc.clone(), other], &mut BTreeSet::new())
+            choose_regular(
+                &world,
+                &s,
+                WHOLE,
+                &[pc.clone(), other],
+                &mut BTreeSet::new()
+            )
             .is_err()
         );
         let mut clock = pc.clone();
         clock.knots = vec![10., 10., 14., 14.];
         assert!(
-            choose_regular(&world, &s, WHOLE, &[pc.clone(), clock], &mut BTreeSet::new())
+            choose_regular(
+                &world,
+                &s,
+                WHOLE,
+                &[pc.clone(), clock],
+                &mut BTreeSet::new()
+            )
             .is_err()
         );
         assert_eq!(
-            choose_regular(&world, &s, WHOLE, &[pc.clone(), pc.clone()], &mut BTreeSet::new())
+            choose_regular(
+                &world,
+                &s,
+                WHOLE,
+                &[pc.clone(), pc.clone()],
+                &mut BTreeSet::new()
+            )
             .unwrap(),
             pc
         );
@@ -337,16 +393,14 @@ mod tests {
             nurbs_core::curve_surface_agreement::Status::Unresolved
         );
         let mut used = BTreeSet::new();
-        assert!(
-            choose_regular_with_budget(&world, &s, WHOLE, &[pc, hard], &mut used, 2)
-                .is_err()
-        );
+        assert!(choose_regular_with_budget(&world, &s, WHOLE, &[pc, hard], &mut used, 2).is_err());
         assert!(used.is_empty());
     }
     #[test]
     fn one_matching_seam_pcurve_is_not_reused_after_its_only_oriented_use() {
         let entities = BTreeMap::new();
         let mut b = DirectBuilder {
+            angle: 1.,
             entities: &entities,
             scale: 1.,
             analytic_surfaces: true,
@@ -359,10 +413,14 @@ mod tests {
             vertex_map: BTreeMap::new(),
             edges: vec![],
             edge_map: BTreeMap::new(),
+            world_curve_cache: BTreeMap::new(),
+            pcurve_cache: BTreeMap::new(),
             seam_use: BTreeMap::new(),
             pcurve_use: BTreeMap::new(),
-            curve_bounded_expected: None,
+            trim_repairs: Vec::new(),
+            remaining_trim_work: 4_000_000,
             curve_bounded_used: BTreeSet::new(),
+            periodic_certificates: BTreeMap::new(),
             preserve_authored_charts: false,
             repair_pcurves: false,
             loops: vec![],

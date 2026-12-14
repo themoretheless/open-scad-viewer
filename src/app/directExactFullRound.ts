@@ -9,7 +9,7 @@ export interface DirectExactFullRound {
 }
 
 const FORMAT = 'exact-full-round-history/1'
-const MAX_REVISIONS = 64
+const MAX_REVISIONS = 32
 
 /** Structural check at the JSON boundary; native replay happens in `restoreSolidFullRoundBodies`. */
 export function isDirectExactFullRound(value: unknown): value is DirectExactFullRound {
@@ -39,4 +39,13 @@ export function canUndoFullRound(body: DirectBody | undefined): boolean {
 export function canRedoFullRound(body: DirectBody | undefined): boolean {
   const h = body?.exactFullRound?.history
   return !!h && h.cursor < h.revisions.length - 1
+}
+
+/** UI defaults only. The worker replays the source before resolving any index. */
+export function fullRoundSourceSelection(body?: DirectBody): [number, number, number] {
+  const history = body?.exactFullRound?.history
+  const indices = history?.revisions[history.cursor]?.artifact?.faces
+  return Array.isArray(indices) && indices.length === 3 && indices.every(n => Number.isSafeInteger(n) && n >= 0)
+    ? [indices[0], indices[1], indices[2]]
+    : [5, 4, 3]
 }

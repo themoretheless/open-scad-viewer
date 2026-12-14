@@ -146,6 +146,23 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
                 .map_err(|error| text_error(path, &error.message))?
         ))
     }
+    // In nested arrays the frontend keeps a quoted literal as {text}.
+    // Unwrap only an actual literal, never a general expression object.
+    fn unwrap_text(token:&mut J){
+        if token.as_object().is_some_and(|v|v.len()==1)
+            && let Some(text)=token.get("text").and_then(J::as_str) {
+            *token=J::String(text.to_owned());
+        }
+    }
+    const DIRECT_OPS:&[&str]=&[
+        "brep_move_face", "brep_offset_face", "brep_replace_support",
+        "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face",
+        "brep_canonicalize", "brep_simplify", "brep_snap_face", "brep_recognize_features", "brep_remove_feature",
+        "brep_defeature", "brep_split_face", "brep_join_faces", "brep_merge_grid",
+        "brep_split_edge", "brep_join_edges", "brep_round_edge",
+        "brep_bevel_edge", "brep_blend_edges", "brep_lighten", "brep_history_start", "brep_history_checkout",
+        "brep_history_suppress", "brep_history_move", "brep_history_remove",
+    ];
     let mut lowered = Vec::new();
     for mut node in nodes {
         if s(&node, "op") == "nurbs_surface" {
@@ -219,15 +236,16 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
             "brep_extrude",
             "brep_extrude_curves",
             "brep_revolve",
-            "brep_boolean",
+            "brep_boolean", "brep_require_clearance", "brep_assemble_solids", "brep_move_with_clearance", "brep_ruled_boolean", "brep_ruled_solid", "brep_ruled_slice", "brep_ruled_between", "brep_ruled_trim", "brep_ruled_ellipse",
             "brep_chamfer",
             "brep_fillet",
+            "brep_graph_column", "brep_miter_shell", "brep_thicken_surface", "brep_finish_bore", "brep_ridge_corner",
             "brep_full_round_exact",
             "brep_tessellate",
             "brep_smooth_miter_stations", "brep_smooth_sweep_stations",
             "surface",
             "curve",
-            "curve_edit", "curve_edit_weights", "curve_relocate_seam", "surface_edit_weights", "surface_relocate_seam", "curve_exact_insert_knot", "curve_exact_remove_knot", "curve_exact_reduce_degree", "surface_exact_insert_knot", "surface_exact_remove_knot", "surface_exact_reduce_degree", "curve_normalize_weights", "curve_cancel_factor", "surface_cancel_factor", "curve_exact_split", "curve_exact_restrict", "curve_exact_partition", "curve_exact_elevate", "assemble_exact_periodic_surface_axis", "assemble_periodic_surface_axis_with_exact_weight_scaling", "assemble_periodic_surface_axis_with_exact_knot_union", "assemble_periodic_surface_axis_with_exact_basis_matching", "assemble_periodic_surface_axis_with_exact_degree_matching", "assemble_exact_doubly_periodic_surface", "assemble_doubly_periodic_surface_with_exact_weight_scaling", "rotate_periodic_surface_at_exact_knot", "insert_and_rotate_periodic_surface_seam", "open_exact_periodic_surface_axis", "restrict_exact_periodic_surface_axis", "restrict_exact_periodic_surface_over_turns", "restrict_exact_doubly_periodic_surface", "restrict_exact_doubly_periodic_surface_over_turns", "partition_exact_periodic_surface_axis", "partition_exact_periodic_surface_over_turns", "partition_exact_doubly_periodic_surface", "partition_exact_doubly_periodic_surface_over_turns", "remove_exact_periodic_surface_knot", "simplify_exact_periodic_surface_axis", "remove_exact_periodic_surface_seam_knot", "simplify_exact_doubly_periodic_surface", "reduce_exact_periodic_surface_period", "repeat_exact_periodic_surface_period", "curve_axis_motion_partition_speed", "curve_axis_motion_partition_motion", "curve_axis_motion_partition_axes", "curve_axis_motion_limits", "curve_axis_motion_slowdown", "curve_axis_motion_multi_slowdown", "curve_axis_motion_duration", "curve_axis_motion_deadline", "curve_directional_travel_full", "curve_directional_travel_signed", "curve_check_backtracking", "surface_trim_contour_audit", "surface_trim_contour_station", "surface_trim_contour_station_box", "surface_trim_contour_divide", "surface_trim_patch_area_vector", "surface_trim_patch_projected_area", "surface_trim_range_length", "evaluate_exact_wrapped_surface_point", "evaluate_exact_wrapped_surface_points", "lift_exact_periodic_surface_path", "exact_periodic_surface_path_winding", "exact_periodic_surface_path_signed_area", "exact_periodic_surface_path_centroid", "exact_periodic_surface_path_inertia", "classify_exact_periodic_surface_path_point", "classify_exact_periodic_surface_path_points", "classify_exact_periodic_surface_region_points", "certify_exact_periodic_surface_path_simplicity", "check_exact_periodic_surface_path_contact", "relate_exact_periodic_surface_paths", "exact_periodic_surface_contour_forest", "exact_periodic_surface_region_area", "exact_periodic_surface_region_component_centroids", "exact_periodic_surface_region_component_inertia", "measure_input_contour_length", "measure_input_segment_length", "measure_input_segment_range_length", "locate_input_segment_at_length", "measure_input_contour_prefix_lengths", "locate_input_contour_at_lengths", "divide_input_contour_by_length", "exact_input_contour_projected_area", "exact_input_contour_polynomial_projected_area", "bound_input_contour_projected_area", "bound_input_patch_max_projected_area", "bound_input_patch_max_projection_direction", "surface_trim_sheet_display", "surface_trim_sheet_step", "surface_trim_sheet", "surface_trim_sheet_edge_bindings", "surface_trim_sheet_input_bindings", "locate_input_parameter", "locate_edge_parameter", "locate_input_range", "extract_input_range_curves", "extract_input_range_curve_pairs", "evaluate_input_point", "evaluate_input_tangents", "classify_input_tangent_join", "classify_input_vertex_join", "lift_exact_periodic_surface_region_components", "build_exact_periodic_surface_trim_components", "build_exact_periodic_surface_trim_patches", "build_exact_periodic_surface_trim_edges", "trimmed_surface_area_in_window", "trimmed_surface_centroid", "trimmed_surface_area_inertia", "surface_trim_area", "surface_trim_mass_properties", "surface_trim_window_properties", "surface_trim_set_properties", "surface_measure_trimmed_mass", "curve_axial_derivative_peak", "curve_measure_directional_travel", "curve_measure_directional_travel_batch", "curve_reparameterize", "surface_edit", "surface_split", "surface_transpose", "surface_bezier_patch", "curve_remove_knot", "curve_reduce_degree", "curve_rebuild", "surface_remove_knot", "surface_reduce_degree", "surface_rebuild", "iso_curve", "curve_split", "curve_bezier_span",
+            "curve_edit", "curve_edit_weights", "curve_relocate_seam", "surface_edit_weights", "surface_relocate_seam", "curve_exact_insert_knot", "curve_exact_remove_knot", "curve_exact_reduce_degree", "surface_exact_insert_knot", "surface_exact_remove_knot", "surface_exact_reduce_degree", "curve_normalize_weights", "curve_cancel_factor", "surface_cancel_factor", "curve_exact_split", "curve_exact_restrict", "curve_exact_partition", "curve_exact_elevate", "assemble_exact_periodic_surface_axis", "assemble_periodic_surface_axis_with_exact_weight_scaling", "assemble_periodic_surface_axis_with_exact_knot_union", "assemble_periodic_surface_axis_with_exact_basis_matching", "assemble_periodic_surface_axis_with_exact_degree_matching", "assemble_exact_doubly_periodic_surface", "assemble_doubly_periodic_surface_with_exact_weight_scaling", "rotate_periodic_surface_at_exact_knot", "insert_and_rotate_periodic_surface_seam", "open_exact_periodic_surface_axis", "restrict_exact_periodic_surface_axis", "restrict_exact_periodic_surface_over_turns", "restrict_exact_doubly_periodic_surface", "restrict_exact_doubly_periodic_surface_over_turns", "partition_exact_periodic_surface_axis", "partition_exact_periodic_surface_over_turns", "partition_exact_doubly_periodic_surface", "partition_exact_doubly_periodic_surface_over_turns", "remove_exact_periodic_surface_knot", "simplify_exact_periodic_surface_axis", "remove_exact_periodic_surface_seam_knot", "simplify_exact_doubly_periodic_surface", "reduce_exact_periodic_surface_period", "repeat_exact_periodic_surface_period", "curve_axis_motion_partition_speed", "curve_axis_motion_partition_motion", "curve_axis_motion_partition_axes", "curve_axis_motion_limits", "curve_axis_motion_slowdown", "curve_axis_motion_multi_slowdown", "curve_axis_motion_duration", "curve_axis_motion_deadline", "curve_directional_travel_full", "curve_directional_travel_signed", "curve_check_backtracking", "surface_trim_contour_audit", "surface_trim_contour_station", "surface_trim_contour_station_box", "surface_trim_contour_divide", "surface_trim_patch_area_vector", "surface_trim_patch_projected_area", "surface_trim_range_length", "evaluate_exact_wrapped_surface_point", "evaluate_exact_wrapped_surface_points", "lift_exact_periodic_surface_path", "exact_periodic_surface_path_winding", "exact_periodic_surface_path_signed_area", "exact_periodic_surface_path_centroid", "exact_periodic_surface_path_inertia", "classify_exact_periodic_surface_path_point", "classify_exact_periodic_surface_path_points", "classify_exact_periodic_surface_region_points", "certify_exact_periodic_surface_path_simplicity", "check_exact_periodic_surface_path_contact", "relate_exact_periodic_surface_paths", "exact_periodic_surface_contour_forest", "exact_periodic_surface_region_area", "exact_periodic_surface_region_component_centroids", "exact_periodic_surface_region_component_inertia", "measure_input_contour_length", "measure_input_segment_length", "measure_input_segment_range_length", "locate_input_segment_at_length", "measure_input_contour_prefix_lengths", "locate_input_contour_at_lengths", "divide_input_contour_by_length", "exact_input_contour_projected_area", "exact_input_contour_polynomial_projected_area", "bound_input_contour_projected_area", "bound_input_patch_max_projected_area", "bound_input_patch_max_projection_direction", "surface_trim_sheet_display", "surface_trim_sheet_step", "surface_trim_sheet", "surface_trim_sheet_edge_bindings", "surface_trim_sheet_input_bindings", "locate_input_parameter", "locate_edge_parameter", "locate_input_range", "extract_input_range_curves", "extract_input_range_curve_pairs", "evaluate_input_point", "evaluate_input_tangents", "classify_input_tangent_join", "classify_input_vertex_join", "lift_exact_periodic_surface_region_components", "build_exact_periodic_surface_trim_components", "build_exact_periodic_surface_trim_patches", "build_exact_periodic_surface_trim_edges", "trimmed_surface_area_in_window", "trimmed_surface_centroid", "trimmed_surface_area_inertia", "surface_trim_area", "surface_trim_mass_properties", "surface_trim_window_properties", "surface_trim_set_properties", "surface_measure_trimmed_mass", "curve_axial_derivative_peak", "curve_measure_directional_travel", "curve_measure_directional_travel_batch", "curve_reparameterize", "surface_edit", "surface_split", "surface_transpose", "surface_bezier_patch", "curve_remove_knot", "curve_reduce_degree", "curve_rebuild", "surface_remove_knot", "surface_reduce_revolved", "surface_reduce_degree", "surface_rebuild", "iso_curve", "curve_split", "curve_bezier_span",
             "surface_extrude_patches", "surface_extrude",
             "surface_revolve",
             "tessellate",
@@ -235,7 +253,8 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
             "mesh_boolean",
             "transform",
         ];
-        if !supported.contains(&s(&node, "op")) {
+        let direct=DIRECT_OPS.contains(&s(&node,"op"));
+        if !direct && !supported.contains(&s(&node, "op")) {
             return Err(text_error(
                 s(&node, "id"),
                 &format!(
@@ -268,11 +287,81 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
         let function_surface = s(&node,"op") == "approximate_function_surface";
         let fillet_surface = matches!(s(&node,"op"), "rolling_ball_fillet_surface" | "variable_radius_fillet_surface");
         let carried_surface = sphere_envelope || s(&node,"op") == "profile_spring_surface";
+        let edge_sampling = s(&node,"op") == "brep_tessellate";
+        let patch_sampling = s(&node,"op") == "nurbs_patches_tessellate";
+        let retained_solid = matches!(s(&node,"op"), "brep_require_clearance" | "brep_assemble_solids" | "brep_move_with_clearance" | "brep_finish_bore" | "brep_ridge_corner" | "brep_graph_column" | "brep_ruled_solid" | "brep_ruled_boolean" | "brep_ruled_slice" | "brep_ruled_between" | "brep_ruled_trim" | "brep_ruled_ellipse" | "surface_reduce_revolved" | "brep_miter_shell" | "brep_thicken_surface");
         let thick_patch = matches!(s(&node,"op"), "thicken_nurbs_patch" | "assemble_owned_trimmed_shell");
         let nurbs_offset = s(&node,"op") == "offset_nurbs_surface";
         let geodesic = s(&node,"op") == "trace_geodesic";
         let bore_enlargement = matches!(s(&node,"op"), "replace_bore_wall" | "cut_bore_cylinder");
         for (key, value) in node.as_object_mut().unwrap() {
+            if patch_sampling && key == "segments" {
+                unwrap_text(value);
+                if value.as_str() == Some("auto") {
+                    continue;
+                }
+                if value.is_string() {
+                    return Err(text_error(key,"Expected a count, [u,v] or auto for NURBS patches"));
+                }
+            }
+            if direct {
+                let dimension=match key.as_str(){
+                    "id"|"op"|"input"|"target_geometry"|"support_kind"|"delete_strategy"|"feature_kind"|
+                    "pattern"|"cut_axis"|"transpose_axes"|"require_exact_uv"|"simplify_planes"|"simplify_cylinders"|"simplify_cones"|
+                    "move_scope"|"offset_scope"|"remove_holes"|"remove_pockets"|"remove_fillets"|"dry_run"|"suppressed"=>continue,
+                    "angle_deg"=>ANGLE,
+                    "cell_mm"|"rib_mm"|"rim_mm"|"bottom_mm"|"top_mm"|"line_width_mm"|
+                    "vector_mm"|"origin_mm"|"dimensions_mm"|"radius_mm"|"distance_mm"|"tolerance_mm"=>LENGTH,
+                    "finishes"=>{
+                        for (k,row) in value.as_array_mut().ok_or_else(||text_error(key,"Expected edge finishes"))?
+                            .iter_mut().enumerate() {
+                            let row=row.as_array_mut().ok_or_else(||text_error(key,"Expected a finish row"))?;
+                            for token in row.iter_mut().take(3) { unwrap_text(token); }
+                            let start=match row.first().and_then(J::as_str) {
+                                Some("round") if row.len()==3=>2,
+                                Some("chamfer"|"g2"|"g3") if row.len()==5=>3,
+                                _=>return Err(text_error(key,"Expected a round with a radius law or two setback laws with a support")),
+                            };
+                            for (i,x) in row.iter_mut().enumerate().skip(1) {
+                                let path=format!("{key}/{k}/{i}");
+                                if i>=start { *x=field(x,LENGTH,&params,&path)?; }
+                                else if !x.is_string(){ *x=field(x,SCALAR,&params,&path)?; }
+                            }
+                        }
+                        continue;
+                    }
+                    "vertices"|"members"=>{
+                        for item in value.as_array_mut().ok_or_else(||text_error(key,"Expected topology references"))? {
+                            unwrap_text(item);
+                            if !item.is_string(){ *item=field(item,SCALAR,&params,key)?; }
+                        }
+                        continue;
+                    }
+                    "face"|"edge"|"vertex" if value.is_string()=>continue,
+                    _=>SCALAR,
+                };
+                *value=field(value,dimension,&params,key)?;
+                continue;
+            }
+            if edge_sampling && key == "edge_tolerance_mm" {
+                *value = field(value, LENGTH, &params, key)?;
+                continue;
+            }
+            if retained_solid {
+                match key.as_str() {
+                    "outer" | "holes" | "center_uv" | "axis_u_uv" | "axis_v_uv" => {
+                        *value = field(value, SCALAR, &params, key)?;
+                        continue;
+                    }
+                    "shell_direction" | "bottom_end" | "top_end" | "trim_to_walls" | "part" | "side" => continue,
+                    "minimum_mm" | "apex" | "rim" | "base_z_mm" | "radii_mm" | "transition_mm" | "crown_radius_mm" |
+                    "bore_radius_mm" | "bottom_sizes_mm" | "top_sizes_mm" | "channel_mm" | "cut_height_mm" | "floor_mm" | "thickness_mm" | "normal_tolerance_mm" | "analytic_tolerance_mm" | "tolerance_mm" => {
+                        *value = field(value, LENGTH, &params, key)?;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             if exact_primitive && key == "axes" && exact_frustum {
                 for (i, axis) in value.as_array_mut().ok_or_else(|| text_error(key,"Expected three axes"))?.iter_mut().enumerate() {
                     *axis = field(axis, if i == 2 { LENGTH } else { SCALAR }, &params, key)?;

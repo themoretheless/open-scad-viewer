@@ -1,0 +1,307 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,shallowRef,toRaw,watch} from 'svet'
+import {isDirectJournal,journalSteps} from '../app/directJournal'
+import type {DirectBody} from '../app/directModeling'
+import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import {download} from '../features/directModeler/helpers'
+import {retainedFaceBinding,retainedFaceIndices} from '../features/directModeler/useRetainedFaceSelection'
+import {canEdit,editKinds,initialEdit,nameEdit,nameStock,nextStep,stockOptions,selectedLines,type StockKind,type EditKind} from '../features/directModeler/directEditForm'
+import type {DirectEditPreview,DirectEditRequest,EditCommand} from '../kernel/directEditPreview'
+import type {DirectOperation,DirectChange,DirectReplacement,RecognizedFeature,RecognizedKind} from '../kernel/geometry/brep'
+import {directEditInWorker} from '../kernel/retainedCadClient'
+import {presentKernelError} from '../i18n/kernelErrors'
+import type {SurfaceBodyWire} from '../kernel/surfaceBodyPreview'
+import DirectOperationFields from './DirectOperationFields.svt'
+
+const props=defineProps<{
+  active:boolean;ru:boolean;unit:DocumentLengthUnit;revision:unknown;body?:DirectBody;triangles?:number[]
+  apply:(preview:DirectEditPreview,name:string,signal:AbortSignal)=>Promise<boolean>
+}>()
+const emit=defineEmits<{display:[SurfaceBodyWire]}>()
+const t=(ru:string,en:string)=>props.ru?ru:en
+const unitName=computed(()=>lengthUnitText(props.unit,props.ru))
+const length=(x:number)=>displayQuantity(Number(x.toPrecision(8)),'length',props.unit)+' '+unitName.value
+const opened=ref(false),busy=ref(false),error=ref(''),invalid=ref<string[]>([])
+const target=computed(()=>canEdit(props.body)?props.body:null)
+const history=computed(()=>target.value?.directJournal)
+const placed=computed(()=>{const s=history.value?.source;return s&&'kind'in s&&s.kind==='placed'})
+const steps=computed(()=>history.value?journalSteps(history.value):[])
+const picked=computed(()=>props.triangles?.length?retainedFaceIndices(retainedFaceBinding(target.value),[props.triangles])[0]:undefined)
+const source=ref<StockKind|'selected'|'copy'>('block')
+const stocks=Object.keys(stockOptions) as StockKind[]
+const editing=computed(()=>source.value==='selected'&&!!target.value)
+const edit=ref<DirectOperation|null>(null),revisionId=ref(''),dependencies=ref<string[]>([])
+const preview=shallowRef<DirectEditPreview|null>(null)
+const recognized=shallowRef<RecognizedFeature[]|null>(null)
+const ready=computed(()=>props.active&&!busy.value&&!invalid.value.length)
+const last=computed(()=>preview.value?.steps.find(s=>s.id===preview.value?.document.events[preview.value.document.cursor-1]?.change.id)?.report)
+const saved=computed(()=>preview.value?.document??history.value)
+const inspecting=ref(false)
+const key=ref(0)
+let activeTask:AbortController|undefined
+function cancel(){
+  activeTask?.abort();activeTask=undefined
+  busy.value=false;error.value='';inspecting.value=false
+  preview.value=null;emit('display',[])
+}
+function validity(name:string,ok:boolean){
+ if(ok===!invalid.value.includes(name))return
+ invalid.value=ok?invalid.value.filter(x=>x!==name):[...invalid.value,name]
+ cancel()
+}
+function choose(kind:EditKind='offset'){
+  cancel()
+  revisionId.value='';invalid.value=[];dependencies.value=[];key.value++
+  const m=target.value?.brep
+  edit.value=m?initialEdit(kind,m,picked.value??0,target.value??undefined):null
+}
+function reset(){
+  recognized.value=null
+  source.value=target.value?'selected':props.body?.brep?'copy':'block'
+  choose()
+}
+function toggle(){
+  opened.value=!opened.value
+  if(opened.value)reset()
+  else cancel()
+}
+watch(()=>[props.body,props.revision],()=>{if(opened.value)reset()},{flush:'sync'})
+watch(()=>[props.active,props.unit],cancel,{flush:'sync'})
+watch(picked,()=>{if(opened.value&&editing.value&&!revisionId.value)choose(edit.value?.kind==='tooth'?'tooth':'offset')},{flush:'sync'})
+watch(()=>[edit.value,dependencies.value],cancel,{deep:true,flush:'sync'})
+onUnmounted(cancel)
+function changeSource(event:Event){
+  source.value=(event.target as HTMLSelectElement).value as typeof source.value
+  recognized.value=null
+  choose()
+}
+function revise(i:number){
+  const row=steps.value[i]
+  if(!row)return
+  cancel()
+  key.value++
+  invalid.value=[];dependencies.value=[]
+  revisionId.value=row.id
+  edit.value=structuredClone(toRaw(row.edit))
+}
+function replaceWith(value:DirectReplacement){
+  if(edit.value?.kind==='replace'){
+    invalid.value=[]
+    edit.value.target=value
+  }
+}
+function loadRequest(command?:EditCommand):DirectEditRequest{
+  const body=toRaw(props.body)
+  if(source.value==='copy'&&body?.brep)return {action:'create',stock:body.brep}
+  if(source.value!=='copy'&&source.value!=='selected')return {action:'create',stock:stockOptions[source.value]}
+  if(!canEdit(body))throw Error(t('Выберите отдельное тело B-rep','Select an independent B-rep'))
+  return {action:'edit',model:body.brep,id:body.id,...(body.directJournal?{journal:body.directJournal}:{}),command:command??{action:'replay'}}
+}
+function failure(e:unknown){
+  if(e&&typeof e==='object'&&'code'in e)return presentKernelError(e,props.ru?'ru':'en').message
+  return e instanceof Error?e.message:String(e)
+}
+async function task(work:(c:AbortController)=>Promise<void>,clear=true){
+ if(!props.active||busy.value)return
+ if(clear)cancel()
+ const c=new AbortController()
+ activeTask=c;busy.value=true;error.value=''
+ try{await work(c)}catch(e){if(c===activeTask)error.value=failure(e)}
+ finally{if(c===activeTask){activeTask=undefined;busy.value=false}}
+}
+async function run(command?:EditCommand,highlight?:{faces:number[];edge?:number|number[]}){
+ return task(async c=>{
+   const req=loadRequest(command)
+   const result=await directEditInWorker(req,c.signal)
+   if(c!==activeTask)return
+   if(highlight){
+     inspecting.value=true
+     emit('display',selectedLines(result,highlight.faces,highlight.edge))
+     return
+   }
+   if(result.analysis?.features)recognized.value=result.analysis.features
+   preview.value=result
+   emit('display',result.lines)
+ })
+}
+function showSelection(){
+ const e=edit.value,m=target.value?.brep
+ if(!e||!m)return
+ if(e.kind==='merge-grid')void run(undefined,{faces:e.faceIds.map(f=>typeof f==='number'?f:m.topologyIds!.faces.indexOf(f))})
+ if(e.kind==='blend')void run(undefined,{faces:[],edge:e.edges.map(x=>typeof x.edge==='number'?x.edge:m.topologyIds!.edges.indexOf(x.edge))})
+ if('face'in e)void run(undefined,{faces:[typeof e.face==='number'?e.face:m.topologyIds!.faces.indexOf(e.face)]})
+ if('edge'in e)void run(undefined,{faces:[],edge:typeof e.edge==='number'?e.edge:m.topologyIds!.edges.indexOf(e.edge)})
+}
+function change(change:DirectChange){return run({action:'commit',change})}
+function build(){
+ if(!ready.value)return
+ if(!editing.value)return run()
+ const op=toRaw(edit.value)
+ if(!op)return
+ if(revisionId.value)return change({type:'revise',id:revisionId.value,edit:op as DirectOperation<string>})
+ return change({type:'append',id:nextStep(steps.value),edit:op,dependsOn:toRaw(dependencies.value)})
+}
+function removeFeature(f:RecognizedFeature){
+ return change({type:'append',id:nextStep(steps.value),edit:{kind:'remove',feature:f.kind,faceIds:f.faceIds}})
+}
+function estimate(){
+ const e=edit.value
+ if(e?.kind==='defeature')return run({action:'estimate',fillets:e.fillets,holes:e.holes,pockets:e.pockets})
+}
+function name(k:RecognizedKind){
+ return k==='hole'?t('Отверстие','Hole'):k==='pocket'?t('Карман','Pocket'):t('Скругление','Fillet')
+}
+function dimensions(f:RecognizedFeature){
+ const s=f.size
+ return [s.diameterMm&&'⌀'+length(s.diameterMm),s.radiusMinMm&&'R'+length(s.radiusMinMm),s.depthMm&&t('Глубина ','Depth ')+length(s.depthMm)].filter(Boolean).join(' · ')
+}
+function save(){
+ const journal=saved.value
+ if(journal)download(JSON.stringify(journal),'direct-brep.json','application/json')
+}
+function openFile(event:Event){
+ const input=event.target as HTMLInputElement,file=input.files?.[0]
+ input.value=''
+ if(!file)return
+ return task(async c=>{
+  if(file.size>6*1024*1024)throw Error(t('Файл больше 6 МиБ','File exceeds 6 MiB'))
+  const journal=JSON.parse(await file.text())
+  if(c!==activeTask)return
+  if(!isDirectJournal(journal))throw Error(t('Журнал повреждён','Invalid edit journal'))
+  const result=await directEditInWorker({action:'open',journal},c.signal)
+  if(c!==activeTask)return
+  invalid.value=[]
+  preview.value=result
+  emit('display',result.lines)
+ })
+}
+function apply(){
+ const p=preview.value
+ if(!p||p.analysis||busy.value||!props.active)return
+ return task(async c=>{
+  const title='kind'in p.document.source && p.document.source.kind in stockOptions ? nameStock(p.document.source.kind as StockKind,props.ru):undefined
+  const ok=await props.apply(p,title??t('Тело B-rep','B-rep solid'),c.signal)
+  if(c===activeTask){
+    cancel()
+    if(!ok)error.value=t('Деталь изменилась. Повторите расчёт.','The part changed. Rebuild the preview.')
+  }
+ },false)
+}
+</script>
+<template>
+ <section class="edit-panel" :aria-label="t('Прямое моделирование','Direct modeling')" @keydown.esc.stop="cancel">
+  <button type="button" :aria-expanded="opened" @click="toggle" data-testid="direct-open">{{t('Грани и дерево операций','Faces and feature tree')}}</button>
+  <template v-if="opened">
+   <label>{{t('Исходное тело','Source')}}
+    <select data-testid="direct-mode" :value="source" :disabled="busy" @change="changeSource">
+     <option v-if="target" value="selected">{{target.name}}</option>
+     <option v-if="body?.brep" value="copy">{{t('Новая история из копии','New history from copy')}} · {{body.name}}</option>
+     <option v-for="k in stocks" :value="k" :key="k">{{t('Создать','Create')}} · {{nameStock(k,ru)}}</option>
+    </select>
+   </label>
+   <div class="row">
+    <label class="load">{{t('Открыть журнал','Open history')}}<input data-testid="direct-file" :disabled="busy" type="file" accept=".json,application/json" @change="openFile"></label>
+    <button v-if="saved" type="button" data-testid="direct-save" :disabled="busy" @click="save">{{t('Сохранить журнал','Save history')}}</button>
+   </div>
+   <template v-if="editing&&target&&edit">
+    <small v-if="placed">{{t('Размеры, оси и отчёты шагов указаны в локальных координатах детали.','Step dimensions, axes and reports use the part’s local coordinates.')}}</small>
+    <fieldset v-if="history" :disabled="busy" data-testid="direct-tree">
+     <legend>{{t('История','History')}} · {{history.cursor}} / {{history.events.length}}</legend>
+     <div class="row">
+      <button type="button" data-testid="direct-undo" :disabled="!history.cursor" @click="run({action:'undo'})">{{t('Отменить шаг','Undo step')}}</button>
+      <button type="button" data-testid="direct-redo" :disabled="history.cursor===history.events.length" @click="run({action:'redo'})">{{t('Повторить','Redo')}}</button>
+     </div>
+     <ol v-if="steps.length">
+      <li v-for="(step,i) in steps" :key="step.id" :class="{inactive:step.suppressed||step.dangling}">
+       <span>{{step.id}} · {{nameEdit(step.edit.kind,ru)}}</span>
+       <small v-if="step.suppressed">{{t('Исключён','Suppressed')}}</small>
+       <small v-if="step.dangling">{{t('Пропущен из-за зависимости','Skipped dependency')}}</small>
+       <small v-if="step.dependsOn.length">{{t('Зависит от','Depends on')}} {{step.dependsOn.join(', ')}}</small>
+       <div class="row">
+        <button type="button" :data-testid="'direct-revise-'+i" @click="revise(i)">{{t('Изменить','Edit')}}</button>
+        <button type="button" :data-testid="'direct-suppress-'+i" @click="change({type:'suppress',id:step.id,suppressed:!step.suppressed})">{{step.suppressed?t('Вернуть','Resume'):t('Исключить','Suppress')}}</button>
+        <button type="button" :disabled="step.allowed[0]>=i" :aria-label="t('Переместить выше','Move up')" :data-testid="'direct-up-'+i" @click="change({type:'reorder',id:step.id,index:i-1})">↑</button>
+        <button type="button" :disabled="step.allowed[1]<=i" :aria-label="t('Переместить ниже','Move down')" :data-testid="'direct-down-'+i" @click="change({type:'reorder',id:step.id,index:i+1})">↓</button>
+        <button type="button" :data-testid="'direct-remove-'+i" :disabled="steps.some(s=>s.dependsOn.includes(step.id))" @click="change({type:'remove',id:step.id})">{{t('Удалить','Remove')}}</button>
+       </div>
+      </li>
+     </ol>
+    </fieldset>
+    <fieldset :disabled="busy">
+     <legend>{{revisionId||t('Новая операция','New operation')}} · {{unitName}}</legend>
+     <div class="row">
+      <button type="button" data-testid="direct-recognize" @click="run({action:'recognize'})">{{t('Распознать элементы','Recognize features')}}</button>
+      <button v-if="revisionId" type="button" data-testid="direct-add" @click="choose()">{{t('Новый шаг','New step')}}</button>
+     </div>
+     <small v-if="recognized&&!recognized.length">{{t('Подходящих элементов нет','No supported features found')}}</small>
+     <ol v-if="recognized?.length" data-testid="direct-features">
+      <li v-for="(f,i) in recognized" :key="i">
+       <span>{{name(f.kind)}} · {{dimensions(f)}}</span>
+       <div class="row">
+        <button type="button" @click="run(undefined,{faces:f.faces})">{{t('Показать','Highlight')}}</button>
+        <button type="button" :data-testid="'direct-erase-'+i" @click="removeFeature(f)">{{t('Убрать элемент','Remove feature')}}</button>
+       </div>
+      </li>
+     </ol>
+     <label v-if="!revisionId">{{t('Действие','Action')}}
+      <select data-testid="direct-kind" :value="edit.kind" @change="choose(($event.target as HTMLSelectElement).value as EditKind)">
+       <option v-for="kind in editKinds" :key="kind" :value="kind">{{nameEdit(kind,ru)}}</option>
+      </select>
+     </label>
+     <strong v-else>{{nameEdit(edit.kind,ru)}}</strong>
+     <DirectOperationFields :key="key" :edit="edit" :model="target.brep" :unit="unit" :ru="ru" :revising="!!revisionId" @validity="validity" @replace="replaceWith"/>
+     <button v-if="'face'in edit||'edge'in edit||(edit.kind==='blend'||edit.kind==='merge-grid')&&!revisionId" type="button" data-testid="direct-highlight" :disabled="!!invalid.length" @click="showSelection">{{t('Подсветить выбор','Highlight selection')}}</button>
+     <button v-if="edit.kind==='defeature'&&!revisionId" type="button" data-testid="direct-estimate" @click="estimate">{{t('Оценить без изменения','Estimate without editing')}}</button>
+     <label v-if="steps.length&&!revisionId">{{t('Зависит от','Depends on')}}
+      <select v-model="dependencies" multiple data-testid="direct-dependencies">
+       <option v-for="s in steps" :value="s.id" :key="s.id">{{s.id}} · {{nameEdit(s.edit.kind,ru)}}</option>
+      </select>
+     </label>
+    </fieldset>
+   </template>
+   <div class="row">
+    <button type="button" :disabled="!ready" data-testid="direct-preview" @click="build">{{t('Предпросмотр','Preview')}}</button>
+    <button type="button" v-if="busy||preview||inspecting" data-testid="direct-cancel" @click="cancel">{{t('Отмена','Cancel')}}</button>
+   </div>
+   <small v-if="busy" role="status">{{t('Перестроение…','Rebuilding…')}}</small>
+   <small v-if="invalid.length">{{t('Проверьте поля операции','Check the operation fields')}}</small>
+   <small v-if="error" role="alert" data-testid="direct-error">{{error}}</small>
+   <output v-if="preview" data-testid="direct-report">
+    <span>{{t('Грани','Faces')}} · {{preview.model.faces.length}} · {{t('Шаги','Steps')}} · {{preview.steps.length}}</span>
+    <span v-if="preview.analysis?.removedFeatures">{{t('К удалению','To remove')}} · {{preview.analysis.removedFeatures.length}}</span>
+    <span v-if="preview.analysis?.volumeAfterMm3!==undefined">{{t('Объём после','Volume after')}} · {{preview.analysis.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
+    <span v-if="last?.volumeAfterMm3!==undefined">{{t('Объём','Volume')}} · {{last.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
+    <span v-if="last?.mergedFaceIds" data-testid="direct-grid-result">{{t('Проверено швов','Seams checked')}} · {{last.checkedSeams}} · {{t('Вставлено узлов','Inserted knots')}} · {{last.insertedKnots}}</span>
+    <span v-if="last?.controlAfterMm" data-testid="direct-tooth-position">{{t('Положение точки','Control point')}} · X {{length(last.controlAfterMm[0])}} · Y {{length(last.controlAfterMm[1])}}</span>
+    <span v-if="last?.bottomEdgeId">{{last.tangentControlsPreserved?t('Касательные сохранены','Tangents retained'):t('Проверьте касательные на концах','Check endpoint tangents')}}</span>
+    <span v-if="last?.cutCount" data-testid="direct-cuts">{{t('Вырезано ячеек','Cells cut')}} · {{last.cutCount}} · {{t('Пропущено','Skipped')}} · {{last.skipped}}</span>
+    <span v-if="last?.depthMm">{{t('Глубина','Depth')}} · {{length(last.depthMm)}}</span>
+    <span v-if="last?.closedCavities">{{t('Замкнутые полости','Enclosed cavities')}} · {{last.closedCavities}}</span>
+    <span v-if="last?.removedMm3!==undefined" data-testid="direct-blend-volume">{{t('Снятый объём','Removed volume')}} · {{last.removedMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
+    <span v-if="last?.minRemainingMm!==undefined">{{t('Остаток стороны','Remaining side')}} ≥ {{length(last.minRemainingMm)}}</span>
+    <span v-if="last?.supportErrorMm!==undefined">{{t('Отклонение опоры','Support error')}} ≤ {{length(last.supportErrorMm)}}</span>
+    <span v-if="preview.steps.length">{{preview.steps.filter(s=>!s.suppressed&&!s.dangling).map(s=>s.id).join(' → ')}}</span>
+   </output>
+   <button v-if="preview&&!preview.analysis" type="button" :disabled="busy||!active" data-testid="direct-apply" @click="apply">{{preview.targetId?t('Изменить тело','Update body'):t('Добавить тело','Add body')}}</button>
+  </template>
+ </section>
+</template>
+<style scoped>
+.edit-panel,.edit-panel fieldset,.edit-panel output,.edit-panel label{display:grid;gap:6px;min-width:0}
+.edit-panel{padding:5px 0;line-height:1.35}
+.edit-panel fieldset{margin:0;border:1px solid var(--line,#8093ac59);border-radius:6px;padding:8px}
+.edit-panel legend{padding:0 4px;font-weight:600}
+.edit-panel ol{margin:0;padding-inline-start:20px;max-height:208px;overflow:auto}
+.edit-panel li{padding:5px 0;overflow-wrap:anywhere}
+.edit-panel .inactive>span{text-decoration:line-through}
+.edit-panel select{width:100%;min-width:0;box-sizing:border-box}
+.edit-panel .row{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.edit-panel .row button{width:auto;min-height:26px}
+.edit-panel .load{position:relative;overflow:hidden;cursor:pointer}
+.edit-panel .load input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.edit-panel .load:focus-within{outline:2px solid currentColor}
+.edit-panel small,.edit-panel output{font-size:12px;overflow-wrap:anywhere}
+.edit-panel [role=alert]{color:var(--danger,#df6056)}
+.edit-panel output{padding:8px;border-inline-start:3px solid #ed9c38}
+</style>

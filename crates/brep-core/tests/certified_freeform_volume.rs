@@ -236,7 +236,7 @@ fn variable_weight_rational_patch_body_volume_encloses_dense_reference() {
 }
 
 #[test]
-fn trimmed_curved_faces_and_bad_options_still_refuse() {
+fn trimmed_ellipsoid_encloses_analytic_volume_and_invalid_options_refuse() {
     let model = frustum_stack();
     assert_eq!(
         certified_freeform_volume(&model, 0., 1000)
@@ -268,7 +268,10 @@ fn trimmed_curved_faces_and_bad_options_still_refuse() {
             .flatten()
             .for_each(|p| p[0] *= 1.5);
     }
-    let error = certified_freeform_volume(&ellipsoid, 1e-3, 200_000).unwrap_err();
-    assert_eq!(error.code, "BREP_CERTIFIED_MASS_REFUSED");
-    assert!(error.message.contains("trimmed"), "{error:?}");
+    let report = certified_freeform_volume(&ellipsoid, 1e-3, 200_000).unwrap();
+    let volume = 16. * PI;
+    assert!(report.volume_mm3.lower <= volume && volume <= report.volume_mm3.upper);
+    assert!(report.volume_mm3.upper - report.volume_mm3.lower <= 1e-3);
+    assert_eq!(report.integrated_faces, ellipsoid.faces.len());
+    assert!(certified_freeform_volume(&ellipsoid, 1e-9, 1).is_err());
 }

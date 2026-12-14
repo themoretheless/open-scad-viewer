@@ -86,7 +86,7 @@ Usage:
   osv call <TOOL> [--args JSON | --args-file FILE] [--set k=v | --set k=@file] [-o OUT]
   osv codemode (-e "<ts/js>" | -f script.ts) [--input JSON] [--read-only] [--timeout-ms MS]
   osv check <FILE.{scad,r,step,iges,json,stl,3mf,obj}>
-  osv export <INPUT_FILE> -o <OUTPUT_FILE> [--format step|iges|stl|stl_binary|3mf|obj|svg]
+  osv export <INPUT_FILE> -o <OUTPUT_FILE> [--format json|step|iges|stl|stl_binary|3mf|obj|svg]
   osv editor <status | state | open <FILE> | screenshot -o <PNG>> [--port 5173]
   osv mcp [--codemode] [--memory | --db PATH] [--profiles LIST]
 

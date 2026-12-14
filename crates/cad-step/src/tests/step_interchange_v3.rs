@@ -315,7 +315,7 @@ fn direct_more_than_32_bodies_and_metadata_free_identity() {
     let stripped = text
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -368,7 +368,7 @@ fn v9_import_accepts_only_v6_face_authored_chart_identity() {
     let non_face = text
         .lines()
         .map(|line| {
-            if line.contains("VERTEX_POINT('OSCAD_TOPO/3|") {
+            if line.contains("VERTEX_POINT('OSCAD_TOPO/4|") {
                 line.replacen("',", "|authored-chart-v1',", 1)
             } else {
                 line.to_owned()
@@ -446,7 +446,7 @@ fn multiple_cavities_shared_edges_senses_and_metadata_mutation() {
         error.code,
         "BREP_STEP_V3_REFUSED" | "BREP_INVALID_TOPOLOGY"
     ));
-    let partial = text.replacen("OSCAD_TOPO/3|", "REMOVED_TOPO/3|", 1);
+    let partial = text.replacen("OSCAD_TOPO/4|", "REMOVED_TOPO/3|", 1);
     assert!(
         import_step_v3(&partial)
             .unwrap_err()
@@ -992,7 +992,7 @@ fn v5_uses_rational_complexes_and_oriented_void_shells() {
     };
     let mut writer = Writer::new();
     emit_curve_v5(&mut writer, &rational);
-    let row = writer.rows.values().last().unwrap();
+    let row = writer.rows.last().unwrap();
     assert!(row.contains("RATIONAL_B_SPLINE_CURVE"));
     assert!(row.contains("B_SPLINE_CURVE_WITH_KNOTS(("));
 
@@ -1015,7 +1015,7 @@ fn v5_uses_rational_complexes_and_oriented_void_shells() {
     let text = text
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -1036,7 +1036,7 @@ fn v5_orders_distinct_occurrence_transforms_and_refuses_cycle_or_ambiguity() {
     let text = text
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -1121,7 +1121,7 @@ fn v5_roundtrips_rational_analytic_bodies_and_sense_combinations() {
     let text = text
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -1175,7 +1175,7 @@ fn v6_versioned_authored_chart_roundtrips_exact_poles_pcurves_and_topology() {
         .collect::<Vec<_>>();
     assert_eq!(faces.len(), model.faces.len());
     for args in faces {
-        let payload = name(args).unwrap().strip_prefix("OSCAD_TOPO/3|").unwrap();
+        let payload = name(args).unwrap().strip_prefix("OSCAD_TOPO/4|").unwrap();
         let fields = payload.split('|').collect::<Vec<_>>();
         assert_eq!(fields.len(), 4);
         assert_eq!(fields[0], "face");
@@ -1208,7 +1208,7 @@ fn v6_unmarked_legacy_transitional_chart_restores_exact_original_model() {
     let entities = parse(&legacy).unwrap();
     assert!(entities.values().any(|entity| match &entity.value {
         Value::Call(ty, args) if ty == "ADVANCED_FACE" => {
-            name(args).unwrap().starts_with("OSCAD_TOPO/3|")
+            name(args).unwrap().starts_with("OSCAD_TOPO/4|")
                 && !boolean(&args[3], "same_sense").unwrap()
         }
         _ => false,
@@ -1235,7 +1235,7 @@ fn v6_authored_chart_marker_does_not_change_v5_v9_or_external_ap242() {
     assert_exact_chart_model(&v9_back, &canonical);
 
     let (authored, _, _) = export_step_v6(&canonical).unwrap();
-    let external = authored.replace("OSCAD_TOPO/3|", "EXTERNAL_STEP|");
+    let external = authored.replace("OSCAD_TOPO/4|", "EXTERNAL_STEP|");
     let (external_back, _, report) = import_step_v6(&external).unwrap();
     assert!(!report.identity.preserved);
     external_back.validate().unwrap();
@@ -1307,7 +1307,7 @@ fn v6_roundtrips_certified_pole_boundaries() {
     let same_oriented = void_text
         .lines()
         .map(|line| {
-            let line = if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            let line = if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -1568,7 +1568,7 @@ fn v6_applies_nonuniform_occurrence_affine_and_refuses_singular() {
     let text = text
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -1942,7 +1942,7 @@ fn v6_exhausts_valid_edge_oriented_bound_face_and_void_senses() {
     let base = base
         .lines()
         .map(|line| {
-            if let Some(start) = line.find("'OSCAD_TOPO/3|") {
+            if let Some(start) = line.find("'OSCAD_TOPO/4|") {
                 let end = line[start + 1..].find('\'').unwrap() + start + 1;
                 format!("{}''{}", &line[..start], &line[end + 1..])
             } else {
@@ -2445,7 +2445,8 @@ fn bspline_surface_five_forms_roundtrip_and_validate() {
         let canonical = writer
             .rows
             .iter()
-            .map(|(entity, body)| format!("#{entity}={body};"))
+            .enumerate()
+            .map(|(index, body)| format!("#{}={body};", index + 1))
             .collect::<String>();
         let entities = parse(&canonical).unwrap();
         let roundtrip = surface_v5(&entities, id, 1.).unwrap();
@@ -2519,7 +2520,7 @@ fn curve_bounded_surface_requires_face_boundary_agreement() {
         })
         .collect::<Vec<_>>()
         .join("\n")
-        .replace("OSCAD_TOPO/3|", "EXTERNAL_STEP|")
+        .replace("OSCAD_TOPO/4|", "EXTERNAL_STEP|")
         .replace("ENDSEC;\nEND-ISO", &format!("{wrapper}ENDSEC;\nEND-ISO"));
     let (back, _, _) = import_step_v5(&wrapped).unwrap();
     assert_eq!(back.faces.len(), model.faces.len());
@@ -2630,7 +2631,7 @@ fn ap242_direct_line_circle_fixture(model: &Model) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!("{header}DATA;\n{body}\nENDSEC;\nEND-ISO-10303-21;")
-        .replace("OSCAD_TOPO/3|", "EXTERNAL_STEP|")
+        .replace("OSCAD_TOPO/4|", "EXTERNAL_STEP|")
 }
 
 #[test]
@@ -2784,7 +2785,7 @@ fn v10_rebuilds_an_inconsistent_planar_pcurve_from_its_edge_and_v9_still_refuses
     let (text, _, _) = export_step_v5(&model).unwrap();
     let (clean, _, _) = import_step_v10(&text).unwrap();
     // External files carry no kernel identity digest over the damaged geometry.
-    let text = text.replace("OSCAD_TOPO/3|", "EXTERNAL_STEP|");
+    let text = text.replace("OSCAD_TOPO/4|", "EXTERNAL_STEP|");
     let damaged = corrupt_first_pcurve(&text);
     assert_ne!(damaged, text);
     let error = import_step_v9(&damaged).unwrap_err();

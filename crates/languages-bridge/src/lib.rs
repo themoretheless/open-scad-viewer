@@ -102,6 +102,7 @@ pub(crate) fn execute_text_value(source: &str) -> Value {
                 "sdf_sphere",
                 "sdf_box",
                 "sdf_torus",
+                "brep_ridge_corner",
                 "brep_box",
                 "brep_sphere",
                 "brep_torus",

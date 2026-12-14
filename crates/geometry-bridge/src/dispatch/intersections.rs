@@ -20,6 +20,7 @@ const OPS: &[&str] = &[
     "brep_intersect_sphere_cone",
     "brep_intersect_cone_cone",
     "brep_intersect_cylinder_cylinder",
+    "brep_intersect_revolution_walls",
     "brep_intersect_plane_sphere",
     "brep_intersect_plane_cylinder",
     "brep_intersect_plane_cone",
@@ -46,8 +47,7 @@ fn handle(v: Value) -> Result<Value> {
         "nurbs_original_quadric_carrier_roots" => intersections::quadric_carrier::run(v),
         "nurbs_original_affine_patch_contacts" => intersections::original_patch_contacts::run(v),
         "nurbs_surface_iso_target_window" => intersections::surface_iso_target::run(v),
-        "nurbs_surface_self_intersection_audit" => intersections::self_surface::run(v),
-        "nurbs_surface_iso_self_intersection_audit" => intersections::self_surface::run_iso(v),
+        "nurbs_surface_self_intersection_audit" | "nurbs_surface_iso_self_intersection_audit" => bridge_cad::request(v),
         "brep_intersect_surface_surface"
         | "brep_intersect_curve_segment"
         | "brep_intersect_curve_plane"
@@ -60,6 +60,7 @@ fn handle(v: Value) -> Result<Value> {
         | "brep_intersect_sphere_cone"
         | "brep_intersect_cone_cone"
         | "brep_intersect_cylinder_cylinder"
+        | "brep_intersect_revolution_walls"
         | "brep_intersect_plane_sphere"
         | "brep_intersect_plane_cylinder"
         | "brep_intersect_plane_cone"

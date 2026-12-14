@@ -2,7 +2,9 @@
 //! helpers for STEP interchange `/3` through `/10`.
 
 use nurbs_core::{Error, Result};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+mod walk;
+pub(crate) use walk::reachable;
 
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_INSTANCES: usize = 65_536;
@@ -26,36 +28,83 @@ pub(crate) enum Value {
     Call(String, Vec<Value>),
 }
 
-pub(crate) fn render_value(v: &Value) -> String {
+/// Writes the Part 21 rendering of `v` into `out`. Export renders every row,
+/// so the writers append into the document buffer instead of building one
+/// intermediate `String` per value (and one more per entity).
+pub(crate) fn write_value(v: &Value, out: &mut String) {
+    use std::fmt::Write as _;
     match v {
-        Value::String(s) => format!("'{}'", s.replace('\'', "''")),
-        Value::Number(n) => format!("{n:.17e}").replace('e', "E"),
-        Value::Integer(n) => n.to_string(),
-        Value::Ref(id) => format!("#{id}"),
-        Value::Enum(e) => format!(".{e}."),
-        Value::Omitted => "$".into(),
-        Value::Derived => "*".into(),
-        Value::List(v) => format!(
-            "({})",
-            v.iter().map(render_value).collect::<Vec<_>>().join(",")
-        ),
-        Value::Call(n, v) => format!(
-            "{n}({})",
-            v.iter().map(render_value).collect::<Vec<_>>().join(",")
-        ),
+        Value::String(s) => {
+            out.push('\'');
+            for ch in s.chars() {
+                if ch == '\'' {
+                    out.push('\'');
+                }
+                out.push(ch);
+            }
+            out.push('\'');
+        }
+        // `{:.17E}` is `{:.17e}` with the exponent marker already upper-cased.
+        Value::Number(n) => {
+            let _ = write!(out, "{n:.17E}");
+        }
+        Value::Integer(n) => {
+            let _ = write!(out, "{n}");
+        }
+        Value::Ref(id) => {
+            out.push('#');
+            let _ = write!(out, "{id}");
+        }
+        Value::Enum(e) => {
+            out.push('.');
+            out.push_str(e);
+            out.push('.');
+        }
+        Value::Omitted => out.push('$'),
+        Value::Derived => out.push('*'),
+        Value::List(items) => {
+            out.push('(');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_value(item, out);
+            }
+            out.push(')');
+        }
+        Value::Call(name, args) => {
+            out.push_str(name);
+            out.push('(');
+            for (index, arg) in args.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_value(arg, out);
+            }
+            out.push(')');
+        }
     }
 }
 
-pub(crate) fn render_entity_value(v: &Value) -> String {
+pub(crate) fn write_entity_value(v: &Value, out: &mut String) {
     if let Value::List(parts) = v
         && parts.iter().all(|part| matches!(part, Value::Call(_, _)))
     {
-        return format!(
-            "({})",
-            parts.iter().map(render_value).collect::<Vec<_>>().join("")
-        );
+        out.push('(');
+        for part in parts {
+            write_value(part, out);
+        }
+        out.push(')');
+        return;
     }
-    render_value(v)
+    write_value(v, out);
+}
+
+#[cfg(test)]
+pub(crate) fn render_entity_value(v: &Value) -> String {
+    let mut out = String::new();
+    write_entity_value(v, &mut out);
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -68,7 +117,12 @@ pub(crate) enum Tok {
     Hash(usize),
     Ident(String),
     String(String),
-    Number(String),
+    Number(f64),
+    Integer(i64),
+    /// A numeric-looking literal that does not parse; the parser reports the
+    /// same typed refusal as before only if the instance actually consumes it
+    /// (header tokens such as `ISO-10303-21` are scanned but never consumed).
+    BadNumber(String),
     LParen,
     RParen,
     Comma,
@@ -84,7 +138,9 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
         return Err(refuse("STEP /3 payload exceeds 16 MiB"));
     }
     let bytes = text.as_bytes();
-    let mut out = Vec::new();
+    // STEP rows average a handful of bytes per token; sizing up front avoids
+    // repeated reallocations of the (multi-megabyte) token vector.
+    let mut out = Vec::with_capacity(text.len() / 6);
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i].is_ascii_whitespace() {
@@ -119,8 +175,9 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
                 }
                 out.push(Tok::Hash(
                     text[start..i]
-                        .parse()
-                        .map_err(|_| refuse("Invalid instance number"))?,
+                        .parse::<u32>()
+                        .map_err(|_| refuse("Invalid instance number"))?
+                        as usize,
                 ));
             }
             b'\'' => {
@@ -202,7 +259,24 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
                 {
                     i += 1;
                 }
-                out.push(Tok::Number(text[start..i].to_string()));
+                // Parse the literal once here: the parser would otherwise
+                // allocate a String per number and normalize it again.
+                let slice = &text[start..i];
+                let normalized = if slice.contains(['D', 'd']) {
+                    std::borrow::Cow::Owned(slice.replace(['D', 'd'], "E"))
+                } else {
+                    std::borrow::Cow::Borrowed(slice)
+                };
+                let token = if !normalized.contains(['.', 'E', 'e']) {
+                    normalized.parse().map(Tok::Integer).ok()
+                } else {
+                    normalized
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|number| number.is_finite())
+                        .map(Tok::Number)
+                };
+                out.push(token.unwrap_or_else(|| Tok::BadNumber(slice.to_string())));
             }
             c if c.is_ascii_alphabetic() || c == b'_' => {
                 let start = i;
@@ -228,11 +302,14 @@ impl Parser {
         if depth > MAX_PARSE_DEPTH {
             return Err(refuse("Part 21 aggregate depth exceeds 32"));
         }
-        let token = self
-            .tokens
-            .get(self.at)
-            .cloned()
-            .ok_or_else(|| refuse("Unexpected end of Part 21 value"))?;
+        // Move the token out instead of cloning: a document carries hundreds
+        // of thousands of tokens and every number/ident clone allocates.
+        let token = std::mem::replace(
+            self.tokens
+                .get_mut(self.at)
+                .ok_or_else(|| refuse("Unexpected end of Part 21 value"))?,
+            Tok::Dollar,
+        );
         self.at += 1;
         Ok(match token {
             Tok::String(v) => Value::String(v),
@@ -240,23 +317,26 @@ impl Parser {
             Tok::Dollar => Value::Omitted,
             Tok::Star => Value::Derived,
             Tok::Enum(v) => Value::Enum(v),
-            Tok::Number(v) => {
-                let normalized = v.replace(['D', 'd'], "E");
-                if !normalized.contains(['.', 'E', 'e']) {
-                    Value::Integer(
-                        normalized
-                            .parse()
-                            .map_err(|_| refuse("Invalid STEP integer"))?,
-                    )
+            Tok::Number(n) => Value::Number(n),
+            Tok::Integer(v) => Value::Integer(v),
+            // Consumer-side refusal keeps the historical error split and does
+            // not reject header tokens that are never parsed as values.
+            Tok::BadNumber(raw) => {
+                let normalized = if raw.contains(['D', 'd']) {
+                    std::borrow::Cow::Owned(raw.replace(['D', 'd'], "E"))
                 } else {
-                    let n: f64 = normalized
-                        .parse()
-                        .map_err(|_| refuse("Invalid STEP real"))?;
-                    if !n.is_finite() {
-                        return Err(refuse("Non-finite STEP real"));
-                    }
-                    Value::Number(n)
+                    std::borrow::Cow::Borrowed(raw.as_str())
+                };
+                if !normalized.contains(['.', 'E', 'e']) {
+                    return Err(refuse("Invalid STEP integer"));
                 }
+                let number: f64 = normalized
+                    .parse()
+                    .map_err(|_| refuse("Invalid STEP real"))?;
+                if !number.is_finite() {
+                    return Err(refuse("Non-finite STEP real"));
+                }
+                Value::Number(number)
             }
             Tok::LParen => Value::List(self.list(depth + 1)?),
             Tok::Ident(name) => {
@@ -300,20 +380,42 @@ impl Parser {
 }
 
 pub(crate) fn parse(text: &str) -> Result<BTreeMap<usize, Entity>> {
+    parse_instances(text, false)
+}
+
+/// Only call on a validated DATA section, without its markers or header.
+pub(crate) fn parse_data(text: &str) -> Result<BTreeMap<usize, Entity>> {
+    parse_instances(text, true)
+}
+
+fn parse_instances(text: &str, strict: bool) -> Result<BTreeMap<usize, Entity>> {
     let tokens = lex(text)?;
     let mut parser = Parser { tokens, at: 0 };
     let mut entities = BTreeMap::new();
     while parser.at < parser.tokens.len() {
-        let Some(Tok::Hash(id)) = parser.tokens.get(parser.at).cloned() else {
+        let Some(Tok::Hash(id)) = parser.tokens.get(parser.at) else {
+            if strict {
+                return Err(refuse("Expected an instance definition in DATA"));
+            }
             parser.at += 1;
             continue;
         };
+        let id = *id;
         if parser.tokens.get(parser.at + 1) != Some(&Tok::Eq) {
+            if strict {
+                return Err(refuse("Missing assignment in STEP instance"));
+            }
             parser.at += 1;
             continue;
         }
         parser.at += 2;
         let value = parser.value(0)?;
+        if strict
+            && !matches!(&value, Value::Call(..))
+            && !matches!(&value,Value::List(parts) if !parts.is_empty() && parts.iter().all(|p|matches!(p,Value::Call(..))))
+        {
+            return Err(refuse("Expected a STEP entity or complex instance"));
+        }
         if parser.tokens.get(parser.at) != Some(&Tok::Semi) {
             return Err(refuse("STEP instance is missing semicolon"));
         }
@@ -345,6 +447,8 @@ pub(crate) fn call(entities: &BTreeMap<usize, Entity>, id: usize) -> Result<(&st
                     && matches!(
                         name.as_str(),
                         "B_SPLINE_CURVE_WITH_KNOTS"
+                            | "PCURVE"
+                            | "SURFACE_CURVE"
                             | "B_SPLINE_SURFACE_WITH_KNOTS"
                             | "SI_UNIT"
                             | "CONVERSION_BASED_UNIT"
@@ -441,7 +545,13 @@ pub(crate) fn string_value<'a>(v: &'a Value, what: &str) -> Result<&'a str> {
 
 pub(crate) fn usize_value(v: &Value, what: &str) -> Result<usize> {
     match v {
-        Value::Integer(n) if *n >= 0 => Ok(*n as usize),
+        Value::Integer(n) if *n >= 0 => {
+            // Reject the same integers before geometry validation in native
+            // and wasm32. Never truncate an oversized degree or multiplicity.
+            u32::try_from(*n)
+                .map(|v| v as usize)
+                .map_err(|_| refuse(format!("{what} is out of range")))
+        }
         _ => Err(refuse(format!("{what} must be a nonnegative integer"))),
     }
 }
@@ -459,45 +569,6 @@ pub(crate) fn name(args: &[Value]) -> Option<&str> {
         Some(Value::String(v)) => Some(v),
         _ => None,
     }
-}
-
-pub(crate) fn reachable(
-    entities: &BTreeMap<usize, Entity>,
-    roots: &[usize],
-) -> Result<BTreeSet<usize>> {
-    fn visit(
-        id: usize,
-        depth: usize,
-        entities: &BTreeMap<usize, Entity>,
-        active: &mut BTreeSet<usize>,
-        done: &mut BTreeSet<usize>,
-    ) -> Result<()> {
-        if depth > MAX_GRAPH_DEPTH {
-            return Err(refuse("STEP reachable graph depth exceeds 64"));
-        }
-        if done.contains(&id) {
-            return Ok(());
-        }
-        if !active.insert(id) {
-            return Err(refuse("Cycle in reachable STEP graph"));
-        }
-        let entity = entities
-            .get(&id)
-            .ok_or_else(|| refuse(format!("Missing reachable reference #{id}")))?;
-        let mut dependencies = Vec::new();
-        refs(&entity.value, &mut dependencies);
-        for dependency in dependencies {
-            visit(dependency, depth + 1, entities, active, done)?;
-        }
-        active.remove(&id);
-        done.insert(id);
-        Ok(())
-    }
-    let mut done = BTreeSet::new();
-    for root in roots {
-        visit(*root, 0, entities, &mut BTreeSet::new(), &mut done)?;
-    }
-    Ok(done)
 }
 
 pub(crate) fn values(v: &Value, what: &str) -> Result<Vec<f64>> {

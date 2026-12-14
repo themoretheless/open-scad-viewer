@@ -184,6 +184,8 @@ mod wire;
 pub use wire::{OriginalSsRootEdge,OriginalSsRootWire};
 pub use wire::{OriginalSsWindingLimits,QualifiedOriginalSsWinding,qualify_original_ss_winding};
 pub use wire::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_parity};
+pub use wire::{SsWireCrossingLimits,CertifiedWireCrossing,WireCrossingReport,WirePieces,CrossedWireOverlay,certify_wire_crossings};
+pub use wire::{ArrangementArc,ArrangementCell,ArrangementNode,CrossedFaceArrangement,CrossedSectorAtlas,CrossingSectors,SectorEnd,SsCrossingSectorLimits};
 
 mod algebraic_clock;
 pub use algebraic_clock::{SsAlgebraicRootCensusLimits,QualifiedSsAlgebraicRootCensus,SsAlgebraicClockLimits,SsAlgebraicClockEnclosure,QualifiedSsAlgebraicClock};

@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 mod tests;
 
 mod cylinder_envelope;
+mod cylinder_layers;
+pub(crate) use cylinder_layers::{CircularPartition, SectionKind};
 mod loft_curve_loops;
 mod spatial_relation;
 mod valence3_cuboid_max_corner;

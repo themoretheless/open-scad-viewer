@@ -21,6 +21,26 @@ export interface AnalyticStepImport {
   certificate: AnalyticStepCertificate
 }
 
+/** Entity numbers refer to STEP instance ids or IGES directory entries. */
+export interface CadTrimRepair {
+  entity: number
+  curve: number | null
+  action:
+    | 'affinePullback'
+    | 'joinSeamPolylines'
+    | 'relocateSeamU'
+    | 'relocateSeamV'
+    | 'splitDegeneratePole'
+    | 'rebuildPCurve'
+    | 'coneApex'
+    | 'sphereVertexLoop'
+    | 'spherePole'
+    | 'alignAnalyticSeam'
+    | 'ellipticCylinderSection'
+  chartOrigin: number | null
+  agreementCells: number
+}
+
 export interface StepIdentityReport {
   preserved: boolean
   source: 'internal-metadata' | 'external-step'

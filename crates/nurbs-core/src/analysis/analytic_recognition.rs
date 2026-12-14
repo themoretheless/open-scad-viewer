@@ -20,21 +20,45 @@
 //! Floating-point rounding of the Bernstein products is covered by a
 //! relative slack on the tracked coefficient magnitudes; the decomposition
 //! into Bezier patches itself is a binary64 knot insertion and is not
-//! separately interval-certified. Cones whose patch touches the apex and
-//! non-ring tori are refused (no factor lower bound), never guessed.
+//! separately interval-certified. Linear generators touching a cone apex
+//! use an endpoint enclosure. Other missing factor bounds are refused.
 use crate::analysis::primitive_fit::{fit_cone, fit_cylinder, fit_plane, fit_sphere, fit_torus};
-use crate::{Result, check, surface::Surface};
+use crate::{
+    Result, check,
+    surface::{Surface, SurfaceRefSampler},
+};
+mod cone;
+mod sections;
 
 /// Recognized analytic primitive with its parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AnalyticPrimitive {
     /// `normal . x + offset = 0`, unit normal.
-    Plane { normal: [f64; 3], offset: f64 },
-    Sphere { center: [f64; 3], radius: f64 },
-    Cylinder { point: [f64; 3], axis: [f64; 3], radius: f64 },
+    Plane {
+        normal: [f64; 3],
+        offset: f64,
+    },
+    Sphere {
+        center: [f64; 3],
+        radius: f64,
+    },
+    Cylinder {
+        point: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+    },
     /// Single nappe opening along `axis` from `apex`, half angle in radians.
-    Cone { apex: [f64; 3], axis: [f64; 3], half_angle: f64 },
-    Torus { center: [f64; 3], axis: [f64; 3], major_radius: f64, minor_radius: f64 },
+    Cone {
+        apex: [f64; 3],
+        axis: [f64; 3],
+        half_angle: f64,
+    },
+    Torus {
+        center: [f64; 3],
+        axis: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+    },
 }
 
 /// Accepted recognition: the primitive plus the coefficient-derived bound on
@@ -93,8 +117,18 @@ impl Poly {
         Poly {
             p: self.p,
             q: self.q,
-            c: self.c.iter().zip(&o.c).map(|(x, y)| a * x + b * y).collect(),
-            m: self.m.iter().zip(&o.m).map(|(x, y)| a.abs() * x + b.abs() * y).collect(),
+            c: self
+                .c
+                .iter()
+                .zip(&o.c)
+                .map(|(x, y)| a * x + b * y)
+                .collect(),
+            m: self
+                .m
+                .iter()
+                .zip(&o.m)
+                .map(|(x, y)| a.abs() * x + b.abs() * y)
+                .collect(),
         }
     }
     fn scale(&self, a: f64) -> Poly {
@@ -106,7 +140,13 @@ impl Poly {
         }
     }
     /// Upper bound of |poly| over the patch.
+    fn finite(&self) -> bool {
+        self.c.iter().chain(&self.m).all(|x| x.is_finite())
+    }
     fn abs_max(&self) -> f64 {
+        if !self.finite() {
+            return f64::INFINITY;
+        }
         self.c
             .iter()
             .zip(&self.m)
@@ -114,6 +154,9 @@ impl Poly {
             .fold(0., f64::max)
     }
     fn min_lower(&self) -> f64 {
+        if !self.finite() {
+            return f64::NEG_INFINITY;
+        }
         self.c
             .iter()
             .zip(&self.m)
@@ -121,6 +164,9 @@ impl Poly {
             .fold(f64::INFINITY, f64::min)
     }
     fn max_upper(&self) -> f64 {
+        if !self.finite() {
+            return f64::INFINITY;
+        }
         self.c
             .iter()
             .zip(&self.m)
@@ -130,14 +176,19 @@ impl Poly {
 }
 
 /// Homogeneous patch polynomials [wx, wy, wz, w].
-fn homogeneous(patch: &Surface) -> [Poly; 4] {
+fn homogeneous(patch: &Surface, origin: [f64; 3]) -> [Poly; 4] {
+    let scale = patch.weights.iter().flatten().copied().fold(0., f64::max);
     let (p, q) = (patch.degree_u, patch.degree_v);
     std::array::from_fn(|k| {
         let mut c = Vec::with_capacity((p + 1) * (q + 1));
         for i in 0..=p {
             for j in 0..=q {
-                let w = patch.weights[i][j];
-                c.push(if k == 3 { w } else { w * patch.control_points[i][j][k] });
+                let w = patch.weights[i][j] / scale;
+                c.push(if k == 3 {
+                    w
+                } else {
+                    w * (patch.control_points[i][j][k] - origin[k])
+                });
             }
         }
         let m = c.iter().map(|x: &f64| x.abs()).collect();
@@ -154,24 +205,32 @@ fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
     (n.is_finite() && n > 0.).then(|| a.map(|x| x / n))
 }
 
-/// D = P - c W, the homogeneous offset from `c`.
-fn offset(h: &[Poly; 4], c: [f64; 3]) -> [Poly; 3] {
-    std::array::from_fn(|k| h[k].lin(1., &h[3], -c[k]))
-}
-
 fn along(d: &[Poly; 3], e: [f64; 3]) -> Poly {
     d[0].scale(e[0]).lin(1., &d[1], e[1]).lin(1., &d[2], e[2])
 }
 
 fn square_norm(d: &[Poly; 3]) -> Poly {
-    d[0].mul(&d[0]).lin(1., &d[1].mul(&d[1]), 1.).lin(1., &d[2].mul(&d[2]), 1.)
+    d[0].mul(&d[0])
+        .lin(1., &d[1].mul(&d[1]), 1.)
+        .lin(1., &d[2].mul(&d[2]), 1.)
 }
 
 /// Coefficient-certified distance bound of one patch to `primitive`, or `None`
 /// when the factorization lower bound is unavailable on this patch.
 fn patch_bound(patch: &Surface, primitive: &AnalyticPrimitive) -> Option<f64> {
-    let h = homogeneous(patch);
-    let w = &h[3];
+    // Subtract the placement before multiplication. This keeps the
+    // coefficient magnitudes local even on a translated part.
+    let origin = match *primitive {
+        AnalyticPrimitive::Plane { .. } => [0.; 3],
+        AnalyticPrimitive::Sphere { center, .. } | AnalyticPrimitive::Torus { center, .. } => {
+            center
+        }
+        AnalyticPrimitive::Cylinder { point, .. } => point,
+        AnalyticPrimitive::Cone { apex, .. } => apex,
+    };
+    let [x, y, z, w] = homogeneous(patch, origin);
+    let d = [x, y, z];
+    let w = &w;
     let w_min = w.min_lower();
     if !(w_min > 0.) {
         return None;
@@ -179,35 +238,33 @@ fn patch_bound(patch: &Surface, primitive: &AnalyticPrimitive) -> Option<f64> {
     let w2 = w.mul(w);
     let bound = match *primitive {
         AnalyticPrimitive::Plane { normal, offset: o } => {
-            let f = h[0].scale(normal[0]).lin(1., &h[1], normal[1]).lin(1., &h[2], normal[2]).lin(1., w, o);
+            let f = d[0]
+                .scale(normal[0])
+                .lin(1., &d[1], normal[1])
+                .lin(1., &d[2], normal[2])
+                .lin(1., w, o);
             f.abs_max() / w_min
         }
-        AnalyticPrimitive::Sphere { center, radius } => {
-            let g = square_norm(&offset(&h, center)).lin(1., &w2, -radius * radius);
+        AnalyticPrimitive::Sphere { radius, .. } => {
+            let g = square_norm(&d).lin(1., &w2, -radius * radius);
             g.abs_max() / (w_min * w_min * radius)
         }
-        AnalyticPrimitive::Cylinder { point, axis, radius } => {
-            let d = offset(&h, point);
+        AnalyticPrimitive::Cylinder { axis, radius, .. } => {
             let a = along(&d, axis);
-            let g = square_norm(&d).lin(1., &a.mul(&a), -1.).lin(1., &w2, -radius * radius);
+            let g = square_norm(&d)
+                .lin(1., &a.mul(&a), -1.)
+                .lin(1., &w2, -radius * radius);
             g.abs_max() / (w_min * w_min * radius)
         }
-        AnalyticPrimitive::Cone { apex, axis, half_angle } => {
-            let d = offset(&h, apex);
-            let a = along(&d, axis);
-            let w_max = w.max_upper();
-            let h_min = a.min_lower() / w_max;
-            if !(h_min > 0.) {
-                return None;
-            }
-            let (s, c) = half_angle.sin_cos();
-            let a2 = a.mul(&a);
-            let rho2 = square_norm(&d).lin(1., &a2, -1.);
-            let g = rho2.lin(c * c, &a2, -s * s);
-            g.abs_max() / (w_min * w_min * h_min * s)
-        }
-        AnalyticPrimitive::Torus { center, axis, major_radius: big, minor_radius: r } => {
-            let d = offset(&h, center);
+        AnalyticPrimitive::Cone {
+            axis, half_angle, ..
+        } => cone::bound(&d, w, axis, half_angle)?,
+        AnalyticPrimitive::Torus {
+            axis,
+            major_radius: big,
+            minor_radius: r,
+            ..
+        } => {
             let s = square_norm(&d);
             let a = along(&d, axis);
             let rho2 = s.lin(1., &a.mul(&a), -1.);
@@ -227,19 +284,32 @@ fn admissible(primitive: &AnalyticPrimitive) -> bool {
         AnalyticPrimitive::Sphere { center, radius } => {
             center.iter().all(|x| x.is_finite()) && radius.is_finite() && radius > 0.
         }
-        AnalyticPrimitive::Cylinder { point, axis, radius } => {
+        AnalyticPrimitive::Cylinder {
+            point,
+            axis,
+            radius,
+        } => {
             point.iter().all(|x| x.is_finite())
                 && (dot3(axis, axis) - 1.).abs() < 1e-12
                 && radius.is_finite()
                 && radius > 0.
         }
-        AnalyticPrimitive::Cone { apex, axis, half_angle } => {
+        AnalyticPrimitive::Cone {
+            apex,
+            axis,
+            half_angle,
+        } => {
             apex.iter().all(|x| x.is_finite())
                 && (dot3(axis, axis) - 1.).abs() < 1e-12
                 && half_angle > 0.
                 && half_angle < std::f64::consts::FRAC_PI_2
         }
-        AnalyticPrimitive::Torus { center, axis, major_radius, minor_radius } => {
+        AnalyticPrimitive::Torus {
+            center,
+            axis,
+            major_radius,
+            minor_radius,
+        } => {
             center.iter().all(|x| x.is_finite())
                 && (dot3(axis, axis) - 1.).abs() < 1e-12
                 && minor_radius > 0.
@@ -253,20 +323,32 @@ fn admissible(primitive: &AnalyticPrimitive) -> bool {
 /// Returns the distance upper bound, or `None` when no bound is available.
 pub fn certify_primitive(surface: &Surface, primitive: &AnalyticPrimitive) -> Result<Option<f64>> {
     surface.validate()?;
-    check(admissible(primitive), "Primitive parameters must be finite with unit axes and admissible radii")?;
+    check(
+        admissible(primitive),
+        "Primitive parameters must be finite with unit axes and admissible radii",
+    )?;
+    let patches = crate::core::surface_decompose::decompose(surface)?;
+    Ok(bound_on(&patches, primitive))
+}
+
+fn bound_on(patches: &[Surface], primitive: &AnalyticPrimitive) -> Option<f64> {
     let mut worst = 0_f64;
-    for patch in crate::core::surface_decompose::decompose(surface)? {
-        match patch_bound(&patch, primitive) {
+    for patch in patches {
+        match patch_bound(patch, primitive) {
             Some(b) => worst = worst.max(b),
-            None => return Ok(None),
+            None => return None,
         }
     }
-    Ok(Some(worst))
+    Some(worst)
 }
 
 fn samples(surface: &Surface) -> Result<Vec<[f64; 3]>> {
+    let sampler = SurfaceRefSampler::new(surface)?;
     let (p, q) = (surface.degree_u, surface.degree_v);
-    let (n, m) = (surface.control_points.len(), surface.control_points[0].len());
+    let (n, m) = (
+        surface.control_points.len(),
+        surface.control_points[0].len(),
+    );
     let du = [surface.knots_u[p], surface.knots_u[n]];
     let dv = [surface.knots_v[q], surface.knots_v[m]];
     let mut out = Vec::with_capacity(GRID * GRID);
@@ -274,60 +356,85 @@ fn samples(surface: &Surface) -> Result<Vec<[f64; 3]>> {
         for j in 0..GRID {
             let s = (i as f64 + 0.5) / GRID as f64;
             let t = (j as f64 + 0.5) / GRID as f64;
-            let e = surface.evaluate(du[0] + s * (du[1] - du[0]), dv[0] + t * (dv[1] - dv[0]))?;
-            out.push([e.point[0], e.point[1], e.point[2]]);
+            out.push(sampler.point(du[0] + s * (du[1] - du[0]), dv[0] + t * (dv[1] - dv[0]))?);
         }
     }
     Ok(out)
 }
 
-/// Candidate primitives proposed from samples, simplest class first.
-fn proposals(points: &[[f64; 3]]) -> Vec<AnalyticPrimitive> {
-    let mut out = Vec::new();
-    if let Ok(f) = fit_plane(points) {
-        if let Some(normal) = unit(f.normal) {
-            out.push(AnalyticPrimitive::Plane { normal, offset: f.offset });
-        }
-    }
-    if let Ok(f) = fit_sphere(points) {
-        out.push(AnalyticPrimitive::Sphere { center: f.center, radius: f.radius });
-    }
-    if let Ok(f) = fit_cylinder(points) {
-        if let Some(axis) = unit(f.direction) {
-            out.push(AnalyticPrimitive::Cylinder { point: f.point_on_axis, axis, radius: f.radius });
-        }
-    }
-    if let Ok(f) = fit_cone(points) {
-        if let Some(axis) = unit(f.axis) {
-            out.push(AnalyticPrimitive::Cone { apex: f.vertex, axis, half_angle: f.half_angle });
-        }
-    }
-    if let Ok(f) = fit_torus(points) {
-        if let Some(axis) = unit(f.axis) {
-            out.push(AnalyticPrimitive::Torus {
-                center: f.center,
-                axis,
-                major_radius: f.major_radius,
-                minor_radius: f.minor_radius,
-            });
-        }
-    }
-    out
-}
-
-/// Recognize the simplest analytic primitive the surface lies on within
-/// `tolerance` (absolute distance), certified from its coefficients.
-/// Returns `None` for freeform surfaces and near-misses.
-pub fn recognize_analytic_surface(surface: &Surface, tolerance: f64) -> Result<Option<Recognition>> {
-    check(tolerance.is_finite() && tolerance > 0., "Recognition tolerance must be positive and finite")?;
-    surface.validate()?;
+/// Recognize an analytic primitive within the absolute model tolerance.
+/// A small sample only proposes parameters. All admitted candidates pass
+/// the same bound on every nonempty knot cell. The costlier iterative fits
+/// are reserved for surfaces whose parameter lines are not circular.
+pub fn recognize_analytic_surface(
+    surface: &Surface,
+    tolerance: f64,
+) -> Result<Option<Recognition>> {
+    check(
+        tolerance.is_finite() && tolerance > 0.,
+        "Recognition tolerance must be positive and finite",
+    )?;
     let points = samples(surface)?;
-    for primitive in proposals(&points).into_iter().filter(admissible) {
-        if let Some(distance_upper) = certify_primitive(surface, &primitive)? {
-            if distance_upper <= tolerance {
-                return Ok(Some(Recognition { primitive, distance_upper }));
-            }
+    let patches = crate::core::surface_decompose::decompose(surface)?;
+    let accept = |primitive: AnalyticPrimitive| -> Option<Recognition> {
+        if !admissible(&primitive) {
+            return None;
         }
+        let distance_upper = bound_on(&patches, &primitive)?;
+        (distance_upper <= tolerance).then_some(Recognition {
+            primitive,
+            distance_upper,
+        })
+    };
+    if let Ok(f) = fit_plane(&points)
+        && let Some(normal) = unit(f.normal)
+        && let Some(r) = accept(AnalyticPrimitive::Plane {
+            normal,
+            offset: f.offset,
+        })
+    {
+        return Ok(Some(r));
+    }
+    if let Ok(f) = fit_sphere(&points)
+        && let Some(r) = accept(AnalyticPrimitive::Sphere {
+            center: f.center,
+            radius: f.radius,
+        })
+    {
+        return Ok(Some(r));
+    }
+    if let Some(r) = sections::proposals(&points).into_iter().find_map(accept) {
+        return Ok(Some(r));
+    }
+    if let Ok(f) = fit_cylinder(&points)
+        && let Some(axis) = unit(f.direction)
+        && let Some(r) = accept(AnalyticPrimitive::Cylinder {
+            point: f.point_on_axis,
+            axis,
+            radius: f.radius,
+        })
+    {
+        return Ok(Some(r));
+    }
+    if let Ok(f) = fit_cone(&points)
+        && let Some(axis) = unit(f.axis)
+        && let Some(r) = accept(AnalyticPrimitive::Cone {
+            apex: f.vertex,
+            axis,
+            half_angle: f.half_angle,
+        })
+    {
+        return Ok(Some(r));
+    }
+    if let Ok(f) = fit_torus(&points)
+        && let Some(axis) = unit(f.axis)
+    {
+        return Ok(accept(AnalyticPrimitive::Torus {
+            center: f.center,
+            axis,
+            major_radius: f.major_radius,
+            minor_radius: f.minor_radius,
+        }));
     }
     Ok(None)
 }

@@ -44,6 +44,21 @@ fn pieces(knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]) -> Resul
         .collect())
 }
 
+/// Refuses a cell that crosses an interior knot below C1 continuity, exactly
+/// as [`cell_flatness`] does, without computing any bound. Callers that scan a
+/// whole grid can run this first so a structural refusal does not pay for the
+/// expensive per-vertex and per-cell enclosures.
+pub fn cell_crosses_kink(s: &Surface, domain: [[f64; 2]; 2]) -> Result<()> {
+    pieces(&s.knots_u, s.degree_u, s.control_points.len(), domain[0])?;
+    pieces(
+        &s.knots_v,
+        s.degree_v,
+        s.control_points[0].len(),
+        domain[1],
+    )?;
+    Ok(())
+}
+
 /// Upper bound on `|S(x) - Σ λ_i S(p_i)|` for every parameter triangle whose
 /// vertices lie in `domain`, including triangles degenerate in 3D.
 pub fn cell_flatness(s: &Surface, domain: [[f64; 2]; 2]) -> Result<f64> {

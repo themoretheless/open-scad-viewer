@@ -216,8 +216,8 @@ fn every_exact_budget_refuses_and_invalid_tail_inputs_precede_zero_budget_handli
     );
 }
 #[test]
-fn insufficient_height_control_order_is_unresolved_even_for_a_monotone_curve() {
-    // h'=3-6.6t+3.9t²>0, but this sufficient coefficient-order test cannot prove it.
+fn exact_height_derivative_recovers_unordered_controls_and_refuses_an_interior_stop() {
+    // The control polygon backtracks. The exact derivative 3-6.6t+3.9t² stays positive.
     let pieces = vec![RationalPiece {
         controls: [0., 1., 0.9, 1.]
             .into_iter()
@@ -225,6 +225,25 @@ fn insufficient_height_control_order_is_unresolved_even_for_a_monotone_curve() {
             .collect(),
         weights: vec![1.; 4],
     }];
+    let r = certify(&carrier(), [0.; 3], &pieces, proposal(), limits()).unwrap();
+    assert!(r.embedding_certified && r.spanwise_interior_regular && r.parameter_topology_preserved);
+    assert_eq!(r.height_direction, Some(1));
+    assert_eq!(r.endpoint_height_flat_orders, Some([0, 0]));
+    let short = certify(
+        &carrier(),
+        [0.; 3],
+        &pieces,
+        proposal(),
+        Limits {
+            exact_work: r.exact_work - 1,
+            ..limits()
+        },
+    )
+    .unwrap();
+    assert!(!short.embedding_certified);
+    // [0,1,0,1] has derivative 3(1-2t)^2. Strict positivity fails at t=1/2.
+    let mut pieces = pieces;
+    pieces[0].controls[2][3][2] = 0.;
     let r = certify(&carrier(), [0.; 3], &pieces, proposal(), limits()).unwrap();
     assert!(!r.embedding_certified);
     assert_eq!(r.reason, Some("fiber-coefficient-premises-unproved"));

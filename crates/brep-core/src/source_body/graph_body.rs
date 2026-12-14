@@ -5,10 +5,11 @@ use nurbs_core::ss_intersection::{
     QuadraticGraphSSLimits, QualifiedGraphSupport, qualify_graph_support,
 };
 mod column;
+pub(crate) mod partition;
 #[cfg(test)]
 pub(crate) mod tests;
 mod topology;
-pub(crate) use column::column_at_floor;
+pub(crate) use column::{column_at_floor, column_at_coordinate};
 pub mod nested;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphBooleanOperation {
@@ -122,10 +123,10 @@ impl QualifiedGraphBody<'_> {
         )
     }
 }
-fn error(message: &str) -> Error {
+pub(crate) fn error(message: &str) -> Error {
     Error::new("BREP_GRAPH_BODY", message)
 }
-fn require(ok: bool, message: &str) -> Result<()> {
+pub(crate) fn require(ok: bool, message: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(error(message)) }
 }
 struct Work {
@@ -214,6 +215,12 @@ pub fn qualify<'a>(
         work.charge(proof.operations())?;
         equivalent.0.faces[face].surface = proof.polynomial().clone();
         equivalences.push(proof);
+    }
+    // Classify volume in the original chart coordinates. Shell preparation
+    // otherwise absorbs the source use sense by mirroring U and changing
+    // the pcurves, so the orientation below would be applied twice.
+    for face in &mut equivalent.0.shells[0].faces {
+        face.reversed = false;
     }
     equivalent.rebuild_topology_ids();
     let incidence = crate::source_support_shell::prepare(

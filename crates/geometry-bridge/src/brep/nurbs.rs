@@ -14,6 +14,13 @@ pub fn nurbs(model: &brep_core::Model, segments: usize) -> Result<Tessellation> 
     nurbs_with_freeform_note(model, segments, FreeformTessNote::SampledUncertified)
 }
 
+/// Display-only tessellation: structural validation instead of the full
+/// sampled agreement, because the emitted mesh is an estimate and its boundary
+/// incidence is verified before it is returned.
+pub fn nurbs_structural(model: &brep_core::Model, segments: usize) -> Result<Tessellation> {
+    nurbs_with_schedule_structural(model, segments, FreeformTessNote::SampledUncertified, true)
+}
+
 pub(super) fn nurbs_with_freeform_note(
     model: &brep_core::Model,
     segments: usize,
@@ -28,12 +35,60 @@ pub(super) fn nurbs_with_schedule(
     reduce_linear_rulings: bool,
 ) -> Result<Tessellation> {
     model.validate()?;
+    nurbs_with_schedule_validated(model, segments, freeform_note, reduce_linear_rulings)
+}
+
+/// Display tessellation for a caller that validated the model itself
+/// ([`brep_core::Model::validate_structural`]): the emitted display mesh is an
+/// estimate whose boundary incidence is still verified below, so the sampled
+/// pcurve/surface agreement is not re-derived here.
+pub(super) fn nurbs_with_schedule_structural(
+    model: &brep_core::Model,
+    segments: usize,
+    freeform_note: FreeformTessNote,
+    reduce_linear_rulings: bool,
+) -> Result<Tessellation> {
+    model.validate_structural()?;
+    nurbs_with_schedule_validated(model, segments, freeform_note, reduce_linear_rulings)
+}
+
+fn nurbs_with_schedule_validated(
+    model: &brep_core::Model,
+    segments: usize,
+    freeform_note: FreeformTessNote,
+    reduce_linear_rulings: bool,
+) -> Result<Tessellation> {
     if !(1..=32).contains(&segments) {
         return Err(input("B-rep tessellation segments must be 1..32"));
     }
-    let mut registry = EdgeSamplingRegistry::new(model, segments, reduce_linear_rulings)?;
+    let registry = EdgeSamplingRegistry::new(model, segments, reduce_linear_rulings)?;
+    emit(model, segments, freeform_note, reduce_linear_rulings, registry, false)
+}
+
+/// Bound only the shared edge polylines. Retain the sampled interior note.
+pub fn nurbs_bounded_edges(
+    model: &brep_core::Model, segments: usize, tolerance_mm: f64, max_cells: usize,
+) -> Result<(Tessellation, brep_core::body_analysis::edge_chords::ChordPlan)> {
+    if !(1..=32).contains(&segments) {
+        return Err(input("B-rep tessellation segments must be 1..32"));
+    }
+    model.validate()?;
+    let (registry, plan) = EdgeSamplingRegistry::bounded(model, segments, tolerance_mm, max_cells)?;
+    let mesh = emit(model, segments, FreeformTessNote::SampledUncertified, true, registry, true)?;
+    Ok((mesh, plan))
+}
+
+fn emit(
+    model: &brep_core::Model,
+    segments: usize,
+    freeform_note: FreeformTessNote,
+    reduce_linear_rulings: bool,
+    mut registry: EdgeSamplingRegistry,
+    bounded_edges: bool,
+) -> Result<Tessellation> {
     let mut face_ids = Vec::new();
     let mut closed_triangles = Vec::new();
+    let owners = BoundaryOwners::new(model);
     for shell in &model.shells {
         for use_ in &shell.faces {
             let face = &model.faces[use_.face];
@@ -43,8 +98,15 @@ pub(super) fn nurbs_with_schedule(
                 .iter()
                 .map(|&wire| registry.sample_wire(model, face, wire))
                 .collect::<Result<Vec<_>>>()?;
+            let fill = || {
+                let authored = bounded_edges.then(|| {
+                    std::iter::once(face.outer).chain(face.holes.iter().copied())
+                        .map(|i| model.loops[i].coedges.len()).sum()
+                });
+                triangulate_boundary(&outer, &holes, authored, use_.face, &owners)
+            };
             let built = if is_affine_plane(&face.surface, model.tolerance_mm) {
-                triangulate_boundary(&outer, &holes)?
+                fill()?
             } else if let Some(rectangular) = rectangular_face(model, face, segments, &registry)? {
                 rectangular
             } else if let Some(quarter) = quarter_disk_face(model, face, segments, &registry)? {
@@ -53,7 +115,7 @@ pub(super) fn nurbs_with_schedule(
                 clamp_interior_to_trims(
                     model,
                     face,
-                    refine_trimmed_face(face, triangulate_boundary(&outer, &holes)?, segments)
+                    refine_trimmed_face(face, fill()?, segments)
                         .map_err(|error| {
                             input(format!("Face {} refinement: {}", use_.face, error.message))
                         })?,
@@ -111,37 +173,138 @@ pub fn certified_nurbs(
     }
     model.validate()?;
     let audit = brep_core::solid_audit::audit_solid(model)?;
-    // Classify before adaptive search so unsupported geometry is a typed
-    // refusal, distinct from a proved family exhausting the finite budget.
-    // Classify before reporting budget exhaustion so unsupported geometry is a
-    // typed refusal. A count refuses only when every count refuses: general
-    // cells may straddle a C0 knot at coarse grids yet certify on finer ones.
-    let mut first_error = None;
-    let mut certified_any = false;
-    let mut chosen = None;
-    for segments in 1..=32 {
-        match certified_deviation(model, segments) {
-            Ok((deviation, _)) => {
-                certified_any = true;
-                if deviation <= chord_tolerance_mm {
-                    chosen = Some(segments);
-                    break;
-                }
+    // A bound on the coarse regular grid suggests a subdivision count.
+    // A refusal on one grid is local: a C0 knot may land exactly on a finer
+    // grid line. Keep the first typed error only when all counts refuse.
+    fn probe(
+        model: &brep_core::Model,
+        segments: usize,
+        search: &mut crate::brep::certified_general::CertifiedSearchState,
+        errors: &mut std::collections::BTreeMap<usize, nurbs_core::Error>,
+        certified_any: &mut bool,
+    ) -> Option<(f64, &'static str)> {
+        match crate::brep::certified_general::certified_deviation_with_state(
+            model,
+            segments,
+            search,
+            true,
+        ) {
+            Ok(pair) => {
+                *certified_any = true;
+                Some(pair)
             }
             Err(error) => {
-                first_error.get_or_insert(error);
+                errors.entry(segments).or_insert(error);
+                None
             }
         }
     }
+    let mut search = crate::brep::certified_general::CertifiedSearchState::default();
+    let mut errors: std::collections::BTreeMap<usize, nurbs_core::Error> =
+        std::collections::BTreeMap::new();
+    let mut certified_any = false;
+    let mut chosen: Option<(usize, f64, &'static str)> = None;
+    let mut refused = false;
+    if let Some((deviation, capability)) = probe(
+        model,
+        1,
+        &mut search,
+        &mut errors,
+        &mut certified_any,
+    ) {
+        if deviation <= chord_tolerance_mm {
+            chosen = Some((1, deviation, capability));
+        } else {
+            let scale = deviation / chord_tolerance_mm;
+            let estimate = if scale.is_finite() && scale > 0. {
+                ((scale.sqrt().ceil()) as usize).clamp(2, 32)
+            } else {
+                2
+            };
+            let mut candidate = estimate;
+            let mut last_failing = 1usize;
+            while chosen.is_none() && !refused {
+                if candidate > 32 {
+                    // The scaling predicts a count beyond the finite budget;
+                    // the last count is still probed exactly.
+                    if last_failing >= 32 {
+                        break;
+                    }
+                    candidate = 32;
+                }
+                match probe(model, candidate, &mut search, &mut errors, &mut certified_any) {
+                    None => refused = true,
+                    Some((deviation, capability)) if deviation <= chord_tolerance_mm => {
+                        chosen = Some((candidate, deviation, capability));
+                        // The bound decreases with the count, so the minimal
+                        // passing count is found by walking down while passing.
+                        let mut lower = candidate;
+                        while lower > 1 && !refused {
+                            let previous = lower - 1;
+                            match probe(
+                                model,
+                                previous,
+                                &mut search,
+                                &mut errors,
+                                &mut certified_any,
+                            ) {
+                                None => refused = true,
+                                Some((deviation, capability))
+                                    if deviation <= chord_tolerance_mm =>
+                                {
+                                    lower = previous;
+                                    chosen = Some((previous, deviation, capability));
+                                }
+                                Some(_) => break,
+                            }
+                        }
+                    }
+                    Some((deviation, _)) => {
+                        last_failing = candidate;
+                        let ratio = (deviation / chord_tolerance_mm).sqrt().ceil();
+                        let jump = if ratio.is_finite() && ratio >= 1. {
+                            ((candidate as f64) * ratio).ceil() as usize
+                        } else {
+                            candidate + 1
+                        };
+                        candidate = jump.max(candidate + 1);
+                    }
+                }
+            }
+        }
+    } else {
+        refused = true;
+    }
+    if refused {
+        // The first count has already been classified. A successful bound
+        // obtained before a refused lower count remains available.
+        let last = chosen.map_or(32, |(n, _, _)| n - 1);
+        for segments in 2..=last {
+            if errors.contains_key(&segments) {
+                continue;
+            }
+            if let Some((deviation, capability)) =
+                probe(model, segments, &mut search, &mut errors, &mut certified_any)
+                && deviation <= chord_tolerance_mm
+            {
+                chosen = Some((segments, deviation, capability));
+                break;
+            }
+        }
+    }
+    let first_error = errors.into_iter().next().map(|(_, error)| error);
     let segments = match (chosen, certified_any, first_error) {
-        (Some(segments), _, _) => segments,
+        (Some((segments, _, _)), _, _) => segments,
         (None, false, Some(error)) => return Err(error),
         _ => return Err(nurbs_core::Error::new(
             "BREP_TESSELLATION_BUDGET_EXHAUSTED",
             "Requested two-sided deviation needs more than 32 subdivisions per patch, or a shell is outside the certified finite matrix",
         )),
     };
-    let (deviation, capability) = certified_deviation(model, segments)?;
+    let (deviation, capability) = match chosen {
+        Some((_, deviation, capability)) => (deviation, capability),
+        None => certified_deviation(model, segments)?,
+    };
     let tessellation =
         nurbs_with_schedule(model, segments, FreeformTessNote::SampledUncertified, false)?;
     if tessellation.built.mesh.indices.len() / 3 > max_triangles {
@@ -217,20 +380,28 @@ pub fn certified_freeform_nurbs(
     }
     model.validate()?;
     let audit = brep_core::solid_audit::audit_solid(model)?;
-    brep_core::analysis::certified_freeform_tessellation_deviation(model, 1)?;
-    let segments = (1..=32)
-        .find(|segments| {
-            brep_core::analysis::certified_freeform_tessellation_deviation(model, *segments)
-                .is_ok_and(|deviation| deviation <= chord_tolerance_mm)
-        })
-        .ok_or_else(|| {
-            nurbs_core::Error::new(
-                "BREP_TESSELLATION_BUDGET_EXHAUSTED",
-                "Requested freeform Bernstein deviation needs more than 32 subdivisions per patch",
-            )
-        })?;
-    let deviation =
-        brep_core::analysis::certified_freeform_tessellation_deviation(model, segments)?;
+    // The coarsest count is a hard admission check; its bound is reused when it
+    // already meets the tolerance, and the chosen count's bound is not
+    // re-derived after the search (the analysis is deterministic).
+    let first = brep_core::analysis::certified_freeform_tessellation_deviation(model, 1)?;
+    let mut chosen = (first <= chord_tolerance_mm).then_some((1, first));
+    for segments in 2..=32 {
+        if chosen.is_some() {
+            break;
+        }
+        if let Ok(deviation) =
+            brep_core::analysis::certified_freeform_tessellation_deviation(model, segments)
+            && deviation <= chord_tolerance_mm
+        {
+            chosen = Some((segments, deviation));
+        }
+    }
+    let (segments, deviation) = chosen.ok_or_else(|| {
+        nurbs_core::Error::new(
+            "BREP_TESSELLATION_BUDGET_EXHAUSTED",
+            "Requested freeform Bernstein deviation needs more than 32 subdivisions per patch",
+        )
+    })?;
     let tessellation =
         nurbs_with_freeform_note(model, segments, FreeformTessNote::BernsteinCertified)?;
     if tessellation.built.mesh.indices.len() / 3 > max_triangles {
@@ -284,153 +455,9 @@ pub fn certified_freeform_nurbs(
         tessellation,
     })
 }
-pub(super) fn rectangular_face(
-    model: &brep_core::Model,
-    face: &brep_core::Face,
-    _segments: usize,
-    registry: &EdgeSamplingRegistry,
-) -> Result<Option<FaceMesh>> {
-    let coedges = &model.loops[face.outer].coedges;
-    let corners = model.loop_uv(face.outer, 1)?;
-    let min_u = corners
-        .iter()
-        .map(|point| point[0])
-        .fold(f64::INFINITY, f64::min);
-    let max_u = corners
-        .iter()
-        .map(|point| point[0])
-        .fold(f64::NEG_INFINITY, f64::max);
-    let min_v = corners
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::INFINITY, f64::min);
-    let max_v = corners
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::NEG_INFINITY, f64::max);
-    let rectangular = face.holes.is_empty()
-        && corners.len() >= 4
-        && coedges.iter().all(|c| {
-            c.pcurve.degree == 1
-                && c.pcurve.control_points.len() == 2
-                && c.pcurve.weights.iter().all(|w| *w == c.pcurve.weights[0])
-                && {
-                    let a = &c.pcurve.control_points[0];
-                    let b = &c.pcurve.control_points[1];
-                    (a[0] == b[0] || a[1] == b[1])
-                        && [a, b].iter().all(|p| {
-                            p[0] == min_u || p[0] == max_u || p[1] == min_v || p[1] == max_v
-                        })
-                }
-        })
-        && max_u > min_u
-        && max_v > min_v;
-    if !rectangular {
-        return Ok(None);
-    }
-    let horizontal = |v: f64| {
-        coedges
-            .iter()
-            .filter(|coedge| {
-                let points = &coedge.pcurve.control_points;
-                points[0][1] == v && points[1][1] == v && !model.edges[coedge.edge].degenerate
-            })
-            .map(|coedge| registry.divisions(coedge))
-            .sum::<usize>()
-    };
-    let vertical = |u: f64| {
-        coedges
-            .iter()
-            .filter(|coedge| {
-                let points = &coedge.pcurve.control_points;
-                points[0][0] == u && points[1][0] == u && !model.edges[coedge.edge].degenerate
-            })
-            .map(|coedge| registry.divisions(coedge))
-            .sum::<usize>()
-    };
-    let segments_u = horizontal(min_v).max(horizontal(max_v));
-    let segments_v = vertical(min_u).max(vertical(max_u));
-    if segments_u == 0 || segments_v == 0 {
-        return Err(input("Rectangular patch has no ordinary boundary schedule"));
-    }
-    let poles: Vec<_> = coedges
-        .iter()
-        .filter(|c| model.edges[c.edge].degenerate)
-        .map(|c| model.edges[c.edge].vertices[0])
-        .collect();
-    let mut boundary = BTreeMap::<(usize, usize), usize>::new();
-    let mut pole_rows = BTreeMap::<usize, usize>::new();
-    let mut pole_columns = BTreeMap::<usize, usize>::new();
-    for coedge in coedges {
-        let divisions = registry.divisions(coedge);
-        let domain = coedge.pcurve.domain();
-        for sample in 0..=divisions {
-            let t = sample as f64 / divisions as f64;
-            let uv = coedge
-                .pcurve
-                .evaluate(domain[0] + t * (domain[1] - domain[0]))?
-                .point;
-            let key = (
-                ((uv[0] - min_u) / (max_u - min_u) * segments_u as f64).round() as usize,
-                ((uv[1] - min_v) / (max_v - min_v) * segments_v as f64).round() as usize,
-            );
-            let position = registry.position(coedge, sample)?;
-            boundary.insert(key, position);
-            if model.edges[coedge.edge].degenerate {
-                // Quotient charts may collapse either parameter direction.
-                // Only the grid line owned by this edge maps to its pole.
-                if coedge.pcurve.control_points[0][0] == coedge.pcurve.control_points[1][0] {
-                    pole_columns.insert(key.0, position);
-                } else {
-                    pole_rows.insert(key.1, position);
-                }
-            }
-        }
-    }
-    let mut out = FaceMesh {
-        uv: vec![],
-        shared: vec![],
-        triangles: vec![],
-    };
-    for y in 0..=segments_v {
-        for x in 0..=segments_u {
-            let shared = boundary
-                .get(&(x, y))
-                .copied()
-                .or_else(|| pole_rows.get(&y).copied())
-                .or_else(|| pole_columns.get(&x).copied());
-            out.uv.push([
-                min_u + (max_u - min_u) * x as f64 / segments_u as f64,
-                min_v + (max_v - min_v) * y as f64 / segments_v as f64,
-            ]);
-            out.shared.push(shared);
-        }
-    }
-    for y in 0..segments_v {
-        for x in 0..segments_u {
-            let a = y * (segments_u + 1) + x;
-            let b = a + 1;
-            let d = a + segments_u + 1;
-            let c = d + 1;
-            for triangle in [[a, b, c], [a, c, d]] {
-                let repeated = (0..3).find_map(|i| {
-                    let first = out.shared[triangle[i]];
-                    first.filter(|_| first == out.shared[triangle[(i + 1) % 3]])
-                });
-                if let Some(vertex) = repeated {
-                    if !poles.contains(&vertex) {
-                        return Err(input(
-                            "Sampling resolution collapses a nondegenerate boundary",
-                        ));
-                    }
-                    continue;
-                }
-                out.triangles.push(triangle);
-            }
-        }
-    }
-    Ok(Some(out))
-}
+mod rectangular_grid;
+pub(super) use rectangular_grid::rectangular_face;
+
 pub(super) fn quarter_disk_face(
     model: &brep_core::Model,
     face: &brep_core::Face,
@@ -466,7 +493,7 @@ pub(super) fn quarter_disk_face(
     if !quarter {
         return Ok(None);
     }
-    if coedges.iter().any(|c| registry.divisions(c) != segments) {
+    if coedges.iter().any(|c| registry.divisions(c) != segments || registry.nonuniform(c)) {
         return Err(input("Quarter-disk edge schedules disagree"));
     }
     let mut out = FaceMesh {
@@ -475,11 +502,10 @@ pub(super) fn quarter_disk_face(
         triangles: vec![],
     };
     let [low, high] = arc.domain();
+    let arc = nurbs_core::curve::CurveSampler::new(arc)?;
     for row in 1..=segments {
         for column in 0..=segments {
-            let p = arc
-                .evaluate(low + (high - low) * column as f64 / segments as f64)?
-                .point;
+            let p = arc.point2(low + (high - low) * column as f64 / segments as f64)?;
             let radius = row as f64 / segments as f64;
             out.uv.push([p[0] * radius, p[1] * radius]);
             out.shared.push(if row == segments {

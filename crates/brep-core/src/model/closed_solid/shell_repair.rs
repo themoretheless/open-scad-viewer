@@ -1,6 +1,7 @@
 //! Rebuild material roles from a proved embedded shell forest. Alternating
 //! containment defines even-odd material. No surface/curve/vertex is moved.
 use super::*;
+mod ownership;
 #[derive(Clone, Copy)]
 pub struct ShellRepairPolicy {
     /// Each stage has its own explicit bounded work allowance.
@@ -70,8 +71,9 @@ fn run(out: &mut ShellRepair, policy: ShellRepairPolicy) -> Result<()> {
                 inner_shells: Vec::new(),
             })
             .collect();
-        seed.rebuild_topology_ids();
+        ownership::assign(&mut seed,&out.original)?;
     }
+    seed.validate()?;
     let initial = qualify(seed, policy.establish_forest)?;
     let parents = initial
         .geometry
@@ -80,6 +82,7 @@ fn run(out: &mut ShellRepair, policy: ShellRepairPolicy) -> Result<()> {
         .and_then(|n| n.parents.clone());
     out.attempts.push(initial.geometry.clone());
     if initial.solid.is_some() {
+        out.parents = parents;
         // Even an unchanged forest must meet the caller's final policy.
         return readmit(out, initial.candidate().clone(), policy.readmit);
     }
@@ -114,7 +117,7 @@ fn run(out: &mut ShellRepair, policy: ShellRepairPolicy) -> Result<()> {
             inner_shells: (0..n).filter(|&j| parents[j] == Some(i)).collect(),
         })
         .collect();
-    candidate.rebuild_topology_ids();
+    ownership::assign(&mut candidate,&out.original)?;
     out.parents = Some(parents);
     let orientation = qualify(candidate.clone(), policy.establish_orientation)?;
     out.attempts.push(orientation.geometry.clone());
@@ -143,7 +146,7 @@ fn run(out: &mut ShellRepair, policy: ShellRepairPolicy) -> Result<()> {
             out.flipped.push(o.shell);
         }
     }
-    candidate.rebuild_topology_ids();
+    // Reversing shell uses does not create new geometry or change ownership.
     readmit(out, candidate, policy.readmit)
 }
 

@@ -1,3 +1,6 @@
+import { matchesDirectJournal } from './directJournal'
+import { isFeatureHistory, type DirectFeatureHistory } from './directFeatureHistory'
+import { assertBrepMeshBounds } from '../kernel/brepMeshBounds'
 import { materialChannelsValid } from '../forma/paletteKernel.mjs'
 import { historyTransition } from '../forma/paletteKernel.mjs'
 import { validateDirectGroups } from './directGroupHierarchy'
@@ -77,6 +80,9 @@ export interface DirectBody {
   livePattern?: import('./liveBodyPattern').LiveBodyPattern
   /** Native Full Round history; `mesh` is its display cache and `brep` is absent. */
   exactFullRound?: import('./directExactFullRound').DirectExactFullRound
+  featureHistory?: DirectFeatureHistory
+  gearRecipe?: Extract<import('../kernel/geometry/brep/directEdit').DirectStock, { kind: 'gear' }>
+  directJournal?: import('../kernel/geometry/brep/directEdit').DirectDocument
 }
 /** A group owns the source its bodies were built from, so it stays editable and rebuildable. */
 export interface DirectGroup {
@@ -384,6 +390,16 @@ function* directDocumentValidation(
     if (b.group !== undefined && (typeof b.group !== 'string' || b.group.length === 0 || b.group.length > 100)) {
       throw new Error('Invalid body group.')
     }
+    if (
+      b.directJournal !== undefined &&
+      (!b.brep || b.instance || b.featureHistory || b.exactFullRound || !matchesDirectJournal(b.directJournal, b.brep))
+    )
+      throw Error('Invalid direct edit journal or conflicting body histories.')
+    if (
+      b.featureHistory !== undefined &&
+      (!b.brep || b.instance || b.exactFullRound || !isFeatureHistory(b.featureHistory))
+    )
+      throw Error('Invalid B-rep feature history.')
     if (b.exactFullRound !== undefined && (!isDirectExactFullRound(b.exactFullRound) || b.brep || b.instance))
       throw new Error('Invalid Full Round body history.')
     // A compact instance omits both caches. Partially supplied caches still fail validation.
@@ -426,26 +442,7 @@ function* directDocumentValidation(
       )
         throw new Error('An empty B-rep cannot be stored as a displayed body; remove the body entry.')
       if (b.brep.faces.length === 0) throw new Error('Displayed body B-rep must include at least one face.')
-      const meshAabb = aabbFromPositions(m.positions)
-      const { inner, outer } = aabbFromBrep(b.brep)
-      const diag = Math.hypot(outer[1] - outer[0], outer[3] - outer[2], outer[5] - outer[4])
-      const slack = Math.max(1e-3, 1e-4 * Math.max(diag, 1))
-      // The mesh samples the B-rep, so it can never leave the control hull and
-      // must reach every vertex; curved edges and trimmed faces may legitimately
-      // extend past the vertices (a tilted section circle has no vertex at its
-      // extreme), so the vertex box is only a lower bound.
-      for (let axis = 0; axis < 3; axis++) {
-        const lo = 2 * axis,
-          hi = 2 * axis + 1
-        if (
-          meshAabb[lo]! < outer[lo]! - slack ||
-          meshAabb[hi]! > outer[hi]! + slack ||
-          meshAabb[lo]! > inner[lo]! + slack ||
-          meshAabb[hi]! < inner[hi]! - slack
-        ) {
-          throw new Error('Displayed body B-rep and mesh AABBs disagree; refuse stale mesh pairing.')
-        }
-      }
+      assertBrepMeshBounds(b.brep, m.positions)
     }
     yield
   }
@@ -582,46 +579,6 @@ export async function parseDirectDocumentAsync(
   } finally {
     validation.return(undefined as never)
   }
-}
-
-const aabbFromPositions = (positions: ArrayLike<number>): [number, number, number, number, number, number] => {
-  let minX = positions[0]!,
-    maxX = positions[0]!,
-    minY = positions[1]!,
-    maxY = positions[1]!,
-    minZ = positions[2]!,
-    maxZ = positions[2]!
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i]!,
-      y = positions[i + 1]!,
-      z = positions[i + 2]!
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-    if (z < minZ) minZ = z
-    if (z > maxZ) maxZ = z
-  }
-  return [minX, maxX, minY, maxY, minZ, maxZ]
-}
-
-type Aabb = [number, number, number, number, number, number]
-const growAabb = (box: Aabb, p: readonly number[]) => {
-  for (let axis = 0; axis < 3; axis++) {
-    if (p[axis]! < box[2 * axis]!) box[2 * axis] = p[axis]!
-    if (p[axis]! > box[2 * axis + 1]!) box[2 * axis + 1] = p[axis]!
-  }
-}
-/** `inner`: the vertex box (the mesh must reach it); `outer`: the control hull of every
- *  surface and edge curve (positive rational weights keep the geometry inside it). */
-const aabbFromBrep = (brep: NurbsBrep): { inner: Aabb; outer: Aabb } => {
-  if (!brep.vertices.length) throw new Error('B-rep vertices are required for mesh correspondence.')
-  const inner: Aabb = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity]
-  for (const vertex of brep.vertices) growAabb(inner, vertex.point)
-  const outer: Aabb = [...inner]
-  for (const edge of brep.edges) for (const p of edge.curve.controlPoints) growAabb(outer, p)
-  for (const face of brep.faces) for (const row of face.surface.controlPoints) for (const p of row) growAabb(outer, p)
-  return { inner, outer }
 }
 
 /** Inactive snapshots retain compact text only; at most one current state owns geometry. */

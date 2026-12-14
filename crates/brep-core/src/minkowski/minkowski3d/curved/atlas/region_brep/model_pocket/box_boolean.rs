@@ -33,7 +33,7 @@ impl CertifiedGraphBoxBoolean {
     }
 }
 
-fn box_bounds(tool: &Model) -> Result<[[f64; 2]; 3]> {
+pub(crate) fn box_bounds(tool: &Model) -> Result<[[f64; 2]; 3]> {
     if tool.vertices.len() != 8 || tool.faces.len() != 6 {
         return Err(fail("graph cut tool is not a canonical exact box"));
     }

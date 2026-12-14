@@ -38,6 +38,8 @@ export type OwnNurbsRequest = {
   action: 'build' | 'evaluate' | 'export'
   offsetDeviation?: import('./rushGraphOffsetDeviation').RushOffsetDeviationRequest
   format?: 'json' | 'step' | MeshExportFormat
+  /** Internal transport to the native STEP writer in the MCP host. */
+  prepareSplineStep?: true
   /** Viewer-only derived display policy; does not change the authored graph. */
   display?: { segments: number; subdivisionLevels: number }
   evaluations?: Array<{

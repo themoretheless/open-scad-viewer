@@ -97,12 +97,22 @@ fn quadratic_double_root_replaces_the_old_refusal() {
 }
 
 #[test]
-fn tangency_at_a_non_dyadic_parameter_stays_a_typed_refusal() {
-    // (1-3t)^2: exact double root at t = 1/3, which no binary64 bisection
-    // point can hit, so the contact cannot be certified and is refused.
-    let report = curve_plane(&bezier(&[1., -2., 4.]), plane(0.), Options::default()).unwrap();
-    assert!(refused(&report), "{report:?}");
-    assert!(points(&report).iter().all(|p| p.contact.multiplicity() == 1));
+fn tangency_at_a_non_dyadic_parameter_has_a_proven_order_and_enclosure() {
+    // (1-3t)^2 has an exact double root, but no binary64 point can equal it.
+    let curve = bezier(&[1., -2., 4.]);
+    let report = curve_plane(&curve, plane(0.), Options::default()).unwrap();
+    assert_eq!(report.coverage, Coverage::NumericallyResolved);
+    assert_eq!(points(&report).len(), 1);
+    let p = points(&report)[0];
+    assert_eq!(p.contact, Contact::Tangent { multiplicity: 2 });
+    assert!(p.parameter_interval[0] <= 1./3. && p.parameter_interval[1] >= 1./3.);
+    assert!(p.parameter_interval[0] < p.parameter_interval[1]);
+    assert!(p.plane_residual <= 1e-9);
+    let limited = curve_plane(
+        &curve, plane(0.), Options { max_depth: 1, max_boxes: 3, ..Options::default() }
+    ).unwrap();
+    assert!(refused(&limited), "{limited:?}");
+    assert!(points(&limited).is_empty());
 }
 
 #[test]

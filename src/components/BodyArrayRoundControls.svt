@@ -1,16 +1,18 @@
 <script setup lang="ts">
+import type { DocumentLengthUnit } from '../app/documentUnits'
 import CadQuantityInput from './CadQuantityInput.svt'
 import { canRedoFullRound, canUndoFullRound } from '../app/directExactFullRound'
 import type { DirectBody } from '../app/directModeling'
 import type { SolidFullRoundAction } from '../kernel/solidFullRound'
 // Full Round, instance array and live array fields load on first use so they stay out of the modeler chunk.
 // The fields edit the shared reactive command options in place, as the inline template did.
-const props = defineProps<{
+const props = defineProps<{unit?:DocumentLengthUnit;
   canPickFace?: boolean
   selectedSlot?: string | null
   op: string
   advanced: Record<string, any>
   locale: string
+  bodies?: readonly DirectBody[]
   selectedBody?: DirectBody
   hasLivePattern: boolean
   errorField: string
@@ -22,18 +24,43 @@ const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
   <template v-if="op==='full-round'">
     <label>{{ label('Сегменты отображения','Display segments') }}<input v-model.number="advanced.fullRoundSegments" data-field="fullRoundSegments" type="number" min="1" max="32" step="1" :aria-label="label('Сегменты отображения','Display segments')"></label>
     <div v-if="selectedBody?.exactFullRound" class="segmented" role="radiogroup" data-full-round-history :aria-label="label('История скругления','Full Round history')"><button v-for="(name,value) in {undo:label('Шаг назад','Step back'),redo:label('Шаг вперёд','Step forward')}" :key="value" type="button" role="radio" :aria-checked="advanced.fullRoundAction===value" :disabled="value==='undo'?!canUndoFullRound(selectedBody):!canRedoFullRound(selectedBody)" :data-mode="value" @click="emit('update:advanced',{fullRoundAction:value})">{{ name }}</button></div>
-    <template v-else>
-      <div v-for="(key,i) in (['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const)" :key="key"><label>{{ label('Грань ','Face ')+(i+1) }}<input v-model.number="advanced[key]" :data-field="key" type="number" min="0" step="1" :aria-label="label('Грань ','Face ')+(i+1)"></label><button type="button" :disabled="!canPickFace" :aria-pressed="selectedSlot===key" :aria-label="label('Выбрать в сцене грань ','Pick face in scene ')+(i+1)" @click="emit('pick-face',key)">{{ label('Выбрать в сцене','Pick in scene') }}</button></div>
+    <template v-if="selectedBody?.exactFullRound">
+      <small data-full-round-revision>{{ label('Редакция','Revision') }} {{ selectedBody.exactFullRound.history.cursor+1 }} / {{ selectedBody.exactFullRound.history.revisions.length }}</small>
+      <div class="segmented" :aria-label="label('Правка скругления','Edit Full Round')">
+        <button type="button" data-mode="reselect" :disabled="canRedoFullRound(selectedBody)" :aria-pressed="advanced.fullRoundAction==='reselect'" @click="emit('update:advanced',{fullRoundAction:'reselect'})">{{ label('Изменить грани','Reselect faces') }}</button>
+        <button type="button" data-mode="rebase-source" :disabled="canRedoFullRound(selectedBody)" :aria-pressed="advanced.fullRoundAction==='rebase-source'" @click="emit('update:advanced',{fullRoundAction:'rebase-source'})">{{ label('Изменить источник','Rebase source') }}</button>
+      </div>
+      <template v-if="canRedoFullRound(selectedBody)">
+        <button type="button" data-mode="branch" :aria-pressed="advanced.fullRoundAction==='branch'" @click="emit('update:advanced',{fullRoundAction:'branch'})">{{ label('Начать ветку отсюда','Branch from this revision') }}</button>
+        <small>{{ label('При создании ветки следующие редакции исчезнут из истории скругления. Отменить это действие можно в истории документа.','Branching discards later Full Round revisions. Document Undo restores the previous history.') }}</small>
+      </template>
     </template>
-    <small>{{ selectedBody?.exactFullRound?label('Шаги нативной истории скругления. Undo приложения отменяет и этот шаг.','Steps through the native Full Round history. App Undo also reverts this step.'):label('Три разные исходные грани тела выдавливания: две боковые и средняя. Точное тело строит и проверяет ядро; отображается сетка, её погрешность не сертифицирована.','Three distinct original faces of an extrusion body: two sides and the middle face. The kernel builds and proves the exact body; the display mesh error is not certified.') }}</small>
+    <template v-if="!selectedBody?.exactFullRound || advanced.fullRoundAction==='reselect'">
+      <div v-for="(key,i) in (['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const)" :key="key">
+        <label>{{ label('Грань ','Face ')+(i+1) }}<input v-model.number="advanced[key]" :data-field="key" type="number" min="0" step="1" :aria-label="label('Грань ','Face ')+(i+1)"></label>
+        <button v-if="!selectedBody?.exactFullRound" type="button" :disabled="!canPickFace" :aria-pressed="selectedSlot===key" :aria-label="label('Выбрать в сцене грань ','Pick face in scene ')+(i+1)" @click="emit('pick-face',key)">{{ label('Выбрать в сцене','Pick in scene') }}</button>
+      </div>
+      <small>{{ label('Укажите три разные грани исходного выдавливания в порядке «боковая, средняя, боковая». Нумерация начинается с нуля.','Enter three different faces of the original extrusion in side, middle, side order. Indices start at zero.') }}</small>
+    </template>
+    <template v-if="selectedBody?.exactFullRound && advanced.fullRoundAction==='rebase-source'">
+      <label>{{ label('Исходное тело','Source body') }}
+        <select v-model="advanced.fullRoundSourceId" data-field="fullRoundSourceId">
+          <option value="">{{ label('Сохранённый источник','Stored source') }}</option>
+          <option v-for="b in (bodies??[]).filter(b=>b.brep&&!b.instance&&b.id!==selectedBody?.id)" :key="b.id" :value="b.id">{{ b.name }}</option>
+        </select>
+      </label>
+      <label>{{ label('Масштаб высоты по Z','Height scale along Z') }}<CadQuantityInput :unit="unit" :aria-label="label('Масштаб высоты по Z','Height scale along Z')" data-field="fullRoundSourceScaleZ" v-model="advanced.fullRoundSourceScaleZ" kind="scalar" :locale="locale" :min="0" step="0.1" @validity="emit('validity','fullRound.scaleZ',$event)" /></label>
+      <small>{{ label('Новое тело должно сохранять идентификаторы трёх исходных граней. Нижняя плоскость остаётся на месте.','The replacement must preserve the three source face IDs. Scaling keeps the lower plane fixed.') }}</small>
+    </template>
+    <small>{{ label('Видимая сетка служит для просмотра. Правки и история используют рациональные поверхности.','The mesh is for display. Edits and history use rational surfaces.') }}</small>
   </template>
   <template v-if="op==='instance-array'">
     <small>{{ label('Копии связаны с источником. Для массива по пути выберите вместе с телом линию эскиза или NURBS-кривую.','Copies stay linked to the source. For a path array, select a sketch line or a NURBS curve together with the body.') }}</small>
     <label>{{ label('Тип массива','Array type') }}<select v-model="advanced.arrayKind"><option value="step">{{ label('По шагу','By step') }}</option><option value="extent">{{ label('По общему охвату','By total extent') }}</option><option value="path">{{ label('По пути','Along path') }}</option></select></label>
-    <label>{{ label('Количество','Count') }}<CadQuantityInput :aria-label="label('Количество','Count')" v-model="advanced.arrayCount" kind="scalar" :locale="locale" @validity="emit('validity','array.count',$event)" :min="2" :max="256" step="1" /></label>
+    <label>{{ label('Количество','Count') }}<CadQuantityInput :unit="unit" :aria-label="label('Количество','Count')" v-model="advanced.arrayCount" kind="scalar" :locale="locale" @validity="emit('validity','array.count',$event)" :min="2" :max="256" step="1" /></label>
     <template v-if="advanced.arrayKind!=='path'">
       <label>{{ label('Ось','Axis') }}<select v-model="advanced.axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
-      <label>{{ advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent') }}<CadQuantityInput :aria-label="advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent')" v-model="advanced.distance" kind="length" :locale="locale" @validity="emit('validity','array.distance',$event)" /></label>
+      <label>{{ advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent') }}<CadQuantityInput :unit="unit" :aria-label="advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent')" v-model="advanced.distance" kind="length" :locale="locale" @validity="emit('validity','array.distance',$event)" /></label>
     </template>
     <label v-else><input type="checkbox" v-model="advanced.arrayAlign" />{{ label('Выравнивать по касательной','Align to tangent') }}</label>
   </template>
@@ -41,17 +68,17 @@ const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
     <small>{{ label('Параметры хранятся на теле-источнике: копии пересчитываются при правке источника, массив можно изменить позже этой же командой.','Parameters are stored on the source body: copies follow source edits, and this command edits the array later.') }}</small>
     <label>{{ label('Тип массива','Array type') }}<select v-model="advanced.patternKind" data-field="patternKind"><option value="grid">{{ label('Сетка','Grid') }}</option><option value="radial">{{ label('По кругу','Radial') }}</option><option value="mirror">{{ label('Зеркало','Mirror') }}</option><option v-if="hasLivePattern" value="none">{{ label('Убрать массив','Remove array') }}</option></select></label>
     <template v-if="advanced.patternKind==='grid'">
-      <label>{{ label('Строки','Rows') }}<CadQuantityInput :aria-label="label('Строки','Rows')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternRows" kind="scalar" :locale="locale" @validity="emit('validity','pattern.rows',$event)" :min="1" :max="256" step="1" /></label>
-      <label>{{ label('Столбцы','Columns') }}<CadQuantityInput :aria-label="label('Столбцы','Columns')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternColumns" kind="scalar" :locale="locale" @validity="emit('validity','pattern.columns',$event)" :min="1" :max="256" step="1" /></label>
-      <label>{{ label('Шаг X','Spacing X') }}<CadQuantityInput :aria-label="label('Шаг X','Spacing X')" v-model="advanced.patternSpacingX" kind="length" :locale="locale" @validity="emit('validity','pattern.spacingX',$event)" /></label>
-      <label>{{ label('Шаг Y','Spacing Y') }}<CadQuantityInput :aria-label="label('Шаг Y','Spacing Y')" v-model="advanced.patternSpacingY" kind="length" :locale="locale" @validity="emit('validity','pattern.spacingY',$event)" /></label>
+      <label>{{ label('Строки','Rows') }}<CadQuantityInput :unit="unit" :aria-label="label('Строки','Rows')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternRows" kind="scalar" :locale="locale" @validity="emit('validity','pattern.rows',$event)" :min="1" :max="256" step="1" /></label>
+      <label>{{ label('Столбцы','Columns') }}<CadQuantityInput :unit="unit" :aria-label="label('Столбцы','Columns')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternColumns" kind="scalar" :locale="locale" @validity="emit('validity','pattern.columns',$event)" :min="1" :max="256" step="1" /></label>
+      <label>{{ label('Шаг X','Spacing X') }}<CadQuantityInput :unit="unit" :aria-label="label('Шаг X','Spacing X')" v-model="advanced.patternSpacingX" kind="length" :locale="locale" @validity="emit('validity','pattern.spacingX',$event)" /></label>
+      <label>{{ label('Шаг Y','Spacing Y') }}<CadQuantityInput :unit="unit" :aria-label="label('Шаг Y','Spacing Y')" v-model="advanced.patternSpacingY" kind="length" :locale="locale" @validity="emit('validity','pattern.spacingY',$event)" /></label>
     </template>
     <template v-else-if="advanced.patternKind!=='none'">
-      <label v-if="advanced.patternKind==='radial'">{{ label('Количество','Count') }}<CadQuantityInput :aria-label="label('Количество','Count')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternCount" kind="scalar" :locale="locale" @validity="emit('validity','pattern.count',$event)" :min="2" :max="256" step="1" /></label>
+      <label v-if="advanced.patternKind==='radial'">{{ label('Количество','Count') }}<CadQuantityInput :unit="unit" :aria-label="label('Количество','Count')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternCount" kind="scalar" :locale="locale" @validity="emit('validity','pattern.count',$event)" :min="2" :max="256" step="1" /></label>
       <label>{{ label('Ось','Axis') }}<select v-model="advanced.patternAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
-      <label>{{ label('Центр X','Center X') }}<CadQuantityInput :aria-label="label('Центр X','Center X')" v-model="advanced.patternCenterX" kind="length" :locale="locale" @validity="emit('validity','pattern.cx',$event)" /></label>
-      <label>{{ label('Центр Y','Center Y') }}<CadQuantityInput :aria-label="label('Центр Y','Center Y')" v-model="advanced.patternCenterY" kind="length" :locale="locale" @validity="emit('validity','pattern.cy',$event)" /></label>
-      <label>{{ label('Центр Z','Center Z') }}<CadQuantityInput :aria-label="label('Центр Z','Center Z')" v-model="advanced.patternCenterZ" kind="length" :locale="locale" @validity="emit('validity','pattern.cz',$event)" /></label>
+      <label>{{ label('Центр X','Center X') }}<CadQuantityInput :unit="unit" :aria-label="label('Центр X','Center X')" v-model="advanced.patternCenterX" kind="length" :locale="locale" @validity="emit('validity','pattern.cx',$event)" /></label>
+      <label>{{ label('Центр Y','Center Y') }}<CadQuantityInput :unit="unit" :aria-label="label('Центр Y','Center Y')" v-model="advanced.patternCenterY" kind="length" :locale="locale" @validity="emit('validity','pattern.cy',$event)" /></label>
+      <label>{{ label('Центр Z','Center Z') }}<CadQuantityInput :unit="unit" :aria-label="label('Центр Z','Center Z')" v-model="advanced.patternCenterZ" kind="length" :locale="locale" @validity="emit('validity','pattern.cz',$event)" /></label>
     </template>
   </template>
 </template>

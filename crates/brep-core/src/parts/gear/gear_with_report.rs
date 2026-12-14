@@ -43,7 +43,7 @@ fn axial_layers(spec: &GearSpec, beta: f64, total_twist: f64) -> Vec<Layer> {
 }
 
 fn max_radius<'p>(points: impl Iterator<Item = &'p Vec<f64>>) -> f64 {
-    points.map(|p| p[0].hypot(p[1])).fold(0., f64::max)
+    points.map(|p| libm::hypot(p[0], p[1])).fold(0., f64::max)
 }
 
 /// Sweep budget of one curve, scaled by its radius relative to its loop.
@@ -284,13 +284,13 @@ pub fn gear_from_verified_profile(profile: &VerifiedGearProfile, spec: &GearSpec
     Ok(build_profile_body(profile.profile(), spec, pitch)?.0)
 }
 
-fn build_profile_body(
+pub(super) fn build_profile_body(
     loops: &[Vec<Curve>],
     spec: &GearSpec,
     pitch_radius: f64,
 ) -> Result<(Model, f64, bool)> {
     let beta = spec.helix_angle_deg.to_radians();
-    let total_twist = spec.height * beta.tan() / pitch_radius;
+    let total_twist = spec.height * libm::tan(beta) / pitch_radius;
     let layers = axial_layers(spec, beta, total_twist);
     let nominal_twist = nurbs_core::involute::derive_gear_twist_bounds(
         spec.module,
@@ -383,10 +383,10 @@ pub fn planetary_gear_occurrences(
         .iter()
         .map(|angle| {
             let orbit = angle.rem_euclid(360.);
-            let (orbit_sin, orbit_cos) = orbit.to_radians().sin_cos();
+            let (orbit_sin, orbit_cos) = libm::sincos(orbit.to_radians());
             let phase_period = 360. * planet.teeth as f64;
             let phase_angle = angle.rem_euclid(phase_period) * ratio + phase;
-            let (sin, cos) = phase_angle.to_radians().sin_cos();
+            let (sin, cos) = libm::sincos(phase_angle.to_radians());
             [
                 [cos, -sin, 0., radius * orbit_cos],
                 [sin, cos, 0., radius * orbit_sin],

@@ -1,0 +1,245 @@
+<script setup lang="ts">
+import {computed,ref,toRaw,watch} from 'svet'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import type {DirectOperation,DirectReplacement,NurbsBrep} from '../kernel/geometry/brep'
+import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
+import {edgeMiddle,faceDiagonal,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
+import GearToothFields from './GearToothFields.svt'
+import EdgeBlendFields from './EdgeBlendFields.svt'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{edit:DirectOperation; model:NurbsBrep; ru:boolean; unit:DocumentLengthUnit; revising:boolean}>()
+const emit=defineEmits<{validity:[string,boolean]; replace:[DirectReplacement]}>()
+const t=(ru:string,en:string)=>props.ru?ru:en
+const language=computed(()=>props.ru?'ru':'en')
+const valid=(key:string,ok:boolean)=>emit('validity',key,ok)
+const isEdge=computed(()=>'edge' in props.edit)
+const selection=computed(()=>{
+ const e=props.edit,ref='face'in e?e.face:'edge'in e?e.edge:null
+ return typeof ref==='number'?ref:ref?(isEdge.value?props.model.topologyIds!.edges:props.model.topologyIds!.faces).indexOf(ref):-1
+})
+const address=computed(()=>isEdge.value?props.model.topologyIds!.edges:props.model.topologyIds!.faces)
+function select(event:Event){
+ const n=Number((event.target as HTMLInputElement).value)-1
+ const edit=props.edit
+ const ok=Number.isSafeInteger(n)&&n>=0&&n<address.value.length
+ valid('selection',ok)
+ if(!ok||props.revising)return
+ if('face'in edit)edit.face=n
+ if('edge'in edit)edit.edge=n
+ if(edit.kind==='split-face')edit.vertices=faceDiagonal(props.model,n)
+ if(edit.kind==='split-edge')edit.parameter=edgeMiddle(props.model,n)
+ if(edit.kind==='join-edges')edit.vertex=Math.max(...props.model.edges[n]!.vertices)
+}
+const vertexChoices=computed(()=>props.edit.kind==='split-face'?outerVertices(props.model,selection.value):
+   props.model.edges[selection.value]?.vertices??[])
+const interval=computed(()=>props.edit.kind==='split-edge'?nativeInterval(props.model,selection.value):null)
+function vertexLabel(i:number){
+ const p=props.model.vertices[i]!.point.map(n=>displayQuantity(n,'length',props.unit))
+ return '#'+(i+1)+' · ('+p.join(', ')+') '+lengthUnitText(props.unit,props.ru)
+}
+function setVertex(i:number,event:Event){
+ if(props.revising)return
+ const n=Number((event.target as HTMLSelectElement).value)
+ if(!vertexChoices.value.includes(n))return
+ if(props.edit.kind==='split-face')props.edit.vertices[i]=n
+ if(props.edit.kind==='join-edges')props.edit.vertex=n
+}
+const surface=ref('')
+watch(()=>props.edit,e=>{
+ if(e.kind==='replace'&&e.target.kind==='surface')surface.value=JSON.stringify(e.target.surface)
+},{immediate:true})
+function replaceTarget(event:Event){
+ const k=(event.target as HTMLSelectElement).value as DirectReplacement['kind']
+ const next=replacement(k,toRaw(props.model))
+ if(next.kind==='surface')surface.value=JSON.stringify(next.surface)
+ emit('replace',next)
+}
+function loadSurface(event:Event){
+ const raw=(event.target as HTMLTextAreaElement).value
+ surface.value=raw
+ try{
+  if(raw.length>1024*1024)throw Error()
+  const value=JSON.parse(raw)
+  if(!Array.isArray(value?.controlPoints)||!Array.isArray(value?.weights)||!Array.isArray(value?.knotsU)||!Array.isArray(value?.knotsV))throw Error()
+  if(props.edit.kind==='replace')props.edit.target={kind:'surface',surface:value}
+  valid('surface',true)
+ }catch{valid('surface',false)}
+}
+const cuts = [
+ ['cellMm','Шаг ячейки','Cell pitch',1e-6],['ribMm','Толщина ребра','Rib width',1e-6],
+ ['rimMm','Отступ от края','Rim',0],['bottomMm','Дно','Bottom skin',0],
+ ['topMm','Крышка','Top skin',0],['lineWidthMm','Ширина линии','Line width',1e-6],
+] as const
+const patterns = [
+ ['grid','Прямоугольники','Grid'],['triangles','Треугольники','Triangles'],
+ ['isogrid','Изогрид','Isogrid'],['honeycomb','Соты','Honeycomb'],['web','Вороной','Voronoi'],
+] as const
+watch(()=>props.edit.kind==='lighten' && props.edit.pattern==='web',active=>{
+ if(!active){valid('jitter',true);valid('seed',true)}
+})
+const gridEntries=ref('')
+function readGrid(event:Event) {
+  const text=(event.target as HTMLInputElement).value
+  if(props.edit.kind!=='merge-grid'||props.revising)return
+  gridEntries.value=text
+  const ids:number[]=[]
+  const parts=text.trim().split(/[,\s]+/)
+  let ok=text.length<=512
+  for(const part of parts) {
+    const range=/^([1-9]\d*)(?:[-–]([1-9]\d*))?$/.exec(part)
+    const lo=Number(range?.[1]),hi=Number(range?.[2]??lo)
+    if(!range||hi>props.model.faces.length||hi<lo||ids.length+hi-lo+1>64){ok=false;break}
+    for(let i=lo;i<=hi;i++)ids.push(i-1)
+  }
+  ok=ok&&ids.length>=2&&new Set(ids).size===ids.length
+  valid('grid',ok)
+  if(ok)props.edit.faceIds=ids
+}
+watch(()=>props.edit,e=>{
+  if(e.kind!=='merge-grid')return
+  gridEntries.value=e.faceIds.map(f=>typeof f==='number'?f+1:f).join(', ')
+  valid('grid',e.faceIds.length>=2)
+},{immediate:true})
+</script>
+
+<template>
+  <div class="edit-fields">
+    <GearToothFields v-if="edit.kind==='tooth'" :edit="edit" :ru="ru" :unit="unit" @validity="valid"/>
+    <template v-if="edit.kind==='lighten'">
+      <label>{{t('Узор','Pattern')}}
+        <select v-model="edit.pattern" data-testid="direct-cell-pattern">
+          <option v-for="row in patterns" :key="row[0]" :value="row[0]">{{t(row[1],row[2])}}</option>
+        </select>
+      </label>
+      <label>{{t('Ось выреза','Cut axis')}}
+        <select v-model="edit.axis" data-testid="direct-cell-axis">
+          <option v-for="axis in ['x','y','z']" :key="axis" :value="axis">{{axis.toUpperCase()}}</option>
+        </select>
+      </label>
+      <label v-for="row in cuts" :key="row[0]">{{t(row[1],row[2])}}
+        <CadQuantityInput v-model="edit[row[0]]" :min="row[3]" :locale="language" :unit="unit" :data-testid="'direct-cell-'+row[0]" @validity="valid(row[0],$event)" />
+      </label>
+      <label>{{t('Линий на ребро','Lines per rib')}}
+        <select v-model.number="edit.perimeters" data-testid="direct-cell-lines">
+          <option v-for="n in 8" :key="n" :value="n">{{n}}</option>
+        </select>
+      </label>
+      <template v-if="edit.pattern==='web'">
+        <label>{{t('Начальное число','Seed')}}
+          <CadQuantityInput v-model="edit.seed" kind="scalar" :locale="language" data-testid="direct-cell-seed" @validity="valid('seed',$event)" />
+        </label>
+        <label>{{t('Разброс','Jitter')}}
+          <CadQuantityInput v-model="edit.jitter" kind="scalar" :locale="language" :min="0" :max="1" data-testid="direct-cell-jitter" @validity="valid('jitter',$event)" />
+        </label>
+      </template>
+      <small>{{t('Нулевые дно и крышка дают сквозной вырез. С двумя стенками получатся замкнутые полости.','Set both skins to zero for through cuts. Two positive skins enclose the cavities.')}}</small>
+    </template>
+    <template v-if="edit.kind==='merge-grid'">
+      <label>{{t('Грани','Faces')}} · 1–{{model.faces.length}}
+        <input v-if="!revising" type="text" maxlength="512" data-testid="direct-grid-faces" :value="gridEntries" placeholder="1-4, 6, 7" @input="readGrid($event)" />
+        <small v-else>{{gridEntries}}</small>
+      </label>
+      <small>{{t('Укажите от 2 до 64 смежных участков через запятую. Можно задать диапазон 1–4. Каждая группа должна образовать прямоугольную сетку без изломов.','Choose 2 to 64 adjacent patches. Separate numbers with commas or enter a range such as 1–4. Each group must form a rectangular grid without creases.')}}</small>
+    </template>
+    <EdgeBlendFields v-if="edit.kind==='blend'" :edges="edit.edges" :model="model" :revising="revising" :ru="ru" :unit="unit" @validity="valid"/>
+    <label v-if="'face'in edit || 'edge'in edit">{{isEdge?t('Ребро','Edge'):t('Грань','Face')}} · 1–{{address.length}}
+      <input v-if="!revising" data-testid="direct-selection" type="number" min="1" :max="address.length" step="1" :value="selection+1" @input="select" />
+      <small v-else>{{selection>=0?'#'+(selection+1)+' · ':''}}{{'face'in edit?edit.face:edit.edge}}</small>
+    </label>
+    <template v-if="edit.kind==='split-face'||edit.kind==='join-edges'">
+      <label v-for="(id,i) in edit.kind==='split-face'?edit.vertices:[edit.vertex]" :key="i">
+        {{edit.kind==='join-edges'?t('Убрать вершину','Remove vertex'):i?t('Конечная вершина','End vertex'):t('Начальная вершина','Start vertex')}}
+        <small v-if="revising">{{id}}</small>
+        <select v-else :value="id" :data-testid="'direct-vertex-'+i" @change="setVertex(i,$event)">
+          <option v-for="n in vertexChoices" :key="n" :value="n" :disabled="edit.kind==='split-face'&&edit.vertices[1-i]===n">{{vertexLabel(n)}}</option>
+        </select>
+      </label>
+      <small v-if="edit.kind==='split-face'">{{t('Разрез идёт по прямой в координатах поверхности. Выберите две вершины внешнего контура.','The cut is straight in surface coordinates. Select two outer vertices.')}}</small>
+    </template>
+    <label v-if="edit.kind==='split-edge'">{{t('Параметр кривой','Curve parameter')}}
+      <small v-if="interval">{{interval[0]}} &lt; t &lt; {{interval[1]}}</small>
+      <CadQuantityInput :key="selection" v-model="edit.parameter" data-testid="direct-parameter" kind="scalar" :locale="language" @validity="valid('parameter',$event)" />
+    </label>
+    <label v-if="edit.kind==='offset'||edit.kind==='move'">{{t('Способ','Mode')}}
+      <select v-model="edit.scope" data-testid="direct-scope">
+        <option v-if="edit.kind==='offset'" value="local">{{t('Локально','Local')}}</option>
+        <option v-if="edit.kind==='offset'" value="strict">{{t('Строгое смещение','Strict offset')}}</option>
+        <option v-if="edit.kind==='move'" value="plane">{{t('Перенести плоскость','Move plane')}}</option>
+        <option value="carrier">{{t('Вся опорная поверхность','Entire analytic support')}}</option>
+      </select>
+    </label>
+    <label v-if="'distanceMm' in edit">{{edit.kind==='chamfer'?t('Ширина фаски','Chamfer width'):t('Расстояние со знаком','Signed distance')}}
+      <CadQuantityInput v-model="edit.distanceMm" :locale="language" :unit="unit" data-testid="direct-distance" @validity="valid('distance',$event)" />
+    </label>
+    <label v-if="edit.kind==='fillet'">{{t('Радиус','Radius')}}
+      <CadQuantityInput v-model="edit.radiusMm" :min="1e-7" :locale="language" :unit="unit" data-testid="direct-radius" @validity="valid('radius',$event)" />
+    </label>
+    <label v-if="edit.kind==='snap'">{{t('Допуск','Tolerance')}}
+      <CadQuantityInput v-model="edit.toleranceMm" :min="1e-12" :locale="language" :unit="unit" @validity="valid('fit',$event)" />
+    </label>
+    <div v-if="edit.kind==='move'" class="triple">
+      <label v-for="(axis,i) in ['X','Y','Z']" :key="axis">Δ{{axis}}
+        <CadQuantityInput v-model="edit.vectorMm[i]" :locale="language" :unit="unit" :data-testid="'direct-shift-'+i" @validity="valid('vector'+i,$event)" />
+      </label>
+    </div>
+    <template v-if="edit.kind==='tweak'">
+      <span>{{t('Точка на оси','Axis origin')}}</span>
+      <div class="triple">
+        <label v-for="(axis,i) in ['X','Y','Z']" :key="axis">{{axis}}<CadQuantityInput v-model="edit.origin[i]" :locale="language" :unit="unit" @validity="valid('point'+i,$event)" /></label>
+      </div>
+      <span>{{t('Направление оси','Axis direction')}}</span>
+      <div class="triple">
+        <label v-for="(axis,i) in ['X','Y','Z']" :key="axis">{{axis}}<CadQuantityInput v-model="edit.axis[i]" kind="scalar" :locale="language" @validity="valid('axis'+i,$event)" /></label>
+      </div>
+      <label>{{t('Угол','Angle')}} °<CadQuantityInput v-model="edit.angleDeg" kind="angle" :locale="language" @validity="valid('angle',$event)" /></label>
+    </template>
+    <label v-if="edit.kind==='delete'">{{t('Восстановить границы','Heal boundary')}}
+      <select v-model="edit.strategy">
+        <option value="auto">{{t('Автоматически','Automatic')}}</option>
+        <option value="extend">{{t('Продлить соседние грани','Extend adjacent faces')}}</option>
+        <option value="patch">{{t('Построить заплату','Patch')}}</option>
+      </select>
+    </label>
+    <template v-if="edit.kind==='defeature'">
+      <label class="check"><input type="checkbox" v-model="edit.holes">{{t('Отверстия','Holes')}}</label>
+      <label class="check"><input type="checkbox" v-model="edit.pockets">{{t('Карманы','Pockets')}}</label>
+      <label class="check"><input type="checkbox" v-model="edit.fillets">{{t('Скругления','Fillets')}}</label>
+    </template>
+    <template v-if="edit.kind==='replace'">
+      <label>{{t('Новая поверхность','New surface')}}
+        <select :value="edit.target.kind" data-testid="direct-replacement" @change="replaceTarget">
+          <option v-for="k in targetKinds" :key="k" :value="k">{{nameStock(k,ru)}}</option>
+        </select>
+      </label>
+      <div v-if="edit.target.kind==='cap'" class="triple">
+        <label v-for="(axis,i) in ['X','Y','Z']" :key="axis">{{axis}}
+          <CadQuantityInput v-model="edit.target.pointMm[i]" :locale="language" :unit="unit" @validity="valid('point'+i,$event)"/>
+        </label>
+      </div>
+      <template v-if="edit.target.kind==='frustum'">
+        <label v-for="i in [0,1]" :key="i">R{{i+1}}<CadQuantityInput v-model="edit.target.radiiMm[i]" :min="0" :locale="language" :unit="unit" :data-testid="'direct-ring-'+i" @validity="valid('ring'+i,$event)" /></label>
+      </template>
+      <template v-if="edit.target.kind==='torus'">
+        <label>{{t('Большой радиус','Major radius')}}<CadQuantityInput v-model="edit.target.majorMm" :min="1e-7" :locale="language" :unit="unit" @validity="valid('major',$event)" /></label>
+        <label>{{t('Малый радиус','Minor radius')}}<CadQuantityInput v-model="edit.target.minorMm" :min="1e-7" :locale="language" :unit="unit" @validity="valid('minor',$event)" /></label>
+      </template>
+      <template v-if="edit.target.kind==='tube'">
+        <label>{{t('Наружный радиус','Outer radius')}}<CadQuantityInput v-model="edit.target.outerMm" :min="1e-7" :locale="language" :unit="unit" data-testid="direct-outer" @validity="valid('outer',$event)" /></label>
+        <label>{{t('Внутренний радиус','Inner radius')}}<CadQuantityInput v-model="edit.target.innerMm" :min="1e-7" :locale="language" :unit="unit" data-testid="direct-inner" @validity="valid('inner',$event)" /></label>
+      </template>
+      <label v-if="edit.target.kind==='sphere'">{{t('Радиус','Radius')}}<CadQuantityInput v-model="edit.target.radiusMm" :min="1e-7" :locale="language" :unit="unit" @validity="valid('sphere',$event)" /></label>
+      <label v-if="edit.target.kind==='surface'">{{t('Поверхность JSON в мм','Surface JSON in mm')}}
+        <textarea rows="6" :value="surface" spellcheck="false" @input="loadSurface"></textarea>
+      </label>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.edit-fields,.edit-fields label{display:grid;gap:4px;min-width:0}
+.edit-fields label.check{display:flex;align-items:center}
+.edit-fields .triple{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.edit-fields small{font:11px monospace;overflow-wrap:anywhere}
+.edit-fields select,.edit-fields :deep(input:not([type=checkbox])),.edit-fields textarea{min-width:0;width:100%;box-sizing:border-box}
+</style>

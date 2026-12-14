@@ -502,6 +502,11 @@ impl QualifiedInteriorSsCensus {
         if uncut.iter().any(|side| !side.is_empty()) {
             return Err(unproved("Paired root sewing needs mixed original and root rim stitching"));
         }
+        // A crossed region owns only arc fragments of both contours, so the contour
+        // pairing this sewing relies on cannot name its boundary loops.
+        if layouts.iter().any(|layout| layout.crossed_regions()) {
+            return Err(unproved("Paired root sewing needs nested face regions"));
+        }
         let count = selections[0].len();
         if !(1..=64).contains(&count) || selections[1].len() != count {
             return Err(unproved("Boolean requires matching nonempty bounded retained region sets"));

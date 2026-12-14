@@ -6,23 +6,118 @@ use crate::step_interchange_v3::{
     STEP_INTERCHANGE_V5_CAPABILITY, STEP_INTERCHANGE_V6_CAPABILITY,
     STEP_INTERCHANGE_V7_CAPABILITY, STEP_INTERCHANGE_V8_CAPABILITY,
     STEP_INTERCHANGE_V9_CAPABILITY, StepRegularityEvidence, StepSemanticMetadata, StepV3Report,
-    StepV8Certificate, entity_digest, refuse,
+    StepV8Certificate, refuse,
 };
-use crate::step_part21::{Value, parse, render_entity_value};
+use crate::step_part21::{Value, parse};
 use brep_core::{Coedge, Edge, Face, FaceUse, Loop, Model, TopoId, TopoKind};
 use nurbs_core::{Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
+
+/// Structural fingerprint for deduplicating emitted geometry. The export used
+/// to key deduplication on the full `Debug` text of every surface/curve,
+/// which formats every control point and knot; a bit hash plus structural
+/// comparison is the same equivalence without the text.
+fn mix_bits(hash: &mut u64, value: u64) {
+    *hash ^= value;
+    *hash = hash.wrapping_mul(0x100_0000_01b3);
+}
+
+fn surface_fingerprint(surface: &Surface) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix_bits(&mut hash, surface.degree_u as u64);
+    mix_bits(&mut hash, surface.degree_v as u64);
+    mix_bits(&mut hash, u64::from(surface.periodic_u));
+    mix_bits(&mut hash, u64::from(surface.periodic_v));
+    for knot in surface.knots_u.iter().chain(&surface.knots_v) {
+        mix_bits(&mut hash, knot.to_bits());
+    }
+    for row in &surface.control_points {
+        for point in row {
+            for value in point {
+                mix_bits(&mut hash, value.to_bits());
+            }
+        }
+    }
+    for row in &surface.weights {
+        for value in row {
+            mix_bits(&mut hash, value.to_bits());
+        }
+    }
+    hash
+}
+
+fn surface_structurally_equal(a: &Surface, b: &Surface) -> bool {
+    a.degree_u == b.degree_u
+        && a.degree_v == b.degree_v
+        && a.periodic_u == b.periodic_u
+        && a.periodic_v == b.periodic_v
+        && a.knots_u.len() == b.knots_u.len()
+        && a.knots_v.len() == b.knots_v.len()
+        && a.knots_u.iter().zip(&b.knots_u).all(|(x, y)| x.to_bits() == y.to_bits())
+        && a.knots_v.iter().zip(&b.knots_v).all(|(x, y)| x.to_bits() == y.to_bits())
+        && a.control_points.len() == b.control_points.len()
+        && a.control_points.iter().zip(&b.control_points).all(|(ra, rb)| {
+            ra.len() == rb.len()
+                && ra.iter().zip(rb).all(|(pa, pb)| {
+                    pa.len() == pb.len()
+                        && pa.iter().zip(pb).all(|(x, y)| x.to_bits() == y.to_bits())
+                })
+        })
+        && a.weights.len() == b.weights.len()
+        && a.weights.iter().zip(&b.weights).all(|(ra, rb)| {
+            ra.len() == rb.len() && ra.iter().zip(rb).all(|(x, y)| x.to_bits() == y.to_bits())
+        })
+}
+
+fn curve_fingerprint(curve: &Curve) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix_bits(&mut hash, curve.degree as u64);
+    mix_bits(&mut hash, u64::from(curve.periodic));
+    for knot in &curve.knots {
+        mix_bits(&mut hash, knot.to_bits());
+    }
+    for point in &curve.control_points {
+        for value in point {
+            mix_bits(&mut hash, value.to_bits());
+        }
+    }
+    for weight in &curve.weights {
+        mix_bits(&mut hash, weight.to_bits());
+    }
+    hash
+}
+
+fn curve_structurally_equal(a: &Curve, b: &Curve) -> bool {
+    a.degree == b.degree
+        && a.periodic == b.periodic
+        && a.knots.len() == b.knots.len()
+        && a.knots.iter().zip(&b.knots).all(|(x, y)| x.to_bits() == y.to_bits())
+        && a.control_points.len() == b.control_points.len()
+        && a.control_points.iter().zip(&b.control_points).all(|(pa, pb)| {
+            pa.len() == pb.len() && pa.iter().zip(pb).all(|(x, y)| x.to_bits() == y.to_bits())
+        })
+        && a.weights.len() == b.weights.len()
+        && a.weights.iter().zip(&b.weights).all(|(x, y)| x.to_bits() == y.to_bits())
+}
+
 pub(crate) const STEP_V6_AUTHORED_CHART_MARKER: &str = "authored-chart-v1";
 
+mod carriers;
+mod closed;
 mod representation;
+mod spline_set;
+pub use spline_set::export_step_splines;
+mod length_unit;
+use length_unit::Encoding;
+pub use length_unit::StepLengthUnit;
 mod encoding;
 pub(crate) use encoding::{
     Writer, canonical_face_senses, emit_curve_source, emit_curve_v5, emit_surface_source,
     enforce_output_limit, refs_text,
 };
 use encoding::{
-    constant_boundary, emit_curve, emit_surface, emit_surface_v5, floats, quadratic_patch_knots,
+    emit_curve, emit_surface, emit_surface_v5, floats, quadratic_patch_knots,
 };
 
 /// Display material bound to an assembly occurrence. RGB channels are in 0..=1.
@@ -30,6 +125,8 @@ pub struct StepOccurrenceColour<'a> {
     pub name: &'a str,
     pub rgb: [f64; 3],
 }
+
+pub(crate) mod pcurve;
 
 struct AssemblyExport<'a> {
     colours: Option<&'a [Option<StepOccurrenceColour<'a>>]>,
@@ -46,7 +143,7 @@ fn export_step_direct_impl(
     capability: &'static str,
     semantic: Option<&StepSemanticMetadata>,
     assembly: Option<AssemblyExport<'_>>,
-    share_points: bool,
+    encoding: Encoding,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
     if let Some(semantic) = semantic {
         semantic.presentation.validate_for_model(model)?;
@@ -66,9 +163,12 @@ fn export_step_direct_impl(
     let model = shell_geometry.as_ref().unwrap_or(model);
     // /6 exchanges the authored chart directly, including its original face
     // senses. Other routes mirror reversed faces into canonical forward charts.
-    let canonical = (capability != STEP_INTERCHANGE_V6_CAPABILITY)
+    let mut canonical = (capability != STEP_INTERCHANGE_V6_CAPABILITY)
         .then(|| canonical_face_senses(model))
         .transpose()?;
+    if capability == STEP_INTERCHANGE_V9_CAPABILITY && let Some(charts) = &mut canonical {
+        closed::canonicalize(charts)?;
+    }
     let model = canonical.as_ref().unwrap_or(model);
     let allow_open_shells = capability == STEP_INTERCHANGE_V9_CAPABILITY;
     if (!allow_open_shells && model.bodies.is_empty())
@@ -82,90 +182,45 @@ fn export_step_direct_impl(
         return Err(refuse("STEP /9 export requires a solid body or open shell"));
     }
     let mut w = Writer::new();
-    if share_points || assembly.is_some() {
+    w.unit = encoding.unit;
+    let with_history = capability == STEP_INTERCHANGE_V9_CAPABILITY && assembly.is_none();
+    if encoding.share_points || assembly.is_some() {
         w.enable_point_sharing();
     }
-    let mut vertex_entities = Vec::new();
-    for v in &model.vertices {
-        let p = w.point(&v.point);
-        vertex_entities.push(w.emit(format!("VERTEX_POINT('',#{p})")));
-    }
-    // At a shared pole several UV intervals map to one spatial vertex.
-    // Give each incident face its own carrier for unambiguous PCURVE selection.
-    let mut pole_uses = vec![0usize; model.edges.len()];
-    for coedge in model.loops.iter().flat_map(|wire| &wire.coedges) {
-        if model.edges[coedge.edge].degenerate {
-            pole_uses[coedge.edge] += 1;
-        }
-    }
-    let mut surface_cache = BTreeMap::<String, usize>::new();
-    let mut surfaces = Vec::new();
-    for face in &model.faces {
-        if ap242_composition && std::iter::once(&face.outer).chain(&face.holes)
-            .flat_map(|&wire| &model.loops[wire].coedges)
-            .any(|coedge| pole_uses[coedge.edge] > 2)
-        {
-            surfaces.push(emit_surface_v5(&mut w, &face.surface));
-            continue;
-        }
-        let key = format!("{:?}", face.surface);
-        let id = if let Some(id) = surface_cache.get(&key) {
-            *id
-        } else {
-            let id = if ap242_composition {
-                emit_surface_v5(&mut w, &face.surface)
-            } else {
-                emit_surface(&mut w, &face.surface)
-            };
-            surface_cache.insert(key, id);
-            id
-        };
-        surfaces.push(id);
-    }
-    let curves3: Vec<_> = model
-        .edges
-        .iter()
-        .map(|e| {
-            if ap242_composition {
-                emit_curve_v5(&mut w, &e.curve)
-            } else {
-                emit_curve(&mut w, &e.curve)
-            }
-        })
-        .collect();
+    let carriers::Carriers { vertex_entities, loop_face, surfaces, curves3 } =
+        carriers::write(&mut w, model, ap242_composition);
+    // /6 is the versioned, literal authored-chart format, including the
+    // original coedge-oriented pcurves. Keep its documented legacy clock.
+    let world_sense = ap242_composition && capability != STEP_INTERCHANGE_V6_CAPABILITY;
     let pcurve_context = ap242_composition.then(|| {
-        w.emit("(GEOMETRIC_REPRESENTATION_CONTEXT(2)REPRESENTATION_CONTEXT('','2D'))".into())
+        let parametric=if world_sense { "PARAMETRIC_REPRESENTATION_CONTEXT()" } else { "" };
+        w.emit(format!("(GEOMETRIC_REPRESENTATION_CONTEXT(2){parametric}REPRESENTATION_CONTEXT('','2D'))"))
     });
     let mut pcurves_by_edge = vec![Vec::<usize>::new(); model.edges.len()];
     let mut pcurve_surfaces_by_edge = vec![Vec::<usize>::new(); model.edges.len()];
-    let mut coedge_pcurve = BTreeMap::new();
-    let mut uv_curves = BTreeMap::new();
+    let mut pcurve_cache=pcurve::Curves::default();
+    let share_pcurves=capability==STEP_INTERCHANGE_V9_CAPABILITY || !ap242_composition;
     for (li, loop_) in model.loops.iter().enumerate() {
-        for (ci, c) in loop_.coedges.iter().enumerate() {
-            let face = model
-                .faces
-                .iter()
-                .position(|f| f.outer == li || f.holes.contains(&li))
-                .ok_or_else(|| refuse("Loop has no owning face"))?;
-            // Share the immutable UV spline while retaining each use's carrier and orientation.
-            let curve2 = if capability == STEP_INTERCHANGE_V9_CAPABILITY {
-                *uv_curves.entry(format!("{:?}", c.pcurve)).or_insert_with(|| emit_curve_v5(&mut w, &c.pcurve))
-            } else if ap242_composition {
-                emit_curve_v5(&mut w, &c.pcurve)
-            } else {
-                emit_curve(&mut w, &c.pcurve)
+        for c in &loop_.coedges {
+            let face = match loop_face[li] {
+                usize::MAX => return Err(refuse("Loop has no owning face")),
+                face => face,
             };
-            let reference = if let Some(context) = pcurve_context {
-                w.emit(format!(
-                    "DEFINITIONAL_REPRESENTATION('',(#{curve2}),#{context})"
-                ))
-            } else {
-                curve2
-            };
+            let reference=pcurve_cache.emit(&mut w,c,pcurve_context,share_pcurves,world_sense)?;
             let pc = w.emit(format!("PCURVE('',#{},#{reference})", surfaces[face]));
             pcurves_by_edge[c.edge].push(pc);
             pcurve_surfaces_by_edge[c.edge].push(surfaces[face]);
-            coedge_pcurve.insert((li, ci), pc);
+        }
+    }
+    // Edge -> its coedge uses with the owning face, in (loop, coedge) order:
+    // the per-edge scan used to walk every coedge and every face.
+    let mut edge_usages: Vec<Vec<(usize, usize)>> = vec![Vec::new(); model.edges.len()];
+    for (li, loop_) in model.loops.iter().enumerate() {
+        for (ci, coedge) in loop_.coedges.iter().enumerate() {
+            if coedge.edge >= edge_usages.len() {
+                return Err(refuse("Coedge references unknown edge"));
+            }
+            edge_usages[coedge.edge].push((li, ci));
         }
     }
     let mut edge_entities = Vec::new();
@@ -175,26 +230,11 @@ fn export_step_direct_impl(
                 "Pole/degenerate edges are typed-refused before STEP /6",
             ));
         }
-        let usages = model
-            .loops
+        let usages = edge_usages[i]
             .iter()
-            .flat_map(|loop_| &loop_.coedges)
-            .filter(|coedge| coedge.edge == i)
-            .filter_map(|coedge| {
-                let face = model.faces.iter().position(|face| {
-                    face.outer < model.loops.len()
-                        && (model.loops[face.outer]
-                            .coedges
-                            .iter()
-                            .any(|candidate| std::ptr::eq(candidate, coedge))
-                            || face.holes.iter().any(|hole| {
-                                model.loops[*hole]
-                                    .coedges
-                                    .iter()
-                                    .any(|candidate| std::ptr::eq(candidate, coedge))
-                            }))
-                })?;
-                Some((surfaces[face], face, coedge))
+            .map(|&(li, ci)| {
+                let face = loop_face[li];
+                (surfaces[face], face, &model.loops[li].coedges[ci])
             })
             .collect::<Vec<_>>();
         let mut seam = false;
@@ -233,21 +273,7 @@ fn export_step_direct_impl(
             vertex_entities[e.vertices[0]], vertex_entities[e.vertices[1]]
         )));
     }
-    let mut loop_entities = Vec::new();
-    for loop_ in &model.loops {
-        let oriented: Vec<_> = loop_
-            .coedges
-            .iter()
-            .map(|c| {
-                w.emit(format!(
-                    "ORIENTED_EDGE('',*,*,#{},.{}.)",
-                    edge_entities[c.edge],
-                    if c.reversed { "F" } else { "T" }
-                ))
-            })
-            .collect();
-        loop_entities.push(w.emit(format!("EDGE_LOOP('',({}))", refs_text(&oriented))));
-    }
+    let loop_entities = closed::emit_loops(&mut w, model, &edge_entities);
     let mut face_reversed = vec![None; model.faces.len()];
     for shell in &model.shells {
         for usage in &shell.faces {
@@ -348,18 +374,24 @@ fn export_step_direct_impl(
             ))
         })
         .collect::<Vec<_>>();
-    let unit = w.emit("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))".into());
+    let unit = encoding.unit.emit(&mut w);
     if ap242_composition {
         representation::write_representation(
             &mut w, unit, model.tolerance_mm,
-            representation::RepresentationItems { faces: &face_entities, bodies: &body_entities, surface_models: &surface_models },
+            representation::RepresentationItems { geometry_type:None, faces: &face_entities, bodies: &body_entities, surface_models: &surface_models },
             semantic, assembly,
         )?;
     }
+    if w.max_roundoff_mm > model.tolerance_mm * 0.125 {
+        return Err(refuse("STEP file unit cannot retain the model coordinates within tolerance"));
+    }
     let header = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('OpenSCAD Viewer retained AP242 B-rep'),'2;1');\nFILE_NAME('model.step','',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n";
-    let mut text = String::from(header);
-    for (id, row) in &w.rows {
-        text.push_str(&format!("#{id}={row};\n"));
+    use std::fmt::Write as _;
+    let rows_bytes: usize = w.rows.iter().map(|row| row.len() + 16).sum();
+    let mut text = String::with_capacity(header.len() + rows_bytes);
+    text.push_str(header);
+    for (index, row) in w.rows.iter().enumerate() {
+        let _ = write!(text, "#{}={row};\n", index + 1);
     }
     text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     enforce_output_limit(&text)?;
@@ -372,9 +404,18 @@ fn export_step_direct_impl(
         (TopoKind::Shell, &model.1.shells, &shell_entities),
         (TopoKind::Body, &model.1.bodies, &body_entities),
     ];
+    // `/4` identities carry the Merkle content digest: one hash per entity over
+    // its own value with referenced digests inlined, so the export no longer
+    // expands and hashes every subgraph text. Names are normalized away by the
+    // digest, so rewriting them below keeps cached digests valid.
+    let mut digests = crate::step_interchange_v3::MerkleCache::new();
     for (kind, ids, entities_for_kind) in groups {
         for (&topo, &entity_id) in ids.iter().zip(entities_for_kind) {
-            let digest = entity_digest(&parsed, entity_id)?;
+            let digest = crate::step_interchange_v3::entity_digest_merkle_cached(
+                &parsed,
+                entity_id,
+                &mut digests,
+            )?;
             let entity = parsed.get_mut(&entity_id).unwrap();
             if let Value::Call(_, args) = &mut entity.value {
                 let authored_chart = if capability == STEP_INTERCHANGE_V6_CAPABILITY
@@ -385,16 +426,24 @@ fn export_step_direct_impl(
                     String::new()
                 };
                 args[0] = Value::String(format!(
-                    "OSCAD_TOPO/3|{}|{}|{digest}{authored_chart}",
+                    "OSCAD_TOPO/4|{}|{}|{digest}{authored_chart}",
                     kind.as_str(),
                     topo
                 ));
             }
         }
     }
-    text = String::from(header);
+    let metadata_loss = if with_history {
+        let names = groups.iter().map(|(_, ids, _)| ids.len()).sum::<usize>();
+        let remaining = MAX_OUTPUT_BYTES.saturating_sub(text.len() + names * 160);
+        crate::step_history::append(&mut parsed, model, remaining)?
+    } else { vec![] };
+    text = String::with_capacity(header.len() + rows_bytes);
+    text.push_str(header);
     for (id, entity) in &parsed {
-        text.push_str(&format!("#{id}={};\n", render_entity_value(&entity.value)));
+        let _ = write!(text, "#{id}=");
+        crate::step_part21::write_entity_value(&entity.value, &mut text);
+        text.push_str(";\n");
     }
     text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     enforce_output_limit(&text)?;
@@ -416,6 +465,7 @@ fn export_step_direct_impl(
             ],
         },
         StepV3Report {
+            trim_repairs: Vec::new(),
             identity: crate::step_interchange::StepIdentityReport {
                 preserved: true,
                 source: "internal-metadata",
@@ -424,7 +474,7 @@ fn export_step_direct_impl(
                 lost_count: 0,
             },
             ignored_entities: vec![],
-            metadata_loss: vec![],
+            metadata_loss,
             instance_count: parsed.len(),
             reachable_count: parsed.len(),
             definition_identities: vec![],
@@ -441,7 +491,7 @@ pub(crate) fn export_step_direct(
     allow_degenerate: bool,
     capability: &'static str,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
-    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None, None, false)
+    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None, None, Encoding::default())
 }
 
 pub fn export_step_v3(model: &Model) -> Result<(String, FeatureCertificate, StepV3Report)> {
@@ -483,16 +533,18 @@ pub fn export_step_v8(model: &Model) -> Result<(String, StepV8Certificate, StepV
     Ok((text, certificate, report))
 }
 pub fn export_step_v9(model: &Model) -> Result<(String, StepV8Certificate, StepV3Report)> {
-    export_v9_points(model, false)
+    export_step_v9_in_units(model, StepLengthUnit::Millimetre, false)
 }
 
 /// AP242 export sharing Cartesian point entities with bit-identical coordinates.
 /// Topological vertices, parameter-space dimensions and authored charts remain distinct.
 pub fn export_step_v9_shared_points(model: &Model) -> Result<(String, StepV8Certificate, StepV3Report)> {
-    export_v9_points(model, true)
+    export_step_v9_in_units(model, StepLengthUnit::Millimetre, true)
 }
 
-fn export_v9_points(model: &Model, share_points: bool) -> Result<(String, StepV8Certificate, StepV3Report)> {
+/// Convert only spatial coordinates, placements and lengths at emission.
+/// Identity digests cover the converted records, including rational poles.
+pub fn export_step_v9_in_units(model: &Model, unit: StepLengthUnit, share_points: bool) -> Result<(String, StepV8Certificate, StepV3Report)> {
     // Compatibility API follows STEP /9 source-preserving chart semantics.
     let mut certificate = certify_step_v8_topology(model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
@@ -504,13 +556,13 @@ fn export_v9_points(model: &Model, share_points: bool) -> Result<(String, StepV8
         "authored_nurbs_charts_preserved",
     ]);
     let (text, _, report) =
-        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, share_points)?;
+        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, Encoding { unit, share_points })?;
     Ok((text, certificate, report))
 }
 
 mod assemblies;
 pub use assemblies::{
-    export_grouped_step_assembly, export_named_step_assembly, export_named_styled_step_assembly,
+    export_step_shared_assembly_in_units, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_named_step_assembly, export_named_styled_step_assembly,
     export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_step_shared_assembly,
     export_styled_step_assembly,
 };
@@ -546,7 +598,7 @@ fn export_v9_metadata_points(
         STEP_INTERCHANGE_V9_CAPABILITY,
         Some(semantic),
         None,
-        share_points,
+        Encoding { share_points, ..Default::default() },
     )?;
     Ok((text, certificate, report))
 }

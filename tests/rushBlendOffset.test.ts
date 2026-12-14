@@ -18,9 +18,7 @@ it('retains both support boundaries for G1 and G2 Hermite blends', async () => {
     ['G1', 'C1'],
     ['G2', 'C2'],
   ] as const) {
-    const { report, positions } = await run('surface-boundary-blend', s =>
-      s.replace('continuity_class:"G2"', 'continuity_class:"' + kind + '"'),
-    )
+    const { report, positions } = await run(kind === 'G1' ? 'surface-boundary-blend-g1' : 'surface-boundary-blend')
     expect(report).toMatchObject({ patchCount: 1, realArithmeticOrder: order, roundingCertified: false })
     const points = positions.filter((_, i) => i % 3 === 0).map((_, i) => positions.slice(i * 3, i * 3 + 3))
     for (const expected of [

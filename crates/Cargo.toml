@@ -34,6 +34,7 @@ members = [
     "mechanical-core",
     "openscad-core",
     "bridge-codec",
+    "bridge-cad",
     "bridge-cam",
     "bridge-analysis",
     "bridge-svg",
@@ -106,6 +107,7 @@ rbench = { version = "0.1.0", git = "https://github.com/themoretheless/rbench", 
 
 brep-intersect = { version = "0.1.0", path = "brep-intersect", default-features = false }
 bridge-analysis = { version = "0.1.0", path = "bridge-analysis", default-features = false }
+bridge-cad = { version = "0.1.0", path = "bridge-cad", default-features = false }
 bridge-cam = { version = "0.1.0", path = "bridge-cam", default-features = false }
 bridge-codec = { version = "0.1.0", path = "bridge-codec", default-features = false }
 bridge-svg = { version = "0.1.0", path = "bridge-svg", default-features = false }

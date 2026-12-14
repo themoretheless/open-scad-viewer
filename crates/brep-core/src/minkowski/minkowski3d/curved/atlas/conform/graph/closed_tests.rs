@@ -114,7 +114,15 @@ fn closed_nonplanar_atlas_preserves_stars_and_seams_after_an_algebraic_clock() {
     for (i, a) in patches.iter().enumerate() {
         for b in &patches[i + 1..] {
             if a.ids.iter().all(|v| !b.ids.contains(v)) {
-                assert!(disjoint(&a.motion, &b.motion, 0, &mut work).unwrap());
+                assert!(
+                    separation::disjoint(
+                        &separation::Hull::new(&a.motion),
+                        &separation::Hull::new(&b.motion),
+                        0,
+                        &mut work
+                    )
+                    .unwrap()
+                );
             }
         }
     }

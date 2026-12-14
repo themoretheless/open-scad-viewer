@@ -82,7 +82,9 @@ fn profile(s: &Shape) -> Result<&Rings> {
         _ => Err(input("Expected profile")),
     }
 }
-fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Mesh> {
+/// One pairwise Boolean step with the product policy: touching join, the exact
+/// planar arrangement shortcut, then the general Boolean.
+pub(crate) fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Mesh> {
     if op == "union"
         && let Some(m) = solid::join_touching(a, b)?
     {
@@ -110,6 +112,31 @@ fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Mesh> {
 /// one joined cutter fragments every plate face against every hole, while
 /// small batches keep each clip local (see docs/design/csg-scaling-2026-09-19.md).
 pub(crate) const DIFFERENCE_BATCH: usize = 8;
+/// One joined cutter lets the exact planar arrangement cut every separated
+/// hole in a single pass. Measured on drilled plates: 36 holes 24.3 -> 5.9 ms,
+/// 64 holes 54.5 -> 16.5 ms, against the batch-of-8 fold. The general Boolean
+/// keeps the locality-preserving size: its budgets exhaust on one large cutter
+/// (36 holes fail from 24 cutters up), so the shortcut is only taken when the
+/// arrangement accepts the joined cutter, and the fallback is unchanged.
+pub(crate) fn difference_solids(
+    base: &Mesh,
+    cutters: &[&Mesh],
+    pairwise: &mut dyn FnMut(&Mesh, &Mesh) -> Result<Mesh>,
+) -> Result<Mesh> {
+    if cutters.len() > DIFFERENCE_BATCH {
+        let groups =
+            boolean::difference_batches(base, cutters, cutters.len()).unwrap_or_default();
+        if let [members] = groups.as_slice() {
+            let parts: Vec<&Mesh> = members.iter().map(|&index| cutters[index]).collect();
+            if let Ok(joined) = solid::join_refs(&parts)
+                && let Ok(Some(mesh)) = solid::prism_boolean(base, &joined, "difference")
+            {
+                return Ok(mesh);
+            }
+        }
+    }
+    boolean::difference_many_refs(base, cutters, pairwise, DIFFERENCE_BATCH)
+}
 /// Ordered n-ary Boolean over solid operands. Union and difference route
 /// through the bound-aware folds in `polygon_core::solid::boolean`, so
 /// separated operands are joined without CSG; intersection folds pairwise.
@@ -119,7 +146,7 @@ pub(crate) fn combine_solids(meshes: &[&Mesh], op: &str) -> Result<Mesh> {
         (_, None) => Ok(solid::empty()),
         ("union", _) => boolean::union_many_refs(meshes, &mut pairwise),
         ("difference", Some((base, cutters))) => {
-            boolean::difference_many_refs(base, cutters, &mut pairwise, DIFFERENCE_BATCH)
+            difference_solids(base, cutters, &mut pairwise)
         }
         // Intersection folds pairwise. The first pair's result seeds the fold,
         // so a single operand is the only case that needs an owned copy.
@@ -794,4 +821,66 @@ pub(crate) fn import_buffers(stride: usize, vertices: &[f64], indices: &[u32]) -
     };
     let id = put_solid(solid::clean(mesh)?)?;
     Ok(id.as_u64().expect("put() returns the numeric registry id") as u32)
+}
+
+#[cfg(test)]
+mod difference_shortcut_tests {
+    use super::*;
+
+    fn translated(mesh: &Mesh, offset: [f64; 3]) -> Mesh {
+        mesh.transform([
+            [1., 0., 0., offset[0]],
+            [0., 1., 0., offset[1]],
+            [0., 0., 1., offset[2]],
+            [0., 0., 0., 1.],
+        ])
+        .unwrap()
+    }
+
+    fn volume(mesh: &Mesh) -> f64 {
+        let mut total = 0.;
+        for triangle in mesh.indices.as_chunks::<3>().0 {
+            let p = |i: usize| {
+                [
+                    mesh.positions[3 * i],
+                    mesh.positions[3 * i + 1],
+                    mesh.positions[3 * i + 2],
+                ]
+            };
+            let (a, b, c) = (p(triangle[0]), p(triangle[1]), p(triangle[2]));
+            total += a[0] * (b[1] * c[2] - b[2] * c[1])
+                - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]);
+        }
+        total / 6.
+    }
+
+    #[test]
+    fn one_joined_cutter_shortcut_matches_the_batched_fold() {
+        let plate = polygon_core::solid::primitives::cube([86., 86., 8.], true).unwrap();
+        let hole = polygon_core::solid::primitives::cylinder(12., 3., 3., 32, true).unwrap();
+        let side = 6u32;
+        let step = 80. / side as f64;
+        let holes: Vec<Mesh> = (0..36)
+            .map(|i| {
+                let x = -40. + step / 2. + (i % side) as f64 * step;
+                let y = -40. + step / 2. + (i / side) as f64 * step;
+                translated(&hole, [x, y, 0.])
+            })
+            .collect();
+        let hole_area = 16. * (std::f64::consts::PI / 16.).sin() * 9.;
+        let expected = 86. * 86. * 8. - 36. * hole_area * 8.;
+        let mut solids: Vec<&Mesh> = vec![&plate];
+        solids.extend(holes.iter());
+        let joined = combine_solids(&solids, "difference").unwrap();
+        assert!((volume(&joined) - expected).abs() < 1e-6 * expected.abs());
+        let mut solids: Vec<&Mesh> = vec![&plate];
+        solids.extend(holes.iter());
+        let batched = boolean::difference_many_refs(&plate, &holes.iter().collect::<Vec<_>>(), &mut |a, b| {
+            boolean(a, b, "difference")
+        }, DIFFERENCE_BATCH)
+        .unwrap();
+        assert!((volume(&batched) - expected).abs() < 1e-6 * expected.abs());
+        assert_eq!(joined.indices.len(), batched.indices.len());
+    }
 }

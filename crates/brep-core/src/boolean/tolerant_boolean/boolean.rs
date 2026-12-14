@@ -18,189 +18,32 @@ pub(super) fn fit(points: &[TracePoint], a: &Chart<'_>, b: &Chart<'_>) -> Result
     let points = &points[..];
     let p3: Vec<[f64; 3]> = points.iter().map(|p| p.p).collect();
     let params = chord_parameters(&p3);
-    let curve = interpolate(&params, &p3.iter().map(|p| p.to_vec()).collect::<Vec<_>>())?;
-    let pcurve_a = interpolate(
-        &params,
-        &points.iter().map(|p| p.a.to_vec()).collect::<Vec<_>>(),
-    )?;
-    let pcurve_b = interpolate(
-        &params,
-        &points.iter().map(|p| p.b.to_vec()).collect::<Vec<_>>(),
-    )?;
+    let spans = interpolate_chain(points, &params)?;
     // Deviation between samples: the 3D curve against both surfaces through
     // the pcurves, at the validator's own sampling density and finer.
     let mut deviation: f64 = 0.;
-    let checks = (points.len() * 3).max(16);
-    for i in 0..=checks {
-        let t = i as f64 / checks as f64;
-        let c = curve.evaluate(t)?.point;
-        let c = [c[0], c[1], c[2]];
-        let ua = pcurve_point(&pcurve_a, t)?;
-        let ub = pcurve_point(&pcurve_b, t)?;
-        deviation = deviation
-            .max(dist(c, a.point(ua)?))
-            .max(dist(c, b.point(ub)?));
-    }
-    Ok(Fitted {
-        curve,
-        pcurve_a,
-        pcurve_b,
-        deviation,
-    })
-}
-
-// ---------------------------------------------------------------------------
-// Point in solid by ray parity against exact surfaces
-// ---------------------------------------------------------------------------
-
-pub(super) struct Solid<'m> {
-    charts: Vec<Chart<'m>>,
-    scale: f64,
-}
-
-impl<'m> Solid<'m> {
-    pub(super) fn new(model: &'m Model) -> Result<Self> {
-        let charts = (0..model.faces.len())
-            .map(|f| Chart::new(model, f))
-            .collect::<Result<Vec<_>>>()?;
-        let mut lo = [f64::INFINITY; 3];
-        let mut hi = [f64::NEG_INFINITY; 3];
-        for v in &model.vertices {
-            for k in 0..3 {
-                lo[k] = lo[k].min(v.point[k]);
-                hi[k] = hi[k].max(v.point[k]);
-            }
-        }
-        Ok(Self {
-            charts,
-            scale: dist(lo, hi).max(1.),
-        })
-    }
-
-    /// Ray/surface crossings along `origin + λ dir` on one chart: the λ of
-    /// every converged crossing inside the trimmed region.
-    fn ray_hits(
-        &self,
-        chart: &Chart<'m>,
-        origin: [f64; 3],
-        dir: [f64; 3],
-    ) -> Result<Option<Vec<f64>>> {
-        let mut hits: Vec<f64> = Vec::new();
-        let n = 6;
-        for i in 0..n {
-            for j in 0..n {
-                let mut uv = [
-                    chart.domain[0][0]
-                        + (chart.domain[0][1] - chart.domain[0][0]) * (i as f64 + 0.5) / n as f64,
-                    chart.domain[1][0]
-                        + (chart.domain[1][1] - chart.domain[1][0]) * (j as f64 + 0.5) / n as f64,
-                ];
-                let mut lambda = 0.;
-                let mut ok = false;
-                for _ in 0..40 {
-                    let jt = chart.jet(uv)?;
-                    let r = sub(jt.p, add(origin, scale(dir, lambda)));
-                    if norm(r) <= 1e-10 * self.scale {
-                        ok = true;
-                        break;
-                    }
-                    let cols = [jt.du, jt.dv, scale(dir, -1.)];
-                    let mut m = vec![vec![0.; 3]; 3];
-                    for a in 0..3 {
-                        for (k, c) in cols.iter().enumerate() {
-                            m[a][k] = c[a];
-                        }
-                    }
-                    let Some(x) = solve(m, scale(r, -1.).to_vec()) else {
-                        break;
-                    };
-                    let next = [uv[0] + x[0], uv[1] + x[1]];
-                    // Diverging outside the domain: give up on this seed.
-                    let clamped = chart.clamp(next);
-                    if dist([next[0], next[1], 0.], [clamped[0], clamped[1], 0.]) > 0.5 {
-                        break;
-                    }
-                    uv = clamped;
-                    lambda += x[2];
-                }
-                if !ok || lambda <= 1e-9 * self.scale {
-                    continue;
-                }
-                if !chart.inside(uv) {
-                    continue;
-                }
-                if chart.boundary_distance(uv) < 1e-6 {
-                    // Grazing a trim edge: this direction is not decidable.
-                    return Ok(None);
-                }
-                let jt = chart.jet(uv)?;
-                let normal = cross(jt.du, jt.dv);
-                if dot(normal, dir).abs() < 1e-6 * norm(normal) {
-                    return Ok(None);
-                }
-                if !hits.iter().any(|h| (h - lambda).abs() <= 1e-8 * self.scale) {
-                    hits.push(lambda);
-                }
-            }
-        }
-        Ok(Some(hits))
-    }
-
-    /// Parity along three fixed directions; the verdicts must agree, which
-    /// also rejects points lying on the boundary itself.
-    #[expect(
-        clippy::approx_constant,
-        reason = "ray directions intentionally use varied decimal fixtures"
-    )]
-    pub(super) fn contains(&self, p: [f64; 3]) -> Result<bool> {
-        let directions = [
-            [0.3141592, 0.7182818, 0.6180340],
-            [-0.5772157, 0.4142136, 0.7071068],
-            [0.8660254, -0.2360680, 0.4472136],
-        ];
-        let mut verdicts = Vec::new();
-        'dirs: for d in directions {
-            let dir = unit(d).unwrap();
-            let mut parity = 0usize;
-            for chart in &self.charts {
-                let Some(hits) = self.ray_hits(chart, p, dir)? else {
-                    continue 'dirs;
-                };
-                parity += hits.len();
-            }
-            verdicts.push(parity % 2 == 1);
-        }
-        match verdicts.as_slice() {
-            [] => Err(unsupported(
-                "Tolerant Boolean: point classification is undecidable (rays graze trim edges)",
-            )),
-            [first, rest @ ..] if rest.iter().all(|v| v == first) => Ok(*first),
-            _ => Err(unsupported(
-                "Tolerant Boolean: point classification is inconsistent (sample on a boundary)",
-            )),
+    use nurbs_core::curve::CurveSampler;
+    for span in &spans {
+        let spatial = CurveSampler::new(&span.curve)?;
+        let first = CurveSampler::new(&span.pcurve_a)?;
+        let second = CurveSampler::new(&span.pcurve_b)?;
+        let checks = (span.curve.control_points.len() * 3).max(16);
+        for i in 0..=checks {
+            let t = i as f64 / checks as f64;
+            let c = spatial.point3(t)?;
+            let ua = first.point2(t)?;
+            let ub = second.point2(t)?;
+            deviation = deviation
+                .max(dist(c, a.point(ua)?))
+                .max(dist(c, b.point(ub)?));
         }
     }
+    Ok(Fitted { spans, deviation })
 }
 
 // ---------------------------------------------------------------------------
 // Boolean
 // ---------------------------------------------------------------------------
-
-fn hull(model: &Model, face: usize) -> ([f64; 3], [f64; 3]) {
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    for p in model.faces[face].surface.control_points.iter().flatten() {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    (lo, hi)
-}
-
-pub(super) fn hulls_overlap(a: ([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3]), margin: f64) -> bool {
-    (0..3).all(|k| a.0[k] <= b.1[k] + margin && b.0[k] <= a.1[k] + margin)
-}
 
 /// Prove that a planar-faced polyhedron clears a canonical torus. Its control
 /// hull is bounded by an AABB in the torus frame; the meridian distance from
@@ -272,75 +115,90 @@ struct Traced {
     fitted: Fitted,
 }
 
-fn trace_face_pairs(a: &Model, b: &Model, scale: f64) -> Result<Vec<Traced>> {
+fn trace_face_pairs(
+    a: &Model,
+    b: &Model,
+    solid_a: &Solid<'_>,
+    solid_b: &Solid<'_>,
+    scale: f64,
+) -> Result<Vec<Traced>> {
     let step0 = scale * 0.02;
     let mut traced: Vec<Traced> = Vec::new();
-    for fa in 0..a.faces.len() {
-        for fb in 0..b.faces.len() {
-            if !hulls_overlap(hull(a, fa), hull(b, fb), 1e-6 * scale) {
-                continue;
-            }
-            let mut step = step0;
-            let mut best: Option<Vec<(Chain, Fitted)>> = None;
-            // Trim sampling is independent of the march step. Reuse both charts
-            // while refining instead of rebuilding their dense boundaries.
-            let mut tracer = Tracer {
-                a: Chart::new(a, fa)?,
-                b: Chart::new(b, fb)?,
-                scale,
-                step,
-            };
-            for _ in 0..4 {
-                tracer.step = step;
-                let chains = tracer.trace_all(12)?;
-                let mut fitted = Vec::with_capacity(chains.len());
-                let mut worst: f64 = 0.;
-                for chain in chains {
-                    let mut pts = chain.points;
-                    if let Some(h) = chain.start {
-                        pts.insert(
-                            0,
-                            TracePoint {
-                                p: h.point,
-                                a: h.a,
-                                b: h.b,
-                            },
-                        );
-                    }
-                    if let Some(h) = chain.end {
-                        pts.push(TracePoint {
+    // Coincident patches require a common-chart arrangement. A numerical
+    // seed on such a pair is not evidence of a one-dimensional SSI branch.
+    let routing = crate::operations::route_face_pairs(a, b)?;
+    if let Some((fa, fb, _)) = routing.near_coincident.first() {
+        return Err(unsupported(format!(
+            "Near-coincident faces {fa} and {fb} need tolerance arbitration before SSI"
+        )));
+    }
+    if let Some((fa, fb, _)) = routing.coincident.first() {
+        return Err(unsupported(format!(
+            "A coincident carrier on faces {fa} and {fb} needs a common UV arrangement before SSI"
+        )));
+    }
+    for (fa, fb) in routing.marching {
+        let mut step = step0;
+        let mut best: Option<Vec<(Chain, Fitted)>> = None;
+        // Trim sampling is independent of the march step. Reuse both charts
+        // while refining instead of rebuilding their dense boundaries.
+        let mut tracer = Tracer {
+            a: solid_a.charts[fa].clone(),
+            b: solid_b.charts[fb].clone(),
+            scale,
+            step,
+        };
+        let seeds = tracer.project_seeds(12)?;
+        for _ in 0..4 {
+            tracer.step = step;
+            let chains = tracer.trace_seeds(&seeds)?;
+            let mut fitted = Vec::with_capacity(chains.len());
+            let mut worst: f64 = 0.;
+            for chain in chains {
+                let mut pts = chain.points;
+                if let Some(h) = chain.start {
+                    pts.insert(
+                        0,
+                        TracePoint {
                             p: h.point,
                             a: h.a,
                             b: h.b,
-                        });
-                    }
-                    if chain.closed {
-                        pts.push(pts[0]);
-                    }
-                    let f = fit(&pts, &tracer.a, &tracer.b)?;
-                    worst = worst.max(f.deviation);
-                    fitted.push((
-                        Chain {
-                            points: pts,
-                            ..chain
                         },
-                        f,
-                    ));
+                    );
                 }
-                best = Some(fitted);
-                if worst <= TARGET {
-                    break;
+                if let Some(h) = chain.end {
+                    pts.push(TracePoint {
+                        p: h.point,
+                        a: h.a,
+                        b: h.b,
+                    });
                 }
-                step *= 0.5;
+                if chain.closed {
+                    pts.push(pts[0]);
+                }
+                let f = fit(&pts, &tracer.a, &tracer.b)?;
+                worst = worst.max(f.deviation);
+                fitted.push((
+                    Chain {
+                        points: pts,
+                        ..chain
+                    },
+                    f,
+                ));
             }
-            for (chain, fitted) in best.unwrap() {
-                traced.push(Traced {
-                    fa,
-                    fb,
-                    chain,
-                    fitted,
-                });
+            best = Some(fitted);
+            if worst <= TARGET {
+                break;
             }
+            step *= 0.5;
+        }
+        for (chain, fitted) in best.unwrap() {
+            traced.push(Traced {
+                fa,
+                fb,
+                chain,
+                fitted,
+            });
         }
     }
     Ok(traced)
@@ -374,7 +232,7 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let solid_a = Solid::new(a)?;
     let solid_b = Solid::new(b)?;
     let scale = solid_a.scale.max(solid_b.scale);
-    let traced = trace_face_pairs(a, b, scale)?;
+    let traced = trace_face_pairs(a, b, &solid_a, &solid_b, scale)?;
     let tolerance = traced
         .iter()
         .map(|t| t.fitted.deviation)
@@ -425,34 +283,41 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     // Per face: (net edge, pcurve on that face).
     let mut pieces_a: Vec<Vec<(usize, Curve)>> = vec![Vec::new(); a.faces.len()];
     let mut pieces_b: Vec<Vec<(usize, Curve)>> = vec![Vec::new(); b.faces.len()];
-    for t in &traced {
-        let chain = &t.chain;
-        if chain.closed {
-            // Split at the middle sample: two curves over the same points.
-            let mid = chain.points.len() / 2;
-            let first = &chain.points[..=mid];
-            let second = &chain.points[mid..];
-            let v0 = asm.special(chain.points[0].p);
-            let v1 = asm.special(chain.points[mid].p);
-            let charts = (Chart::new(a, t.fa)?, Chart::new(b, t.fb)?);
-            for (pts, ends) in [(first, [v0, v1]), (second, [v1, v0])] {
-                let f = fit(pts, &charts.0, &charts.1)?;
-                let k = asm.push_net([VKey::Special(ends[0]), VKey::Special(ends[1])], f.curve);
-                pieces_a[t.fa].push((k, f.pcurve_a));
-                pieces_b[t.fb].push((k, f.pcurve_b));
-            }
-            continue;
-        }
-        let (Some(start), Some(end)) = (chain.start, chain.end) else {
-            return Err(unsupported(
-                "Tolerant Boolean: open intersection chain without boundary hits",
-            ));
+    for t in traced {
+        let chain = t.chain;
+        let (mut start, end) = if chain.closed {
+            let v = VKey::Special(asm.special(chain.points[0].p));
+            (v, v)
+        } else {
+            let (Some(start), Some(end)) = (chain.start, chain.end) else {
+                return Err(unsupported(
+                    "Tolerant Boolean: open intersection chain without boundary hits",
+                ));
+            };
+            (hit_vertex(&mut asm, &start), hit_vertex(&mut asm, &end))
         };
-        let v0 = hit_vertex(&mut asm, &start);
-        let v1 = hit_vertex(&mut asm, &end);
-        let k = asm.push_net([v0, v1], t.fitted.curve.clone());
-        pieces_a[t.fa].push((k, t.fitted.pcurve_a.clone()));
-        pieces_b[t.fb].push((k, t.fitted.pcurve_b.clone()));
+        let count = t.fitted.spans.len();
+        if chain.closed && count < 2 {
+            return Err(unsupported(
+                "Tolerant Boolean: a closed chain requires two edges",
+            ));
+        }
+        for (i, span) in t.fitted.spans.into_iter().enumerate() {
+            let next = if i + 1 == count {
+                end
+            } else {
+                let cp = span
+                    .curve
+                    .control_points
+                    .last()
+                    .ok_or_else(|| unsupported("Empty fitted chain"))?;
+                VKey::Special(asm.special([cp[0], cp[1], cp[2]]))
+            };
+            let k = asm.push_net([start, next], span.curve);
+            pieces_a[t.fa].push((k, span.pcurve_a));
+            pieces_b[t.fb].push((k, span.pcurve_b));
+            start = next;
+        }
     }
 
     // Emit every face of both operands through the chart arrangement.

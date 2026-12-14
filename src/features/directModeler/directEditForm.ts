@@ -1,0 +1,280 @@
+import type { DirectBody } from '../../app/directModeling'
+import type { DirectOperation, DirectReplacement, DirectStock, DirectStep, NurbsBrep } from '../../kernel/geometry/brep'
+import type { SurfaceBodyWire } from '../../kernel/surfaceBodyPreview'
+
+import { isGearStock } from '../../app/directFeatureHistory'
+
+export const stockOptions = {
+  gear: {
+    kind: 'gear',
+    module: 1.5,
+    teeth: 32,
+    height: 10,
+    pressureAngle: 20,
+    helixAngle: -35,
+    herringbone: true,
+    bore: 44,
+    internal: false,
+    rimWidth: 2,
+    clearance: 0.1,
+    backlash: 0.05,
+  },
+  block: { kind: 'block', min: [0, 0, 0], max: [40, 30, 20] },
+  tube: { kind: 'tube', origin: [0, 0, 0], axis: [0, 0, 1], height: 12, outerRadius: 10, innerRadius: 6 },
+  cylinder: { kind: 'cylinder', origin: [0, 0, 0], axis: [0, 0, 1], radius: 10, heights: [0, 15] },
+  frustum: { kind: 'frustum', origin: [0, 0, 0], axis: [0, 0, 1], bottomRadius: 10, topRadius: 6, height: 12 },
+  sphere: { kind: 'sphere', center: [0, 0, 0], radius: 10 },
+  torus: { kind: 'torus', center: [0, 0, 0], axis: [0, 0, 1], major: 12, minor: 3 },
+} satisfies Record<string, DirectStock>
+export type StockKind = keyof typeof stockOptions
+export const editKinds = [
+  'offset',
+  'move',
+  'replace',
+  'tweak',
+  'blend',
+  'lighten',
+  'tooth',
+  'fillet',
+  'chamfer',
+  'split-face',
+  'join-faces',
+  'merge-grid',
+  'split-edge',
+  'join-edges',
+  'delete',
+  'snap',
+  'defeature',
+] as const
+export type EditKind = (typeof editKinds)[number]
+export const targetKinds = ['cap', 'frustum', 'tube', 'sphere', 'torus', 'surface'] as const
+
+export function canEdit(body: DirectBody | null | undefined): body is DirectBody & { brep: NurbsBrep } {
+  return (
+    !!body?.brep &&
+    !body.instance &&
+    !body.livePattern &&
+    !body.featureHistory &&
+    !body.exactFullRound &&
+    body.brep.bodies.length === 1 &&
+    body.brep.shells.every(s => s.closed) &&
+    !!body.brep.topologyIds
+  )
+}
+export function nameEdit(k: DirectOperation['kind'], ru: boolean) {
+  return {
+    move: ['Перенести грань', 'Move face'],
+    offset: ['Сместить грань', 'Offset face'],
+    replace: ['Заменить поверхность', 'Replace surface'],
+    tweak: ['Повернуть грань', 'Rotate face'],
+    tooth: ['Профиль зуба', 'Gear tooth profile'],
+    lighten: ['Облегчить деталь', 'Lighten solid'],
+    blend: ['Переходы на рёбрах', 'Edge blends'],
+    fillet: ['Скруглить ребро', 'Fillet edge'],
+    chamfer: ['Снять фаску', 'Chamfer edge'],
+    'split-face': ['Разделить грань', 'Split face'],
+    'merge-grid': ['Объединить участки NURBS', 'Merge NURBS patches'],
+    'join-faces': ['Объединить грани', 'Join faces'],
+    'split-edge': ['Разделить ребро', 'Split edge'],
+    'join-edges': ['Объединить рёбра', 'Join edges'],
+    canonicalize: ['Привести поверхность к канонической', 'Canonicalize surface'],
+    rechart: ['Перестроить карту поверхности', 'Rechart surface'],
+    simplify: ['Упростить поверхности', 'Simplify surfaces'],
+    delete: ['Удалить грань', 'Delete face'],
+    snap: ['Подогнать поверхность', 'Fit surface'],
+    defeature: ['Упростить деталь', 'Simplify part'],
+    recognize: ['Распознать элементы', 'Recognize features'],
+    remove: ['Убрать элемент', 'Remove feature'],
+  }[k][ru ? 0 : 1]!
+}
+export function nameStock(k: DirectReplacement['kind'] | StockKind, ru: boolean) {
+  return {
+    gear: ['Шевронное колесо, 32 зуба', '32-tooth herringbone gear'],
+    block: ['Блок', 'Block'],
+    cylinder: ['Цилиндр', 'Cylinder'],
+    tube: ['Втулка', 'Sleeve'],
+    frustum: ['Конус', 'Cone'],
+    sphere: ['Сфера', 'Sphere'],
+    torus: ['Тор', 'Torus'],
+    cap: ['Торцевая плоскость', 'End plane'],
+    surface: ['Поверхность NURBS', 'NURBS surface'],
+  }[k][ru ? 0 : 1]!
+}
+export function replacement(k: DirectReplacement['kind'], m: NurbsBrep): DirectReplacement {
+  switch (k) {
+    case 'cap':
+      return { kind: k, pointMm: [0, 0, 16] }
+    case 'frustum':
+      return { kind: k, radiiMm: [12, 6] }
+    case 'tube':
+      return { kind: k, outerMm: 12, innerMm: 7 }
+    case 'torus':
+      return { kind: k, majorMm: 14, minorMm: 4 }
+    case 'sphere':
+      return { kind: k, radiusMm: 12 }
+    case 'surface':
+      return { kind: k, surface: structuredClone(m.faces[0]!.surface) }
+  }
+}
+
+export function outerVertices(m: NurbsBrep, face: number) {
+  const f = m.faces[face]
+  return f ? m.loops[f.outer]!.coedges.map(c => m.edges[c.edge]!.vertices[c.reversed ? 1 : 0]) : []
+}
+export function faceDiagonal(m: NurbsBrep, face: number): [number, number] {
+  const ring = outerVertices(m, face)
+  return [ring[0]!, ring[Math.floor(ring.length / 2)]!]
+}
+export function nativeInterval(m: NurbsBrep, edge: number): [number, number] | null {
+  const curve = m.edges[edge]?.curve
+  return curve ? [curve.knots[curve.degree]!, curve.knots[curve.controlPoints.length]!] : null
+}
+export function edgeMiddle(m: NurbsBrep, edge: number) {
+  const [a, b] = nativeInterval(m, edge)!
+  return a / 2 + b / 2
+}
+function toothEdit(m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
+  const source = body?.directJournal?.source
+  const stock = source && 'kind' in source && source.kind === 'placed' ? source.stock : source
+  const saved = body?.directJournal?.events
+    .slice(0, body.directJournal.cursor)
+    .reverse()
+    .map(e => e.change)
+    .find(c => 'edit' in c && c.edit.kind === 'tooth')
+  const hint =
+    saved && 'edit' in saved && saved.edit.kind === 'tooth'
+      ? saved.edit.gear
+      : stock && 'kind' in stock && stock.kind === 'gear'
+        ? stock
+        : body?.gearRecipe
+  const gear = isGearStock(hint) ? { ...hint } : { ...stockOptions.gear }
+  const cap = m.faces.at(-2)
+  const loop = gear.internal ? cap?.holes[0] : cap?.outer
+  const wire = loop === undefined ? undefined : m.loops[loop]?.coedges
+  const width = (wire?.length ?? 0) / gear.teeth
+  const count = (m.faces.length - 2) / (gear.herringbone && gear.helixAngle ? 2 : 1)
+  const i = wire?.findIndex(c => c.edge === face % count) ?? -1
+  const pick = i >= 0 && (width === 4 || width === 6)
+  const sector = pick ? Math.floor(i / width) : 0
+  const side =
+    pick && wire ? wire.slice(sector * width, i + 1).filter(c => m.edges[c.edge]!.curve.degree > 2).length : 0
+  return {
+    kind: 'tooth',
+    gear,
+    sector,
+    flank: side === 2 ? 1 : 0,
+    pole: 2,
+    offsetMm: [0.001, 0],
+    preserveTangents: true,
+  }
+}
+export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
+  const selected = m.faces[face]!
+  const plane = selected.surface.degreeU === 1 && selected.surface.degreeV === 1 && !selected.holes.length
+  const edge = Math.max(
+    0,
+    m.edges.findIndex(e => {
+      const [a, b] = e.vertices.map(v => m.vertices[v]!.point)
+      return a![2] !== b![2] && a![0] === b![0] && a![1] === b![1]
+    }),
+  )
+  switch (kind) {
+    case 'split-face':
+      return { kind, face, vertices: faceDiagonal(m, face) }
+    case 'split-edge': {
+      const first = m.loops[selected.outer]!.coedges.find(c => !m.edges[c.edge]!.degenerate)?.edge ?? edge
+      return { kind, edge: first, parameter: edgeMiddle(m, first) }
+    }
+    case 'merge-grid': {
+      const sides = new Set(m.loops[selected.outer]!.coedges.map(c => c.edge))
+      const adjacent = m.faces.findIndex(
+        (f, i) =>
+          i !== face &&
+          m.loops[f.outer]!.coedges.some(c => sides.has(c.edge) && !m.edges[c.edge]!.degenerate) &&
+          f.surface.degreeU === selected.surface.degreeU &&
+          f.surface.degreeV === selected.surface.degreeV,
+      )
+      return { kind, faceIds: adjacent >= 0 ? [face, adjacent] : [face] }
+    }
+    case 'join-faces':
+      return { kind, edge: m.edges.length - 1 }
+    case 'join-edges': {
+      const last = m.edges.length - 1
+      return { kind, edge: last, vertex: Math.max(...m.edges[last]!.vertices) }
+    }
+    case 'offset':
+      return { kind, face, scope: plane ? 'local' : 'carrier', distanceMm: 1 }
+    case 'move':
+      return { kind, face, scope: plane ? 'plane' : 'carrier', vectorMm: [0, 0, 1] }
+    case 'tweak':
+      return { kind, face, origin: [0, 0, 0], axis: [0, 1, 0], angleDeg: 5 }
+    case 'tooth':
+      return toothEdit(m, face, body)
+    case 'lighten':
+      return {
+        kind,
+        axis: 'z',
+        pattern: 'grid',
+        cellMm: 10,
+        ribMm: 1.5,
+        rimMm: 2,
+        bottomMm: 1,
+        topMm: 0,
+        lineWidthMm: 0.45,
+        perimeters: 2,
+        seed: 42,
+        jitter: 0.6,
+      }
+    case 'blend':
+      return { kind, edges: [{ edge, kind: 'round', radiiMm: [1, 1] }] }
+    case 'fillet':
+      return { kind, edge, radiusMm: 1 }
+    case 'chamfer':
+      return { kind, edge, distanceMm: 1 }
+    case 'delete':
+      return { kind, face, strategy: 'auto' }
+    case 'snap':
+      return { kind, face, toleranceMm: 0.001 }
+    case 'replace': {
+      const target =
+        m.faces.length === 10 && m.faces.some(f => f.holes.length)
+          ? 'tube'
+          : m.faces.length === 16
+            ? 'torus'
+            : m.faces.length === 8
+              ? 'sphere'
+              : 'frustum'
+      return { kind, face, target: replacement(target, m) }
+    }
+    case 'defeature':
+      return { kind, holes: true, fillets: false, pockets: false, dryRun: false }
+  }
+}
+
+export function nextStep(steps: Pick<DirectStep, 'id'>[]) {
+  let n = 1
+  while (steps.some(s => s.id === 'op' + n)) n++
+  return 'op' + n
+}
+export function selectedLines(
+  p: { model: NurbsBrep; lines: SurfaceBodyWire },
+  faces: number[],
+  edge?: number | number[],
+) {
+  const m = p.model
+  const selected = new Set<number>()
+  for (const i of faces) {
+    const f = m.faces[i]
+    if (f) for (const loop of [f.outer, ...f.holes]) for (const c of m.loops[loop]!.coedges) selected.add(c.edge)
+  }
+  if (Array.isArray(edge)) for (const i of edge) selected.add(i)
+  else if (edge !== undefined) selected.add(edge)
+  let cursor = 0
+  const lines: SurfaceBodyWire = []
+  for (const [i, e] of m.edges.entries()) {
+    if (e.degenerate) continue
+    if (selected.has(i)) lines.push(p.lines[cursor]!)
+    cursor++
+  }
+  return lines
+}

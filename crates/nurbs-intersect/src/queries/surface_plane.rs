@@ -93,7 +93,9 @@ pub(crate) fn admit_ruled_parameter_bounds(bounds: Vec<[Interval; 2]>) -> Result
         for len in (1..n).rev() {
             for i in 0..len {
                 work[i] = std::array::from_fn(|axis| {
-                    work[i][axis].add(work[i + 1][axis]).mul(Interval::exact(0.5))
+                    work[i][axis]
+                        .add(work[i + 1][axis])
+                        .mul(Interval::exact(0.5))
                 });
             }
             left.push(work[0]);
@@ -108,7 +110,11 @@ pub(crate) fn admit_ruled_parameter_bounds(bounds: Vec<[Interval; 2]>) -> Result
 
 /// Keep each ruled section span independently, avoiding any endpoint welding.
 /// The source U interval is mapped to the same global fraction as evaluate().
-pub(crate) fn ruled_segments(surface: &Surface, plane: Plane, interval: [f64; 2]) -> Result<Vec<Curve>> {
+pub(crate) fn ruled_segments(
+    surface: &Surface,
+    plane: Plane,
+    interval: [f64; 2],
+) -> Result<Vec<Curve>> {
     let degree = surface.degree_u;
     if degree > 12 || interval[0] == interval[1] {
         return Err(invalid(
@@ -328,6 +334,24 @@ pub fn transpose_surface(s: &Surface) -> Surface {
 #[doc(hidden)]
 pub fn swap_trace(trace: SurfaceTrace) -> SurfaceTrace {
     match trace {
+        SurfaceTrace::Pcurve {
+            surface,
+            plane,
+            mut uv_curve,
+            multiplicity,
+        } => {
+            for point in &mut uv_curve.control_points {
+                if point.len() == 2 {
+                    point.swap(0, 1);
+                }
+            }
+            SurfaceTrace::Pcurve {
+                surface: transpose_surface(&surface),
+                plane,
+                uv_curve,
+                multiplicity,
+            }
+        }
         SurfaceTrace::Line {
             surface,
             plane,
@@ -377,41 +401,9 @@ pub(crate) struct AffineFrame {
     pub(crate) v: [f64; 3],
     pub(crate) domain: [f64; 4],
 }
-pub(crate) fn affine_frame(surface: &Surface) -> Option<AffineFrame> {
-    if surface.degree_u != 1
-        || surface.degree_v != 1
-        || surface.control_points.len() != 2
-        || surface.control_points[0].len() != 2
-        || surface.periodic_u
-        || surface.periodic_v
-        || !surface
-            .weights
-            .iter()
-            .flatten()
-            .all(|w| *w == surface.weights[0][0])
-    {
-        return None;
-    }
-    let p = &surface.control_points;
-    let origin = point3(&p[0][0]);
-    let u = sub(point3(&p[1][0]), origin);
-    let v = sub(point3(&p[0][1]), origin);
-    if (0..3).any(|i| p[1][1][i] != origin[i] + u[i] + v[i]) {
-        return None;
-    }
-    let n = cross(u, v);
-    if dot(n, n) <= f64::MIN_POSITIVE {
-        return None;
-    }
-    Some(AffineFrame {
-        origin,
-        u,
-        v,
-        domain: surface_domain(surface),
-    })
-}
+pub(crate) use super::affine::affine_frame;
 
-fn add_trace(
+pub(super) fn add_trace(
     report: &mut Report<SurfacePlaneComponent>,
     parameter_box: [f64; 4],
     trace: SurfaceTrace,
@@ -434,6 +426,34 @@ fn add_trace(
     Ok(())
 }
 
+fn swap_report(report: &mut Report<SurfacePlaneComponent>) {
+    let swap_box = |b: &mut [f64]| {
+        b.swap(0, 2);
+        b.swap(1, 3);
+    };
+    for pending in &mut report.unresolved {
+        swap_box(&mut pending.parameter_box);
+    }
+    for component in &mut report.components {
+        match component {
+            SurfacePlaneComponent::Curve {
+                trace,
+                parameter_box,
+                samples,
+                ..
+            } => {
+                *trace = swap_trace(trace.clone());
+                swap_box(parameter_box);
+                for sample in samples {
+                    sample.uv.swap(0, 1);
+                }
+            }
+            SurfacePlaneComponent::Point(point) => point.uv.swap(0, 1),
+            SurfacePlaneComponent::Overlap { parameter_box, .. } => swap_box(parameter_box),
+        }
+    }
+}
+
 /// Plane sections of untrimmed NURBS patches. Affine planes and rational ruled
 /// patches linear in V retain procedural parameter traces. General patches may
 /// be excluded by Bernstein control bounds; unresolved regions are explicit.
@@ -445,37 +465,14 @@ pub fn surface_plane(
     options: Options,
 ) -> Result<Report<SurfacePlaneComponent>> {
     surface.validate()?;
+    let original_plane = plane;
     let plane = plane.normalized()?;
     let options = options.validate()?;
     let linear_u = surface.degree_u == 1;
     let linear_v = surface.degree_v == 1;
     if linear_u && !linear_v {
-        let mut report = surface_plane(&transpose_surface(surface), plane, options)?;
-        let swap_box = |b: &mut [f64]| {
-            b.swap(0, 2);
-            b.swap(1, 3);
-        };
-        for pending in &mut report.unresolved {
-            swap_box(&mut pending.parameter_box);
-        }
-        for component in &mut report.components {
-            match component {
-                SurfacePlaneComponent::Curve {
-                    trace,
-                    parameter_box,
-                    samples,
-                    ..
-                } => {
-                    *trace = swap_trace(trace.clone());
-                    swap_box(parameter_box);
-                    for sample in samples {
-                        sample.uv.swap(0, 1);
-                    }
-                }
-                SurfacePlaneComponent::Point(point) => point.uv.swap(0, 1),
-                SurfacePlaneComponent::Overlap { parameter_box, .. } => swap_box(parameter_box),
-            }
-        }
+        let mut report = surface_plane(&transpose_surface(surface), original_plane, options)?;
+        swap_report(&mut report);
         return Ok(report);
     }
     let mut report = Report::default();
@@ -543,6 +540,25 @@ pub fn surface_plane(
         }
         return Ok(report);
     }
+    if !linear_v
+        && let Some(section) = super::iso_section::section(surface, original_plane, options)?
+    {
+        return Ok(section);
+    }
+    if let Some(section) = super::tensor_section::section(surface, original_plane, options)? {
+        return Ok(section);
+    }
+    if !linear_v
+        && let Some(section) = super::graph_conic::section(surface, original_plane, options)
+    {
+        return Ok(section);
+    }
+    if !linear_v
+        && let Some(section) =
+            super::quadratic_contact::plane_section(surface, original_plane, options)?
+    {
+        return Ok(section);
+    }
     let mut pending = std::collections::VecDeque::new();
     for u in spans(
         &surface.knots_u,
@@ -603,7 +619,11 @@ pub fn surface_plane(
                 .control_points
                 .iter()
                 .all(|row| plane.distance(point3(&row[0])) == plane.distance(point3(&row[1])));
-        let equal_bounds = values.as_chunks::<2>().0.iter().all(|pair| pair[0].value == pair[1].value);
+        let equal_bounds = values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|pair| pair[0].value == pair[1].value);
         if equal_bounds || proportional_boundaries {
             // A plane parallel to every ruling reduces to a boundary-curve
             // root query. Each root carries its parameter interval through to
@@ -674,7 +694,9 @@ pub fn surface_plane(
         }
         let side_step = |offset: usize| {
             let mut it = values.iter().skip(offset).step_by(2);
-            let Some(first) = it.next() else { return 0; };
+            let Some(first) = it.next() else {
+                return 0;
+            };
             let s = first.bound.sign();
             if s != 0 && it.all(|c| c.bound.sign() == s) {
                 s
@@ -718,6 +740,24 @@ pub fn surface_plane(
             };
             add_trace(&mut report, domain, trace, options.distance_tolerance)?;
             continue;
+        }
+        // Keep the procedural path for a transverse section on every
+        // ruling. If it is clipped, a univariate discriminant on the
+        // original (untrimmed) chart can settle the entire box at once.
+        if depth == 0
+            && domain == surface_domain(surface)
+            && report.boxes_visited < options.max_boxes
+            && let Some(mut section) = super::quadratic_contact::plane_section(
+                surface,
+                original_plane,
+                Options {
+                    max_boxes: options.max_boxes - report.boxes_visited,
+                    ..options
+                },
+            )?
+        {
+            section.boxes_visited += report.boxes_visited;
+            return Ok(section);
         }
         let width = domain[1] - domain[0];
         let midpoint = domain[0] + width * 0.5;

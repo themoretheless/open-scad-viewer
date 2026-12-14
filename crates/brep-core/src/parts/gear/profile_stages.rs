@@ -111,7 +111,7 @@ impl ToothFrame {
     /// Tooth half-angle at radius `r`.
     fn half(&self, r: f64) -> f64 {
         let t = roll(r, self.base);
-        self.half_pitch + self.inv_pitch - (t - t.atan())
+        self.half_pitch + self.inv_pitch - (t - libm::atan(t))
     }
 
     fn has_root_lead(&self) -> bool {
@@ -126,7 +126,7 @@ impl ToothFrame {
         let teeth = spec.teeth as f64;
         let alpha = spec.pressure_angle_deg.to_radians();
         let pitch = spec.module * teeth / 2.;
-        let base = pitch * alpha.cos();
+        let base = pitch * libm::cos(alpha);
         let (tip, root) = if spec.internal {
             (pitch - spec.module, pitch + spec.module + spec.clearance)
         } else {
@@ -141,7 +141,7 @@ impl ToothFrame {
         let low = if spec.internal { tip } else { root };
         let high = if spec.internal { root } else { tip };
         let start = base.max(low);
-        let inv_pitch = alpha.tan() - alpha;
+        let inv_pitch = libm::tan(alpha) - alpha;
         let half_pitch = PI / (2. * teeth)
             + if spec.internal {
                 spec.backlash / (2. * pitch)
@@ -241,7 +241,7 @@ impl ToothFrame {
         } else {
             self.t0
         };
-        self.flank_start_half = self.half(self.base * self.t0_flank.hypot(1.));
+        self.flank_start_half = self.half(self.base * libm::hypot(self.t0_flank, 1.));
     }
 }
 
@@ -431,7 +431,7 @@ impl<'a> ToothBuilder<'a> {
         if f.root_fillet_angle > FILLET_ANGLE_EPS {
             let a0 = center - f.low_half - f.root_fillet_angle;
             let p0 = polar(f.low, a0);
-            let t0 = [-a0.sin(), a0.cos()];
+            let t0 = [-libm::sin(a0), libm::cos(a0)];
             let p2 = xy(rising.control_points.first().ok_or_else(missing_poles)?);
             let p1_pole = rising.control_points.get(1).ok_or_else(missing_poles)?;
             let t2 = [p1_pole[0] - p2[0], p1_pole[1] - p2[1]];
@@ -458,7 +458,7 @@ impl<'a> ToothBuilder<'a> {
             let a2 = center + f.low_half + f.root_fillet_angle;
             let (p0, p2) = (falling_last, polar(f.low, a2));
             let t0 = [p0[0] - falling_prev[0], p0[1] - falling_prev[1]];
-            let t2 = [-a2.sin(), a2.cos()];
+            let t2 = [-libm::sin(a2), libm::cos(a2)];
             let p1 = tangent_fillet_control_point(
                 p0,
                 t0,

@@ -165,8 +165,8 @@ pub fn prepare<E: endpoints::ExchangeCarrier>(
     let mut text = String::from(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Original source carrier exchange candidate'),'2;1');\nFILE_NAME('source.step','',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n",
     );
-    for (id, row) in w.rows {
-        text.push_str(&format!("#{id}={row};\n"));
+    for (index, row) in w.rows.iter().enumerate() {
+        text.push_str(&format!("#{}={row};\n", index + 1));
     }
     text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     if text.len() > 32 * 1024 * 1024 {
@@ -197,7 +197,7 @@ mod tests {
         curve.validate().unwrap();
         let mut w = Writer::new();
         let id = emit_curve_source(&mut w, &curve);
-        let text = &w.rows[&id];
+        let text = &w.rows[id - 1];
         assert!(text.contains("RATIONAL_B_SPLINE_CURVE"));
         assert!(text.contains("B_SPLINE_CURVE_WITH_KNOTS((2,1,2)"));
         assert!(text.contains(&format!("{:.17E}", 1. + f64::EPSILON)));

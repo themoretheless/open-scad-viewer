@@ -2,7 +2,9 @@
 import {computed,onMounted,onUnmounted,ref} from 'svet'
 import CadQuantityInput from './CadQuantityInput.svt'
 import {dragDimensionValue} from '../app/edgeFeatureEditing'
-const props=defineProps<{anchor:number[];center:number[];size:number;modelValue:number;locale:string;failed:boolean;label:string;min?:number}>()
+import {fromMillimetres,toMillimetres,type DocumentLengthUnit} from '../app/documentUnits'
+import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
+const props=defineProps<{unit?:DocumentLengthUnit;anchor:number[];center:number[];size:number;modelValue:number;locale:string;failed:boolean;label:string;min?:number}>()
 const emit=defineEmits<{'update:modelValue':[number];validity:[boolean]}>()
 const root=ref<HTMLElement>(),extent=ref([0,0,32])
 let observer:ResizeObserver|undefined
@@ -19,14 +21,14 @@ function startDrag(e:PointerEvent){
  e.preventDefault()
  const grip=e.currentTarget as HTMLElement,x0=e.clientX,start=props.modelValue,scale=pxPerMm()
  grip.setPointerCapture?.(e.pointerId)
- const move=(m:PointerEvent)=>emit('update:modelValue',dragDimensionValue(start,m.clientX-x0,scale,m.shiftKey?0:0.5,props.min??-Infinity))
+ const move=(m:PointerEvent)=>emit('update:modelValue',dragDimensionValue(start,m.clientX-x0,scale,m.shiftKey?0:toMillimetres(0.5,props.unit??'mm'),props.min??-Infinity))
  const end=()=>{grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',end)}
  grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end)
 }
 function stepKey(e:KeyboardEvent){
  const sign=e.key==='ArrowRight'||e.key==='ArrowUp'?1:e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:0
  if(!sign)return
- e.preventDefault();emit('update:modelValue',dragDimensionValue(props.modelValue,sign*(e.shiftKey?0.1:0.5),1,0,props.min??-Infinity))
+ e.preventDefault();emit('update:modelValue',dragDimensionValue(props.modelValue,sign*toMillimetres(e.shiftKey?0.1:0.5,props.unit??'mm'),1,0,props.min??-Infinity))
 }
 const position=computed(()=>{
  const [width,height,fieldHeight]=extent.value,scale=Math.min(width,height)/props.size
@@ -36,7 +38,7 @@ const position=computed(()=>{
 </script>
 <template>
  <label ref="root" class="gizmo-dimension" :class="{failed}" :style="position" @pointerdown.stop @wheel.stop>
-  <CadQuantityInput :model-value="modelValue" :locale="locale" :aria-label="label" step="0.5" @update:model-value="emit('update:modelValue',$event)" @validity="emit('validity',$event)" /><span class="dimension-unit">mm</span><span class="dimension-grip" role="slider" tabindex="0" :aria-label="label" :aria-valuenow="modelValue" :aria-valuemin="min" data-dimension-grip title="⇔" @pointerdown.stop="startDrag" @keydown.stop="stepKey">⇔</span>
+  <CadQuantityInput :unit="unit" :min="min" :model-value="modelValue" :locale="locale" :aria-label="label" step="0.5" @update:model-value="emit('update:modelValue',$event)" @validity="emit('validity',$event)" /><span class="dimension-unit">{{ lengthUnitText(unit,locale==='ru') }}</span><span class="dimension-grip" role="slider" tabindex="0" :aria-label="label" :aria-valuenow="displayQuantity(modelValue,'length',unit)" :aria-valuetext="displayQuantity(modelValue,'length',unit)+' '+lengthUnitText(unit,locale==='ru')" :aria-valuemin="min===undefined?undefined:fromMillimetres(min,unit??'mm')" data-dimension-grip title="⇔" @pointerdown.stop="startDrag" @keydown.stop="stepKey">⇔</span>
  </label>
 </template>
 <style scoped>

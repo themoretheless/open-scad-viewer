@@ -1,6 +1,8 @@
 //! Sufficient interval proof of nonzero normals on original knot rectangles.
 use crate::{Result, check, resource, surface::Surface, surface_measure::jets};
-mod bernstein;
+pub(crate) mod bernstein;
+mod margin;
+pub use margin::{NormalMargin,normal_margin};
 #[derive(Clone, Debug)]
 pub struct UnresolvedCell {
     pub domain: [[f64; 2]; 2],

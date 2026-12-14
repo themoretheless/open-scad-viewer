@@ -43,6 +43,7 @@ pub(super) struct Jet {
     pub(super) dv: [f64; 3],
 }
 
+#[derive(Clone)]
 pub(super) struct CoedgeSamples {
     pub(super) samples: Vec<[f64; 2]>,
     pub(super) edge: usize,
@@ -54,11 +55,16 @@ type CoedgeLoops = Vec<Vec<CoedgeSamples>>;
 
 /// Trimmed face with its UV domain, dense boundary polygons and per-coedge
 /// samples for locating boundary crossings.
+#[derive(Clone)]
 pub(super) struct Chart<'m> {
     pub(super) model: &'m Model,
     pub(super) face: usize,
     pub(super) domain: [[f64; 2]; 2],
     weight_scale: f64,
+    /// Parameters where the two-sided first derivative does not exist.
+    breaks: [Vec<f64>; 2],
+    /// Hull of the entire rational patch, also encloses every trimmed region.
+    hull: [[f64; 2]; 3],
     /// Sampled loops (outer first) in UV.
     pub(super) polygons: Vec<Vec<[f64; 2]>>,
     /// For every loop, for every coedge: UV samples along the coedge
@@ -78,6 +84,23 @@ impl<'m> Chart<'m> {
             [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]],
             [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]],
         ];
+        let knots = |k: &[f64], degree: usize, periodic: bool, range: [f64; 2]| {
+            k.chunk_by(|a, b| a == b)
+                .filter(|group| group.len() >= degree && (periodic || !range.contains(&group[0])))
+                .map(|group| group[0])
+                .collect()
+        };
+        let breaks = [
+            knots(&s.knots_u, s.degree_u, s.periodic_u, domain[0]),
+            knots(&s.knots_v, s.degree_v, s.periodic_v, domain[1]),
+        ];
+        let mut hull = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+        for cp in s.control_points.iter().flatten() {
+            for axis in 0..3 {
+                hull[axis][0] = hull[axis][0].min(cp[axis]);
+                hull[axis][1] = hull[axis][1].max(cp[axis]);
+            }
+        }
         let mut polygons = Vec::new();
         let mut coedges = Vec::new();
         for &wire in std::iter::once(&f.outer).chain(&f.holes) {
@@ -113,6 +136,8 @@ impl<'m> Chart<'m> {
             face,
             domain,
             weight_scale,
+            breaks,
+            hull,
             polygons,
             coedges,
         })
@@ -128,17 +153,48 @@ impl<'m> Chart<'m> {
     }
     pub(super) fn jet(&self, uv: [f64; 2]) -> Result<Jet> {
         let uv = self.clamp(uv);
-        let e = self.surface().evaluate_validated_with(
+        // The lighter first-order evaluator returns a one-sided derivative
+        // at a C0 knot. Keep the public two-sided derivative requirement.
+        if self.breaks[0].contains(&uv[0]) || self.breaks[1].contains(&uv[1]) {
+            return Err(unsupported(
+                "Tolerant Boolean: surface derivative undefined at a traced point",
+            ));
+        }
+        let (p, du, dv) = self.surface().evaluate_first_validated_with(
             self.domain[0],
             self.domain[1],
             self.weight_scale,
             uv[0],
             uv[1],
         )?;
-        let (du, dv) = e.first_derivatives().ok_or_else(|| {
-            unsupported("Tolerant Boolean: surface derivative undefined at a traced point")
-        })?;
-        Ok(Jet { p: e.point, du, dv })
+        Ok(Jet { p, du, dv })
+    }
+
+    /// Outward-rounded slab test. Include the residual allowed at a Newton
+    /// root. Unrepresentable bounds defer to the full ray test.
+    pub(super) fn ray_misses(&self, origin: [f64; 3], dir: [f64; 3], pad: f64) -> Result<bool> {
+        use nurbs_core::interval_eval::Interval;
+        let mut lo: f64 = 0.;
+        let mut hi: f64 = f64::INFINITY;
+        for axis in 0..3 {
+            let [a, b] = self.hull[axis];
+            let s = Interval::new(a, b)?
+                .add(Interval::new(-pad, pad)?)?
+                .sub(Interval::new(origin[axis], origin[axis])?)?;
+            if dir[axis] == 0. {
+                if !s.contains(0.) {
+                    return Ok(true);
+                }
+                continue;
+            }
+            let slab = s.div_signed(Interval::new(dir[axis], dir[axis])?)?;
+            lo = lo.max(slab.lo);
+            hi = hi.min(slab.hi);
+            if lo > hi {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     pub(super) fn point(&self, uv: [f64; 2]) -> Result<[f64; 3]> {
         let uv = self.clamp(uv);
@@ -235,6 +291,7 @@ pub(super) fn segments_intersect(
 
 /// Solve a small dense linear system by Gaussian elimination with partial
 /// pivoting; `None` when singular.
+#[cfg(test)]
 pub(super) fn solve(mut m: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Option<Vec<f64>> {
     let n = rhs.len();
     for col in 0..n {

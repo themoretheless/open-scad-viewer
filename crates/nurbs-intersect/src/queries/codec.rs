@@ -101,6 +101,9 @@ impl value_codec::Serialize for SurfacePoint {
 impl value_codec::Serialize for SurfaceTrace {
     fn to_value(&self) -> value_codec::Value {
         match self {
+            Self::Pcurve { surface, plane, uv_curve, multiplicity } => {
+                value_codec::json!({"kind":"pcurve","surface":surface,"plane":plane,"uvCurve":uv_curve,"multiplicity":multiplicity})
+            }
             Self::RuledU {
                 surface,
                 plane,
@@ -130,6 +133,14 @@ impl value_codec::Serialize for SurfaceTrace {
 impl<'de> value_codec::Deserialize<'de> for SurfaceTrace {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
         let surface = value_codec::from_value(value["surface"].clone())?;
+        if value["kind"].as_str()==Some("pcurve"){
+            return Ok(Self::Pcurve {
+                surface,
+                plane: value_codec::from_value(value["plane"].clone())?,
+                uv_curve: value_codec::from_value(value["uvCurve"].clone())?,
+                multiplicity: value_codec::from_value(value["multiplicity"].clone())?,
+            });
+        }
         let plane = value_codec::from_value(value["plane"].clone())?;
         match value["kind"].as_str() {
             Some("line") => Ok(Self::Line {
@@ -260,7 +271,18 @@ impl value_codec::Serialize for CurveSurfaceComponent {
                 curve,
                 uv,
                 surface_residual,
+                enclosure: Some(bounds),
             } => {
+                let proof = if bounds.crossing_sign.is_some() {
+                    "original_interval_krawczyk"
+                } else {
+                    "original_quadric_graph"
+                };
+                value_codec::json!({"kind":"point","curve":curve,"uv":uv,"surfaceResidual":surface_residual,
+                    "proof":proof,"uvBox":bounds.uv_box,"positionBounds":bounds.position_bounds,
+                    "crossingSign":bounds.crossing_sign})
+            }
+            Self::Point {curve,uv,surface_residual,enclosure: None} => {
                 value_codec::json!({"kind":"point","curve":curve,"uv":uv,"surfaceResidual":surface_residual})
             }
             Self::Overlap { curve_interval } => {

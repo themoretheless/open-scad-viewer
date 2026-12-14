@@ -1,3 +1,4 @@
+import { useStepImport } from './useStepImport'
 import type { CommitInWorker } from './prepareDocumentCommit'
 import { computed, ref, watch, type ComputedRef, type Ref, type ShallowRef } from 'svet'
 import {
@@ -96,10 +97,6 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     selection,
     extraSelection,
     mode,
-    operation,
-    advancedOp,
-    subtract,
-    boxSelect,
     selectedBody,
     sourceWallPending,
     sourceSeamPending,
@@ -113,7 +110,6 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     commitInWorker,
     sync,
     fit,
-    pickObject,
   } = options
 
   const stlInput = ref<HTMLInputElement>()
@@ -146,8 +142,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
   )
   const { svgInput, svgBusy, importSvg, exportBodySvg } = useSvgExchange(options)
 
-  const stepInput = ref<HTMLInputElement>()
-  const stepBusy = ref(false)
+  const { stepInput, stepBusy, stepCancellable, cancelStepImport, importStep } = useStepImport(options)
   const bodyExportFormat = ref<MeshExportFormat>('stl_binary')
 
   function closeFileMenu(e: KeyboardEvent) {
@@ -158,6 +153,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     if (sourceWallPending.value) cancelSourceWall()
     if (sourceSeamPending.value) cancelSourceSeam()
     if (sourceStepPending.value) cancelSourceStep()
+    if (stepCancellable.value) cancelStepImport()
     menu.open = false
     menu.querySelector('summary')?.focus()
   }
@@ -373,69 +369,6 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     }
   }
 
-  async function importStep(event: Event) {
-    const input = event.target as HTMLInputElement,
-      file = input.files?.[0]
-    if (stepBusy.value) {
-      input.value = ''
-      return
-    }
-    const before = document.value
-    stepBusy.value = true
-    error.value = ''
-    setNotice('')
-    try {
-      if (!file) return
-      if (file.size > 16 * 1024 * 1024) throw Error('STEP file exceeds 16 MiB.')
-      const text = await file.text()
-      const { prepareSolidStepImport } = await import('../../kernel/solidStepExchange')
-      if (isRestoreDisposed() || !props.open || document.value !== before)
-        throw Error('The scene changed during STEP import. Import again to add its bodies.')
-      cancelCommand()
-      const imported = await prepareSolidStepImport(text, before)
-      if (isRestoreDisposed() || !props.open || document.value !== before) {
-        throw Error(
-          imported.report.retained
-            ? 'AP242 original saved, but the scene changed during import. Import again to add its bodies.'
-            : 'The scene changed during STEP import. Import again to add its bodies.',
-        )
-      }
-      const changed = Error(
-        imported.report.retained
-          ? 'AP242 original saved, but the scene changed during import. Import again to add its bodies.'
-          : 'The scene changed during STEP import. Import again to add its bodies.',
-      )
-      await commitInWorker(
-        () => {
-          // A commit queued ahead of this one would be overwritten by the prepared document.
-          if (document.value !== before) throw changed
-          return imported.document
-        },
-        () => {
-          operation.value = null
-          advancedOp.value = null
-          subtract.value = null
-          boxSelect.value = false
-          pickObject(imported.selected, '3d')
-          fit('3d')
-          setNotice(
-            imported.report.retained
-              ? label(
-                  `AP242: ${imported.report.occurrenceIdentities.length} ${({ one: 'экземпляр', few: 'экземпляра', many: 'экземпляров' } as Record<string, string>)[new Intl.PluralRules('ru').select(imported.report.occurrenceIdentities.length)] ?? 'экземпляра'}; оригинал сохранён.`,
-                  `AP242: ${imported.report.occurrenceIdentities.length} occurrence(s); original saved.`,
-                )
-              : label('STEP: сетка импортирована.', 'STEP: mesh imported.'),
-          )
-        },
-      )
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e)
-    } finally {
-      stepBusy.value = false
-      input.value = ''
-    }
-  }
-
   async function exportBlender() {
     if (restoringDraft.value) return
     error.value = ''
@@ -462,6 +395,8 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     svgBusy,
     stepInput,
     stepBusy,
+    stepCancellable,
+    cancelStepImport,
     bodyExportFormat,
     closeFileMenu,
     downloadProject,

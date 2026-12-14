@@ -25,9 +25,19 @@ fn boundaries(s: &Surface) -> Result<[crate::circular_blend::CircularBlendBounda
     Ok([edge(0)?, edge(1)?, edge(2)?, edge(3)?])
 }
 pub(crate) fn column_at_floor(top: Surface, floor: f64, tolerance: f64) -> Result<Model> {
+    column_at_coordinate(top, 2, floor, false, tolerance)
+}
+
+pub(crate) fn column_at_coordinate(
+    top: Surface,
+    axis: usize,
+    floor: f64,
+    reversed: bool,
+    tolerance: f64,
+) -> Result<Model> {
     let mut bottom = top.clone();
     for p in bottom.control_points.iter_mut().flatten() {
-        p[2] = floor;
+        p[axis] = floor;
     }
     let bottom = nurbs_core::surface_edit::reverse(&bottom, Axis::V)?;
     let mut surfaces = vec![top.clone(), bottom];
@@ -38,9 +48,9 @@ pub(crate) fn column_at_floor(top: Surface, floor: f64, tolerance: f64) -> Resul
             .iter()
             .map(|p| {
                 let mut low = p.clone();
-                low[2] = floor;
+                low[axis] = floor;
                 let mut middle = p.clone();
-                middle[2] = (middle[2] + floor) * 0.5;
+                middle[axis] = (middle[axis] + floor) * 0.5;
                 vec![low, middle, p.clone()]
             })
             .collect();
@@ -59,7 +69,10 @@ pub(crate) fn column_at_floor(top: Surface, floor: f64, tolerance: f64) -> Resul
         .into_iter()
         .map(|s| {
             let wire = boundaries(&s)?;
-            Ok((crate::circular_blend::open_face(s, wire, tolerance)?, false))
+            Ok((
+                crate::circular_blend::open_face(s, wire, tolerance)?,
+                reversed,
+            ))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut model = crate::circular_blend::assemble_support_sheets(sheets)?;

@@ -4,6 +4,7 @@ use crate::{Result, check, curve::Curve, curve_jets, distance_bounds::Interval, 
 mod exact_endpoint;
 mod quadratic;
 mod sturm;
+pub mod tensor;
 use exact_endpoint::ExactEndpoints;
 pub const DEFAULT_EXACT_WORK: u64 = 100000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

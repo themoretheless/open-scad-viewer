@@ -11,6 +11,84 @@ fn mirror(knots: &[f64], domain: [f64; 2]) -> Option<Vec<f64>> {
     let sum = exact_add(domain[0], domain[1])?;
     knots.iter().rev().map(|&u| exact_add(sum, -u)).collect()
 }
+/// Literal full-row/column restriction on the normalized source clocks.
+/// Equal homogeneous bases give the same rational convex coefficients.
+/// For a single clamped Bernstein span the endpoints may be independently
+/// scaled. For multiple spans require literal or exactly mirrored knots.
+pub(super) fn same_full_border(c: &Curve, p: &Curve, s: &Surface, reversed: bool) -> bool {
+    if c.periodic
+        || p.periodic
+        || s.periodic_u
+        || s.periodic_v
+        || p.degree != 1
+        || p.control_points.len() != 2
+        || p.weights[0] != p.weights[1]
+        || !clamped(p)
+        || !clamped(c)
+    {
+        return false;
+    }
+    let a = &p.control_points[usize::from(reversed)];
+    let b = &p.control_points[usize::from(!reversed)];
+    let n = [s.control_points.len(), s.control_points[0].len()];
+    let degrees = [s.degree_u, s.degree_v];
+    let knots = [&s.knots_u, &s.knots_v];
+    let fixed = usize::from(a[0] != b[0]);
+    let free = 1 - fixed;
+    if a[fixed] != b[fixed] || c.degree != degrees[free] || c.control_points.len() != n[free] {
+        return false;
+    }
+    let side = if a[fixed] == knots[fixed][0] && a[fixed] == knots[fixed][degrees[fixed]] {
+        0
+    } else if a[fixed] == knots[fixed][n[fixed]]
+        && a[fixed] == knots[fixed][n[fixed] + degrees[fixed]]
+    {
+        n[fixed] - 1
+    } else {
+        return false;
+    };
+    let k = knots[free];
+    let count = n[free];
+    let domain = [k[c.degree], k[count]];
+    let reverse = a[free] > b[free];
+    if [a[free].min(b[free]), a[free].max(b[free])] != domain
+        || k[0] != domain[0]
+        || k[count + c.degree] != domain[1]
+    {
+        return false;
+    }
+    if count > c.degree + 1 {
+        // At a discontinuity the one-sided value selected by a reversed
+        // basis may differ. Keep those cases on the general verifier.
+        if (c.degree + 1..count).any(|i| k[i] == k[i + c.degree]) {
+            return false;
+        }
+        if reverse {
+            if mirror(k, domain).as_deref() != Some(c.knots.as_slice()) {
+                return false;
+            }
+        } else if c.knots != *k {
+            return false;
+        }
+    }
+    let at = |i| if fixed == 0 { (side, i) } else { (i, side) };
+    let (u0, v0) = at(0);
+    let w0 = s.weights[u0][v0];
+    let mut equal = true;
+    let mut constant = true;
+    for i in 0..count {
+        let (u, v) = at(if reverse { count - 1 - i } else { i });
+        if c.control_points[i] != s.control_points[u][v] {
+            return false;
+        }
+        equal &= c.weights[i] == s.weights[u][v];
+        constant &= c.weights[i] == c.weights[0] && s.weights[u][v] == w0;
+        if !equal && !constant {
+            return false;
+        }
+    }
+    true
+}
 pub(super) fn bind(
     c: &Curve,
     p: &Curve,

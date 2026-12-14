@@ -1,3 +1,6 @@
+import { cadCandidateActive } from './cadCandidate'
+import { stepExport } from './retainedCadClient'
+import type { DocumentLengthUnit } from '../app/documentUnits'
 import { importStepForWorkbench, exportRetainedStepForWorkbench } from './cadStepRouting'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
@@ -5,9 +8,25 @@ import { parseDirectDocument, type DirectBody, type DirectDocument } from '../ap
 import { warmGeometryKernel } from './geometry/kernel'
 
 /** Validate the complete addition before replacing the independently retained original. */
-export async function prepareSolidStepImport(text: string, current: DirectDocument) {
+export async function prepareSolidStepImport(
+  text: string,
+  current: DirectDocument,
+  signal?: AbortSignal,
+  onSpline?: () => void,
+) {
+  signal?.throwIfAborted()
   const snapshot = structuredClone(current)
   await warmGeometryKernel()
+  signal?.throwIfAborted()
+  if (cadCandidateActive) {
+    const { splineFamily, appendStepSplines } = await import('./solidStepSplines')
+    const family = splineFamily(text)
+    signal?.throwIfAborted()
+    if (family) {
+      onSpline?.()
+      return appendStepSplines(snapshot, text, family, signal)
+    }
+  }
   const imported = importStepForWorkbench(text)
   const document = parseDirectDocument(
     stringifyMeshJson({
@@ -31,10 +50,10 @@ export async function exportSolidStepOriginal() {
 }
 
 /** Export the selected body's current B-rep, independent of the retained source file. */
-export async function exportSolidStepCurrent(body: DirectBody) {
-  if (!body.brep) throw Error('Current STEP export requires an exact B-rep body. Export this mesh as STL or OBJ.')
-  const model = structuredClone(body.brep)
-  await warmGeometryKernel()
-  const { exportDirectStepV9 } = await import('./cadNurbsStep')
-  return exportDirectStepV9(model).text
+export function exportSolidStepCurrent(body: DirectBody, units?: DocumentLengthUnit, signal?: AbortSignal) {
+  const { brep, exactFullRound } = body
+  return stepExport(
+    { scope: 'body', body: { ...(brep && { brep }), ...(exactFullRound && { exactFullRound }) }, units },
+    signal,
+  )
 }

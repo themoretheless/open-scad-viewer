@@ -1,3 +1,4 @@
+import { expectIndependentGeometry } from '../app/directHistoryGuards'
 import type { DirectBody } from '../app/directModeling'
 import type { Vec3 } from '../app/directSketchGeometry'
 import { callGeometryRust } from './geometry/kernel'
@@ -20,5 +21,6 @@ export function textureHeight(p: number[], o: SurfaceTextureOptions): number {
 }
 /** Native shared-edge refinement and deterministic mesh displacement. */
 export function textureSurface(body: DirectBody, o: SurfaceTextureOptions): DirectBody {
+  expectIndependentGeometry(body)
   return callGeometryRust('cad_texture_body', { body, options: o })
 }

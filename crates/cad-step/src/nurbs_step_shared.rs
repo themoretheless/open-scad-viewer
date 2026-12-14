@@ -1,6 +1,7 @@
 //! Shared STEP writer / parse helpers for freeform NURBS interchange (A1–A4).
 
 pub(crate) use brep_core::freeform_cuboid::{as_uniform_bicubic, is_uniform_bicubic_positive};
+use std::fmt::Write as _;
 use nurbs_core::{Error, Result, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -91,36 +92,50 @@ impl StepWriter {
     }
 
     pub fn emit(&mut self, body: String) -> usize {
+        self.emit_with(|row| row.push_str(&body))
+    }
+
+    /// Emits an entity whose body is written straight into the row buffer, so
+    /// hot numeric bodies avoid an intermediate `String`.
+    pub fn emit_with(&mut self, write: impl FnOnce(&mut String)) -> usize {
         let id = self.next;
         self.next += 1;
-        self.lines.push(format!("#{id}={body};"));
+        let mut row = String::with_capacity(64);
+        let _ = write!(row, "#{id}=");
+        write(&mut row);
+        row.push(';');
+        self.lines.push(row);
         id
     }
 
     pub fn cartesian(&mut self, p: [f64; 3]) -> usize {
-        self.emit(format!(
-            "CARTESIAN_POINT('',({:.15},{:.15},{:.15}))",
-            p[0], p[1], p[2]
-        ))
+        self.emit_with(|row| {
+            let _ = write!(row, "CARTESIAN_POINT('',({:.15},{:.15},{:.15}))", p[0], p[1], p[2]);
+        })
     }
 
     pub fn cartesian2(&mut self, p: [f64; 2]) -> usize {
-        self.emit(format!("CARTESIAN_POINT('',({:.15},{:.15}))", p[0], p[1]))
+        self.emit_with(|row| {
+            let _ = write!(row, "CARTESIAN_POINT('',({:.15},{:.15}))", p[0], p[1]);
+        })
     }
 
     pub fn direction(&mut self, d: [f64; 3]) -> usize {
-        self.emit(format!(
-            "DIRECTION('',({:.15},{:.15},{:.15}))",
-            d[0], d[1], d[2]
-        ))
+        self.emit_with(|row| {
+            let _ = write!(row, "DIRECTION('',({:.15},{:.15},{:.15}))", d[0], d[1], d[2]);
+        })
     }
 
     pub fn direction2(&mut self, d: [f64; 2]) -> usize {
-        self.emit(format!("DIRECTION('',({:.15},{:.15}))", d[0], d[1]))
+        self.emit_with(|row| {
+            let _ = write!(row, "DIRECTION('',({:.15},{:.15}))", d[0], d[1]);
+        })
     }
 
     pub fn vertex_point(&mut self, point_id: usize) -> usize {
-        self.emit(format!("VERTEX_POINT('',#{point_id})"))
+        self.emit_with(|row| {
+            let _ = write!(row, "VERTEX_POINT('',#{point_id})");
+        })
     }
 
     pub fn line_edge(&mut self, va: usize, vb: usize, pa: usize, dir: [f64; 3]) -> usize {
@@ -157,11 +172,15 @@ impl StepWriter {
     }
 }
 
-pub(crate) fn fmt_list_f64(vals: &[f64]) -> String {
-    vals.iter()
-        .map(|v| format!("{:.15}", v))
-        .collect::<Vec<_>>()
-        .join(",")
+/// Appends `{:.15}` values joined by commas without per-value `String`s.
+pub(crate) fn write_list_f64(vals: &[f64], out: &mut String) {
+    use std::fmt::Write as _;
+    for (index, value) in vals.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{value:.15}");
+    }
 }
 
 pub(crate) fn fmt_refs(ids: &[usize]) -> String {
@@ -180,34 +199,57 @@ pub(crate) fn emit_b_spline_surface(w: &mut StepWriter, surface: &Surface) -> us
         }
         cp_ids.push(row_ids);
     }
-    let control_grid = cp_ids
-        .iter()
-        .map(|row| format!("({})", fmt_refs(row)))
-        .collect::<Vec<_>>()
-        .join(",");
+    let mut control_grid = String::new();
+    for (index, row) in cp_ids.iter().enumerate() {
+        if index > 0 {
+            control_grid.push(',');
+        }
+        control_grid.push('(');
+        write_refs(row, &mut control_grid);
+        control_grid.push(')');
+    }
     let weights_flat: Vec<f64> = surface.weights.iter().flatten().copied().collect();
     let u_mults = [surface.degree_u + 1, surface.degree_u + 1];
     let v_mults = [surface.degree_v + 1, surface.degree_v + 1];
     let u_knots = [0.0_f64, 1.0];
     let v_knots = [0.0_f64, 1.0];
-    w.emit(format!(
-        "B_SPLINE_SURFACE_WITH_KNOTS('',{du},{dv},({control_grid}),.UNSPECIFIED.,.UNSPECIFIED.,.F.,.F.,.F.,({weights}),({u_m}),({v_m}),({u_k}),({v_k}),.UNSPECIFIED.)",
-        du = surface.degree_u,
-        dv = surface.degree_v,
-        weights = fmt_list_f64(&weights_flat),
-        u_m = u_mults
-            .iter()
-            .map(|m| m.to_string())
-            .collect::<Vec<_>>()
-            .join(","),
-        v_m = v_mults
-            .iter()
-            .map(|m| m.to_string())
-            .collect::<Vec<_>>()
-            .join(","),
-        u_k = fmt_list_f64(&u_knots),
-        v_k = fmt_list_f64(&v_knots),
-    ))
+    w.emit_with(|row| {
+        let _ = write!(
+            row,
+            "B_SPLINE_SURFACE_WITH_KNOTS('',{du},{dv},({control_grid}),.UNSPECIFIED.,.UNSPECIFIED.,.F.,.F.,.F.,(",
+            du = surface.degree_u,
+            dv = surface.degree_v,
+        );
+        write_list_f64(&weights_flat, row);
+        row.push_str("),(");
+        write_usize_list(&u_mults, row);
+        row.push_str("),(");
+        write_usize_list(&v_mults, row);
+        row.push_str("),(");
+        write_list_f64(&u_knots, row);
+        row.push_str("),(");
+        write_list_f64(&v_knots, row);
+        row.push_str("),.UNSPECIFIED.)");
+    })
+}
+
+/// Appends `#id` references joined by commas without a per-id `String`.
+pub(crate) fn write_refs(ids: &[usize], out: &mut String) {
+    for (index, id) in ids.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "#{id}");
+    }
+}
+
+pub(crate) fn write_usize_list(values: &[usize], out: &mut String) {
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{value}");
+    }
 }
 
 pub(crate) fn parse_entities(text: &str) -> BTreeMap<usize, (String, String)> {

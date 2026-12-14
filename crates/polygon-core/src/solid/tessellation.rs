@@ -1,5 +1,9 @@
 //! Parametric surface meshing and polygonal UV clipping. The sampler contract
 //! supports any surface implementation; this module knows nothing about NURBS.
+mod grid;
+mod tensor;
+pub use grid::untrimmed_cells;
+pub use tensor::tessellate_tensor;
 #[cfg(feature = "codec")]
 #[path = "tessellation/serialization.rs"]
 mod serialization;
@@ -14,7 +18,6 @@ pub struct Trim {
     pub holes: Vec<Vec<UV>>,
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Options {
     pub segments_u: usize,
@@ -22,7 +25,6 @@ pub struct Options {
     pub trim: Option<Trim>,
     pub max_triangles: Option<usize>,
 }
-
 
 /// Source-established closure hints. Samples are checked again before welding.
 #[derive(Clone, Debug, Default)]
@@ -33,6 +35,11 @@ pub struct Boundary {
 pub trait ParametricSurface {
     fn domain(&self) -> [f64; 4];
     fn point(&self, u: f64, v: f64) -> Result<[f64; 3]>;
+    /// Interior parameter values that cannot be crossed by a display
+    /// triangle, for example a surface corner at a repeated knot.
+    fn split_parameters(&self) -> [Vec<f64>; 2] {
+        [Vec::new(), Vec::new()]
+    }
     fn boundary(&self) -> Boundary {
         Boundary::default()
     }
@@ -220,7 +227,6 @@ pub fn tessellate(surface: &impl ParametricSurface, options: &Options) -> Result
         su.is_finite() && sv.is_finite(),
         "Surface parameter span exceeded finite precision.",
     )?;
-    let evaluate = |u: f64, v: f64| surface.point(domain[0] + u * su, domain[2] + v * sv);
     let loops = if let Some(trim) = &options.trim {
         std::iter::once(&trim.outer)
             .chain(&trim.holes)
@@ -234,12 +240,12 @@ pub fn tessellate(surface: &impl ParametricSurface, options: &Options) -> Result
         vec![vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.]]]
     };
     validate_loops(&loops)?;
-    let grid_v: Vec<f64> = (0..=options.segments_v)
-        .map(|i| i as f64 / options.segments_v as f64)
-        .collect();
+    let [breaks_u, breaks_v] = surface.split_parameters();
+    let grid_v = grid::subdivide(options.segments_v, domain[2], sv, breaks_v)?;
+    let grid_u = grid::subdivide(options.segments_u, domain[0], su, breaks_u)?;
     let xs = unique(
-        (0..=options.segments_u)
-            .map(|i| i as f64 / options.segments_u as f64)
+        grid_u
+            .into_iter()
             .chain(loops.iter().flatten().map(|p| p[0]))
             .collect(),
     );
@@ -352,56 +358,15 @@ pub fn tessellate(surface: &impl ParametricSurface, options: &Options) -> Result
             )?;
         }
     }
-    let mut positions = Vec::new();
-    for p in uv.as_chunks::<2>().0 {
-        positions.extend(evaluate(p[0], p[1])?);
-    }
-    let mut deviation = 0_f64;
-    for t in indices.as_chunks::<3>().0 {
-        let actual = evaluate(
-            t.iter().map(|i| uv[2 * i]).sum::<f64>() / 3.,
-            t.iter().map(|i| uv[2 * i + 1]).sum::<f64>() / 3.,
-        )?;
-        let delta: [f64; 3] = std::array::from_fn(|a| {
-            actual[a] - t.iter().map(|i| positions[3 * i + a]).sum::<f64>() / 3.
-        });
-        deviation = deviation.max(norm(delta));
-    }
-    let mut mesh = Mesh {
-        positions,
+    let normalized_area =
+        area(&loops[0]).abs() - loops.iter().skip(1).map(|l| area(l).abs()).sum::<f64>();
+    tensor::finish(
+        surface,
+        uv,
         indices,
-        uv: Some(uv),
-    };
-    mesh.validate()?;
-    let boundary = if options.trim.is_some() {
-        Boundary::default()
-    } else {
-        surface.boundary()
-    };
-    weld(&mut mesh, &boundary)?;
-    let mut report = mesh.inspect()?;
-    if report.closed && report.signed_volume_mm3 < 0. {
-        mesh.reverse_winding();
-        report = mesh.inspect()?;
-    }
-    for (i, value) in mesh.uv.as_mut().unwrap().iter_mut().enumerate() {
-        *value = if i % 2 == 0 {
-            domain[0] + *value * su
-        } else {
-            domain[2] + *value * sv
-        };
-    }
-    report.construction = Construction::SampledSurface;
-    report.uv_area = Some(
-        (area(&loops[0]).abs() - loops.iter().skip(1).map(|l| area(l).abs()).sum::<f64>())
-            * su
-            * sv,
-    );
-    report.sampled_deviation_mm = Some(deviation);
-    report.parameter_seams_welded = Some(boundary.seams);
-    report.collapsed_boundary_count =
-        Some(boundary.collapsed.iter().filter(|p| p.is_some()).count());
-    Ok(BuiltMesh { mesh, report })
+        options.trim.is_some(),
+        normalized_area,
+    )
 }
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum WeldKey {

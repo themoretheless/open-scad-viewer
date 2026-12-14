@@ -1,3 +1,4 @@
+mod jets;
 use super::*;
 use crate::{cuboid, cylinder, sphere, transform};
 
@@ -319,6 +320,7 @@ fn ray_parity_classifies_points_against_exact_solids() {
 
 #[test]
 fn hull_overlap_prefilter() {
+    use crate::operations::hulls_overlap;
     let a = ([0., 0., 0.], [1., 1., 1.]);
     let b = ([1.5, 0., 0.], [2., 1., 1.]);
     assert!(!hulls_overlap(a, b, 0.));
@@ -385,20 +387,30 @@ fn box_corner_into_a_sphere_off_axis_is_not_needed_but_works() {
 }
 
 #[test]
-fn the_public_boolean_refuses_unproved_numeric_topology() {
+fn public_boolean_uses_qualified_retained_curves_for_the_off_axis_sphere() {
     let c = cylinder(3., 10.).unwrap();
     let s = placed(sphere(2.).unwrap(), [2.5, 0.4, 5.]);
-    let err = crate::boolean(&c, &s, "difference").unwrap_err();
-    assert_eq!(err.code, "BREP_NURBS_BOOLEAN_UNPROVED");
+    let retained = crate::boolean(&c, &s, "difference").unwrap();
+    assert!(retained.tolerance_mm <= 1e-6);
+    assert_eq!(retained.bodies.len(), 1);
+    assert!(retained.shells.iter().all(|shell| shell.closed));
+    retained.validate_continuous(4096).unwrap();
     let candidate = boolean(&c, &s, "difference").unwrap();
     assert!(candidate.tolerance_mm > 1e-7 && candidate.tolerance_mm <= CEILING);
     // Exact pairs stay exact: the axial sphere keeps the kernel tolerance.
     let axial = placed(sphere(4.).unwrap(), [0., 0., 5.]);
     let exact = crate::boolean(&c, &axial, "difference").unwrap();
     assert!(exact.tolerance_mm <= 1e-6);
+    // The retained network assembles both differences for XOR. Neither
+    // body may weld its rim to the other and create a four-use edge.
+    let xor = crate::boolean(&c, &s, "xor").unwrap();
+    assert_eq!(xor.bodies.len(), 2);
+    assert!(xor.shells.iter().all(|shell| shell.closed));
+    assert!(xor.tolerance_mm <= 1e-6);
+    xor.validate_continuous(4096).unwrap();
     // Hard errors are not masked by the fallback.
-    let err = crate::boolean(&c, &s, "xor").unwrap_err();
-    assert!(err.message.contains("xor") || err.code != "BREP_INVALID_OPERATION");
+    let err = crate::boolean(&c, &s, "unsupported").unwrap_err();
+    assert_eq!(err.code, "BREP_INVALID_OPERATION");
 }
 
 #[test]
@@ -410,16 +422,12 @@ fn torus_through_a_box_corner_region() {
         model.validate().unwrap();
         assert!(model.tolerance_mm > 1e-6, "{op}");
     }
-    // The torus at the origin meets the box exactly along its own seam
-    // circles (the planes x = 0, y = 0, z = 0 are torus patch seams):
-    // coincident boundaries refuse instead of guessing a containment.
+    // The public route uses the original seam graph without numerical SSI.
     let seam = crate::torus(4., 1.).unwrap();
-    let err = crate::boolean(&b, &seam, "union").unwrap_err();
-    assert!(
-        err.code == "BREP_NURBS_BOOLEAN_UNPROVED" || err.message.contains("coincident"),
-        "{}",
-        err.message
-    );
+    let exact = crate::boolean(&b, &seam, "union").unwrap();
+    assert_eq!(exact.tolerance_mm, b.tolerance_mm);
+    exact.validate_continuous(100_000).unwrap();
+    assert!(exact.shells.iter().all(|shell| shell.closed));
 }
 
 #[test]
@@ -547,4 +555,19 @@ fn independent_affine_nurbs_carriers_need_no_common_quadratic_chart() {
     );
     assert_eq!(r.evidence().scope, EvidenceScope::BoundaryAgreementOnly);
     verify_nurbs_boolean_boundary_candidate(&c, &s, r.model(), "difference", r.evidence()).unwrap();
+}
+
+#[test]
+fn numerical_marching_never_claims_a_common_surface_or_tolerance_band() {
+    let a = cuboid([0.; 3], [1.; 3]).unwrap();
+    let gap = 2. * a.tolerance_mm;
+    let b = cuboid([1. + gap, 0., 0.], [2., 1., 1.]).unwrap();
+    let near = boolean(&a, &b, "difference").unwrap_err();
+    assert!(near.message.contains("tolerance arbitration"), "{near:?}");
+    let common = boolean(&a, &a, "union").unwrap_err();
+    assert!(
+        common.message.contains("common UV arrangement"),
+        "{common:?}"
+    );
+    assert_eq!(crate::boolean(&a, &a, "union").unwrap().faces.len(), 6);
 }

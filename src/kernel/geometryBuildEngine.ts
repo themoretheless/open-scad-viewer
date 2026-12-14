@@ -1,3 +1,4 @@
+import { developmentManifest } from '../core/geometryExecution/developmentManifest'
 import type { GeometryEvaluationResult, GeometryQuality } from '../core/build'
 import {
   type GeometryBuildPurpose,
@@ -46,13 +47,13 @@ export function geometryExecutionForError(error: unknown): GeometryExecutionDesc
 }
 
 const MESH_MANIFEST: GeometryEngineManifest = Object.freeze({
-  ...GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.mesh],
+  ...(developmentManifest('mesh') ?? GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.mesh]),
   availability: 'available',
   unavailableReason: null,
 } satisfies GeometryEngineManifest)
 
 const BREP_MANIFEST: GeometryEngineManifest = Object.freeze({
-  ...GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.brep],
+  ...(developmentManifest('brep') ?? GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.brep]),
   availability: 'available',
   unavailableReason: null,
 } satisfies GeometryEngineManifest)
@@ -354,10 +355,7 @@ export class GeometryBuildEngine {
   private readonly revokedManifestDigests: ReadonlySet<string>
   private readonly revocations: GeometryManifestRevocationRegistry | null
 
-  constructor(
-    providers: readonly GeometryBackendProvider[] = [new MeshBackendProvider(), new BrepBackendProvider()],
-    policy: GeometryEngineRuntimePolicy = {},
-  ) {
+  constructor(providers?: readonly GeometryBackendProvider[], policy: GeometryEngineRuntimePolicy = {}) {
     const revokedManifestDigests = new Set(policy.revokedManifestDigests ?? [])
     for (const digest of revokedManifestDigests) {
       if (!/^[a-f0-9]{64}$/.test(digest)) {
@@ -367,14 +365,18 @@ export class GeometryBuildEngine {
     this.revokedManifestDigests = revokedManifestDigests
     this.revocations = policy.revocations ?? null
     const entries = new Map<GeometryEngineClass, GeometryBackendProvider>()
-    for (const provider of providers) {
+    for (const provider of providers ?? [new MeshBackendProvider(), new BrepBackendProvider()]) {
       const manifest = MANIFESTS[provider.engineClass]
-      const archivedManifest = GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS[provider.engineClass]]
-      const admission = geometryProviderAdmissionForManifest(archivedManifest)
-      if (!admission.allowed || manifest.availability !== 'available') {
-        throw new TypeError(
-          `Cannot register an unqualified geometry provider for ${provider.engineClass}: ${admission.reason}`,
-        )
+      if (import.meta.env?.DEV && developmentManifest(provider.engineClass)) {
+        if (providers !== undefined) throw new TypeError('Local CAD previews accept only built-in providers')
+      } else {
+        const archivedManifest = GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS[provider.engineClass]]
+        const admission = geometryProviderAdmissionForManifest(archivedManifest)
+        if (!admission.allowed || manifest.availability !== 'available') {
+          throw new TypeError(
+            `Cannot register an unqualified geometry provider for ${provider.engineClass}: ${admission.reason}`,
+          )
+        }
       }
       if (
         provider.engineKey !== manifest.engineKey ||

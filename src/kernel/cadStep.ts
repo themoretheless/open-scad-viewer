@@ -1,3 +1,6 @@
+import { scanStepPart21 } from '../language/parserInputBudgets'
+import type { CachedStepLod0Import } from '../exchange/stepLod0Cache'
+import { displayStepReplica, isStepReplica } from './stepReplicaDisplay'
 import { bodyPoints, type DirectBody } from '../app/directModeling'
 import { inspectPolygonMesh } from './geometry/polygon'
 import { cross3, unit3, dot3 } from '../app/directSketchGeometry'
@@ -165,6 +168,7 @@ export interface StepTessellatedPresentation {
   source: string
 }
 export interface TessellatedStepImport {
+  lod0?: CachedStepLod0Import
   bodies: DirectBody[]
   presentation: StepTessellatedPresentation[]
   metadataLoss: string[]
@@ -214,13 +218,16 @@ const fanTriangles = (row: number[]) =>
 /** AP242 tessellated decoder. Presentation remains explicitly tessellated and is never promoted to B-rep. */
 export function importTessellatedStepV10(text: string): TessellatedStepImport {
   if (UTF8_ENCODER.encode(text).byteLength > 20_000_000) throw Error('STEP tessellated file exceeds 20 MB.')
-  if (!/\bTESSELLATED_SHAPE_REPRESENTATION\s*\(/i.test(text))
-    throw Error('No TESSELLATED_SHAPE_REPRESENTATION product found.')
+  const records = scanStepPart21(text).entities
   const entities = new Map<string, { type: string; args: string }>()
-  for (const match of text.matchAll(/#(\d+)\s*=\s*([A-Z_0-9]+)\s*\((.*?)\)\s*;/gis)) {
-    if (entities.has(match[1]!)) throw Error('Duplicate STEP tessellated entity.')
-    entities.set(match[1]!, { type: match[2]!.toUpperCase(), args: match[3]! })
+  for (const record of records) {
+    const id = String(record.id)
+    if (entities.has(id)) throw Error('Duplicate STEP tessellated entity.')
+    entities.set(id, record)
   }
+  if (records.some(e => isStepReplica(e.type))) return displayStepReplica(text, records)
+  if (!records.some(e => e.type === 'TESSELLATED_SHAPE_REPRESENTATION'))
+    throw Error('No TESSELLATED_SHAPE_REPRESENTATION product found.')
   const number = (value: string) => Number(value.replace(/[dD]/, 'E'))
   const pointLists = new Map<string, number[][]>()
   const sets: [string, { type: string; args: string }][] = []

@@ -400,7 +400,7 @@ pub use model_pocket::{
     verify_model_pocket_batch,
 };
 
-pub(crate) use model_pocket::try_graph_box_boolean;
+pub(crate) use model_pocket::{box_bounds,try_graph_box_boolean};
 pub use model_pocket::{
     CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
     verify_graph_box_boolean,

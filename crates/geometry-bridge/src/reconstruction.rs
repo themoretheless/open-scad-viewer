@@ -301,53 +301,11 @@ pub fn tessellate_surfaces(
     face_ids: &[usize],
     segments: usize,
 ) -> Result<brep::Tessellation> {
-    if patches.is_empty()
-        || patches.len() > 2048
-        || face_ids.len() != patches.len()
-        || !(1..=16).contains(&segments)
-        || patches.len().saturating_mul(segments * segments * 2) > 20_000
-    {
-        return Err(input("NURBS patch tessellation budget exceeded"));
-    }
-    let mut mesh = Mesh {
-        positions: vec![],
-        indices: vec![],
-        uv: None,
-    };
-    let mut ids = Vec::new();
-    for (i, s) in patches.iter().enumerate() {
-        let built = tessellate_nurbs(
-            s,
-            &tessellation::Options {
-                segments_u: segments,
-                segments_v: segments,
-                trim: None,
-                max_triangles: Some(20_000),
-            },
-        )?;
-        let offset = mesh.positions.len() / 3;
-        ids.resize(ids.len() + built.mesh.indices.len() / 3, face_ids[i]);
-        mesh.indices
-            .extend(built.mesh.indices.iter().map(|j| j + offset));
-        mesh.positions.extend(built.mesh.positions);
-    }
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    let mut magnitude: f64 = 1.;
-    for p in mesh.positions.as_chunks::<3>().0 {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-            magnitude = magnitude.max(p[k].abs());
-        }
-    }
-    let tolerance = norm(sub(hi, lo)) * 1e-10 + magnitude * f64::EPSILON * 32.;
-    let mesh = brep::weld(mesh, tolerance)?;
-    let report = mesh.inspect()?;
+    let (built, face_ids) = bridge_cad::patches::tessellate_set(patches, face_ids, segments, None)?;
     Ok(brep::Tessellation {
         closed_triangles: None,
-        built: BuiltMesh { mesh, report },
-        face_ids: ids,
+        built,
+        face_ids,
         topology_face_ids: None,
         certificate: None,
     })

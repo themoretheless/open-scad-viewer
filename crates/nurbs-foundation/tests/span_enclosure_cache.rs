@@ -166,9 +166,9 @@ fn span_net_arena_subdivision_bounds_enclosure_dense_samples() {
                     let mut next = Vec::new();
                     for (id, du, dv) in level {
                         let bounds = arena.bounds(id);
-                        for axis in 0..3 {
-                            assert!(bounds[axis][0] <= bounds[axis][1]);
-                            assert!(bounds[axis][0].is_finite() && bounds[axis][1].is_finite());
+                        for bound in bounds {
+                            assert!(bound[0] <= bound[1]);
+                            assert!(bound[0].is_finite() && bound[1].is_finite());
                         }
                         for i in 0..=4 {
                             for j in 0..=4 {

@@ -208,46 +208,6 @@ fn assign_identities(
     Ok(remap)
 }
 
-/// Rewrites the change set and lineage through `remap`, then re-registers the
-/// current topology nodes.
-fn remap_identity_lineage(model: &mut Model, remap: &BTreeMap<TopoId, TopoId>) {
-    let topo = &mut model.1;
-    topo.change_set.nodes = topo
-        .change_set
-        .nodes
-        .iter()
-        .map(|(id, kind)| (remap.get(id).copied().unwrap_or(*id), *kind))
-        .collect();
-    let relations = topo
-        .change_set
-        .changes
-        .iter_mut()
-        .map(|c| (&mut c.parents, &mut c.children))
-        .chain(
-            topo.lineage
-                .iter_mut()
-                .map(|r| (&mut r.parents, &mut r.children)),
-        );
-    for (parents, children) in relations {
-        for id in parents.iter_mut().chain(children.iter_mut()) {
-            if let Some(replacement) = remap.get(id) {
-                *id = *replacement;
-            }
-        }
-    }
-    for (kind, ids) in [
-        (TopoKind::Vertex, topo.vertices.as_slice()),
-        (TopoKind::Edge, topo.edges.as_slice()),
-        (TopoKind::Loop, topo.loops.as_slice()),
-        (TopoKind::Face, topo.faces.as_slice()),
-        (TopoKind::Shell, topo.shells.as_slice()),
-        (TopoKind::Body, topo.bodies.as_slice()),
-    ] {
-        topo.change_set
-            .nodes
-            .extend(ids.iter().copied().map(|id| (id, kind)));
-    }
-}
 
 pub(crate) fn restore_v2_identity(text: &str, model: &mut Model) -> Result<StepIdentityReport> {
     let entities = parse_entities(text);
@@ -267,7 +227,7 @@ pub(crate) fn restore_v2_identity(text: &str, model: &mut Model) -> Result<StepI
         return Err(refuse("Partial STEP identity metadata is not admitted"));
     }
     let remap = assign_identities(&found, model)?;
-    remap_identity_lineage(model, &remap);
+    model.remap_identity_lineage(&remap);
     model
         .1
         .change_set

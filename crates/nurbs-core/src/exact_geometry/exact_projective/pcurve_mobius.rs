@@ -117,10 +117,34 @@ pub(super) fn active_spans(source: &Curve) -> impl Iterator<Item = (usize, [f64;
     })
 }
 
-pub(super) fn certify_chart(source: &Curve, domain: [[f64; 2]; 2], work: &mut Work) -> exact::PResult<bool> {
+pub(super) fn certify_chart(
+    source: &Curve,
+    domain: [[f64; 2]; 2],
+    work: &mut Work,
+) -> exact::PResult<bool> {
+    certify_chart_range(source, domain, source.domain(), work)
+}
+
+/// Inputs have already passed curve, clock and chart admission. Restrict each
+/// span in Q before testing signs. An unused tail may leave the chart.
+pub(crate) fn certify_chart_range(
+    source: &Curve,
+    domain: [[f64; 2]; 2],
+    range: [f64; 2],
+    work: &mut Work,
+) -> exact::PResult<bool> {
+    let [lo, hi] = [range[0].min(range[1]), range[0].max(range[1])];
+    let [start, end] = source.domain();
+    if !(start <= lo && lo < hi && hi <= end) {
+        return Ok(false);
+    }
     let a = ChartInterval::new(domain[0], work)?;
     let b = ChartInterval::new(domain[1], work)?;
-    for (span, interval) in active_spans(source) {
+    for (span, [left, right]) in active_spans(source) {
+        let interval = [left.max(lo), right.min(hi)];
+        if interval[0] >= interval[1] {
+            continue;
+        }
         let h = original_span(source, span, interval, work)?;
         if a.contained(&h[0], &h[2], source.degree, work)?.is_none()
             || b.contained(&h[1], &h[2], source.degree, work)?.is_none()

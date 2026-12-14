@@ -29,6 +29,12 @@ it('preserves conic equations and surface dimensions through WASM', () => {
   const q = evaluateNurbsSurface(cone, 0.6, 1.23).point
   expect(Math.hypot(q[0], q[1])).toBeCloseTo(1.2, 11)
   expect(q[2]).toBeCloseTo(3, 11)
+  const frustum = coneFrustumNurbsSurface([0, 0, 0], 10, 4, 15)
+  for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+    const p = evaluateNurbsSurface(frustum, u, 1.23).point
+    expect(Math.hypot(p[0], p[1])).toBeCloseTo(10 - u * 6, 11)
+    expect(p[2]).toBeCloseTo(u * 15, 11)
+  }
   const patch = quadraticNurbsPatch([-2, 3, -4, 1], [1, 0, -1, 0, 0, 0])
   const s = evaluateNurbsSurface(patch, 0.3, 0.8).point
   expect(s[2]).toBeCloseTo(s[0] ** 2 - s[1] ** 2, 11)

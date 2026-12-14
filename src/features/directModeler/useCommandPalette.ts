@@ -1,5 +1,5 @@
+import { cadCandidateActive } from '../../kernel/cadCandidate'
 import catalog from '../../../forma-studio/project/solid-commands.json'
-import { canRedoFullRound, canUndoFullRound } from '../../app/directExactFullRound'
 import type { DirectExtrusionOperation } from '../../app/directExtrusion'
 import { storageGet, storageSet } from '../../core/safeStorage'
 import { type PaletteCommand } from '../../app/commandSearch'
@@ -817,8 +817,14 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         disabledReason: label('Выберите эскиз или грань тела', 'Select a sketch or a body face'),
       }),
       catalogCommand('shell', () => beginAdvanced('shell'), {
-        detail: label('Грань', 'Face'),
-        enabled: !!(body && selectedFace.value),
+        detail:
+          cadCandidateActive && body?.brep
+            ? label('Грани B-rep или замкнутая полость', 'B-rep faces or closed cavity')
+            : label('Грань', 'Face'),
+        enabled: !!(
+          body &&
+          (selectedFace.value || (cadCandidateActive && body.brep && !body.instance && !body.livePattern))
+        ),
         disabledReason: needFace,
       }),
       catalogCommand('chamfer', () => beginAdvanced('chamfer'), {
@@ -838,13 +844,11 @@ export function useCommandPalette(options: CommandPaletteOptions) {
       }),
       catalogCommand('full-round', () => beginAdvanced('full-round'), {
         detail: label('Тело', 'Body'),
-        enabled: !!body && !body.instance && (!!body.brep || canUndoFullRound(body) || canRedoFullRound(body)),
-        disabledReason: body?.exactFullRound
-          ? label(
-              'В истории скругления нет шагов назад или вперёд',
-              'The Full Round history has no step to undo or redo',
-            )
-          : label('Выберите тело B-rep', 'Select a B-rep body'),
+        enabled: !!body && !body.instance && (!!body.brep || !!body.exactFullRound),
+        disabledReason: label(
+          'Выберите независимое тело B-rep или готовое полное скругление',
+          'Select an independent B-rep or an existing Full Round body',
+        ),
       }),
       catalogCommand('brep-properties', measureSelectedBrep, {
         detail: label('Тело', 'Body'),

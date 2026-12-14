@@ -1,4 +1,6 @@
 use super::*;
+use polygon_core::solid::tessellation::Options;
+
 fn plane() -> Surface {
     Surface {
         degree_u: 1,
@@ -1816,8 +1818,7 @@ fn exact_brep_and_nurbs_mesh_boolean_fallback_have_distinct_evidence() {
 }
 
 #[test]
-#[ignore = "about 37 minutes in a debug build; run with --release --ignored"]
-fn off_axis_sphere_torus_boolean_falls_back_to_the_certified_family() {
+fn off_axis_sphere_torus_boolean_shares_the_core_tolerance_contract() {
     let torus = brep_core::analytic::torus(3., 1.).unwrap();
     let sphere = brep_core::transform::affine(
         &brep_core::analytic::sphere(1.).unwrap(),
@@ -1829,5 +1830,8 @@ fn off_axis_sphere_torus_boolean_falls_back_to_the_certified_family() {
     let result = dispatch(request).unwrap();
     let model: brep_core::Model = value_codec::from_value(result).unwrap();
     model.validate().unwrap();
+    assert_eq!(model.bodies.len(), 1);
+    assert!(model.shells.iter().all(|shell| shell.closed));
+    assert!((1e-7..=1e-6).contains(&model.tolerance_mm));
     assert!(model.faces.len() > 16);
 }

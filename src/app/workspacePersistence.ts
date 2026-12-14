@@ -63,7 +63,6 @@ export class BrowserWorkspacePersistence {
   private recoveryBase: WorkspaceRecoveryBase = { status: 'unknown' }
   private initialDocument: WorkspaceDocumentSnapshot | null = null
   private initialDocumentAuthoritative = false
-  private importedAuthoritative = false
   private unresolvedConflict = false
   private conflictingRecovery: WorkspaceDocumentSnapshot | null = null
   private latestSaveRequest: WorkspaceDocumentSnapshot | null = null
@@ -82,8 +81,7 @@ export class BrowserWorkspacePersistence {
     return this.unresolvedConflict
   }
   get failureReason(): string {
-    if (this.unresolvedConflict)
-      return 'The saved draft differs from this tab. Save in browser to keep the current editor draft.'
+    if (this.unresolvedConflict) return 'The saved draft differs from this tab. Choose which draft to keep.'
     if (this.indexedDbState === 'invalid') return 'IndexedDB contains an unsupported or invalid workspace row.'
     return this.indexedDbError
   }
@@ -154,7 +152,6 @@ export class BrowserWorkspacePersistence {
     const initialDocumentAuthoritative = imported !== null || migration !== null || indexed !== null
     this.initialDocument = document
     this.initialDocumentAuthoritative = initialDocumentAuthoritative
-    this.importedAuthoritative = imported !== null
     this.unresolvedConflict = recoveryConflict
     this.conflictingRecovery = recoveryConflict ? document : null
 
@@ -248,22 +245,10 @@ export class BrowserWorkspacePersistence {
     return this.enqueue(() => this.retryDirect(snapshot))
   }
 
-  /** Explicit user save selects the current editor draft, with or without a conflict. */
-  saveCurrentDraft(document: WorkspaceDocumentSnapshot): Promise<WorkspaceRetryResult> {
-    if (!this.initialized) return Promise.reject(new Error('Workspace persistence is not initialized'))
-    const snapshot = parseWorkspaceDocumentValue(document)
-    if (!snapshot) return Promise.resolve({ saved: false })
-    return this.enqueue(async () => {
-      const result = await this.resolveConflictDirect(true, snapshot)
-      if (
-        result.saved &&
-        this.backendValue === 'indexeddb' &&
-        (!this.latestSaveRequest || !workspaceDocumentAdvances(snapshot, this.latestSaveRequest))
-      ) {
-        this.latestSaveRequest = snapshot
-      }
-      return result
-    })
+  /** Only the conflict controls may replace a head this tab has not edited. */
+  async saveCurrentDraft(document: WorkspaceDocumentSnapshot): Promise<WorkspaceRetryResult> {
+    if (this.indexedDbState !== 'ready') return this.retry(document)
+    return { saved: await this.save(document) }
   }
 
   resolveConflict(
@@ -358,7 +343,7 @@ export class BrowserWorkspacePersistence {
       return { saved: true, restoredDocument: indexed }
     }
 
-    if (indexed && !this.importedAuthoritative) {
+    if (indexed) {
       const basedOnCurrentHead =
         this.recoveryBase.status === 'found' && workspaceDocumentsEqual(indexed, this.recoveryBase.snapshot)
       if (!basedOnCurrentHead) {
@@ -369,8 +354,7 @@ export class BrowserWorkspacePersistence {
       }
     }
 
-    // Either IDB is empty, the local snapshot is a strictly newer generation,
-    // or the user explicitly imported a shared document. The just-read head is
+    // IDB is empty or matches the recovery base. The just-read head is
     // the CAS base, so another tab still cannot be overwritten silently.
     const staged = recoverySaved || this.stageRecovery(document)
     try {

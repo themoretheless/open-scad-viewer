@@ -1,10 +1,15 @@
 use super::*;
-fn edge_faces(model: &Model, edge_id: usize) -> Result<[usize; 2]> {
+fn edge_faces(model: &Model, edge_id: usize) -> Result<[(usize, Plane); 2]> {
     if edge_id >= model.edges.len() {
         return Err(Error::new("BREP_INVALID_SELECTION", "Unknown edge"));
     }
     let mut faces = vec![];
-    for face_use in &model.shells[model.bodies[0].outer_shell].faces {
+    let shell = model
+        .bodies
+        .first()
+        .and_then(|b| model.shells.get(b.outer_shell))
+        .ok_or_else(|| unsupported("Selected edge requires an outer solid shell"))?;
+    for face_use in &shell.faces {
         let face = &model.faces[face_use.face];
         if std::iter::once(&face.outer)
             .chain(&face.holes)
@@ -15,7 +20,7 @@ fn edge_faces(model: &Model, edge_id: usize) -> Result<[usize; 2]> {
                     .any(|c| c.edge == edge_id)
             })
         {
-            faces.push(face_use.face);
+            faces.push((face_use.face, outward_plane(model, face_use)?));
         }
     }
     if faces.len() != 2 {
@@ -81,14 +86,16 @@ fn edge_operation(
         return Err(unsupported("Selected edges must form one connected chain"));
     }
     let mut supports = vec![];
+    let mut cuts = Vec::with_capacity(edge_ids.len());
     for &edge_id in edge_ids {
         let adjacent = edge_faces(model, edge_id)?;
-        let a = face_plane(model, adjacent[0])?;
-        let b = face_plane(model, adjacent[1])?;
+        let [(_, a), (_, b)] = adjacent;
         let selected_vertices = model.edges[edge_id].vertices;
         let available = adjacent
             .iter()
-            .flat_map(|&face| loop_vertices(model, model.faces[face].outer).unwrap_or_default())
+            .flat_map(|&(face, _)| {
+                loop_vertices(model, model.faces[face].outer).unwrap_or_default()
+            })
             .filter(|vertex| !selected_vertices.contains(vertex))
             .flat_map(|vertex| {
                 selected_vertices
@@ -107,6 +114,7 @@ fn edge_operation(
         }
         let bisector = unit(add(a.normal, b.normal))?;
         let point = model.vertices[model.edges[edge_id].vertices[0]].point;
+        let start = planes.len();
         if let Some(segments) = segments {
             let center = sub(point, mul(bisector, size / (alpha / 2.).cos()));
             for i in 1..segments {
@@ -126,6 +134,7 @@ fn edge_operation(
                 offset: dot(bisector, point) - size * (alpha / 2.).sin(),
             });
         }
+        cuts.push(start..planes.len());
         supports.extend([a, b]);
     }
     let mut result = model_from_planes(&planes, model.tolerance_mm)?;
@@ -147,7 +156,8 @@ fn edge_operation(
         }
     }
     result.inherit_topology_ids(&[model]);
-    for &edge_id in edge_ids {
+    for (&edge_id, cut) in edge_ids.iter().zip(cuts) {
+        let rails = &planes[cut];
         let original = &model.edges[edge_id];
         let [a, b] = original.vertices.map(|vertex| model.vertices[vertex].point);
         let direction = unit(sub(b, a))?;
@@ -158,9 +168,14 @@ fn edge_operation(
             .filter(|(index, edge)| {
                 result.1.edges[*index] != model.1.edges[edge_id] && {
                     let [c, d] = edge.vertices.map(|vertex| result.vertices[vertex].point);
-                    unit(sub(d, c))
-                        .map(|candidate| dot(direction, candidate).abs() > 1. - 1e-8)
-                        .unwrap_or(false)
+                    // A parallel edge on the opposite side of the source
+                    // must never become a child of the selected edge.
+                    rails.iter().any(|p| {
+                        [c, d].iter().all(|&q| {
+                            (dot(q, p.normal) - p.offset).abs() <= model.tolerance_mm * 8.
+                        })
+                    }) && unit(sub(d, c))
+                        .is_ok_and(|candidate| dot(direction, candidate).abs() > 1. - 1e-8)
                 }
             })
             .map(|(index, _)| result.1.edges[index])
@@ -233,8 +248,7 @@ pub fn fillet_edges_certified(
     let mut design_approximation_mm: f64 = 0.;
     for &edge_id in edge_ids {
         let adjacent = edge_faces(model, edge_id)?;
-        let a = face_plane(model, adjacent[0])?;
-        let b = face_plane(model, adjacent[1])?;
+        let [(_, a), (_, b)] = adjacent;
         let alpha = dot(a.normal, b.normal).clamp(-1., 1.).acos();
         let deviation = radius * ((alpha / (2. * segments as f64)).cos().recip() - 1.);
         design_approximation_mm = design_approximation_mm.max(deviation);

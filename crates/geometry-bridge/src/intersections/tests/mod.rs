@@ -171,16 +171,16 @@
             coincident["unresolved"][0]["reason"].as_str(),
             Some("coincident_trim")
         );
-        // Exact external tangency: tangency_or_multiple_root, never a point.
+        // An exact separating support produces one double point.
         let tangent = super::dispatch(
             value_codec::json!({"op":"brep_intersect_sphere_sphere","first":sphere,"second":place(4.)}),
         )
         .unwrap();
-        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(0));
-        assert_eq!(
-            tangent["unresolved"][0]["reason"].as_str(),
-            Some("tangency_or_multiple_root")
-        );
+        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(1));
+        let point=&tangent["components"][0];
+        assert_eq!(point["kind"].as_str(),Some("point"));
+        assert_eq!(point["multiplicity"].as_u64(),Some(2));
+        assert_eq!(point["relation"].as_str(),Some("external"));
         // Separate pair: empty and numerically resolved.
         let separate = super::dispatch(
             value_codec::json!({"op":"brep_intersect_sphere_sphere","first":sphere,"second":place(5.)}),
@@ -264,13 +264,12 @@
             coincident["unresolved"][0]["reason"].as_str(),
             Some("coincident_trim")
         );
-        // Cap-plane tangency: tangency_or_multiple_root, never a point.
-        let tangent = run(&place(1.5, 0., 6.5), &cylinder);
-        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(0));
-        assert_eq!(
-            tangent["unresolved"][0]["reason"].as_str(),
-            Some("tangency_or_multiple_root")
-        );
+        let tangent=run(&place(1.5,0.,6.5),&cylinder);
+        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(1));
+        let p=&tangent["components"][0];
+        assert_eq!(p["multiplicity"].as_u64(),Some(2));
+        assert_eq!(p["relation"].as_str(),Some("first_inside_second"));
+        assert_eq!(p["site"].as_str(),Some("cap"));
         // Small sphere strictly inside: empty and numerically resolved.
         let inside = run(&place(1., 0., 4.), &cylinder);
         assert_eq!(inside["coverage"].as_str(), Some("numerically_resolved"));
@@ -749,12 +748,12 @@
         let at = |z: f64| plane_patch([-1., -1., z], [2., 0., 0.], [0., 2., 0.]);
         // Tangency: never a guessed point.
         let tangent = run(&at(2.), &sphere);
-        assert_eq!(tangent["coverage"].as_str(), Some("incomplete"));
-        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(0));
-        assert_eq!(
-            tangent["unresolved"][0]["reason"].as_str(),
-            Some("tangency_or_multiple_root")
-        );
+        assert_eq!(tangent["coverage"].as_str(), Some("numerically_resolved"));
+        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(1));
+        let contact=&tangent["components"][0];
+        assert_eq!(contact["kind"].as_str(),Some("point"));
+        assert_eq!(contact["multiplicity"].as_u64(),Some(2));
+        assert_eq!(contact["sphereUv"].as_array().map(Vec::len),Some(4));
         // Clear miss: empty and resolved.
         let miss = run(&at(5.), &sphere);
         assert_eq!(miss["coverage"].as_str(), Some("numerically_resolved"));
@@ -819,14 +818,24 @@
             coincident["unresolved"][0]["reason"].as_str(),
             Some("coincident_trim")
         );
-        // Tangent parallel plane: tangency region, never a guessed line.
+        // Retain a repeated seam generator once and lift it on both charts.
         let tangent = run(
             &plane_patch([2., -3., 0.], [0., 6., 0.], [0., 0., 10.]),
             &cylinder,
         );
-        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(0));
+        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(1));
+        let line = &tangent["components"][0];
+        assert_eq!(line["contact"].as_str(), Some("tangent"));
+        assert_eq!(line["multiplicity"].as_f64(), Some(2.));
+        assert_eq!(line["cylinderUv"].as_array().map(Vec::len), Some(2));
+        assert_eq!(tangent["permitsTopologyChange"].as_bool(), Some(false));
+        let near = run(
+            &plane_patch([2_f64.next_down(), -3., 0.], [0., 6., 0.], [0., 0., 10.]),
+            &cylinder,
+        );
+        assert_eq!(near["components"].as_array().map(Vec::len), Some(0));
         assert_eq!(
-            tangent["unresolved"][0]["reason"].as_str(),
+            near["unresolved"][0]["reason"].as_str(),
             Some("tangency_or_multiple_root")
         );
         // Clear miss: empty and resolved.
@@ -1008,12 +1017,13 @@
         let at = |z: f64| plane_patch([-5., -5., z], [10., 0., 0.], [0., 10., 0.]);
         // Tangency |h| == r: never a guessed circle.
         let tangent = run(&at(1.), &torus);
-        assert_eq!(tangent["coverage"].as_str(), Some("incomplete"));
-        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(0));
-        assert_eq!(
-            tangent["unresolved"][0]["reason"].as_str(),
-            Some("tangency_or_multiple_root")
-        );
+        assert_eq!(tangent["coverage"].as_str(), Some("numerically_resolved"));
+        assert_eq!(tangent["components"].as_array().map(Vec::len), Some(1));
+        let circle=&tangent["components"][0];
+        assert_eq!(circle["kind"].as_str(),Some("circle"));
+        assert_eq!(circle["contact"].as_str(),Some("tangent"));
+        assert_eq!(circle["multiplicity"].as_u64(),Some(2));
+        assert_eq!(circle["torusUv"].as_array().map(Vec::len),Some(8));
         // Clear miss: empty and resolved.
         let miss = run(&at(2.), &torus);
         assert_eq!(miss["coverage"].as_str(), Some("numerically_resolved"));

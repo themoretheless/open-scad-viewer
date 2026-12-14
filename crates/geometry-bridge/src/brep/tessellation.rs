@@ -1,5 +1,6 @@
 #[path="../brep_cusp_sampling.rs"]
 mod cusp_sampling;
+mod edge_chords;
 #[path="../brep_planar_slivers.rs"]
 mod planar_slivers;
 use super::*;
@@ -92,52 +93,7 @@ impl value_codec::Serialize for Tessellation {
         value_codec::Value::Object(object)
     }
 }
-pub(crate) fn weld(mesh: Mesh, tolerance: f64) -> Result<Mesh> {
-    let mut positions = Vec::<f64>::with_capacity(mesh.positions.len());
-    let mut cells = BTreeMap::<[i64; 3], Vec<usize>>::new();
-    let mut remap = Vec::with_capacity(mesh.positions.len()/3);
-    for p in mesh.positions.as_chunks::<3>().0 {
-        let cell = [
-            (p[0] / tolerance).floor() as i64,
-            (p[1] / tolerance).floor() as i64,
-            (p[2] / tolerance).floor() as i64,
-        ];
-        let mut found = None;
-        'search: for x in -1..=1 {
-            for y in -1..=1 {
-                for z in -1..=1 {
-                    if let Some(ids) = cells.get(&[cell[0] + x, cell[1] + y, cell[2] + z]) {
-                        for &id in ids {
-                            if (0..3)
-                                .map(|a| (positions[3 * id + a] - p[a]).powi(2))
-                                .sum::<f64>()
-                                .sqrt()
-                                <= tolerance
-                            {
-                                found = Some(id);
-                                break 'search;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let id = found.unwrap_or_else(|| {
-            let id = positions.len() / 3;
-            positions.extend(p);
-            cells.entry(cell).or_default().push(id);
-            id
-        });
-        remap.push(id);
-    }
-    let out = Mesh {
-        positions,
-        indices: mesh.indices.iter().map(|i| remap[*i]).collect(),
-        uv: None,
-    };
-    out.validate()?;
-    Ok(out)
-}
+use bridge_cad::patches::weld;
 pub(super) fn finish(
     mesh: Mesh,
     face_ids: Vec<usize>,
@@ -259,9 +215,14 @@ pub(super) struct BoundarySample {
 pub(super) struct EdgeSamplingRegistry {
     pub(super) mesh: Mesh,
     pub(super) edges: Vec<Vec<usize>>,
+    grids: Vec<Vec<usize>>,
 }
 impl EdgeSamplingRegistry {
     pub(super) fn new(model: &brep_core::Model, segments: usize, reduce_linear_rulings: bool) -> Result<Self> {
+        let (schedule, _) = Self::layout(model, segments, reduce_linear_rulings)?;
+        Self::allocate(model, schedule, None)
+    }
+    fn layout(model: &brep_core::Model, segments: usize, reduce_linear_rulings: bool) -> Result<(Vec<usize>, Vec<[usize;2]>)> {
         let mut schedule = vec![1; model.edges.len()];
         let mut parallel_edges = Vec::new();
         for face in &model.faces {
@@ -276,11 +237,19 @@ impl EdgeSamplingRegistry {
             // dropping both schedules would remove all interior refinement.
             let reduce_face_rulings = !pairs.is_empty()
                 && !(curved && face.surface.degree_u==1 && face.surface.degree_v==1);
+            // Two collapsed sides need an interior ring even at the
+            // coarsest display resolution. Densify the real meridians
+            // before allocating shared samples, including repeated seams.
+            let two_poles = curved && model.loops[face.outer].coedges.iter()
+                .filter(|c| model.edges[c.edge].degenerate).take(2).count() == 2;
             let vertical_pair = pairs.get(1).copied();
             parallel_edges.extend(pairs);
             for &wire in std::iter::once(&face.outer).chain(&face.holes) {
                 for coedge in &model.loops[wire].coedges {
                     let edge=&model.edges[coedge.edge];
+                    if two_poles && !edge.degenerate {
+                        schedule[coedge.edge] = schedule[coedge.edge].max(2);
+                    }
                     // A closed edge can be the entire wire, including a
                     // piecewise-linear spline imported as one IGES entity.
                     // Its one shared endpoint cannot span a triangle by itself.
@@ -316,6 +285,9 @@ impl EdgeSamplingRegistry {
         // A distinct curved cusp can have coincident chords on a uniform
         // parameter grid. Refine its shared schedule before allocating positions.
         cusp_sampling::refine(model,&mut schedule,&parallel_edges)?;
+        Ok((schedule, parallel_edges))
+    }
+    fn allocate(model: &brep_core::Model, schedule: Vec<usize>, checked: Option<&brep_core::body_analysis::edge_chords::ChordPlan>) -> Result<Self> {
         let count = model.vertices.len() + schedule.iter().map(|n| n - 1).sum::<usize>();
         if count > 480000 {
             return Err(input("B-rep boundary sampling exceeds 480000 positions"));
@@ -327,19 +299,23 @@ impl EdgeSamplingRegistry {
                 uv: None,
             },
             edges: Vec::with_capacity(model.edges.len()),
+            grids: checked.map_or_else(Vec::new, |p| p.edges.iter().map(|row| row.grid.clone()).collect()),
         };
-        for (edge, divisions) in model.edges.iter().zip(schedule) {
+        for (id, (edge, divisions)) in model.edges.iter().zip(schedule).enumerate() {
             if edge.degenerate {
                 registry.edges.push(vec![edge.vertices[0]; divisions + 1]);
                 continue;
             }
             let [a, b] = edge.curve.domain();
+            let curve = if checked.is_none() {Some(nurbs_core::curve::CurveSampler::new(&edge.curve)?)} else {None};
             let mut samples = vec![edge.vertices[0]];
             for i in 1..divisions {
-                let point = edge
-                    .curve
-                    .evaluate(a + (b - a) * i as f64 / divisions as f64)?
-                    .point;
+                let point = if let Some(curve) = &curve {
+                    curve.point3(a + (b - a) * i as f64 / divisions as f64)?
+                } else {
+                    checked.and_then(|p| p.edges.get(id)).and_then(|row| row.points.get(i)).copied()
+                        .ok_or_else(|| input("Missing verified edge sample"))?
+                };
                 samples.push(registry.mesh.positions.len() / 3);
                 registry.mesh.positions.extend(point);
             }
@@ -370,25 +346,33 @@ impl EdgeSamplingRegistry {
         face: &brep_core::Face,
         wire: usize,
     ) -> Result<Vec<BoundarySample>> {
+        // The face and its pcurves are already validated; evaluate points only
+        // instead of a full jet plus a repeated surface validation per sample.
+        let surface = nurbs_core::surface::SurfaceRefSampler::new(&face.surface)?;
         let mut samples = Vec::new();
         let coedges = &model.loops[wire].coedges;
         for (k, coedge) in coedges.iter().enumerate() {
+            let pcurve = model.coedge_uv_sampler(coedge)?;
             let previous = coedges[(k + coedges.len() - 1) % coedges.len()].edge;
             let divisions = self.divisions(coedge);
-            let [a, b] = coedge.pcurve.domain();
             for i in 0..=divisions {
                 let canonical_index = if coedge.reversed { divisions - i } else { i };
-                let parameter = canonical_index as f64 / divisions as f64;
+                let (j,n) = self.grid_sample(coedge,canonical_index);
+                let parameter = j as f64 / n as f64;
                 let local_parameter = if coedge.reversed {
                     1. - parameter
                 } else {
                     parameter
                 };
-                let p = coedge.pcurve.evaluate(a + (b - a) * local_parameter)?.point;
-                let uv = [p[0], p[1]];
+                let uv = pcurve(local_parameter)?;
                 let position = self.position(coedge, i)?;
                 let expected = self.mesh.point(position)?;
-                let actual = face.surface.evaluate(uv[0], uv[1])?.point;
+                let eval = if face.surface.periodic_u || face.surface.periodic_v {
+                    nurbs_core::periodic_trim::wrapped_surface_parameters(&face.surface, uv)?
+                } else {
+                    uv
+                };
+                let actual = surface.point(eval[0], eval[1])?;
                 if expected
                     .iter()
                     .zip(actual)
@@ -418,19 +402,50 @@ impl EdgeSamplingRegistry {
         Ok(samples)
     }
     pub(super) fn verify_boundary_uses(&self, model: &brep_core::Model, face_ids: &[usize]) -> Result<()> {
-        let mut actual = BTreeMap::<(usize, usize, usize), i32>::new();
-        let add = |map: &mut BTreeMap<(usize, usize, usize), i32>, face, a: usize, b: usize| {
+        // Both tallies are membership checks only. Keys pack (face, low, high)
+        // into one u64 (faces < 1024, positions < 480000), so the ~100k inserts
+        // hash one word with a cheap finalizer instead of a three-word tuple.
+        // The mismatch message keeps reporting the smallest differing key.
+        #[derive(Default)]
+        struct PackedHasher(u64);
+        impl std::hash::Hasher for PackedHasher {
+            fn finish(&self) -> u64 {
+                self.0
+            }
+            fn write(&mut self, bytes: &[u8]) {
+                for &byte in bytes {
+                    self.write_u64(u64::from(byte))
+                }
+            }
+            fn write_u64(&mut self, value: u64) {
+                self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+            }
+        }
+        type Packed = std::collections::HashMap<
+            u64,
+            i32,
+            std::hash::BuildHasherDefault<PackedHasher>,
+        >;
+        type Tally = Packed;
+        fn packed(face: usize, a: usize, b: usize) -> u64 {
+            ((face as u64) << 44) | ((a as u64) << 22) | b as u64
+        }
+        fn unpack(key: u64) -> (usize, usize, usize) {
+            ((key >> 44) as usize, ((key >> 22) & 0x3f_ffff) as usize, (key & 0x3f_ffff) as usize)
+        }
+        let add = |map: &mut Tally, face, a: usize, b: usize| {
             if a == b {
                 return;
             }
-            *map.entry((face, a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            *map.entry(packed(face, a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
         };
+        let mut actual = Tally::default();
         for (triangle, &face) in self.mesh.indices.as_chunks::<3>().0.iter().zip(face_ids) {
             for i in 0..3 {
                 add(&mut actual, face, triangle[i], triangle[(i + 1) % 3]);
             }
         }
-        let mut expected = BTreeMap::<(usize, usize, usize), i32>::new();
+        let mut expected = Tally::default();
         for shell in &model.shells {
             for use_ in &shell.faces {
                 let face = &model.faces[use_.face];
@@ -460,19 +475,31 @@ impl EdgeSamplingRegistry {
         }
         actual.retain(|_, count| *count != 0);
         expected.retain(|_, count| *count != 0);
-        if actual != expected {
+        let mismatched = actual.len() != expected.len()
+            || actual
+                .iter()
+                .any(|(key, value)| expected.get(key) != Some(value));
+        if mismatched {
+            let describe = |key: u64, value: i32, other: Option<&i32>| {
+                let (face, low, high) = unpack(key);
+                format!("actual ({face}, {low}, {high})={value}, expected {other:?}")
+            };
             let first = actual
                 .iter()
-                .find(|(key, value)| expected.get(key) != Some(value))
-                .map(|(key, value)| {
-                    format!("actual {key:?}={value}, expected {:?}", expected.get(key))
-                })
+                .filter(|(key, value)| expected.get(*key) != Some(*value))
+                .min_by_key(|(key, _)| **key)
+                .map(|(key, value)| describe(*key, *value, expected.get(key)))
                 .or_else(|| {
                     expected
                         .iter()
-                        .find(|(key, value)| actual.get(key) != Some(value))
+                        .filter(|(key, value)| actual.get(*key) != Some(*value))
+                        .min_by_key(|(key, _)| **key)
                         .map(|(key, value)| {
-                            format!("expected {key:?}={value}, actual {:?}", actual.get(key))
+                            let (face, low, high) = unpack(*key);
+                            format!(
+                                "expected ({face}, {low}, {high})={value}, actual {:?}",
+                                actual.get(key)
+                            )
                         })
                 })
                 .unwrap_or_default();
@@ -491,6 +518,10 @@ impl EdgeSamplingRegistry {
         allow_preview_retriangulation: bool,
     ) -> Result<()> {
         let face = &model.faces[use_.face];
+        // The face was validated by the caller; one borrowed sampler keeps the
+        // per-vertex lookup on the point-only path instead of revalidating the
+        // whole surface for every shared UV corner.
+        let surface = nurbs_core::surface::SurfaceRefSampler::new(&face.surface)?;
         let mut remap = Vec::with_capacity(built.uv.len());
         for (uv, shared) in built.uv.iter().zip(&built.shared) {
             remap.push(if let Some(position) = shared {
@@ -502,7 +533,7 @@ impl EdgeSamplingRegistry {
                 }
                 self.mesh
                     .positions
-                    .extend(face.surface.evaluate(uv[0], uv[1])?.point);
+                    .extend(surface.point(uv[0], uv[1])?);
                 index
             });
         }
@@ -528,13 +559,13 @@ impl EdgeSamplingRegistry {
             face_ids.push(use_.face);
         }
         let triangle_limit = if model.faces.len() > 32 {
-            160000
+            polygon_core::MAX_MESH_TRIANGLES
         } else {
             20000
         };
         if face_ids.len() > triangle_limit {
             return Err(input(format!(
-                "B-rep tessellation exceeds 20000 triangles after face {}: {} triangles",
+                "B-rep tessellation exceeds {triangle_limit} triangles after face {}: {} triangles",
                 use_.face,
                 face_ids.len()
             )));
@@ -553,6 +584,9 @@ pub(super) fn uv_key(point: [f64; 2]) -> [u64; 2] {
 pub(super) fn triangulate_boundary(
     outer: &[BoundarySample],
     holes: &[Vec<BoundarySample>],
+    authored: Option<usize>,
+    face: usize,
+    owners: &BoundaryOwners,
 ) -> Result<FaceMesh> {
     let mut boundary = BTreeMap::new();
     for sample in outer.iter().chain(holes.iter().flatten()) {
@@ -565,24 +599,15 @@ pub(super) fn triangulate_boundary(
             ));
         }
     }
-    let fill = planar_geometry::triangulation::triangulate_profile(
-        &outer.iter().map(|p| p.uv).collect::<Vec<_>>(),
-        &holes
-            .iter()
-            .map(|wire| wire.iter().map(|p| p.uv).collect())
-            .collect::<Vec<_>>(),
-    )
-    .inspect_err(|_error| {
-        #[cfg(test)]
-        eprintln!(
-            "triangulation boundary outer={:?} holes={:?}",
-            outer.iter().map(|p| p.uv).collect::<Vec<_>>(),
-            holes
-                .iter()
-                .map(|w| w.iter().map(|p| p.uv).collect::<Vec<_>>())
-                .collect::<Vec<_>>()
-        );
-    })?;
+    let outer_uv: Vec<_> = outer.iter().map(|p| p.uv).collect();
+    let holes_uv: Vec<Vec<_>> = holes.iter()
+        .map(|wire| wire.iter().map(|p| p.uv).collect()).collect();
+    let fill = match authored {
+        Some(count) => planar_geometry::triangulation::triangulate_sampled_profile(
+            &outer_uv, &holes_uv, count,
+        ),
+        None => planar_geometry::triangulation::triangulate_profile(&outer_uv, &holes_uv),
+    }?;
     let mut out = FaceMesh {
         uv: vec![],
         shared: vec![],
@@ -612,10 +637,12 @@ pub(super) fn triangulate_boundary(
         }
         out.triangles.push(triangle);
     }
-    split_boundary_chords(&mut out, &edges_of);
+    split_boundary_chords(&mut out, &edges_of, face, owners);
     Ok(out)
 }
 
+mod adjacency;
+pub(super) use adjacency::BoundaryOwners;
 mod triangle_repair;
 use triangle_repair::{repair_collinear_triangles, split_boundary_chords};
 
@@ -673,7 +700,7 @@ fn exact_linear_ruling(surface: &Surface, coedge: &brep_core::Coedge, edge: &bre
     u || v
 }
 
-fn rectangular_trim_domain(model: &brep_core::Model, face: &brep_core::Face) -> Result<Option<[f64; 4]>> {
+pub(super) fn rectangular_trim_domain(model: &brep_core::Model, face: &brep_core::Face) -> Result<Option<[f64; 4]>> {
     let coedges = &model.loops[face.outer].coedges;
     let corners = model.loop_uv(face.outer, 1)?;
     let min_u = corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
@@ -684,7 +711,8 @@ fn rectangular_trim_domain(model: &brep_core::Model, face: &brep_core::Face) -> 
         && coedges.iter().all(|c| {
             c.pcurve.degree == 1 && c.pcurve.control_points.len() == 2 && c.pcurve.weights.iter().all(|w| *w == c.pcurve.weights[0]) && {
                 let (a, b) = (&c.pcurve.control_points[0], &c.pcurve.control_points[1]);
-                (a[0] == b[0] || a[1] == b[1]) && [a, b].iter().all(|p| p[0] == min_u || p[0] == max_u || p[1] == min_v || p[1] == max_v)
+                (a[0] == b[0] && (a[0] == min_u || a[0] == max_u) && a[1] != b[1])
+                    || (a[1] == b[1] && (a[1] == min_v || a[1] == max_v) && a[0] != b[0])
             }
         })
         && max_u > min_u && max_v > min_v;

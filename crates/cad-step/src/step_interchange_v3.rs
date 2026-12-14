@@ -23,7 +23,14 @@ use brep_topology::{CoedgeTrim, Vertex};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+mod correspondence;
+use correspondence::verify_correspondence;
 mod pcurve_binding;
+pub mod spline_set;
+mod angular_edges;
+mod ellipse_lift;
+mod analytic_poles;
+mod parameter_edges;
 #[path = "step_presentation.rs"]
 pub mod step_presentation;
 #[path = "step_xde.rs"]
@@ -75,6 +82,20 @@ struct DirectBuildOptions {
     allow_open_shells: bool,
     preserve_authored_charts: bool,
     repair_pcurves: bool,
+    /// How identities are installed on the built model.
+    ids: BuildIds,
+}
+
+/// Identity installation mode of one direct build.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BuildIds {
+    /// Full content-derived identities (published models).
+    Content,
+    /// Cheap unique placeholders for intermediate models that are assembled
+    /// and rebuilt by the caller.
+    Placeholder,
+    /// No ids: the caller restores authored identities before validating.
+    Deferred,
 }
 
 pub(crate) fn refuse(message: impl Into<String>) -> Error {
@@ -83,6 +104,7 @@ pub(crate) fn refuse(message: impl Into<String>) -> Error {
 
 #[derive(Clone, Debug)]
 pub struct StepV3Report {
+    pub trim_repairs: Vec<crate::TrimRepair>,
     pub identity: crate::step_interchange::StepIdentityReport,
     pub ignored_entities: Vec<String>,
     pub metadata_loss: Vec<String>,
@@ -99,6 +121,7 @@ pub struct StepV3Report {
 /// graphs that cannot be represented by `Model`.
 #[derive(Clone, Debug)]
 pub struct StepV10Document {
+    pub trim_repairs: Vec<crate::TrimRepair>,
     pub source: String,
     pub graph_identity: String,
     pub definition_identities: Vec<String>,
@@ -136,6 +159,27 @@ pub struct StepV8Certificate {
     pub sense_layers: [&'static str; 7],
     pub coupled_sense_cases: usize,
     pub notes: Vec<&'static str>,
+}
+
+/// Builds a 3D Cartesian point without an intermediate Vec.
+fn point3(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    scale: f64,
+) -> Result<[f64; 3]> {
+    let (ty, args) = call(entities, id)?;
+    if ty != "CARTESIAN_POINT" || args.len() != 2 {
+        return Err(refuse("Expected CARTESIAN_POINT"));
+    }
+    let coordinates = list(&args[1], "CARTESIAN_POINT coordinates")?;
+    if coordinates.len() != 3 {
+        return Err(refuse("CARTESIAN_POINT dimension mismatch"));
+    }
+    let mut point = [0.; 3];
+    for (axis, coordinate) in coordinates.iter().enumerate() {
+        point[axis] = number(coordinate, "CARTESIAN_POINT coordinate")? * scale;
+    }
+    Ok(point)
 }
 
 fn point(
@@ -273,124 +317,9 @@ fn conic_curve(origin: &[f64], x: &[f64], y: &[f64], a: f64, b: f64) -> Result<C
     Ok(c)
 }
 
-fn trim_parameters(
-    entities: &BTreeMap<usize, Entity>,
-    v: &Value,
-    base: &Curve,
-    dim: usize,
-    scale: f64,
-    interior_points: bool,
-) -> Result<f64> {
-    let items = list(v, "TRIMMED_CURVE trim selector")?;
-    if items.len() != 1 {
-        return Err(refuse(
-            "TRIMMED_CURVE admits one parameter selector per end",
-        ));
-    }
-    match &items[0] {
-        Value::Number(_) | Value::Integer(_) => number(&items[0], "TRIMMED_CURVE parameter"),
-        Value::Call(name, args) if name == "PARAMETER_VALUE" && args.len() == 1 => {
-            number(&args[0], "PARAMETER_VALUE")
-        }
-        Value::Ref(id) => {
-            let target = point(entities, *id, dim, scale)?;
-            let domain = base.domain();
-            let start = base.evaluate(domain[0])?.point;
-            let end = base.evaluate(domain[1])?.point;
-            let distance = |p: &[f64]| {
-                p.iter()
-                    .zip(&target)
-                    .map(|(a, b)| (a - b) * (a - b))
-                    .sum::<f64>()
-                    .sqrt()
-            };
-            if distance(&start) <= 1e-7 {
-                Ok(domain[0])
-            } else if distance(&end) <= 1e-7 {
-                Ok(domain[1])
-            } else if interior_points {
-                isolate_curve_point(base, &target)
-            } else {
-                Err(refuse(
-                    "TRIMMED_CURVE point selector is not an exact basis endpoint",
-                ))
-            }
-        }
-        _ => Err(refuse(
-            "TRIMMED_CURVE selector is outside the parameter/exact-endpoint subset",
-        )),
-    }
-}
-fn trim_conic(base: &Curve, start: f64, end: f64, sense: bool) -> Result<Curve> {
-    let mut a0 = start;
-    let mut a1 = end;
-    if !sense {
-        std::mem::swap(&mut a0, &mut a1);
-    }
-    while a1 <= a0 {
-        a1 += std::f64::consts::TAU;
-    }
-    if a1 - a0 > std::f64::consts::TAU + 1e-10 {
-        return Err(refuse("TRIMMED_CURVE conic sweep exceeds one revolution"));
-    }
-    let center = {
-        let p0 = &base.control_points[0];
-        let p4 = &base.control_points[4];
-        p0.iter()
-            .zip(p4)
-            .map(|(a, b)| (a + b) / 2.)
-            .collect::<Vec<_>>()
-    };
-    let ex: Vec<_> = base.control_points[0]
-        .iter()
-        .zip(&center)
-        .map(|(a, b)| a - b)
-        .collect();
-    let ey: Vec<_> = base.control_points[2]
-        .iter()
-        .zip(&center)
-        .map(|(a, b)| a - b)
-        .collect();
-    let pieces = ((a1 - a0) / std::f64::consts::FRAC_PI_2).ceil().max(1.) as usize;
-    let mut cps = Vec::new();
-    let mut weights = Vec::new();
-    let mut knots = vec![0., 0., 0.];
-    for i in 0..pieces {
-        let s = a0 + (a1 - a0) * i as f64 / pieces as f64;
-        let e = a0 + (a1 - a0) * (i + 1) as f64 / pieces as f64;
-        let m = (s + e) / 2.;
-        let w = ((e - s) / 2.).cos();
-        let p = |angle: f64, factor: f64| {
-            center
-                .iter()
-                .enumerate()
-                .map(|(j, c)| c + factor * (ex[j] * angle.cos() + ey[j] * angle.sin()))
-                .collect::<Vec<_>>()
-        };
-        if i == 0 {
-            cps.push(p(s, 1.));
-            weights.push(1.);
-        }
-        cps.push(p(m, 1. / w));
-        weights.push(w);
-        cps.push(p(e, 1.));
-        weights.push(1.);
-        if i + 1 < pieces {
-            knots.push((i + 1) as f64);
-            knots.push((i + 1) as f64);
-        }
-    }
-    knots.extend([pieces as f64; 3]);
-    let c = Curve {
-        degree: 2,
-        knots,
-        control_points: cps,
-        weights,
-        periodic: false,
-    };
-    c.validate()?;
-    Ok(c)
-}
+mod trimmed_curve;
+mod chart_units;
+
 fn curve_with_selectors(
     entities: &BTreeMap<usize, Entity>,
     id: usize,
@@ -425,26 +354,7 @@ fn curve_with_selectors(
         return conic_curve(&o, &x, &y, major, minor);
     }
     if ty == "TRIMMED_CURVE" {
-        if a.len() != 6 {
-            return Err(refuse("TRIMMED_CURVE argument count mismatch"));
-        }
-        let basis_id = one_ref(&a[1], "TRIMMED_CURVE basis")?;
-        let (basis_ty, _) = call(entities, basis_id)?;
-        let base = curve_with_selectors(entities, basis_id, dim, scale, interior_points)?;
-        let start = trim_parameters(entities, &a[2], &base, dim, scale, interior_points)?;
-        let end = trim_parameters(entities, &a[3], &base, dim, scale, interior_points)?;
-        let sense = boolean(&a[4], "TRIMMED_CURVE sense")?;
-        if matches!(basis_ty, "CIRCLE" | "ELLIPSE") {
-            return trim_conic(&base, start, end, sense);
-        }
-        if basis_ty == "LINE" {
-            let p0 = base.evaluate(start)?.point;
-            let p1 = base.evaluate(end)?.point;
-            return Curve::from_polyline(if sense { vec![p0, p1] } else { vec![p1, p0] });
-        }
-        return Err(refuse(
-            "TRIMMED_CURVE basis is outside the exact direct subset",
-        ));
+        return trimmed_curve::read(entities, a, dim, scale, interior_points);
     }
     if ty != "B_SPLINE_CURVE_WITH_KNOTS" {
         return Err(refuse(format!(
@@ -471,7 +381,8 @@ fn curve_with_selectors(
         weights,
         periodic: boolean(&a[5], "curve closed flag")?,
     };
-    c.validate()?;
+    // The assembled model is validated with its identities; skip the
+    // per-curve validation duplicate here.
     Ok(c)
 }
 fn curve(entities: &BTreeMap<usize, Entity>, id: usize, dim: usize, scale: f64) -> Result<Curve> {
@@ -484,6 +395,17 @@ fn curve_v5(
     scale: f64,
     interior_points: bool,
 ) -> Result<Curve> {
+    read_spline_curve(entities, id, dim, scale, interior_points, None)
+}
+fn read_spline_curve(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    dim: usize,
+    scale: f64,
+    interior_points: bool,
+    set_tolerance: Option<f64>,
+) -> Result<Curve> {
+    let geometric = set_tolerance.is_some();
     let parts = components(entities, id)?;
     if parts.len() == 1 && !matches!(parts[0].0, "B_SPLINE_CURVE_WITH_KNOTS") {
         return curve_with_selectors(entities, id, dim, scale, interior_points);
@@ -498,7 +420,7 @@ fn curve_v5(
         (
             usize_value(&a[1], "curve degree")?,
             &a[2],
-            boolean(&a[4], "curve closed flag")?,
+            spline_set::closure(&a[4], geometric)?,
             &a[6],
             &a[7],
             None,
@@ -520,7 +442,7 @@ fn curve_v5(
         (
             usize_value(&base[0], "curve degree")?,
             &base[1],
-            boolean(&base[3], "curve closed flag")?,
+            spline_set::closure(&base[3], geometric)?,
             &knots[0],
             &knots[1],
             Some(&rational[0]),
@@ -539,7 +461,7 @@ fn curve_v5(
             "RATIONAL_B_SPLINE_CURVE weight/control-point count mismatch",
         ));
     }
-    let c = Curve {
+    let mut c = Curve {
         degree,
         knots: expand(
             &ints(multiplicities, "curve multiplicities")?,
@@ -549,7 +471,13 @@ fn curve_v5(
         weights,
         periodic: closed,
     };
+    if geometric && spline_set::clamped(&c.knots, c.degree) {
+        c.periodic = false;
+    }
     c.validate()?;
+    if let Some(tol) = set_tolerance && closed && !c.periodic {
+        spline_set::check_seam(&c, tol)?;
+    }
     Ok(c)
 }
 fn analytic_surface(
@@ -557,6 +485,16 @@ fn analytic_surface(
     ty: &str,
     a: &[Value],
     scale: f64,
+) -> Result<Surface> {
+    analytic_surface_limits(entities, ty, a, scale, [-1e6, 1e6])
+}
+
+fn analytic_surface_limits(
+    entities: &BTreeMap<usize, Entity>,
+    ty: &str,
+    a: &[Value],
+    scale: f64,
+    [v_min,v_max]: [f64;2],
 ) -> Result<Surface> {
     let expected = if matches!(ty, "TOROIDAL_SURFACE" | "CONICAL_SURFACE") {
         4
@@ -578,8 +516,9 @@ fn analytic_surface(
         x[0] * y[1] - x[1] * y[0],
     ];
     let radius = number(&a[2], "analytic surface radius")? * scale;
-    if !radius.is_finite() || radius <= 0. {
-        return Err(refuse("Analytic surface radius must be positive"));
+    // ISO 10303-42 conical_surface WR1 permits the origin at the apex.
+    if !radius.is_finite() || radius < 0. || (radius==0. && ty!="CONICAL_SURFACE") {
+        return Err(refuse("Analytic surface radius must be positive except at a cone apex"));
     }
     let angles = [
         0.,
@@ -647,7 +586,7 @@ fn analytic_surface(
     } else if ty == "TOROIDAL_SURFACE" {
         (angles.to_vec(), wu.to_vec(), ku.clone())
     } else {
-        (vec![-1e6, 1e6], vec![1., 1.], vec![-1e6, -1e6, 1e6, 1e6])
+        (vec![v_min, v_max], vec![1., 1.], vec![v_min,v_min,v_max,v_max])
     };
     let minor = if ty == "TOROIDAL_SURFACE" {
         let r = number(&a[3], "torus minor radius")? * scale;
@@ -665,33 +604,34 @@ fn analytic_surface(
     };
     let mut cps = Vec::new();
     let mut weights = Vec::new();
-    for (iu, &angle) in angles.iter().enumerate() {
+    // A rational quadrant's shoulder is the intersection of its two
+    // endpoint tangents. Store the signed cardinal coordinates directly.
+    // sin(2*pi) leaves a visible gap on large parts and cos(pi/2) fails
+    // exact pole collapse. Both prevent a homogeneous seam certificate.
+    const QUADRANTS: [(f64, f64); 9] = [
+        (1., 0.), (1., 1.), (0., 1.), (-1., 1.), (-1., 0.),
+        (-1., -1.), (0., -1.), (1., -1.), (1., 0.),
+    ];
+    for (iu, (u0, u1)) in QUADRANTS.into_iter().enumerate() {
         let radial = [
-            x[0] * angle.cos() + y[0] * angle.sin(),
-            x[1] * angle.cos() + y[1] * angle.sin(),
-            x[2] * angle.cos() + y[2] * angle.sin(),
+            x[0] * u0 + y[0] * u1,
+            x[1] * u0 + y[1] * u1,
+            x[2] * u0 + y[2] * u1,
         ];
         let mut row = Vec::new();
         let mut wr = Vec::new();
         for (iv, &v) in v_angles.iter().enumerate() {
-            let shoulder_scale = if iu % 2 == 1 { 1. / wu[iu] } else { 1. };
-            let meridian_scale =
-                if iv % 2 == 1 && matches!(ty, "SPHERICAL_SURFACE" | "TOROIDAL_SURFACE") {
-                    1. / wv[iv]
-                } else {
-                    1.
-                };
             let (radial_distance, height) = match ty {
-                "CYLINDRICAL_SURFACE" => (radius * shoulder_scale, v),
-                "CONICAL_SURFACE" => ((radius + v * semi.tan()) * shoulder_scale, v),
-                "SPHERICAL_SURFACE" => (
-                    radius * v.cos() * shoulder_scale * meridian_scale,
-                    radius * v.sin() * meridian_scale,
-                ),
-                "TOROIDAL_SURFACE" => (
-                    (radius + minor * v.cos() * meridian_scale) * shoulder_scale,
-                    minor * v.sin() * meridian_scale,
-                ),
+                "CYLINDRICAL_SURFACE" => (radius, v),
+                "CONICAL_SURFACE" => (radius + v * semi.tan(), v),
+                "SPHERICAL_SURFACE" => {
+                    let (a, b) = QUADRANTS[(iv + 6) % 8];
+                    (radius * a, radius * b)
+                }
+                "TOROIDAL_SURFACE" => {
+                    let (a, b) = QUADRANTS[iv];
+                    (radius + minor * a, minor * b)
+                }
                 _ => return Err(refuse("Unsupported analytic surface")),
             };
             row.push(
@@ -881,6 +821,15 @@ fn linear_extrusion_surface(
 }
 
 fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Result<Surface> {
+    read_spline_surface(entities, id, scale, None)
+}
+fn read_spline_surface(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    scale: f64,
+    set_tolerance: Option<f64>,
+) -> Result<Surface> {
+    let geometric = set_tolerance.is_some();
     let parts = components(entities, id)?;
     if let [("SURFACE_OF_LINEAR_EXTRUSION", args)] = parts.as_slice() {
         return linear_extrusion_surface(entities, args, scale);
@@ -929,8 +878,8 @@ fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Resu
             usize_value(&base[1], "surface U degree")?,
             usize_value(&base[2], "surface V degree")?,
             &base[3],
-            boolean(&base[5], "surface U closed flag")?,
-            boolean(&base[6], "surface V closed flag")?,
+            spline_set::closure(&base[5], geometric)?,
+            spline_set::closure(&base[6], geometric)?,
         )
     } else {
         if base.len() != 7 {
@@ -940,8 +889,8 @@ fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Resu
             usize_value(&base[0], "surface U degree")?,
             usize_value(&base[1], "surface V degree")?,
             &base[2],
-            boolean(&base[4], "surface U closed flag")?,
-            boolean(&base[5], "surface V closed flag")?,
+            spline_set::closure(&base[4], geometric)?,
+            spline_set::closure(&base[5], geometric)?,
         )
     };
     let cps = list(net, "surface control net")?
@@ -1003,7 +952,7 @@ fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Resu
             implicit_surface_knots(form, dv, nv)?,
         )
     };
-    let s = Surface {
+    let mut s = Surface {
         degree_u: du,
         degree_v: dv,
         knots_u,
@@ -1013,14 +962,30 @@ fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Resu
         periodic_u: pu,
         periodic_v: pv,
     };
+    if geometric {
+        if spline_set::clamped(&s.knots_u, du) { s.periodic_u = false; }
+        if spline_set::clamped(&s.knots_v, dv) { s.periodic_v = false; }
+    }
     s.validate()?;
+    if let Some(tol) = set_tolerance {
+        spline_set::check_seams(&s, pu && !s.periodic_u, pv && !s.periodic_v, tol)?;
+    }
     Ok(s)
 }
 
 mod units;
-#[cfg(test)]
-use units::unit_scale;
+pub(crate) use units::unit_scale;
 use units::{length_scale, uncertainty_mm};
+
+pub(crate) fn mesh_context(
+    entities: &BTreeMap<usize, Entity>,
+    linked: &BTreeSet<usize>,
+) -> Result<(f64, Option<f64>)> {
+    Ok((
+        length_scale(entities, linked, false)?,
+        units::context_uncertainty_mm(entities, linked, false)?,
+    ))
+}
 
 mod exchange_structure;
 use exchange_structure::{data_payload, validate_exchange_structure};
@@ -1323,211 +1288,7 @@ fn reachable_transform(
     Ok(Some(total))
 }
 
-fn exact_boundary_correspondence(
-    c3: &Curve,
-    pc: &Curve,
-    s: &Surface,
-    reversed: bool,
-) -> Result<bool> {
-    if s.control_points.len() < 2 || s.control_points[0].len() < 2 {
-        return Ok(false);
-    }
-    let d2 = pc.domain();
-    let a = pc.evaluate(d2[0])?.point;
-    let b = pc.evaluate(d2[1])?.point;
-    if a.len() != 2 || b.len() != 2 {
-        return Ok(false);
-    }
-    let du = [
-        s.knots_u[s.degree_u],
-        s.knots_u[s.knots_u.len() - s.degree_u - 1],
-    ];
-    let dv = [
-        s.knots_v[s.degree_v],
-        s.knots_v[s.knots_v.len() - s.degree_v - 1],
-    ];
-    let close = |x: f64, y: f64| (x - y).abs() <= 1e-10;
-    let mut expected = if close(a[0], b[0])
-        && (close(a[0], du[0]) || close(a[0], du[1]))
-        && ((close(a[1], dv[0]) && close(b[1], dv[1]))
-            || (close(a[1], dv[1]) && close(b[1], dv[0])))
-    {
-        let row = if close(a[0], du[0]) {
-            0
-        } else {
-            s.control_points.len() - 1
-        };
-        s.control_points[row]
-            .iter()
-            .zip(&s.weights[row])
-            .map(|(point, weight)| (point.clone(), *weight))
-            .collect::<Vec<_>>()
-    } else if close(a[1], b[1])
-        && (close(a[1], dv[0]) || close(a[1], dv[1]))
-        && ((close(a[0], du[0]) && close(b[0], du[1]))
-            || (close(a[0], du[1]) && close(b[0], du[0])))
-    {
-        let column = if close(a[1], dv[0]) {
-            0
-        } else {
-            s.control_points[0].len() - 1
-        };
-        s.control_points
-            .iter()
-            .zip(&s.weights)
-            .map(|(row, weights)| (row[column].clone(), weights[column]))
-            .collect::<Vec<_>>()
-    } else {
-        return Ok(false);
-    };
-    let increasing = if close(a[0], b[0]) {
-        b[1] > a[1]
-    } else {
-        b[0] > a[0]
-    };
-    if !increasing {
-        expected.reverse()
-    }
-    if reversed {
-        expected.reverse()
-    }
-    let constant = |points: &[(Vec<f64>, f64)]| {
-        points.iter().all(|(point, _)| {
-            point
-                .iter()
-                .zip(&points[0].0)
-                .all(|(left, right)| close(*left, *right))
-        })
-    };
-    let actual = c3
-        .control_points
-        .iter()
-        .cloned()
-        .zip(c3.weights.iter().copied())
-        .collect::<Vec<_>>();
-    if constant(&expected) && constant(&actual) {
-        if !actual[0]
-            .0
-            .iter()
-            .zip(&expected[0].0)
-            .all(|(left, right)| close(*left, *right))
-        {
-            return Err(refuse("Whole-domain pole identity failed"));
-        }
-        return Ok(true);
-    }
-    if actual.len() != expected.len() {
-        return Ok(false);
-    }
-    let scale = actual[0].1 / expected[0].1;
-    if actual
-        .iter()
-        .zip(&expected)
-        .any(|((point, weight), (wanted, wanted_weight))| {
-            !point
-                .iter()
-                .zip(wanted)
-                .all(|(left, right)| close(*left, *right))
-                || !close(*weight, scale * wanted_weight)
-        })
-    {
-        return Err(refuse("Whole-domain rational boundary identity failed"));
-    }
-    Ok(true)
-}
-
-fn verify_correspondence(
-    c3: &Curve,
-    pc: &Curve,
-    s: &Surface,
-    reversed: bool,
-    whole_domain: bool,
-    require_exact: bool,
-) -> Result<CoedgeTrim> {
-    let d3 = c3.domain();
-    let d2 = pc.domain();
-    let uv_start = pc.evaluate(d2[0])?.point;
-    let uv_end = pc.evaluate(d2[1])?.point;
-    let domain_u = [
-        s.knots_u[s.degree_u],
-        s.knots_u[s.knots_u.len() - s.degree_u - 1],
-    ];
-    let domain_v = [
-        s.knots_v[s.degree_v],
-        s.knots_v[s.knots_v.len() - s.degree_v - 1],
-    ];
-    let lift = |uv: &[f64]| -> [i32; 2] {
-        let component = |value: f64, domain: [f64; 2], periodic: bool| {
-            if periodic {
-                ((value - domain[0]) / (domain[1] - domain[0])).floor() as i32
-            } else {
-                0
-            }
-        };
-        [
-            component(uv[0], domain_u, s.periodic_u),
-            component(uv[1], domain_v, s.periodic_v),
-        ]
-    };
-    let exact = whole_domain && exact_boundary_correspondence(c3, pc, s, reversed)?;
-    if require_exact && !exact {
-        return Err(refuse(
-            "Collapsed freeform boundary lacks an exact whole-domain rational control identity",
-        ));
-    }
-    for q in 0..=if exact { 0 } else { 8 } {
-        let t = q as f64 / 8.;
-        let t3 = if reversed {
-            d3[1] - t * (d3[1] - d3[0])
-        } else {
-            d3[0] + t * (d3[1] - d3[0])
-        };
-        let uv = pc.evaluate(d2[0] + t * (d2[1] - d2[0]))?.point;
-        let p = c3.evaluate(t3)?.point;
-        let sp = s.evaluate(uv[0], uv[1])?.point;
-        let error = (p[0] - sp[0]).hypot(p[1] - sp[1]).hypot(p[2] - sp[2]);
-        if !error.is_finite() || error > 1e-5 {
-            return Err(refuse(format!(
-                "Independent 3D curve↔pcurve correspondence failed ({error:.3e}) at normalized parameter {t}"
-            )));
-        }
-    }
-    let trim = CoedgeTrim {
-        curve_parameter: d3,
-        pcurve_parameter: d2,
-        periodic_lift: [lift(&uv_start), lift(&uv_end)],
-    };
-    trim.validate()?;
-    Ok(trim)
-}
-
-fn curve_bounded_basis(
-    entities: &BTreeMap<usize, Entity>,
-    id: usize,
-) -> Result<Option<(usize, BTreeSet<usize>)>> {
-    let (ty, args) = call(entities, id)?;
-    if ty != "CURVE_BOUNDED_SURFACE" {
-        return Ok(None);
-    }
-    if args.len() != 4 {
-        return Err(refuse("CURVE_BOUNDED_SURFACE argument count mismatch"));
-    }
-    boolean(&args[3], "CURVE_BOUNDED_SURFACE implicit_outer")?;
-    let mut boundaries = BTreeSet::new();
-    for boundary in list(&args[2], "CURVE_BOUNDED_SURFACE boundaries")? {
-        let boundary = one_ref(boundary, "CURVE_BOUNDED_SURFACE boundary")?;
-        if !boundaries.insert(boundary) {
-            return Err(refuse("CURVE_BOUNDED_SURFACE has duplicate boundaries"));
-        }
-    }
-    if boundaries.is_empty() {
-        return Err(refuse("CURVE_BOUNDED_SURFACE has no boundaries"));
-    }
-    Ok(Some((
-        one_ref(&args[1], "CURVE_BOUNDED_SURFACE basis")?,
-        boundaries,
-    )))
-}
+mod bounded;
 
 fn direct_circle_arc(
     origin: &[f64],
@@ -1782,6 +1543,7 @@ pub fn direct_edge_pcurve(c3: &Curve, surface: &Surface, reversed: bool) -> Resu
 }
 
 struct DirectBuilder<'a> {
+    angle: f64,
     entities: &'a BTreeMap<usize, Entity>,
     scale: f64,
     analytic_surfaces: bool,
@@ -1797,10 +1559,17 @@ struct DirectBuilder<'a> {
     vertex_map: BTreeMap<usize, usize>,
     edges: Vec<Edge>,
     edge_map: BTreeMap<usize, usize>,
+    /// Oriented world curve and degenerate flag of an EDGE_CURVE, reused by
+    /// every additional coedge use of the same edge.
+    world_curve_cache: BTreeMap<usize, (Curve, bool)>,
+    /// Built 2D pcurve reused by every coedge use of the same pcurve entity.
+    pcurve_cache: BTreeMap<usize, Curve>,
     seam_use: BTreeMap<(usize, usize), usize>,
     pcurve_use: BTreeMap<(usize, usize), BTreeSet<usize>>,
-    curve_bounded_expected: Option<BTreeSet<usize>>,
+    trim_repairs: Vec<crate::TrimRepair>,
+    remaining_trim_work: usize,
     curve_bounded_used: BTreeSet<usize>,
+    periodic_certificates: BTreeMap<usize, bool>,
     loops: Vec<Loop>,
     loop_entity: Vec<usize>,
     faces: Vec<Face>,
@@ -1819,16 +1588,13 @@ impl<'a> DirectBuilder<'a> {
         if ty != "VERTEX_POINT" || a.len() != 2 {
             return Err(refuse("EDGE_CURVE vertex is not VERTEX_POINT"));
         }
-        let p = point(
+        let p = point3(
             self.entities,
             one_ref(&a[1], "VERTEX_POINT geometry")?,
-            3,
             self.scale,
         )?;
         let index = self.vertices.len();
-        self.vertices.push(Vertex {
-            point: [p[0], p[1], p[2]],
-        });
+        self.vertices.push(Vertex { point: p });
         self.vertex_map.insert(id, index);
         Ok(index)
     }
@@ -1870,69 +1636,103 @@ impl<'a> DirectBuilder<'a> {
         self.curve_bounded_used.insert(curve_3d);
         let start = self.vertices[va].point;
         let end = self.vertices[vb].point;
-        let bounded_line = self.ap242_composition && call(self.entities, curve_3d)?.0 == "LINE";
-        let mut c3 = if direct || bounded_line {
-            direct_bounded_curve(
-                self.entities,
-                curve_3d,
-                &start,
-                &end,
-                va == vb,
-                same_sense,
-                self.scale,
-            )?
-        } else if self.ap242_composition {
-            curve_v5(
-                self.entities,
-                curve_3d,
-                3,
-                self.scale,
-                self.interior_point_selectors,
-            )?
+        let analytic_kind = if self.ap242_composition {
+            components(self.entities, curve_3d)?.iter().find_map(|(k,_)|matches!(*k,"LINE"|"CIRCLE"|"ELLIPSE").then_some(*k))
+        } else { None };
+        let bounded_line = analytic_kind == Some("LINE");
+        let circle = analytic_kind == Some("CIRCLE");
+        let points = if same_sense { [start,end] } else { [end,start] };
+        // An EDGE_CURVE is revisited once per coedge use; its oriented world
+        // curve, endpoint agreement and degenerate flag depend only on
+        // edge-level data, so they are computed once and reused.
+        let (c3, degenerate) = if let Some((cached, degenerate)) = self.world_curve_cache.get(&id) {
+            (cached.clone(), *degenerate)
         } else {
-            curve(self.entities, curve_3d, 3, self.scale)?
+            let built = if direct || bounded_line {
+                direct_bounded_curve(
+                    self.entities,
+                    curve_3d,
+                    &start,
+                    &end,
+                    va == vb,
+                    same_sense,
+                    self.scale,
+                )?
+            } else if self.ap242_composition {
+                curve_v5(
+                    self.entities,
+                    curve_3d,
+                    3,
+                    self.scale,
+                    self.interior_point_selectors,
+                )?
+            } else {
+                curve(self.entities, curve_3d, 3, self.scale)?
+            };
+            let mut c3 = if !direct && circle && va != vb {
+                angular_edges::arc(self.entities, curve_3d, self.scale, points, &built)?
+            } else { built };
+            if !direct && !same_sense && !bounded_line {
+                c3 = c3.reverse()?;
+            }
+            let curve_domain = c3.domain();
+            let curve_start = c3.evaluate(curve_domain[0])?.point;
+            let curve_end = c3.evaluate(curve_domain[1])?.point;
+            let endpoint_error = |point: &[f64], vertex: &Vertex| {
+                point
+                    .iter()
+                    .zip(vertex.point)
+                    .map(|(left, right)| (left - right) * (left - right))
+                    .sum::<f64>()
+                    .sqrt()
+            };
+            if endpoint_error(&curve_start, &self.vertices[va]) > 1e-7
+                || endpoint_error(&curve_end, &self.vertices[vb]) > 1e-7
+            {
+                return Err(refuse(
+                    "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
+                ));
+            }
+            // A closed edge may share its endpoint vertex while tracing a full
+            // nonconstant curve. Only a constant control hull is a pole edge.
+            let pole = self.vertices[va].point;
+            let degenerate = va == vb
+                && c3
+                    .control_points
+                    .iter()
+                    .all(|point| point.len() == 3 && point.iter().zip(pole).all(|(a, b)| *a == b));
+            self.world_curve_cache.insert(id, (c3.clone(), degenerate));
+            (c3, degenerate)
+        };
+        // Pcurve uses are per coedge; the export shares identical pcurve
+        // entities and matching_pcurves caches the construction.
+        let usage=parameter_edges::Use {
+            points,
+            line: bounded_line,
+            ellipse: (analytic_kind==Some("ELLIPSE") && va==vb).then_some(curve_3d),
+            circle,
+            reversed,
         };
         let mut matching = associations
-            .map(|value| self.matching_pcurves(value, surface_id))
+            .map(|value| self.matching_pcurves(value, surface_id,usage))
             .transpose()?
             .unwrap_or_default();
         if !direct && !same_sense {
-            if !bounded_line {
-                c3 = c3.reverse()?;
-            }
             for pc in &mut matching {
                 *pc = pc.reverse()?;
             }
         }
-        let curve_domain = c3.domain();
-        let curve_start = c3.evaluate(curve_domain[0])?.point;
-        let curve_end = c3.evaluate(curve_domain[1])?.point;
-        let endpoint_error = |point: &[f64], vertex: &Vertex| {
-            point
-                .iter()
-                .zip(vertex.point)
-                .map(|(left, right)| (left - right) * (left - right))
-                .sum::<f64>()
-                .sqrt()
+        let require_exact = if degenerate && self.interior_point_selectors {
+            if let Some(&periodic) = self.periodic_certificates.get(&surface_id) {
+                !periodic
+            } else {
+                let periodic = certify_periodic_surface(surface)?.is_some();
+                self.periodic_certificates.insert(surface_id, periodic);
+                !periodic
+            }
+        } else {
+            false
         };
-        if endpoint_error(&curve_start, &self.vertices[va]) > 1e-7
-            || endpoint_error(&curve_end, &self.vertices[vb]) > 1e-7
-        {
-            return Err(refuse(
-                "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
-            ));
-        }
-        // A closed edge may share its endpoint vertex while tracing a full
-        // nonconstant curve. Only a constant control hull is a pole edge.
-        let pole = self.vertices[va].point;
-        let degenerate = va == vb
-            && c3
-                .control_points
-                .iter()
-                .all(|point| point.len() == 3 && point.iter().zip(pole).all(|(a, b)| *a == b));
-        let require_exact = degenerate
-            && self.interior_point_selectors
-            && certify_periodic_surface(surface)?.is_none();
         let pc = if direct {
             direct_edge_pcurve(&c3, surface, reversed)
         } else {
@@ -2008,11 +1808,8 @@ impl<'a> DirectBuilder<'a> {
             return Err(refuse("CLOSED_SHELL member is not ADVANCED_FACE"));
         }
         let referenced_surface = one_ref(&a[2], "ADVANCED_FACE surface")?;
-        let bounded = curve_bounded_basis(self.entities, referenced_surface)?;
-        let sid = bounded
-            .as_ref()
-            .map_or(referenced_surface, |(basis, _)| *basis);
-        self.curve_bounded_expected = bounded.map(|(_, boundaries)| boundaries);
+        let bounded = bounded::read(self.entities, referenced_surface)?;
+        let sid = bounded.as_ref().map_or(referenced_surface, |spec| spec.basis);
         self.curve_bounded_used.clear();
         let mut surface = if self.ap242_composition {
             surface_v5(self.entities, sid, self.scale)?
@@ -2021,6 +1818,9 @@ impl<'a> DirectBuilder<'a> {
         } else {
             surface(self.entities, sid, self.scale)?
         };
+        let parts=components(self.entities,sid)?;
+        let carrier=if self.ap242_composition && parts.len()==1 {parts[0].0} else {""};
+        let mut whole_sphere=false;
         let mut outer = None;
         let mut holes = Vec::new();
         let bounds = list(&a[1], "ADVANCED_FACE bounds")?;
@@ -2042,6 +1842,11 @@ impl<'a> DirectBuilder<'a> {
                 if call(self.entities, vertex)?.0 != "VERTEX_POINT" {
                     return Err(refuse("Degenerate VERTEX_LOOP must reference VERTEX_POINT"));
                 }
+                if single_chart_bound && carrier=="SPHERICAL_SURFACE" {
+                    boolean(&ba[2],"FACE_BOUND orientation")?;
+                    outer=Some(self.sphere_chart(id,loop_id,vertex,&surface)?);
+                    whole_sphere=true;
+                }
                 // A point-only bound has no 2D area (typically a periodic-surface pole).
                 continue;
             }
@@ -2061,19 +1866,34 @@ impl<'a> DirectBuilder<'a> {
                 holes.push(loop_index);
             }
         }
-        if self
-            .curve_bounded_expected
-            .take()
-            .is_some_and(|expected| expected != self.curve_bounded_used)
-        {
-            return Err(refuse(
-                "CURVE_BOUNDED_SURFACE boundaries disagree with ADVANCED_FACE edge curves",
-            ));
+        if self.analytic_surfaces {
+            let curves = outer.into_iter().chain(holes.iter().copied())
+                .flat_map(|index| self.loops[index].coedges.iter().map(|c| &c.pcurve));
+            chart_units::finite_generator(self.entities,sid,self.scale,&mut surface,curves)?;
+        }
+        if !whole_sphere && matches!(carrier,"CONICAL_SURFACE"|"CYLINDRICAL_SURFACE"|"TOROIDAL_SURFACE"|"SPHERICAL_SURFACE") {
+            for wire in outer.into_iter().chain(holes.iter().copied()) {
+                self.axial_chart(id,wire,&mut surface,carrier)?;
+            }
+        } else if self.allow_open_shells && !self.seam_use.is_empty() && !surface.periodic_u && !surface.periodic_v {
+            // A clamped closed spline can carry two shores on one
+            // SEAM_CURVE. Their order need not follow the loop start.
+            for wire in outer.into_iter().chain(holes.iter().copied()) {
+                parameter_edges::orient_seams(&mut self.loops[wire].coedges,&[])?;
+            }
         }
         let same_sense = boolean(&a[3], "ADVANCED_FACE same_sense")?;
-        let self_authored = name(a).is_some_and(|name| name.starts_with("OSCAD_TOPO/3|"));
+        let inferred = self.ap242_composition && outer.is_none() && holes.len()>1
+            && !surface.periodic_u && !surface.periodic_v && !name(a).is_some_and(|n|identity_payload(n).is_some());
+        if inferred {
+            outer=Some(parameter_edges::implicit_outer(&self.loops,&mut holes,same_sense)?);
+        }
+        if let Some(spec) = &bounded {
+            self.check_boundary(spec, &surface, outer, &holes, same_sense)?;
+        }
+        let self_authored = name(a).is_some_and(|name| identity_payload(name).is_some());
         let authored_chart_v1 = name(a).is_some_and(|name| {
-            name.strip_prefix("OSCAD_TOPO/3|").is_some_and(|payload| {
+            identity_payload(name).is_some_and(|payload| {
                     let fields = payload.split('|').collect::<Vec<_>>();
                     fields.len() == 4
                         && fields[0] == "face"
@@ -2086,17 +1906,17 @@ impl<'a> DirectBuilder<'a> {
         let authored_mirror = self_authored && !preserve_authored_chart;
         let external_implicit_outer = single_chart_bound && !self_authored
             && call(self.entities, one_ref(&bounds[0], "ADVANCED_FACE bound")?)?.0 == "FACE_BOUND";
-        if !same_sense && external_implicit_outer {
+        if !same_sense && !whole_sphere && (external_implicit_outer || inferred) {
             // STEP bounds traverse the oriented face. FaceUse carries the flip
             // separately in the model, so store the loop in surface orientation.
-            if let Some(index) = outer {
+            for index in outer.into_iter().chain(holes.iter().copied()) {
                 for coedge in &mut self.loops[index].coedges {
                     coedge.pcurve = coedge.pcurve.reverse()?;
                     coedge.reversed = !coedge.reversed;
                 }
                 self.loops[index].coedges.reverse();
             }
-        } else if !same_sense && !preserve_authored_chart && (self.ap242_composition || authored_mirror) {
+        } else if !same_sense && !whole_sphere && !preserve_authored_chart && (self.ap242_composition || authored_mirror) {
             let sum = surface.knots_u[surface.degree_u]
                 + surface.knots_u[surface.knots_u.len() - surface.degree_u - 1];
             surface.control_points.reverse();
@@ -2120,10 +1940,19 @@ impl<'a> DirectBuilder<'a> {
                 }
             }
         }
+        let outer = outer.ok_or_else(|| refuse("ADVANCED_FACE has no outer bound"))?;
+        if !self_authored && (surface.periodic_u || surface.periodic_v) {
+            let indices = std::iter::once(outer).chain(holes.iter().copied()).collect::<Vec<_>>();
+            let replay = crate::periodic_import::replay_face(
+                id, &surface, &indices, &mut self.loops, &self.edges, self.remaining_trim_work,
+            )?;
+            self.remaining_trim_work -= replay.work;
+            self.trim_repairs.extend(replay.changes);
+        }
         let index = self.faces.len();
         self.faces.push(Face {
             surface,
-            outer: outer.ok_or_else(|| refuse("ADVANCED_FACE has no outer bound"))?,
+            outer,
             holes,
         });
         self.face_entity.push(id);
@@ -2282,8 +2111,9 @@ fn build_direct_roots(
     entities: &BTreeMap<usize, Entity>,
     roots: &[usize],
     scale: f64,
+    angle: f64,
     options: DirectBuildOptions,
-) -> Result<(Model, TopologyMapping)> {
+) -> Result<(Model, TopologyMapping, Vec<crate::TrimRepair>)> {
     let DirectBuildOptions {
         analytic_surfaces,
         ap242_composition,
@@ -2293,8 +2123,12 @@ fn build_direct_roots(
         allow_open_shells,
         preserve_authored_charts,
         repair_pcurves,
+        ids,
     } = options;
+    let adjusted = chart_units::normalize(entities, roots, angle)?;
+    let entities = adjusted.as_ref();
     let mut builder = DirectBuilder {
+        angle,
         entities,
         scale,
         analytic_surfaces,
@@ -2309,10 +2143,14 @@ fn build_direct_roots(
         vertex_map: BTreeMap::new(),
         edges: vec![],
         edge_map: BTreeMap::new(),
+        world_curve_cache: BTreeMap::new(),
+        pcurve_cache: BTreeMap::new(),
         seam_use: BTreeMap::new(),
         pcurve_use: BTreeMap::new(),
-        curve_bounded_expected: None,
+        trim_repairs: Vec::new(),
+        remaining_trim_work: 4_000_000,
         curve_bounded_used: BTreeSet::new(),
+        periodic_certificates: BTreeMap::new(),
         loops: vec![],
         loop_entity: vec![],
         faces: vec![],
@@ -2322,49 +2160,36 @@ fn build_direct_roots(
         bodies: vec![],
         body_entity: vec![],
     };
-    for root in roots {
-        builder.root(*root)?
+    let mut sheets = Vec::new();
+    let mut seen = BTreeSet::new();
+    for &root in roots {
+        if allow_open_shells && bounded::item(call(entities, root)?.0) {
+            for id in bounded::surfaces(entities, root)? {
+                if sheets.len() >= 256 || !seen.insert(id) {
+                    return Err(refuse("Excessive or duplicate bounded STEP sheets"));
+                }
+                sheets.push(builder.build_bounded_sheet(id)?);
+            }
+        } else {
+            builder.root(root)?
+        }
     }
     // Faces discover vertices and edges in traversal order, which need not
     // match their STEP entity order. Restore those stable orders and remap
     // topology references; unused entities remain excluded from the model.
-    let vertex_order = builder
-        .vertex_map
-        .iter()
-        .map(|(&entity, &old)| (entity, old))
-        .collect::<Vec<_>>();
-    let old_vertices = std::mem::take(&mut builder.vertices);
-    let mut old_to_new = vec![0; old_vertices.len()];
-    builder.vertex_map.clear();
-    for (new, (entity, old)) in vertex_order.into_iter().enumerate() {
-        old_to_new[old] = new;
-        builder.vertices.push(old_vertices[old].clone());
-        builder.vertex_map.insert(entity, new);
-    }
+    let old_to_new = analytic_poles::order(&mut builder.vertices, &mut builder.vertex_map);
     for edge in &mut builder.edges {
         for vertex in &mut edge.vertices {
             *vertex = old_to_new[*vertex];
         }
     }
-    let edge_order = builder
-        .edge_map
-        .iter()
-        .map(|(&entity, &old)| (entity, old))
-        .collect::<Vec<_>>();
-    let old_edges = std::mem::take(&mut builder.edges);
-    let mut old_to_new = vec![0; old_edges.len()];
-    builder.edge_map.clear();
-    for (new, (entity, old)) in edge_order.into_iter().enumerate() {
-        old_to_new[old] = new;
-        builder.edges.push(old_edges[old].clone());
-        builder.edge_map.insert(entity, new);
-    }
+    let old_to_new = analytic_poles::order(&mut builder.edges, &mut builder.edge_map);
     for loop_ in &mut builder.loops {
         for coedge in &mut loop_.coedges {
             coedge.edge = old_to_new[coedge.edge];
         }
     }
-    let map = metadata_entity_map(&builder);
+    let mut map = metadata_entity_map(&builder);
     let topology = brep_topology::Model {
         vertices: builder.vertices,
         edges: builder.edges,
@@ -2375,143 +2200,30 @@ fn build_direct_roots(
         tolerance_mm: 1e-7,
     };
     let mut model = Model(topology, TopologyIds::default());
-    model.rebuild_topology_ids();
-    model.validate()?;
-    Ok((model, map))
+    for (sheet, bindings) in sheets {
+        append_direct_model(&mut model, sheet, &bindings, &mut map);
+    }
+    match ids {
+        BuildIds::Content => {
+            model.rebuild_topology_ids();
+            model.validate()?;
+        }
+        BuildIds::Placeholder => {
+            // Intermediate assembly components: the assembled aggregate is
+            // validated once with its final identities.
+            model.install_placeholder_ids();
+        }
+        // With authored identities the caller restores them first and
+        // validates the restored model instead.
+        BuildIds::Deferred => {}
+    }
+
+    Ok((model, map, builder.trim_repairs))
 }
 
-fn append_direct_model(
-    target: &mut Model,
-    source: Model,
-    source_map: &[(TopoKind, usize, usize)],
-    target_map: &mut Vec<(TopoKind, usize, usize)>,
-) {
-    let Model(mut topology, _) = source;
-    let (vo, eo, lo, fo, so, bo) = (
-        target.vertices.len(),
-        target.edges.len(),
-        target.loops.len(),
-        target.faces.len(),
-        target.shells.len(),
-        target.bodies.len(),
-    );
-    for edge in &mut topology.edges {
-        edge.vertices = [edge.vertices[0] + vo, edge.vertices[1] + vo]
-    }
-    for loop_ in &mut topology.loops {
-        for coedge in &mut loop_.coedges {
-            coedge.edge += eo
-        }
-    }
-    for face in &mut topology.faces {
-        face.outer += lo;
-        for hole in &mut face.holes {
-            *hole += lo
-        }
-    }
-    for shell in &mut topology.shells {
-        for face in &mut shell.faces {
-            face.face += fo
-        }
-    }
-    for body in &mut topology.bodies {
-        body.outer_shell += so;
-        for shell in &mut body.inner_shells {
-            *shell += so
-        }
-    }
-    target.0.vertices.extend(topology.vertices);
-    target.0.edges.extend(topology.edges);
-    target.0.loops.extend(topology.loops);
-    target.0.faces.extend(topology.faces);
-    target.0.shells.extend(topology.shells);
-    target.0.bodies.extend(topology.bodies);
-    for &(kind, index, entity) in source_map {
-        let offset = match kind {
-            TopoKind::Vertex => vo,
-            TopoKind::Edge => eo,
-            TopoKind::Loop => lo,
-            TopoKind::Face => fo,
-            TopoKind::Shell => so,
-            TopoKind::Body => bo,
-            TopoKind::ControlPoint => 0,
-        };
-        target_map.push((kind, index + offset, entity));
-    }
-}
-
-/// Compose already validated document occurrences into one authoritative
-/// bounded model and assign occurrence-local topology identities.
-fn compose_step_occurrences(models: &[Model], capability: &str) -> Result<Model> {
-    if models.is_empty() {
-        return Err(refuse(
-            "STEP /7 composition requires at least one occurrence",
-        ));
-    }
-    if models.len() > MAX_OCCURRENCES {
-        return Err(refuse("STEP /7 composed occurrence count exceeds 256"));
-    }
-    let mut aggregate = Model::empty(1e-7)?;
-    let mut ignored = Vec::new();
-    for model in models {
-        model.validate()?;
-        append_direct_model(&mut aggregate, model.clone(), &[], &mut ignored);
-    }
-    aggregate.rebuild_topology_ids();
-    assign_occurrence_topology_ids(&mut aggregate, capability);
-    aggregate.validate()?;
-    Ok(aggregate)
-}
-fn assign_occurrence_topology_ids(aggregate: &mut Model, capability: &str) {
-    let occurrence_ids = |kind: TopoKind, ids: &[TopoId]| {
-        ids.iter()
-            .enumerate()
-            .map(|(index, id)| {
-                TopoId::derive(
-                    kind,
-                    capability,
-                    &format!("occurrence-entity-{index}"),
-                    kind.as_str(),
-                    id.to_string().as_bytes(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    aggregate.1.vertices = occurrence_ids(TopoKind::Vertex, &aggregate.1.vertices);
-    aggregate.1.edges = occurrence_ids(TopoKind::Edge, &aggregate.1.edges);
-    aggregate.1.loops = occurrence_ids(TopoKind::Loop, &aggregate.1.loops);
-    aggregate.1.faces = occurrence_ids(TopoKind::Face, &aggregate.1.faces);
-    aggregate.1.shells = occurrence_ids(TopoKind::Shell, &aggregate.1.shells);
-    aggregate.1.bodies = occurrence_ids(TopoKind::Body, &aggregate.1.bodies);
-    aggregate.1.lineage.clear();
-    aggregate.1.change_set = brep_topology::ChangeSet::default();
-    for (kind, ids) in [
-        (TopoKind::Vertex, &aggregate.1.vertices),
-        (TopoKind::Edge, &aggregate.1.edges),
-        (TopoKind::Loop, &aggregate.1.loops),
-        (TopoKind::Face, &aggregate.1.faces),
-        (TopoKind::Shell, &aggregate.1.shells),
-        (TopoKind::Body, &aggregate.1.bodies),
-    ] {
-        for id in ids {
-            aggregate.1.change_set.nodes.insert(*id, kind);
-        }
-    }
-}
-
-pub fn compose_step_v7_occurrences(models: &[Model]) -> Result<Model> {
-    compose_step_occurrences(models, STEP_INTERCHANGE_V7_CAPABILITY)
-}
-pub fn compose_step_v8_occurrences(models: &[Model]) -> Result<Model> {
-    let aggregate = compose_step_occurrences(models, STEP_INTERCHANGE_V8_CAPABILITY)?;
-    certify_step_v8_topology(&aggregate)?;
-    Ok(aggregate)
-}
-pub fn compose_step_v9_occurrences(models: &[Model]) -> Result<Model> {
-    let aggregate = compose_step_occurrences(models, STEP_INTERCHANGE_V9_CAPABILITY)?;
-    certify_step_v8_topology(&aggregate)?;
-    Ok(aggregate)
-}
+mod compose_occurrences;
+use compose_occurrences::{append_direct_model, assign_occurrence_topology_ids};
+pub use compose_occurrences::{compose_step_v7_occurrences, compose_step_v8_occurrences, compose_step_v9_occurrences};
 
 #[derive(Clone)]
 struct RepresentationOccurrence {
@@ -2523,116 +2235,293 @@ struct RepresentationOccurrence {
     coincident: bool,
 }
 
-fn relationship_components(
-    entities: &BTreeMap<usize, Entity>,
-    id: usize,
-) -> Result<Option<(usize, usize, usize)>> {
-    // AP242 also permits a plain representation relationship. It carries no
-    // placement operator and therefore means identity, not a missing transform.
-    if let Some(entity) = entities.get(&id)
-        && let Value::Call(name, args) = &entity.value
-        && name == "SHAPE_REPRESENTATION_RELATIONSHIP"
-    {
-        if args.len() != 4 {
-            return Err(refuse("Malformed SHAPE_REPRESENTATION_RELATIONSHIP"));
-        }
-        return Ok(Some((
-            one_ref(&args[2], "relationship source representation")?,
-            one_ref(&args[3], "relationship target representation")?,
-            0,
-        )));
-    }
-    let parts = components(entities, id)?;
-    let Some(base) = component(&parts, "REPRESENTATION_RELATIONSHIP") else {
-        return Ok(None);
-    };
-    let Some(with_transform) = component(&parts, "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
-    else {
-        return Ok(None);
-    };
-    if base.len() != 4 || with_transform.len() != 1 {
-        return Err(refuse(
-            "Malformed REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION complex",
-        ));
-    }
-    Ok(Some((
-        one_ref(&base[2], "relationship source representation")?,
-        one_ref(&base[3], "relationship target representation")?,
-        one_ref(&with_transform[0], "relationship transformation operator")?,
-    )))
-}
-
 #[path = "step_interchange_v3/assembly_occurrences.rs"]
 mod assembly_occurrences;
-use assembly_occurrences::representation_occurrences;
+use assembly_occurrences::{representation_occurrences, relationship_components};
 
+/// Canonical expansion memo: entity id -> (canonical text, relative nesting
+/// depth). STEP graphs share sub-structures (surfaces, edges, vertices) across
+/// many parents, so expanding every top-level entity from scratch repeats the
+/// same subgraphs; the canonical text is context free.
+pub(crate) type DigestCache = BTreeMap<usize, (String, usize)>;
+
+/// Canonical text of `value` plus the deepest recursion level relative to
+/// `depth` (`0` for a leaf, `1 + max(children)` otherwise). The width is the
+/// exact depth budget a cached expansion consumes.
 fn digest_value(
     value: &Value,
     entities: &BTreeMap<usize, Entity>,
     active: &mut BTreeSet<usize>,
     depth: usize,
-) -> Result<String> {
+    cache: &mut DigestCache,
+) -> Result<(String, usize)> {
     if depth > MAX_GRAPH_DEPTH {
         return Err(refuse("Canonical graph digest depth exceeds 64"));
     }
-    let text = match value {
-        Value::String(_) => "''".into(), // entity names are non-geometric metadata
-        Value::Number(n) => format!("{n:.17e}"),
-        Value::Integer(n) => n.to_string(),
-        Value::Enum(v) => format!(".{v}."),
-        Value::Omitted => "$".into(),
-        Value::Derived => "*".into(),
-        Value::List(v) => format!(
-            "({})",
-            v.iter()
-                .map(|x| digest_value(x, entities, active, depth + 1))
-                .collect::<Result<Vec<_>>>()?
-                .join(",")
-        ),
+    let (text, need) = match value {
+        Value::String(_) => ("''".to_string(), 0), // entity names are non-geometric metadata
+        Value::Number(n) => (format!("{n:.17e}"), 0),
+        Value::Integer(n) => (n.to_string(), 0),
+        Value::Enum(v) => (format!(".{v}."), 0),
+        Value::Omitted => ("$".to_string(), 0),
+        Value::Derived => ("*".to_string(), 0),
+        Value::List(v) => {
+            let mut parts = Vec::with_capacity(v.len());
+            let mut need = 0;
+            for x in v {
+                let (text, inner) = digest_value(x, entities, active, depth + 1, cache)?;
+                parts.push(text);
+                need = need.max(inner + 1);
+            }
+            (format!("({})", parts.join(",")), need)
+        }
         Value::Call(n, v) => {
-            let args = v
-                .iter()
-                .enumerate()
-                .map(|(i, x)| {
-                    if i == 0 && matches!(x, Value::String(_)) {
-                        Ok("''".into())
-                    } else {
-                        digest_value(x, entities, active, depth + 1)
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?;
-            format!("{n}({})", args.join(","))
+            let mut parts = Vec::with_capacity(v.len());
+            let mut need = 0;
+            for (i, x) in v.iter().enumerate() {
+                if i == 0 && matches!(x, Value::String(_)) {
+                    parts.push("''".to_string());
+                } else {
+                    let (text, inner) = digest_value(x, entities, active, depth + 1, cache)?;
+                    parts.push(text);
+                    need = need.max(inner + 1);
+                }
+            }
+            (format!("{n}({})", parts.join(",")), need)
         }
         Value::Ref(id) => {
-            if !active.insert(*id) {
-                return Err(refuse("Cycle while computing canonical graph digest"));
-            }
-            let e = entities
-                .get(id)
-                .ok_or_else(|| refuse("Missing digest dependency"))?;
-            let result = digest_value(&e.value, entities, active, depth + 1)?;
-            active.remove(id);
-            format!("#{result}")
+            let (text, need) = cached_entity_text(entities, *id, active, depth + 1, cache)?;
+            (format!("#{text}"), need + 1)
         }
     };
-    Ok(text)
+    Ok((text, need))
 }
+
+fn cached_entity_text(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    active: &mut BTreeSet<usize>,
+    depth: usize,
+    cache: &mut DigestCache,
+) -> Result<(String, usize)> {
+    if depth > MAX_GRAPH_DEPTH {
+        return Err(refuse("Canonical graph digest depth exceeds 64"));
+    }
+    if let Some((text, need)) = cache.get(&id) {
+        // The cached expansion is only reusable when a fresh one would not
+        // cross the depth guard.
+        if depth + need > MAX_GRAPH_DEPTH {
+            return Err(refuse("Canonical graph digest depth exceeds 64"));
+        }
+        return Ok((text.clone(), *need));
+    }
+    if !active.insert(id) {
+        return Err(refuse("Cycle while computing canonical graph digest"));
+    }
+    let result = match entities.get(&id) {
+        Some(entity) => digest_value(&entity.value, entities, active, depth, cache),
+        None => Err(refuse("Missing digest dependency")),
+    };
+    active.remove(&id);
+    let (text, need) = result?;
+    cache.insert(id, (text.clone(), need));
+    Ok((text, need))
+}
+
 fn hash(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
+
 pub(crate) fn entity_digest(entities: &BTreeMap<usize, Entity>, id: usize) -> Result<String> {
+    let mut cache = DigestCache::new();
+    entity_digest_cached(entities, id, &mut cache)
+}
+
+/// [`entity_digest`] sharing the expansion memo across entities of one graph.
+pub(crate) fn entity_digest_cached(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    cache: &mut DigestCache,
+) -> Result<String> {
     let entity = entities
         .get(&id)
         .ok_or_else(|| refuse("Missing identity entity"))?;
-    Ok(hash(&digest_value(
+    Ok(hash(
+        &digest_value(&entity.value, entities, &mut BTreeSet::from([id]), 0, cache)?.0,
+    ))
+}
+
+/// Authored identity name prefixes this build reads: `/3` names carry the
+/// SHA-256 of the expanded canonical subgraph text, `/4` names carry the
+/// Merkle content digest below.
+pub(crate) const IDENTITY_PREFIX_V3: &str = "OSCAD_TOPO/3|";
+pub(crate) const IDENTITY_PREFIX_V4: &str = "OSCAD_TOPO/4|";
+
+/// Payload of an authored identity name, whichever version wrote it.
+pub(crate) fn identity_payload(name: &str) -> Option<&str> {
+    name.strip_prefix(IDENTITY_PREFIX_V4)
+        .or_else(|| name.strip_prefix(IDENTITY_PREFIX_V3))
+}
+
+/// Content-digest memo for the `/4` authored identity: entity id -> (digest,
+/// relative nesting depth).
+pub(crate) type MerkleCache = BTreeMap<usize, ([u8; 32], usize)>;
+
+pub(crate) fn hex_bytes(bytes: &[u8]) -> String {
+    const HEX: [u8; 16] = *b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0xf) as usize] as char);
+    }
+    out
+}
+
+fn merkle_feed(
+    value: &Value,
+    entities: &BTreeMap<usize, Entity>,
+    active: &mut BTreeSet<usize>,
+    depth: usize,
+    cache: &mut MerkleCache,
+    hasher: &mut Sha256,
+) -> Result<usize> {
+    if depth > MAX_GRAPH_DEPTH {
+        return Err(refuse("Canonical graph digest depth exceeds 64"));
+    }
+    Ok(match value {
+        // Entity names are non-geometric metadata and hash as one placeholder,
+        // so rewriting authored names never changes a content digest.
+        Value::String(_) => {
+            hasher.update([4u8]);
+            0
+        }
+        Value::Number(value) => {
+            hasher.update([3u8]);
+            hasher.update(value.to_le_bytes());
+            0
+        }
+        Value::Integer(value) => {
+            if *value >= 0 {
+                hasher.update([7u8]);
+                hasher.update((*value as u64).to_le_bytes());
+            } else {
+                hasher.update([8u8]);
+                hasher.update(value.to_le_bytes());
+            }
+            0
+        }
+        Value::Enum(name) => {
+            hasher.update([10u8]);
+            hasher.update((name.len() as u32).to_le_bytes());
+            hasher.update(name.as_bytes());
+            0
+        }
+        Value::Omitted => {
+            hasher.update([11u8]);
+            0
+        }
+        Value::Derived => {
+            hasher.update([12u8]);
+            0
+        }
+        Value::List(items) => {
+            hasher.update([5u8]);
+            hasher.update((items.len() as u32).to_le_bytes());
+            let mut need = 0;
+            for item in items {
+                need = need.max(merkle_feed(item, entities, active, depth + 1, cache, hasher)? + 1);
+            }
+            need
+        }
+        Value::Call(name, args) => {
+            hasher.update([6u8]);
+            hasher.update((name.len() as u32).to_le_bytes());
+            hasher.update(name.as_bytes());
+            hasher.update((args.len() as u32).to_le_bytes());
+            let mut need = 0;
+            for (index, arg) in args.iter().enumerate() {
+                if index == 0 && matches!(arg, Value::String(_)) {
+                    hasher.update([4u8]);
+                } else {
+                    need = need.max(
+                        merkle_feed(arg, entities, active, depth + 1, cache, hasher)? + 1,
+                    );
+                }
+            }
+            need
+        }
+        Value::Ref(id) => {
+            let (digest, need) = merkle_entity_digest(entities, *id, active, depth + 1, cache)?;
+            hasher.update([9u8]);
+            hasher.update(digest);
+            need + 1
+        }
+    })
+}
+
+fn merkle_entity_digest(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    active: &mut BTreeSet<usize>,
+    depth: usize,
+    cache: &mut MerkleCache,
+) -> Result<([u8; 32], usize)> {
+    if depth > MAX_GRAPH_DEPTH {
+        return Err(refuse("Canonical graph digest depth exceeds 64"));
+    }
+    if let Some((digest, need)) = cache.get(&id) {
+        // A cached digest is reusable when a fresh expansion would not cross
+        // the depth guard.
+        if depth + need > MAX_GRAPH_DEPTH {
+            return Err(refuse("Canonical graph digest depth exceeds 64"));
+        }
+        return Ok((*digest, *need));
+    }
+    if !active.insert(id) {
+        return Err(refuse("Cycle while computing canonical graph digest"));
+    }
+    let result = match entities.get(&id) {
+        Some(entity) => {
+            let mut hasher = Sha256::new();
+            merkle_feed(&entity.value, entities, active, depth, cache, &mut hasher)
+                .map(|need| (hasher.finalize().into(), need))
+        }
+        None => Err(refuse("Missing digest dependency")),
+    };
+    active.remove(&id);
+    let (digest, need) = result?;
+    cache.insert(id, (digest, need));
+    Ok((digest, need))
+}
+
+/// Merkle content digest of one entity: its own compact binary value with each
+/// reference replaced by the referenced entity's digest. Work is proportional
+/// to the entity's own size, so exporting a model hashes every entity once
+/// instead of expanding every subgraph text as the `/3` format did.
+pub(crate) fn entity_digest_merkle_cached(
+    entities: &BTreeMap<usize, Entity>,
+    id: usize,
+    cache: &mut MerkleCache,
+) -> Result<String> {
+    let entity = entities
+        .get(&id)
+        .ok_or_else(|| refuse("Missing identity entity"))?;
+    let mut hasher = Sha256::new();
+    // The top entity is already on the active path; the walk starts from its
+    // value exactly like a nested reference would, so a self-reference is
+    // still a cycle.
+    merkle_feed(
         &entity.value,
         entities,
         &mut BTreeSet::from([id]),
         0,
-    )?))
+        cache,
+        &mut hasher,
+    )?;
+    Ok(hex_bytes(&hasher.finalize()))
 }
 
 fn restore_identity(
@@ -2641,12 +2530,15 @@ fn restore_identity(
     model: &mut Model,
 ) -> Result<crate::step_interchange::StepIdentityReport> {
     let mut metadata = Vec::new();
+    let mut digests = DigestCache::new();
+    let mut merkle_digests = MerkleCache::new();
     for &(kind, index, entity_id) in map {
         let (_, args) = call(entities, entity_id)?;
         let Some(n) = name(args) else {
             continue;
         };
-        let Some(payload) = n.strip_prefix("OSCAD_TOPO/3|") else {
+        let merkle = n.starts_with(IDENTITY_PREFIX_V4);
+        let Some(payload) = identity_payload(n) else {
             continue;
         };
         let fields: Vec<_> = payload.split('|').collect();
@@ -2660,7 +2552,12 @@ fn restore_identity(
             return Err(refuse("Unknown STEP /3 identity metadata version"));
         }
         let id = TopoId::parse(fields[1]).map_err(refuse)?;
-        if mk != kind || id.kind() != kind || fields[2] != entity_digest(entities, entity_id)? {
+        let expected = if merkle {
+            entity_digest_merkle_cached(entities, entity_id, &mut merkle_digests)?
+        } else {
+            entity_digest_cached(entities, entity_id, &mut digests)?
+        };
+        if mk != kind || id.kind() != kind || fields[2] != expected {
             return Err(refuse("Transplanted STEP /3 identity metadata"));
         }
         metadata.push((kind, index, id));
@@ -2681,52 +2578,59 @@ fn restore_identity(
     }
     let mut seen = BTreeSet::new();
     let mut remap = BTreeMap::new();
+    // Identity tables may be empty when the importer skipped content-derived
+    // ids because the file carries authored identities; fill fresh tables
+    // instead of indexing into whatever exists.
+    let mut vertex_ids: Vec<Option<TopoId>> = model.1.vertices.iter().copied().map(Some).collect();
+    vertex_ids.resize(model.vertices.len(), None);
+    let mut edge_ids: Vec<Option<TopoId>> = model.1.edges.iter().copied().map(Some).collect();
+    edge_ids.resize(model.edges.len(), None);
+    let mut loop_ids: Vec<Option<TopoId>> = model.1.loops.iter().copied().map(Some).collect();
+    loop_ids.resize(model.loops.len(), None);
+    let mut face_ids: Vec<Option<TopoId>> = model.1.faces.iter().copied().map(Some).collect();
+    face_ids.resize(model.faces.len(), None);
+    let mut shell_ids: Vec<Option<TopoId>> = model.1.shells.iter().copied().map(Some).collect();
+    shell_ids.resize(model.shells.len(), None);
+    let mut body_ids: Vec<Option<TopoId>> = model.1.bodies.iter().copied().map(Some).collect();
+    body_ids.resize(model.bodies.len(), None);
     for (kind, index, id) in metadata {
         if !seen.insert(id) {
             return Err(refuse("Duplicate STEP /3 identity metadata"));
         }
-        let old = match kind {
-            TopoKind::Vertex => model.1.vertices[index],
-            TopoKind::Edge => model.1.edges[index],
-            TopoKind::Loop => model.1.loops[index],
-            TopoKind::Face => model.1.faces[index],
-            TopoKind::Shell => model.1.shells[index],
-            TopoKind::Body => model.1.bodies[index],
+        let slot = match kind {
+            TopoKind::Vertex => vertex_ids.get_mut(index),
+            TopoKind::Edge => edge_ids.get_mut(index),
+            TopoKind::Loop => loop_ids.get_mut(index),
+            TopoKind::Face => face_ids.get_mut(index),
+            TopoKind::Shell => shell_ids.get_mut(index),
+            TopoKind::Body => body_ids.get_mut(index),
             TopoKind::ControlPoint => {
                 return Err(refuse(
                     "Control-point identity is not STEP topology identity",
                 ));
             }
         };
-        remap.insert(old, id);
-        match kind {
-            TopoKind::Vertex => model.1.vertices[index] = id,
-            TopoKind::Edge => model.1.edges[index] = id,
-            TopoKind::Loop => model.1.loops[index] = id,
-            TopoKind::Face => model.1.faces[index] = id,
-            TopoKind::Shell => model.1.shells[index] = id,
-            TopoKind::Body => model.1.bodies[index] = id,
-            TopoKind::ControlPoint => {
-                return Err(refuse(
-                    "Control-point identity is not STEP topology identity",
-                ));
-            }
+        let Some(slot) = slot else {
+            return Err(refuse("STEP /3 identity index is out of range"));
+        };
+        if let Some(old) = slot.replace(id) {
+            // Existing content-derived id: remap change-set/lineage references
+            // from it to the authored one.
+            remap.insert(old, id);
         }
     }
-    model.1.change_set.nodes = model
-        .1
-        .change_set
-        .nodes
-        .iter()
-        .map(|(id, kind)| (remap.get(id).copied().unwrap_or(*id), *kind))
-        .collect();
-    for change in &mut model.1.change_set.changes {
-        for id in change.parents.iter_mut().chain(&mut change.children) {
-            if let Some(replacement) = remap.get(id) {
-                *id = *replacement;
-            }
-        }
-    }
+    let finish = |ids: Vec<Option<TopoId>>| -> Result<Vec<TopoId>> {
+        ids.into_iter()
+            .map(|id| id.ok_or_else(|| refuse("Partial STEP /3 identity metadata")))
+            .collect()
+    };
+    model.1.vertices = finish(vertex_ids)?;
+    model.1.edges = finish(edge_ids)?;
+    model.1.loops = finish(loop_ids)?;
+    model.1.faces = finish(face_ids)?;
+    model.1.shells = finish(shell_ids)?;
+    model.1.bodies = finish(body_ids)?;
+    model.remap_identity_lineage(&remap);
     Ok(crate::step_interchange::StepIdentityReport {
         preserved: true,
         source: "internal-metadata",
@@ -2739,6 +2643,9 @@ fn restore_identity(
 #[path = "step_interchange_v3/import_routes.rs"]
 mod import_routes;
 pub use import_routes::{
+    import_step_geometry,StepGeometryImport,
+    import_step_v10_with_pmi, StepImportWithPmi,
+    StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     import_step_shared_assembly, import_step_occurrence_colours, import_named_step_assembly, import_step_product_paths, export_step_product_subassembly, replace_step_product_at_path, move_step_product_branch, step_branch_parts_list, step_branch_bounds, step_branch_mass_properties, StepBranchPartQuantity, NamedStepAssembly, StepPartsListRow, StepPartSurfaceUsage, StepPartQuantityChange, StepAssemblyOccurrence, StepClearanceCheck, StepClearanceStatus, StepMinimumClearance, StepMaterialDelta, StepRayMaterialCoverage, StepSharedAssembly,
     export_step_v10, import_step_v3, import_step_v3_with_metadata, import_step_v4,
     import_step_v5, import_step_v6, import_step_v7, import_step_v8, import_step_v9,

@@ -43,7 +43,7 @@ export interface UseWorkspacePersistenceLifecycleReturn {
   handleVisibilityChange: () => void
   retryWorkspacePersistence: () => void
   saveBrowserDraft: () => Promise<void>
-  resolveWorkspaceConflict: (preferCurrentDraft: boolean) => Promise<void>
+  resolveWorkspaceConflict: (preferCurrentDraft?: boolean) => Promise<void>
   reportStorageFailure: () => void
   updateBeforeUnloadGuard: () => void
   detachBeforeUnloadGuard: () => void
@@ -243,7 +243,7 @@ export function useWorkspacePersistenceLifecycle(
         showNotice(translate('failedBrowser'))
         return
       }
-      await resolveWorkspaceConflict(true)
+      await resolveWorkspaceConflict()
       showNotice(
         translate(
           workspacePersistenceStatus.value === 'saved' && workspacePersistence.backend === 'indexeddb'
@@ -256,15 +256,16 @@ export function useWorkspacePersistenceLifecycle(
     }
   }
 
-  async function resolveWorkspaceConflict(preferCurrentDraft: boolean) {
+  async function resolveWorkspaceConflict(preferCurrentDraft?: boolean) {
     const generation = workspaceEditGeneration
     const snapshot = workspaceDocument.value
     workspacePersistenceStatus.value = 'saving'
     let result: WorkspaceRetryResult
     try {
-      result = preferCurrentDraft
-        ? await workspacePersistence.saveCurrentDraft(snapshot)
-        : await workspacePersistence.resolveConflict(false, snapshot)
+      result =
+        preferCurrentDraft === undefined
+          ? await workspacePersistence.saveCurrentDraft(snapshot)
+          : await workspacePersistence.resolveConflict(preferCurrentDraft, snapshot)
     } catch {
       result = { saved: false }
     }

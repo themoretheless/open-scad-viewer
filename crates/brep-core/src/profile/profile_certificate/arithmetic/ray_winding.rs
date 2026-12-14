@@ -2,6 +2,8 @@
 use super::super::algebraic_intersections::{ExactRatio, decode_ratio, ratio};
 use super::*;
 use algebraic_events as roots;
+mod contribution;
+pub(in crate::profile::profile_certificate) use contribution::contribution;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RayRootWitness {
     pub interval: [ExactRatio; 2],

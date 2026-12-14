@@ -101,6 +101,7 @@ pub(crate) fn route(v: Value) -> Routed {
 }
 
 fn handle(v: Value) -> Result<Value> {
+    cad_body_affine::check_edit_history(&v)?;
     match v["op"].as_str().unwrap_or("") {
         "cad_full_round_exact" => cad_full_round_exact::construct(v),
         "cad_full_round_exact_restore" => cad_full_round_exact::restore(v),

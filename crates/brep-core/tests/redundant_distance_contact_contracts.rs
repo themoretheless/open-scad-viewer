@@ -873,11 +873,9 @@ fn shell_nesting_disjoint_bodies_are_roots_and_partial_budget_withholds_parents(
     let expected = box_gap(&first, &second);
     let upper = pair.result.boundary.upper_bound_mm.unwrap();
     assert!(pair.result.boundary.lower_bound_mm <= expected && expected <= upper);
-    for side in 0..2 {
+    for witness in &pair.result.witness_parity {
         assert_eq!(
-            pair.result.witness_parity[side]
-                .as_ref()
-                .and_then(|witness| witness.parity),
+            witness.as_ref().and_then(|witness| witness.parity),
             Some(false),
             "disjoint material bodies must not be classified as contained"
         );

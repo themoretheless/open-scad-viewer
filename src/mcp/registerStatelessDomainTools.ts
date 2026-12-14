@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { registerBrepDiagnosticTools } from './brepDiagnosticTools'
+import { registerCadKernelTools } from './cadKernel/tools'
 import { registerCadExchangeTools } from './cadExchangeTools'
 import { registerCaeTools } from './caeTools'
 import { registerCamTools } from './camTools'
@@ -32,6 +33,7 @@ export function registerStatelessDomainTools(
     registerDirectModelingTools(staticServer)
     registerDirectExportTools(staticServer)
     registerBrepDiagnosticTools(staticServer)
+    registerCadKernelTools(staticServer)
   }
   if (hasProfile(profiles, 'exchange')) {
     if (!hasProfile(profiles, 'rush')) {

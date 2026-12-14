@@ -1,0 +1,100 @@
+//! Keep authoring coordinates fixed. A placement maps *every* revision,
+//! including the redo tail, to world coordinates; it is not a new edit.
+use super::*;
+pub(super) type Matrix = [[f64; 4]; 4];
+
+fn composed(a: Matrix, b: Matrix) -> Matrix {
+    std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum()))
+}
+
+fn validate(matrix: Matrix) -> Result<Matrix> {
+    if matrix[3] != [0., 0., 0., 1.] || !matrix.iter().flatten().all(|x| x.is_finite()) {
+        return Err(input("Use a finite affine 4 x 4 matrix in row-major order"));
+    }
+    Ok(matrix)
+}
+
+pub(super) fn source(mut value: Value) -> Result<(Value, Model, Option<Matrix>)> {
+    let mut frame = None;
+    if value["kind"].as_str() == Some("placed") {
+        require_exact_fields(&value, &["kind", "stock", "matrix"], "Placed direct stock")?;
+        frame = Some(validate(field(&value, "matrix")?)?);
+        value = value["stock"].take();
+    }
+    let mut v = json!({"model":value});
+    let stock = model(&mut v)?;
+    if value.get("kind").is_none() {
+        value = encode(&stock)?;
+    }
+    if let Some(matrix) = frame {
+        value = json!({"kind":"placed","stock":value,"matrix":matrix});
+    }
+    Ok((value, stock, frame))
+}
+
+pub(super) fn place(m: &Model, frame: Matrix) -> Result<Model> {
+    let placed = brep_core::transform::affine(m, frame)?;
+    checked(&placed)?;
+    Ok(placed)
+}
+
+fn revision_hash(m: &Model, frame: Option<Matrix>) -> Result<String> {
+    if let Some(matrix) = frame {
+        digest::body(&place(m, matrix)?)
+    } else {
+        digest::body(m)
+    }
+}
+
+impl Journal {
+    pub(super) fn rebuild(&self, plan: &Plan) -> Result<Revision> {
+        let mut rev = plan.rebuild(&self.stock)?;
+        if let Some(matrix) = self.frame {
+            rev.model = place(&rev.model, matrix)?;
+            rev.hash = digest::body(&rev.model)?;
+        }
+        Ok(rev)
+    }
+
+    pub(super) fn relocate(self, transform: Matrix) -> Result<Value> {
+        let matrix = validate(transform)?;
+        let frame = if let Some(old) = self.frame {
+            validate(composed(matrix, old))?
+        } else {
+            matrix
+        };
+        let source = if self.frame.is_some() {
+            &self.source["stock"]
+        } else {
+            &self.source
+        };
+        let mut next = Journal::new(json!({"kind":"placed","stock":source,"matrix":frame}))?;
+        // Verify each old prefix before attaching the new fingerprints.
+        // In particular, never sign an unverified future event after undo.
+        let mut plan = Plan::default();
+        for row in &self.events {
+            let change = &row["change"];
+            plan.apply(change)?;
+            let local = plan.rebuild(&self.stock)?;
+            let old_hash = if self.frame.is_some() {
+                revision_hash(&local.model, self.frame)?
+            } else {
+                local.hash
+            };
+            if row["resultHash"].as_str() != Some(&old_hash) {
+                return Err(invalid_record(
+                    "Cannot place a journal with a divergent intermediate body",
+                ));
+            }
+            let hash = revision_hash(&local.model, Some(frame))?;
+            let parent = next.fingerprint("digest", &next.root);
+            let signature = digest::hash(&parent, change, &hash)?;
+            next.events
+                .push(json!({"change":change,"resultHash":hash,"digest":signature}));
+            next.cursor += 1;
+        }
+        next.cursor = self.cursor;
+        let state = next.replay()?;
+        next.output(state)
+    }
+}

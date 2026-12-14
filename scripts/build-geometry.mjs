@@ -17,6 +17,7 @@ export const REQUIRED_OUTPUTS = [
   'src/generated/language-kernel/identity.ts',
   'src/generated/language-kernel/kernel_bg.wasm',
   'src/generated/photogrammetry/bytes.ts',
+  'src/generated/photogrammetry/kernel_bg.wasm',
   'src/generated/harfbuzz/bytes.ts',
   'public/wasm/geometry-kernel.wasm',
   'public/wasm/language-kernel.wasm',
@@ -42,7 +43,7 @@ export function readQualifiedWasmSha256(root = defaultRoot) {
   const evidencePath = resolve(root, 'src/core/currentRuntimeGeometryEvidence.ts')
   if (!existsSync(evidencePath)) return null
   const text = readFileSync(evidencePath, 'utf8')
-  return /["']wasmSha256["']\s*:\s*["']([0-9a-f]{64})["']/u.exec(text)?.[1] ?? null
+  return /(?:["']wasmSha256["']|\bwasmSha256)\s*:\s*["']([0-9a-f]{64})["']/u.exec(text)?.[1] ?? null
 }
 
 /**

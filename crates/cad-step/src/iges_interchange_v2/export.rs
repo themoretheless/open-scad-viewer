@@ -18,7 +18,7 @@ impl Writer {
     pub(super) fn emit(&mut self, ty: usize, values: Vec<String>) -> usize {
         self.entities.push(OutEntity {
             ty,
-            form: 0,
+            form: usize::from(matches!(ty, 502 | 504 | 508 | 510 | 514)),
             label: String::new(),
             color: 0,
             values,
@@ -145,7 +145,12 @@ pub(super) fn parameter_records(ty: usize, values: &[String]) -> Vec<String> {
     rows
 }
 
-pub(super) fn render(mut w: Writer) -> Result<String> {
+#[cfg(test)]
+pub(super) fn render(w: Writer) -> Result<String> {
+    render_in_units(w, IgesLengthUnit::Millimeter, 1.)
+}
+
+fn render_in_units(mut w: Writer, unit: IgesLengthUnit, maximum: f64) -> Result<String> {
     let mut p_lines = Vec::new();
     let mut p_start = Vec::new();
     for (index, e) in w.entities.iter().enumerate() {
@@ -171,15 +176,26 @@ pub(super) fn render(mut w: Writer) -> Result<String> {
         1,
         72,
     )?];
+    let name = match unit {
+        IgesLengthUnit::Inch => "IN", IgesLengthUnit::Millimeter => "MM",
+        IgesLengthUnit::Foot => "FT", IgesLengthUnit::Mile => "MI",
+        IgesLengthUnit::Meter => "M", IgesLengthUnit::Kilometer => "KM",
+        IgesLengthUnit::Mil => "MIL", IgesLengthUnit::Micrometer => "UM",
+        IgesLengthUnit::Centimeter => "CM", IgesLengthUnit::Microinch => "UIN",
+    };
+    let resolution = if unit == IgesLengthUnit::Millimeter { "0.001".to_owned() }
+        else { number(0.001 / unit.scale_to_mm()) };
     let global = format!(
-        "1H,,1H;,{} ,{} ,{} ,{} ,32,38,6,308,15,{},1.0,2,2HMM,1,0.001,{},0.001,{},{},{},11,0,{};",
+        "1H,,1H;,{} ,{} ,{} ,{} ,32,38,6,308,15,{},1.0,{},{},1,{resolution},{},{resolution},{},{},{},11,0,{};",
         hollerith("OpenSCAD Viewer"),
         hollerith("open-scad-viewer"),
         hollerith("OpenSCAD Viewer"),
         hollerith("open-scad-viewer"),
-        hollerith("IGES2.3"),
+        hollerith("IGES2.4"),
+        unit.flag(),
+        hollerith(name),
         hollerith("20260917.000000"),
-        number(1e-7),
+        number(maximum),
         hollerith(""),
         hollerith(""),
         hollerith("20260917.000000")
@@ -195,9 +211,10 @@ pub(super) fn render(mut w: Writer) -> Result<String> {
     p_start.push(p_lines.len() + 1);
     for (index, e) in w.entities.iter_mut().enumerate() {
         let de = 2 * index + 1;
+        let status = if matches!(e.ty, 502 | 504 | 508 | 510) { "00010000" } else { "00000000" };
         let a = format!(
             "{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}",
-            e.ty, p_start[index], 0, 0, 0, 0, 0, 0, "00000000"
+            e.ty, p_start[index], 0, 0, 0, 0, 0, 0, status
         );
         let b = format!(
             "{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}{:<8}{:>8}",
@@ -256,10 +273,54 @@ fn write_topology_properties(writer: &mut Writer, groups: [(TopoKind, &[TopoId],
 }
 
 pub fn export_iges_v2(model: &Model) -> Result<(String, FeatureCertificate, IgesV2Report)> {
-    model.validate()?;
-    if model.bodies.is_empty() || model.shells.iter().any(|s| !s.closed) {
-        return Err(refuse("IGES /2 exports closed manifold bodies only"));
+    export_iges_v2_in_units(model, IgesLengthUnit::Millimeter)
+}
+
+fn model_in_units(model:&Model,unit:IgesLengthUnit)->Result<(std::borrow::Cow<'_, Model>,f64)>{
+    let mut maximum: f64 = 0.;
+    let scale = unit.scale_to_mm();
+    let model = if unit == IgesLengthUnit::Millimeter {
+        std::borrow::Cow::Borrowed(model)
+    } else {
+        let mut converted = model.clone();
+        let convert = |point: &mut [f64]| -> Result<()> {
+            for x in point {
+                let q = *x / scale;
+                if !q.is_finite() || (*x != 0. && q == 0.) || (q * scale - *x).abs() > model.tolerance_mm * 0.125 {
+                    return Err(refuse("IGES unit cannot represent the model coordinates within tolerance"));
+                }
+                *x = q;
+            }
+            Ok(())
+        };
+        for v in &mut converted.0.vertices { convert(&mut v.point)?; }
+        for e in &mut converted.0.edges {
+            for p in &mut e.curve.control_points { convert(p)?; }
+        }
+        for f in &mut converted.0.faces {
+            for p in f.surface.control_points.iter_mut().flatten() { convert(p)?; }
+        }
+        std::borrow::Cow::Owned(converted)
+    };
+    for p in model.faces.iter().flat_map(|f| f.surface.control_points.iter().flatten())
+        .chain(model.edges.iter().flat_map(|e| &e.curve.control_points)) {
+        for value in p { maximum = maximum.max(value.abs()); }
     }
+    Ok((model, maximum))
+}
+
+/// Emit spatial coordinates in the selected file unit. The original 2D
+/// pcurves, spline parameters and rational weights remain dimensionless.
+pub fn export_iges_v2_in_units(model: &Model, unit: IgesLengthUnit) -> Result<(String, FeatureCertificate, IgesV2Report)> {
+    model.validate()?;
+    if model.bodies.is_empty() && model.shells.iter().all(|s| s.closed) {
+        return Err(refuse("IGES /2 requires a solid body or an open shell"));
+    }
+    if model.loops.iter().flat_map(|l| &l.coedges).any(|c| c.trim().is_some()) {
+        return Err(refuse("IGES /2 requires full authored edge clocks"));
+    }
+    let (converted, maximum) = model_in_units(model,unit)?;
+    let model = converted.as_ref();
     let mut w = Writer::new();
     let surfaces = model
         .faces
@@ -327,7 +388,9 @@ pub fn export_iges_v2(model: &Model) -> Result<(String, FeatureCertificate, Iges
                 ((!f.reversed) as usize).to_string(),
             ])
         }
-        shell_des.push(w.emit(514, values));
+        let de = w.emit(514, values);
+        w.entities[(de-1)/2].form = if shell.closed { 1 } else { 2 };
+        shell_des.push(de);
     }
     let mut body_des = Vec::new();
     for body in &model.bodies {
@@ -363,7 +426,12 @@ pub fn export_iges_v2(model: &Model) -> Result<(String, FeatureCertificate, Iges
         (TopoKind::Body, model.1.bodies.as_slice(), body_des.clone()),
     ];
     write_topology_properties(&mut w, groups);
-    let text = render(w)?;
+    let text = render_in_units(w, unit, maximum)?;
+    exchange_report(text,model,unit)
+}
+
+fn exchange_report(text:String, model:&Model, unit:IgesLengthUnit)
+    -> Result<(String,FeatureCertificate,IgesV2Report)> {
     let entity_count = parse(&text)?.0.len();
     let topology_count = model.vertices.len()
         + model.edges.len()
@@ -379,12 +447,13 @@ pub fn export_iges_v2(model: &Model) -> Result<(String, FeatureCertificate, Iges
             notes: vec![
                 "direct_model_export",
                 "rational_126_128",
-                "manifold_186_topology",
+                if model.bodies.is_empty() { "open_shell_514" } else { "manifold_186_topology" },
                 "graph_bound_topoid_properties",
                 "no_fallback",
             ],
         },
         IgesV2Report {
+            trim_repairs: Vec::new(),
             identity: crate::step_interchange::StepIdentityReport {
                 preserved: true,
                 source: "internal-metadata",
@@ -395,7 +464,7 @@ pub fn export_iges_v2(model: &Model) -> Result<(String, FeatureCertificate, Iges
             ignored_metadata: vec![],
             entity_count,
             topology_count,
-            units: IgesV2UnitReport::export_millimeters(),
+            units: IgesV2UnitReport::exported(unit),
             discarded: IgesV2DiscardReport::default(),
         },
     ))

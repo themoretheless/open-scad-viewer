@@ -400,42 +400,80 @@ fn nonproportional_boundary_weights_do_not_become_generator_lines() {
         normal: [1., 0., 0.],
         offset: 1.,
     };
-    let report = surface_plane(
-        &surface,
-        plane,
-        Options {
-            max_boxes: 128,
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    assert!(!report.components.is_empty(), "{report:?}");
-    for component in &report.components {
-        let SurfacePlaneComponent::Curve { trace, .. } = component else {
-            panic!("Expected curve")
-        };
-        assert!(matches!(trace, SurfaceTrace::Ruled { .. }));
-        for i in 0..=20 {
-            let p = trace.evaluate(i as f64 / 20.).unwrap();
-            assert!(p.plane_residual < 1e-9);
-            assert!((p.point[0] - 1.).abs() < 1e-9);
-            let [u, v] = p.uv;
-            let basis = [(1. - u).powi(2), 2. * u * (1. - u), u * u];
-            let base = [1., std::f64::consts::FRAC_1_SQRT_2, 1.];
-            let upper: f64 = (0..3).map(|i| basis[i] * base[i] * [2., 3., 5.][i]).sum();
-            let lower: f64 = (0..3).map(|i| basis[i] * base[i]).sum();
-            let weight = (1. - v) * lower + v * upper;
-            assert!((p.point[2] - 4. * v * upper / weight).abs() < 1e-11);
-            let x = (0..2)
-                .map(|i| 2. * basis[i] * base[i] * ((1. - v) + v * [2., 3.][i]))
-                .sum::<f64>()
-                / weight;
-            assert!((x - 1.).abs() < 1e-9);
+    for max_boxes in [16, 128] {
+        let report = surface_plane(
+            &surface,
+            plane,
+            Options {
+                max_boxes,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert!(!report.components.is_empty(), "{report:?}");
+        assert!(report.boxes_visited <= max_boxes);
+        if max_boxes == 16 {
+            assert_eq!(report.coverage, Coverage::Incomplete);
+            assert!(!report.unresolved.is_empty());
+        } else {
+            assert_eq!(report.coverage, Coverage::NumericallyResolved);
+            assert!(report.unresolved.is_empty());
+            assert_eq!(report.components.len(), 1);
+        }
+        for component in &report.components {
+            let SurfacePlaneComponent::Curve { trace, .. } = component else {
+                panic!("Expected curve")
+            };
+            let spatial = if max_boxes == 16 {
+                assert!(matches!(trace, SurfaceTrace::Ruled { .. }));
+                None
+            } else {
+                let SurfaceTrace::Pcurve { uv_curve, .. } = trace else {
+                    panic!("Expected rational section")
+                };
+                assert!(uv_curve.degree <= 3);
+                assert!(uv_curve.weights.iter().all(|x| *x > 0.));
+                let mut ends = [0., 1.].map(|t| trace.evaluate(t).unwrap().uv[1]);
+                ends.sort_by(f64::total_cmp);
+                assert!(ends[0].abs() < 1e-12 && (ends[1] - 1.).abs() < 1e-12);
+                let curve = trace.to_curve().unwrap();
+                assert!(curve.degree <= 9);
+                Some(curve)
+            };
+            for i in 0..=20 {
+                let t = i as f64 / 20.;
+                let p = trace.evaluate(t).unwrap();
+                assert!(p.plane_residual < 1e-9);
+                assert!((p.point[0] - 1.).abs() < 1e-9);
+                let [u, v] = p.uv;
+                // Solve x=1 independently at fixed v using u/(1-u).
+                let (a, b, c) = (
+                    1. + v,
+                    (1. + 2. * v) * std::f64::consts::FRAC_1_SQRT_2,
+                    1. + 4. * v,
+                );
+                let w = b + (b * b + a * c).sqrt();
+                assert!((u - w / (w + c)).abs() < 1e-10);
+                if let Some(curve) = &spatial {
+                    let q = curve.evaluate(t).unwrap().point;
+                    for k in 0..3 {
+                        assert!((q[k] - p.point[k]).abs() < 1e-10);
+                    }
+                }
+                let basis = [(1. - u).powi(2), 2. * u * (1. - u), u * u];
+                let base = [1., std::f64::consts::FRAC_1_SQRT_2, 1.];
+                let upper: f64 = (0..3).map(|i| basis[i] * base[i] * [2., 3., 5.][i]).sum();
+                let lower: f64 = (0..3).map(|i| basis[i] * base[i]).sum();
+                let weight = (1. - v) * lower + v * upper;
+                assert!((p.point[2] - 4. * v * upper / weight).abs() < 1e-11);
+                let x = (0..2)
+                    .map(|i| 2. * basis[i] * base[i] * ((1. - v) + v * [2., 3.][i]))
+                    .sum::<f64>()
+                    / weight;
+                assert!((x - 1.).abs() < 1e-9);
+            }
         }
     }
-    // Endpoint-root bands are retained explicitly under a finite budget.
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert!(!report.unresolved.is_empty());
 }
 
 #[test]
@@ -547,6 +585,9 @@ fn trace_curve_conversion_preserves_reversed_fraction_on_shifted_domains() {
                 };
                 let mut reverse = trace.clone();
                 match &mut reverse {
+                    SurfaceTrace::Pcurve { uv_curve, .. } => {
+                        *uv_curve = uv_curve.reverse().unwrap()
+                    }
                     SurfaceTrace::Line { start, end, .. } => std::mem::swap(start, end),
                     SurfaceTrace::Ruled { u_interval, .. } => u_interval.swap(0, 1),
                     SurfaceTrace::RuledU { v_interval, .. } => v_interval.swap(0, 1),
@@ -720,7 +761,7 @@ fn multispan_uv_diagonal_preserves_fraction_and_refined_surface() {
 }
 
 #[test]
-fn frustum_sections_and_incomplete_boundary_bands_are_distinguished() {
+fn frustum_sections_resolve_conics_and_generators_with_a_bounded_budget() {
     let body = frustum(2., 1., 4.).unwrap();
     let surface = &body
         .faces
@@ -749,8 +790,34 @@ fn frustum_sections_and_incomplete_boundary_bands_are_distinguished() {
         },
     )
     .unwrap();
-    assert_eq!(crossing.coverage, Coverage::Incomplete);
-    assert!(!crossing.unresolved.is_empty());
+    assert_eq!(crossing.coverage, Coverage::NumericallyResolved);
+    assert!(crossing.unresolved.is_empty());
+    assert_eq!(crossing.components.len(), 1);
+    assert!(crossing.boxes_visited <= 128);
+    let SurfacePlaneComponent::Curve { trace, .. } = &crossing.components[0] else {
+        panic!()
+    };
+    for i in 0..=50 {
+        let p = trace.evaluate(i as f64 / 50.).unwrap();
+        let [x, y, z] = p.point;
+        assert!((x - y).abs() < 1e-9 && p.plane_residual < 1e-9);
+        assert!((x.hypot(y) - (2. - z / 4.)).abs() < 1e-10);
+        assert!((z - 4. * i as f64 / 50.).abs() < 1e-10);
+    }
+    let short = surface_plane(
+        surface,
+        Plane {
+            normal: [1., -1., 0.],
+            offset: 0.,
+        },
+        Options {
+            max_boxes: 1,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(short.coverage, Coverage::Incomplete);
+    assert!(!short.unresolved.is_empty() && short.boxes_visited <= 1);
 }
 
 #[test]

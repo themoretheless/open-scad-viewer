@@ -1,3 +1,5 @@
+import { cadCandidateActive } from './cadCandidate'
+import { normalizePolygonMesh } from './geometry/polygon'
 import { callGeometryRust } from './geometry/kernel'
 import type { DirectBody } from '../app/directModeling'
 export type LighteningPattern =
@@ -44,7 +46,7 @@ export function spatialGraph(body: DirectBody, o: LighteningOptions): SpatialGra
   return callGeometryRust<SpatialGraphResult>('cad_spatial_graph', { mesh: body.mesh, options: o })
 }
 
-export function lightenSolid(body: DirectBody, o: LighteningOptions): DirectBody {
+function validate(o: LighteningOptions) {
   if (
     ![o.cell, o.rib, o.rim, o.bottom, o.top, o.seed, o.jitter, o.lineWidth, o.perimeters].every(Number.isFinite) ||
     o.cell <= 0 ||
@@ -66,5 +68,38 @@ export function lightenSolid(body: DirectBody, o: LighteningOptions): DirectBody
     throw Error(
       'Rib is thinner than the requested number of extrusion lines. Increase rib width or change the print settings.',
     )
-  return callGeometryRust<DirectBody>('cad_lightening', { body, ...o })
+}
+
+function admission(b: DirectBody, o: LighteningOptions) {
+  if (b.livePattern || b.exactFullRound || b.featureHistory || b.instance)
+    throw Error('Detach instances or edit the retained feature before lightening.')
+  if (b.directJournal && !b.brep) throw Error('Direct history requires its exact B-rep.')
+  if (b.brep && !cadCandidateActive) throw Error('Exact B-rep lightening requires the CAD candidate.')
+  if (b.brep && isSpatialPattern(o.pattern)) throw Error('Select a planar pattern for an exact B-rep.')
+}
+
+export function lightenSolid(body: DirectBody, o: LighteningOptions): DirectBody {
+  validate(o)
+  admission(body, o)
+  const next = callGeometryRust<DirectBody>('cad_lightening', { ...o, body })
+  normalizePolygonMesh(next.mesh)
+  return next
+}
+
+/** One kernel transaction for the complete ordered selection. */
+export function lightenSolids(bodies: DirectBody[], o: LighteningOptions): DirectBody[] {
+  validate(o)
+  if (!bodies.length || new Set(bodies.map(b => b.id)).size !== bodies.length) throw Error('Select distinct bodies.')
+  for (const body of bodies) admission(body, o)
+  // Older release artifacts only implement the mesh-only single body contract.
+  if (!cadCandidateActive) return bodies.map(body => lightenSolid(body, o))
+  const next = callGeometryRust<DirectBody[]>('cad_lightening', { ...o, bodies })
+  if (
+    !Array.isArray(next) ||
+    next.length !== bodies.length ||
+    !next.every((b, i) => b.id === bodies[i]!.id && (!bodies[i]!.brep || (!!b.brep && !!b.directJournal)))
+  )
+    throw Error('The lightening result does not match the selected bodies.')
+  for (const b of next) normalizePolygonMesh(b.mesh)
+  return next
 }

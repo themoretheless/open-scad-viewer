@@ -1202,12 +1202,11 @@ fn sheet_solid_split_conserves_area_and_returns_shared_curves() {
 }
 
 #[test]
-fn sheet_solid_split_refuses_holed_nonaffine_and_wrong_operands() {
+fn sheet_solid_split_keeps_holes_and_refuses_unbound_or_wrong_operands() {
     let sheet = uv_sheet(&rectangle(-1., -1., 2., 2.), &[]);
     let solid = cuboid([0., 0., 0.], [1., 1., 1.]).unwrap();
 
-    // A nested hole requires a loop arrangement that this clipping does not
-    // author; the refusal must be the sheet-specific typed error.
+    // Both the authored hole and the hole cut by the cube survive.
     let holed = uv_sheet(
         &rectangle(-1., -1., 2., 2.),
         &[rectangle(-0.5, -0.5, -0.25, -0.25)
@@ -1215,14 +1214,13 @@ fn sheet_solid_split_refuses_holed_nonaffine_and_wrong_operands() {
             .rev()
             .collect()],
     );
-    assert_eq!(
-        brep_core::sheet_boolean::split_sheet_by_solid(&holed, &solid)
-            .unwrap_err()
-            .code,
-        "BREP_SHEET_BOOLEAN_UNSUPPORTED"
-    );
+    let split = brep_core::sheet_boolean::split_sheet_by_solid(&holed, &solid).unwrap();
+    assert_eq!(split.outside.faces[0].holes.len(), 2);
+    assert_near(sheet_area(&split.inside), 1., 1e-8, "inside area");
+    assert_near(sheet_area(&split.outside), 7.9375, 1e-8, "outside with holes");
+    assert_open_sheet(&split.outside);
 
-    // A non-affine bilinear carrier is outside the explicit affine envelope.
+    // Altering only the carrier breaks the original edge lifts.
     let mut non_affine = sheet.clone();
     non_affine.faces[0].surface.control_points[1][1][2] = 1.;
     assert_eq!(
@@ -1437,7 +1435,7 @@ fn box_source_mesh(lo: [f64; 3], hi: [f64; 3]) -> SourceMesh {
 fn mesh_bounds(positions: &[f64]) -> ([f64; 3], [f64; 3]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for point in positions.chunks_exact(3) {
+    for point in positions.as_chunks::<3>().0 {
         for axis in 0..3 {
             lo[axis] = lo[axis].min(point[axis]);
             hi[axis] = hi[axis].max(point[axis]);
@@ -1456,7 +1454,9 @@ fn mesh_area(positions: &[f64], indices: &[u32]) -> f64 {
         ]
     };
     indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|triangle| {
             let (a, b, c) = (point(triangle[0]), point(triangle[1]), point(triangle[2]));
             let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

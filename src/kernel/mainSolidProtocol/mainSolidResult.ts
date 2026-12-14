@@ -1,3 +1,14 @@
+import { validDirectEdit } from './results/directEdit'
+import { validFeaturePreview } from './results/retainedFeature'
+import { validPmiResult } from './results/stepPmi'
+import { validSurfaceEvidence } from '../surfaceInspection'
+import {
+  validSurfaceBody,
+  validGraphSnapshot,
+  validFullRoundExchange,
+  validStepExport,
+  validSplineImport,
+} from './results/retainedCad'
 import { validIsolatedSsContactReport } from '../isolatedSsContact'
 import { validPeriodicBandReport, validPeriodicStockIntersectionReport } from '../periodicBand'
 import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
@@ -109,6 +120,15 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   expressionShellInspect: validExpressionInspection,
   sourceBodyRestore: validSourceBody,
   profileBridgeChords: validProfileBridgeChordReport,
+  directHistory: (job, value) => validDirectEdit(job.request, value),
+  retainedFeature: (job, value) => validFeaturePreview(value, job.history, job.targetId),
+  stepPmi: (job, value) => validPmiResult(job.request, value),
+  surfaceBody: (job, value) => validSurfaceBody(value, job.operation, job.tolerance),
+  surfaceAudit: (job, value) => validSurfaceEvidence(value, job.query),
+  graphSnapshot: (job, value) => validGraphSnapshot(value, job.operation),
+  fullRoundExchange: (job, value) => validFullRoundExchange(value, job.cursor),
+  stepImportSplines: (job, value) => validSplineImport(value, job.family),
+  stepExport: (job, value) => validStepExport(value, job.scope),
   frozenGraphBodyDisplay: (job, value) => validFrozenGraphDisplay(value, job.expected, job.segments),
   frozenGraphBodyRestore: (job, value) => validFrozenGraphBody(value, job.expected),
   sourceGraphG2Preview: (job, value) => validSourceGraphG2Preview(value, job.options),

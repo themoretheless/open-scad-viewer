@@ -195,7 +195,7 @@ impl MixedBrep {
 }
 mod closed_cut;
 pub use closed_cut::{
-    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedCutCandidate,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusOverlayCut, CensusRectangleReport, ClosedCutCandidate,
     ClosedCutLimits, ClosedSsBooleanLimits, ClosedSsCensusLimits, CutMaterialLimits,
     CutRectangleLimits, CutRectangleReport, InteriorCensusAnchor, InteriorCensusLimits,
     InteriorLoopLimits, PairedBooleanPatches, PairedRootSolidAdmission,

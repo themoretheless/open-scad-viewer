@@ -5,17 +5,19 @@
 //! its geometry importer produced.  Presentation-only input is retained as
 //! lines plus diagnostics; it is never promoted to semantic PMI.
 
-mod import;
-mod presentation;
+mod canonical;
+pub(crate) mod import;
+pub(crate) mod presentation;
 #[cfg(test)]
 mod tests;
 
 pub use import::import_step_pmi;
 pub use presentation::{PmiPresentation, PmiPresentationLayout, export_step_pmi_presentation};
 
-use brep_core::TopoId;
 use crate::step_part21::Value;
-use presentation::{Json, validate_line};
+use brep_core::TopoId;
+use canonical::Json;
+use presentation::validate_line;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -85,6 +87,28 @@ pub enum GeometricToleranceKind {
 }
 
 impl GeometricToleranceKind {
+    // ISO 10303-47, geometric_tolerance_with_datum_reference.
+    // In the simple entity form its datum_system is an inherited field.
+    pub(crate) fn requires_datums(self) -> bool {
+        matches!(
+            self,
+            Self::Angularity
+                | Self::Parallelism
+                | Self::Perpendicularity
+                | Self::Symmetry
+                | Self::CircularRunout
+                | Self::TotalRunout
+                | Self::Coaxiality
+                | Self::Concentricity
+        )
+    }
+    pub(crate) fn excludes_datums(self) -> bool {
+        matches!(
+            self,
+            Self::Straightness | Self::Flatness | Self::Cylindricity | Self::Roundness
+        )
+    }
+
     pub fn as_step_entity(self) -> &'static str {
         match self {
             Self::Angularity => "ANGULARITY_TOLERANCE",
@@ -105,7 +129,7 @@ impl GeometricToleranceKind {
         }
     }
 
-    pub(super) fn from_step(entity: &str) -> Option<Self> {
+    pub fn from_step(entity: &str) -> Option<Self> {
         Some(match entity {
             "ANGULARITY_TOLERANCE" => Self::Angularity,
             "CIRCULAR_RUNOUT_TOLERANCE" => Self::CircularRunout,
@@ -256,6 +280,7 @@ pub struct ShapeAspect {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DatumTarget {
+    pub modifiers: Vec<PmiModifier>,
     pub entity: usize,
     pub label: String,
     pub feature_entity: usize,
@@ -285,6 +310,7 @@ pub struct GeometricTolerance {
     pub name: String,
     pub description: String,
     pub kind: GeometricToleranceKind,
+    /// Length in kernel millimetres, including angularity.
     pub magnitude: f64,
     pub shape_aspect: usize,
     pub face_id: TopoId,
@@ -308,6 +334,8 @@ pub enum PmiDiagnosticKind {
     SemanticWithoutPresentation,
     UnsupportedPresentation,
     AmbiguousFaceBinding,
+    /// Explicit unit conversion, useful for detecting sender-side unit loss.
+    ToleranceUnitDiffers,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

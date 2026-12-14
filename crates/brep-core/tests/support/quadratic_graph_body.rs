@@ -5,6 +5,20 @@ pub fn bowl() -> Model {
     warped_box(1.)
 }
 
+/// Box whose top face is the same paraboloid with its axis moved to `center`.
+/// The zero contour of that face is the circle of radius 0.3125 about `center`,
+/// and the box footprint stays the unit square, so a stock face with that
+/// footprint meets the side faces only along its own boundary.
+pub fn bowl_at(center: [f64; 2]) -> Model {
+    warped_at(1., center, 1.)
+}
+
+/// Same paraboloid with its zero contour shrunk to radius 0.3125 * `scale`, so a smaller
+/// concentric contour of the carrier's unit cell rides it exactly.
+pub fn bowl_at_scale(center: [f64; 2], scale: f64) -> Model {
+    warped_at(1., center, scale)
+}
+
 pub fn above_bowl() -> Model {
     brep_core::transform::affine(
         &warped_box(-1.),
@@ -19,8 +33,17 @@ pub fn above_bowl() -> Model {
 }
 
 fn warped_box(sign: f64) -> Model {
+    warped_at(sign, [0.5, 0.5], 1.)
+}
+
+fn warped_at(sign: f64, center: [f64; 2], scale: f64) -> Model {
+    let radius = 0.3125 * scale;
     let mut model = brep_core::cuboid([0., 0., -1.], [1., 1., 0.]).unwrap();
-    let shift = |x: f64, y: f64| sign * (x * x + y * y - x - y + 0.5 - 0.3125_f64.powi(2));
+    let shift = |x: f64, y: f64| {
+        sign * ((x - center[0]) * (x - center[0])
+            + (y - center[1]) * (y - center[1])
+            - radius.powi(2))
+    };
     for v in &mut model.vertices {
         v.point[2] += shift(v.point[0], v.point[1]);
     }
@@ -64,8 +87,14 @@ fn warped_box(sign: f64) -> Model {
                         let mut p = (0..3)
                             .map(|k| o[k] + u[k] * s + v[k] * t)
                             .collect::<Vec<_>>();
-                        p[2] +=
-                            sign * (square(0) + square(1) - p[0] - p[1] + 0.5 - 0.3125_f64.powi(2));
+                        p[2] += sign
+                            * (square(0)
+                                + square(1)
+                                - 2. * center[0] * p[0]
+                                - 2. * center[1] * p[1]
+                                + center[0] * center[0]
+                                + center[1] * center[1]
+                                - radius.powi(2));
                         p
                     })
                     .collect()

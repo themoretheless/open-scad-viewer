@@ -1,7 +1,11 @@
 use super::*;
 use crate::analysis::surface_classify::classify_surface;
 use crate::watertight::Closure;
+use nurbs_core::analysis::analytic_recognition::AnalyticPrimitive;
 use nurbs_core::curve::CurveSampler;
+use nurbs_core::editing::rotational_reduction::{
+    UNSUPPORTED as REDUCTION_UNSUPPORTED, reduce_revolved_surface,
+};
 use nurbs_core::foundation::min_zone_fit::min_zone_flatness;
 use nurbs_core::surface::{Surface, SurfaceRefSampler};
 
@@ -9,7 +13,7 @@ const FIT_SAMPLES: usize = 9;
 const BOUNDARY_WEIGHT: usize = 16;
 const WATERTIGHT_CELLS: usize = 10_000;
 
-/// Result of snapping one nearly analytic freeform face to an exact plane.
+/// Result of simplifying one freeform face without changing its neighbours.
 #[derive(Clone, Debug)]
 pub struct SnapReport {
     pub model: Model,
@@ -18,9 +22,12 @@ pub struct SnapReport {
     pub target_kind: &'static str,
     pub analytic_faces_before: usize,
     pub analytic_faces_after: usize,
-    /// Maximum sampled distance from the source surface to the boundary-
-    /// constrained target plane.
+    /// The plane fit is sampled. For a rotational face this bounds the
+    /// deviation at every UV in the original tensor domain.
     pub max_deviation_mm: f64,
+    pub analytic_residual_mm: Option<f64>,
+    pub axial_direction: Option<&'static str>,
+    pub removed_poles: usize,
     /// Boundary discrepancy before replacement. It must be within the model
     /// tolerance so the shared contour is not pulled away from its neighbors.
     pub max_boundary_deviation_mm: f64,
@@ -184,129 +191,31 @@ fn target_patch(boundary: &BoundaryFit) -> Result<Surface> {
     })
 }
 
-fn cylinder_target(
+fn rotational_boundary(
     source: &Model,
     face: usize,
-    tolerance: f64,
+    target: &Surface,
     guard: &mut BudgetGuard,
-) -> Result<(Surface, f64, f64)> {
+) -> Result<f64> {
     let original = &source.faces[face].surface;
-    let columns = original.control_points.first().map_or(0, Vec::len);
-    if columns < 2
-        || original
-            .control_points
-            .iter()
-            .any(|row| row.len() != columns)
-    {
-        return Err(error(
-            SNAP_UNSUPPORTED,
-            "Cylinder snap requires a rectangular control grid",
-        ));
-    }
-    let mut target = original.clone();
-    let mut max_control_deviation = 0f64;
-    // The two axial boundary rows are exact shared circular arcs. Reconstruct
-    // every interior axial column by homogeneous interpolation of those rows.
-    // This preserves the rational u-arcs and their weights. Scaling Euclidean
-    // poles to a fitted radius is not valid after degree elevation: interior
-    // poles are weighted blends, not independent points at R/w.
-    for row in 0..target.control_points.len() {
-        for column in 1..columns - 1 {
-            guard.tick()?;
-            let s = column as f64 / (columns - 1) as f64;
-            let w0 = original.weights[row][0];
-            let w1 = original.weights[row][columns - 1];
-            let w = (1. - s) * w0 + s * w1;
-            if !w.is_finite() || w.abs() <= 1e-12 {
-                return Err(error(
-                    SNAP_NO_FIT,
-                    "Cylinder fit has a singular homogeneous axial interpolation",
-                ));
-            }
-            let p0 = &original.control_points[row][0];
-            let p1 = &original.control_points[row][columns - 1];
-            let old = &original.control_points[row][column];
-            if p0.len() != 3 || p1.len() != 3 || old.len() != 3 {
-                return Err(error(
-                    SNAP_UNSUPPORTED,
-                    "Cylinder control points must be XYZ",
-                ));
-            }
-            let fitted =
-                std::array::from_fn(|axis| ((1. - s) * w0 * p0[axis] + s * w1 * p1[axis]) / w);
-            max_control_deviation =
-                max_control_deviation.max(dist([old[0], old[1], old[2]], fitted));
-            target.control_points[row][column] = fitted.to_vec();
-            target.weights[row][column] = w;
-        }
-    }
-    if max_control_deviation > tolerance {
-        return Err(error(
-            SNAP_NO_FIT,
-            format!(
-                "Cylinder control-hull deviation {max_control_deviation} exceeds tolerance {tolerance}"
-            ),
-        ));
-    }
-    if columns > 2 {
-        let simple_bezier = target.knots_v[..=target.degree_v]
-            .iter()
-            .all(|k| *k == target.knots_v[target.degree_v])
-            && target.knots_v[columns..]
-                .iter()
-                .all(|k| *k == target.knots_v[columns]);
-        if !simple_bezier {
-            return Err(error(
-                SNAP_UNSUPPORTED,
-                "Only single-span axial cylinder fits can be collapsed",
-            ));
-        }
-        for row in 0..target.control_points.len() {
-            for column in 1..columns - 1 {
-                guard.tick()?;
-                let s = column as f64 / (columns - 1) as f64;
-                let w0 = target.weights[row][0];
-                let w1 = target.weights[row][columns - 1];
-                let expected_w = (1. - s) * w0 + s * w1;
-                let p0 = &target.control_points[row][0];
-                let p1 = &target.control_points[row][columns - 1];
-                let p = &target.control_points[row][column];
-                let w = target.weights[row][column];
-                let scale = w0.abs().max(w1.abs()).max(1.);
-                let coordinate_ok = (0..3).all(|axis| {
-                    let expected = (1. - s) * w0 * p0[axis] + s * w1 * p1[axis];
-                    (w * p[axis] - expected).abs() <= 1e-10 * scale
-                });
-                if (w - expected_w).abs() > 1e-10 * scale || !coordinate_ok {
-                    return Err(error(
-                        SNAP_UNSUPPORTED,
-                        "Cylinder fit is not an exact axial ruling",
-                    ));
-                }
-            }
-        }
-        let domain = [target.knots_v[target.degree_v], target.knots_v[columns]];
-        for row in &mut target.control_points {
-            *row = vec![row[0].clone(), row[columns - 1].clone()];
-        }
-        for row in &mut target.weights {
-            *row = vec![row[0], row[columns - 1]];
-        }
-        target.degree_v = 1;
-        target.knots_v = vec![domain[0], domain[0], domain[1], domain[1]];
-    }
     let original_sampler = SurfaceRefSampler::new(original)?;
-    let target_sampler = SurfaceRefSampler::new(&target)?;
+    let target_sampler = SurfaceRefSampler::new(target)?;
     let boundary_face = &source.faces[face];
     let mut max_boundary_deviation = 0f64;
     for wire in std::iter::once(boundary_face.outer).chain(boundary_face.holes.iter().copied()) {
         for coedge in &source.loops[wire].coedges {
             guard.tick()?;
             let pcurve_sampler = CurveSampler::new(&coedge.pcurve)?;
-            let domain = pcurve_sampler.domain();
+            use crate::body_analysis::model_validation::{
+                resolve_coedge_uv_window, sample_pcurve_uv,
+            };
+            let window = resolve_coedge_uv_window(
+                coedge,
+                &pcurve_sampler,
+                source.edges[coedge.edge].curve.domain(),
+            )?;
             for sample in 0..=16 {
-                let t = domain[0] + sample as f64 / 16. * (domain[1] - domain[0]);
-                let uv = pcurve_sampler.point2(t)?;
+                let uv = sample_pcurve_uv(&pcurve_sampler, window, sample as f64 / 16.)?;
                 let uv = nurbs_core::periodic_trim::wrapped_surface_parameters(original, uv)?;
                 let a = original_sampler.point(uv[0], uv[1])?;
                 let b = target_sampler.point(uv[0], uv[1])?;
@@ -317,17 +226,15 @@ fn cylinder_target(
     if max_boundary_deviation > source.tolerance_mm.max(1e-7) {
         return Err(error(
             SNAP_UNSUPPORTED,
-            format!("Cylinder snap would move the shared boundary by {max_boundary_deviation}"),
+            format!("Rotational snap would move the shared boundary by {max_boundary_deviation}"),
         ));
     }
-    Ok((target, max_control_deviation, max_boundary_deviation))
+    Ok(max_boundary_deviation)
 }
 
-/// Snap one nearly planar freeform face to an exact bilinear plane. The
-/// existing classifier performs the analytic admissibility check; the bounded
-/// min-zone fit starts from least squares over a grid with extra boundary
-/// weight. The authored target is then constrained to the shared boundary
-/// plane, and replacement is delegated to `replace_face` (874).
+/// Constrain a plane to the shared contour or reduce the carrier along
+/// its linear ruling. The latter keeps both native clocks so every pcurve,
+/// including a reversed seam or subcurve, retains its original parameters.
 pub fn snap_face_to_analytic(
     model: &Model,
     face: usize,
@@ -348,9 +255,10 @@ pub fn snap_face_to_analytic(
     let mut guard = budget.guard("snap-face-to-analytic");
     guard.check()?;
     let class = classify_surface(&source.faces[face].surface, tolerance, budget)?;
-    let grid = sample_grid(&source.faces[face].surface, &mut guard)?;
+    let (mut analytic_residual_mm, mut axial_direction, mut removed_poles) = (None, None, 0);
     let (target, target_kind, max_deviation, max_boundary_deviation) = match class.class {
         SurfaceClass::Plane => {
+            let grid = sample_grid(&source.faces[face].surface, &mut guard)?;
             let boundary = boundary_fit(source, face, &mut guard)?;
             let mut weighted = grid.clone();
             for &point in &boundary.points {
@@ -391,43 +299,30 @@ pub fn snap_face_to_analytic(
                 boundary.max_deviation,
             )
         }
-        SurfaceClass::Cylinder => {
-            let axis = class
-                .axis
-                .ok_or_else(|| error(SNAP_NO_FIT, "Cylinder fit has no axis"))?;
-            let radius = class
-                .radius
-                .filter(|r| r.is_finite() && *r > 0.)
-                .ok_or_else(|| error(SNAP_NO_FIT, "Cylinder fit has no positive radius"))?;
-            let max_grid_deviation = grid
-                .iter()
-                .map(|&point| {
-                    let delta = sub(point, axis.point);
-                    let radial = sub(delta, mul(axis.direction, dot(delta, axis.direction)));
-                    (norm(radial) - radius).abs()
-                })
-                .fold(0., f64::max);
-            if max_grid_deviation > tolerance {
-                return Err(error(
-                    SNAP_NO_FIT,
-                    format!(
-                        "Face {face} cylinder deviation {max_grid_deviation} exceeds tolerance {tolerance}"
-                    ),
-                ));
-            }
-            let (target, control, boundary) = cylinder_target(source, face, tolerance, &mut guard)?;
-            (
-                target,
-                "cylinder",
-                max_grid_deviation.max(control),
-                boundary,
+        _ => {
+            let fit = reduce_revolved_surface(
+                &source.faces[face].surface,
+                tolerance,
+                source.tolerance_mm.min(1e-7),
+                budget,
             )
-        }
-        other => {
-            return Err(error(
-                SNAP_NO_FIT,
-                format!("Face {face} fits {other:?}; snap admits only Plane and Cylinder"),
-            ));
+            .map_err(|e| {
+                if e.code == REDUCTION_UNSUPPORTED {
+                    error(SNAP_NO_FIT, format!("Face {face}: {}", e.message))
+                } else {
+                    e
+                }
+            })?;
+            let kind = match fit.recognition.primitive {
+                AnalyticPrimitive::Cylinder { .. } => "cylinder",
+                AnalyticPrimitive::Cone { .. } => "cone",
+                _ => return Err(error(SNAP_NO_FIT, "Unsupported rotational carrier")),
+            };
+            let boundary = rotational_boundary(source, face, &fit.surface, &mut guard)?;
+            analytic_residual_mm = Some(fit.recognition.distance_upper);
+            axial_direction = Some(if fit.axial_u { "u" } else { "v" });
+            removed_poles = fit.removed_poles;
+            (fit.surface, kind, fit.deviation_upper_mm, boundary)
         }
     };
     let watertight_before = crate::watertight::inspect(source, WATERTIGHT_CELLS)?;
@@ -447,6 +342,9 @@ pub fn snap_face_to_analytic(
     } else {
         let mut staged = source.clone();
         staged.faces[face].surface = target;
+        // The sampled diagnostic above cannot admit an inconsistent
+        // boundary. Check every lifted edge on its entire active window.
+        staged.validate_continuous(200_000)?;
         let rebuilt = complete_incremental_rebuild(source, staged, &[face], budget)?;
         let audit = rebuilt
             .validation
@@ -475,6 +373,9 @@ pub fn snap_face_to_analytic(
         analytic_faces_before,
         analytic_faces_after,
         max_deviation_mm: max_deviation,
+        analytic_residual_mm,
+        axial_direction,
+        removed_poles,
         max_boundary_deviation_mm: max_boundary_deviation,
         watertight_before: watertight_before.status,
         watertight_after: watertight_after.status,

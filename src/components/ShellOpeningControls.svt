@@ -1,0 +1,35 @@
+<script setup lang="ts">
+import {computed,ref} from 'svet'
+import type {ShellDirection} from '../kernel/geometry/brep/miterShell'
+const props=defineProps<{count:number;openings:number[];direction:ShellDirection;picking:boolean;canPick:boolean;ru:boolean}>()
+const emit=defineEmits<{direction:[ShellDirection];toggle:[number];clear:[];pick:[]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const face=ref(1)
+const valid=computed(()=>Number.isInteger(face.value)&&face.value>=1&&face.value<=props.count)
+</script>
+<template>
+  <fieldset class="solid-shell-openings">
+    <legend>{{ label('Стенки B-rep','B-rep walls') }}</legend>
+    <div>
+      <button type="button" :aria-pressed="direction==='inward'" @click="emit('direction','inward')">{{ label('Внутрь','Inward') }}</button>
+      <button type="button" :aria-pressed="direction==='outward'" @click="emit('direction','outward')">{{ label('Наружу','Outward') }}</button>
+    </div>
+    <small>{{ label('Укажите исходные грани для удаления. У тел вращения можно открыть плоские торцы.','Select original faces to remove. On solids of revolution, select planar end caps.') }}</small>
+    <div>
+      <label>{{ label('Грань','Face') }} <input type="number" min="1" :max="count" step="1" :aria-invalid="!valid" v-model.number="face"> / {{ count }}</label>
+      <button type="button" :disabled="!valid" @click="valid && emit('toggle',face-1)">{{ openings.includes(face-1)?label('Вернуть','Keep'):label('Открыть','Open') }}</button>
+    </div>
+    <button type="button" v-if="canPick" :aria-pressed="picking" @click="emit('pick')">{{ picking?label('Завершить выбор','Finish picking'):label('Выбрать в 3D','Pick in 3D') }}</button>
+    <output v-if="!openings.length">{{ label('Замкнутая полость','Closed cavity') }}</output>
+    <div v-else>
+      <button v-for="id in openings" :key="id" type="button" :aria-label="label('Вернуть грань ','Keep face ')+(id+1)" @click="emit('toggle',id)">{{ id+1 }} ×</button>
+      <button type="button" @click="emit('clear')">{{ label('Закрыть все','Close all') }}</button>
+    </div>
+  </fieldset>
+</template>
+<style scoped>
+.solid-shell-openings{display:grid;gap:6px;min-width:0;margin:0;padding:6px 8px;border:1px solid #8191a455;border-radius:6px}
+.solid-shell-openings div{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.solid-shell-openings input{max-width:72px}
+.solid-shell-openings button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px #72b4f9}
+</style>

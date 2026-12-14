@@ -8,6 +8,8 @@ import {
   RUSH_GRAPH_NURBS_EXAMPLE,
   RUSH_GRAPH_NURBS_SURFACE_EXAMPLE,
 } from '../language/rushGraphNurbs'
+import { runCadKernel } from './cadKernel/runtime'
+import { stepOutputs } from './cadKernel/stepSchemas'
 import { runOwnNurbs } from './rushGraphNurbsRuntime'
 import { renderRushGraphPreviews } from './rushGraphPreview'
 import {
@@ -205,7 +207,7 @@ function registerRushNurbsExecutionTools(server: McpServer): void {
     'rush_nurbs_export',
     {
       description:
-        'Export NURBS JSON, exact B-rep AP242 STEP, or mesh STL (ASCII/binary), 3MF, OBJ, PLY, OFF or AMF. STEP requires a B-rep root (never converts meshes); printing formats require a closed oriented mesh. Mesh topology checks do not certify absence of self-intersections or printability.',
+        'Export NURBS JSON, exact B-rep, 3D curve or untrimmed surface AP242 STEP, or mesh STL (ASCII/binary), 3MF, OBJ, PLY, OFF or AMF. STEP can use a terminal display tessellation’s exact source. Mesh conversion and discarding trim loops are forbidden. Printing formats require a closed oriented mesh. Mesh topology checks do not certify absence of self-intersections or printability.',
       inputSchema: z.object({
         document: rushGraphNurbsSchema,
         format: z.enum(['json', 'step', ...MESH_EXPORT_FORMATS]),
@@ -217,12 +219,20 @@ function registerRushNurbsExecutionTools(server: McpServer): void {
       try {
         const result = await runOwnNurbs(
           input.document,
-          { action: 'export', format: input.format },
+          {
+            action: 'export',
+            format: input.format,
+            ...(input.format === 'step' ? { prepareSplineStep: true as const } : {}),
+          },
           context.mcpReq.signal,
         )
         if (!result.ok) return text(result, true)
-        if (!('artifact' in result) || !result.artifact) throw new Error('Export artifact missing.')
-        const { artifact, ...report } = result
+        const { artifact, ...report } =
+          'stepSplines' in result
+            ? await writeSplineStep(result, context.mcpReq.signal)
+            : 'artifact' in result && result.artifact
+              ? result
+              : missingArtifact()
         return {
           ...text(report),
           content: [
@@ -279,4 +289,18 @@ function registerRushNurbsExecutionTools(server: McpServer): void {
 export function registerRushGraphNurbsTools(server: McpServer) {
   registerRushNurbsAuthoringTools(server)
   registerRushNurbsExecutionTools(server)
+}
+
+function missingArtifact(): never {
+  throw new Error('Export artifact missing.')
+}
+
+async function writeSplineStep<T extends { stepSplines: unknown }>(result: T, signal?: AbortSignal) {
+  const { stepSplines, ...base } = result
+  const args = { geometry: stepSplines, units: 'mm', toleranceMm: 1e-7 }
+  const { text } = stepOutputs.nurbs_export_step_splines.parse(
+    await runCadKernel('nurbs_export_step_splines', args, signal),
+  )
+  if (Buffer.byteLength(text) > 4 * 1024 * 1024) throw new Error('STEP export exceeds 4 MiB.')
+  return { ...base, artifact: { format: 'step', mime_type: 'model/step', extension: 'step', text } }
 }

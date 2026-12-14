@@ -22,6 +22,7 @@ flate2 = { version = "=1.1.10", default-features = false, features = ["rust_back
 brep-intersect = { workspace = true, features = ["codec"] }
 cad-step = { workspace = true }
 nurbs-intersect = { workspace = true, features = ["codec"] }
+bridge-cad = { workspace = true }
 bridge-codec = { workspace = true }
 bridge-cam = { workspace = true }
 bridge-analysis = { workspace = true }

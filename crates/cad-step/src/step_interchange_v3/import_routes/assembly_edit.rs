@@ -26,7 +26,7 @@ impl StepSharedAssembly {
             }
             model.validate()?;
         }
-        Ok(Self { definitions, occurrences })
+        Ok(Self { definitions, occurrences, trim_repairs: Vec::new() })
     }
 
     pub fn definitions(&self) -> &[Model] {
@@ -260,7 +260,7 @@ impl StepSharedAssembly {
             });
             occurrences.push(StepAssemblyOccurrence { definition, transform: occurrence.transform });
         }
-        Ok(Self { definitions, occurrences })
+        Ok(Self { definitions, occurrences, trim_repairs: Vec::new() })
     }
 
     fn check_new_placement(&self, transform: [[f64; 4]; 4]) -> Result<()> {

@@ -202,8 +202,9 @@ fn planar_residual(model: &Model, planar: &[PlanarFace], e: [f64; 3]) -> Result<
     Ok(residual)
 }
 
-/// Enclose the volume of a closed NURBS solid whose curved faces are full
-/// untrimmed charts. Trimmed faces must be planar; their normals must leave a
+/// Enclose the volume of a closed NURBS solid. Curved trims and arbitrary
+/// trim planes use Green integration on original knot rectangles. The
+/// full-chart route also admits planar trims whose normals leave a
 /// common orthogonal direction `e` (always true for at most two distinct cap
 /// planes, e.g. loft and bent sweep end caps), and the field `(x·e) e` then
 /// has zero flux through them. The flux through full charts is enclosed by
@@ -248,12 +249,18 @@ fn volume_impl(
             "Certified freeform volume requires closed solid bodies",
         ));
     }
-    let (patches, planar) = classify_faces(model)?;
+    let Ok((patches, planar)) = classify_faces(model) else {
+        return trimmed_volume(model, tolerance_mm3, max_cells, audit);
+    };
     if patches.is_empty() {
-        let solid = qualified.ok_or_else(|| refuse("No full-chart face carries flux"))?;
+        let Some(solid) = qualified else {
+            return trimmed_volume(model, tolerance_mm3, max_cells, audit);
+        };
         return qualified_planar_volume(solid, tolerance_mm3, max_cells, audit);
     }
-    let axis = field_axis(&planar)?;
+    let Ok(axis) = field_axis(&planar) else {
+        return trimmed_volume(model, tolerance_mm3, max_cells, audit);
+    };
     let residual = match axis {
         Some(e) => planar_residual(model, &planar, e)?,
         None => 0.,
@@ -291,6 +298,57 @@ fn volume_impl(
         cells: report.cells,
         audit,
         proof: "divergence theorem over full NURBS charts with interval jets and trapezoid remainder; trimmed planar faces orthogonal to the field axis",
+    })
+}
+
+fn trimmed_volume(
+    model: &Model,
+    tolerance: f64,
+    limit: usize,
+    audit: SolidAuditCertificate,
+) -> Result<CertifiedFreeformVolume> {
+    if !audit.ok {
+        return Err(refuse("Invalid trimmed solid incidence"));
+    }
+    model.validate_continuous(100_000)?;
+    let bounds = super::mass_properties::control_bounds(model);
+    let origin = std::array::from_fn(|i| bounds[0][i].midpoint(bounds[1][i]));
+    let patches = super::boundary_moments::patches(model)?;
+    let measures = nurbs_core::trimmed_moments::integrate(
+        &patches,
+        origin,
+        [f64::MAX, tolerance, f64::MAX, f64::MAX],
+        limit.min(100_000),
+    )
+    .map_err(|error| {
+        if error.code == "NURBS_RESOURCE_LIMIT" {
+            Error::new("BREP_CERTIFIED_MASS_BUDGET_EXHAUSTED", error.message)
+        } else {
+            refuse(format!(
+                "Unable to qualify trimmed boundary flux: {}",
+                error.message
+            ))
+        }
+    })?;
+    let [lower, upper] = measures.volume;
+    if (upper - lower).next_up() > tolerance {
+        return Err(Error::new(
+            "BREP_CERTIFIED_MASS_BUDGET_EXHAUSTED",
+            "Insufficient cells for trimmed volume tolerance",
+        ));
+    }
+    if lower <= 0. {
+        return Err(refuse("Nonpositive trimmed boundary volume"));
+    }
+    Ok(CertifiedFreeformVolume {
+        capability: CERTIFIED_FREEFORM_VOLUME_CAPABILITY,
+        volume_mm3: CertifiedInterval { lower, upper },
+        field_axis: None,
+        integrated_faces: patches.len(),
+        orthogonal_planar_faces: 0,
+        cells: measures.cells,
+        audit,
+        proof: "oriented surface flux over UV trims, interval jets enclosing tensor Gaussian remainders on original knot spans",
     })
 }
 

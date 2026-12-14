@@ -5,7 +5,22 @@ pub(super) fn refuse(code: &'static str, message: &str) -> Error {
 }
 
 pub(super) fn push_usize(bytes: &mut Vec<u8>, value: usize) {
-    bytes.extend_from_slice(&value.to_le_bytes());
+    // Replay the existing 64-bit recipe format on all targets. Encoding a
+    // machine word changes the parent operation and every child on wasm32.
+    bytes.extend_from_slice(&(value as u64).to_le_bytes());
+}
+
+#[test]
+fn sewing_recipe_indices_are_fixed_width_on_every_target() {
+    let mut bytes = Vec::new();
+    for value in [0, 1, 0x1234_5678] {
+        push_usize(&mut bytes, value);
+    }
+    assert_eq!(bytes, [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        1, 0, 0, 0, 0, 0, 0, 0,
+        0x78, 0x56, 0x34, 0x12, 0, 0, 0, 0,
+    ]);
 }
 
 /// Byte-exact NURBS curve signature for identity derivation; no Debug
@@ -87,6 +102,8 @@ pub(super) type EdgeUse = (usize, usize, usize, bool, usize);
 pub enum ChartKind {
     PlanePoly,
     AnalyticCircle,
+    /// One isolated double point, without a curve interval to split.
+    AnalyticPoint,
     /// Finite tensor rectangle containing only its four exact boundaries and
     /// strict-interior constant-U/V Bezier graph traces.
     TensorBezierGraph,

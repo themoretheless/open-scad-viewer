@@ -7,6 +7,9 @@
  * Faceted STEP stays in `cadStep.ts`.
  */
 import { callGeometryRust as callGeometryKernel } from './geometry/kernel'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import { cadCandidateActive } from './cadCandidate'
+import { stepExportUnits, stepModelInUnits, stepPlacementInUnits } from './stepExportUnits'
 import { preflightStepInput } from '../language/parserInputBudgets'
 
 function callGeometryRust<T>(operation: string, payload: Record<string, unknown>): T {
@@ -100,6 +103,7 @@ export function importNurbsStepSolidV2(text: string): AnalyticStepImportV2 {
 }
 
 export interface DirectStepV3Report extends StepIdentityReport {
+  trimRepairs?: import('./cadAnalyticStep').CadTrimRepair[]
   ignoredEntities: string[]
   instanceCount: number
   reachableCount: number
@@ -107,6 +111,7 @@ export interface DirectStepV3Report extends StepIdentityReport {
 
 export interface DirectStepV3Export extends AnalyticStepExport {
   identity: StepIdentityReport
+  trimRepairs?: import('./cadAnalyticStep').CadTrimRepair[]
   ignoredEntities: string[]
   instanceCount: number
   reachableCount: number
@@ -114,6 +119,7 @@ export interface DirectStepV3Export extends AnalyticStepExport {
 
 export interface DirectStepV3Import extends AnalyticStepImport {
   identity: StepIdentityReport
+  trimRepairs?: import('./cadAnalyticStep').CadTrimRepair[]
   ignoredEntities: string[]
   instanceCount: number
   reachableCount: number
@@ -227,7 +233,7 @@ export function importDirectStepV7(text: string): DirectStepV7Import {
 }
 
 export interface DirectStepV8RegularityEvidence {
-  carrier: 'cylinder' | 'cone' | 'sphere' | 'torus'
+  carrier: 'cylinder' | 'cone' | 'sphere' | 'torus' | 'periodic-nurbs'
   parameterU: [number, number]
   parameterV: [number, number]
   liftedPeriods: [number, number]
@@ -270,8 +276,17 @@ export interface DirectStepV9Import extends Omit<DirectStepV8Import, 'certificat
   certificate: DirectStepV9Certificate
 }
 /** Append-only retained geometry-product closure. */
-export const exportDirectStepV9 = (model: NurbsBrep): DirectStepV9Export =>
-  callGeometryRust('brep_nurbs_export_step_v9', { model })
+export function exportDirectStepV9(model: NurbsBrep, units: DocumentLengthUnit = 'mm'): DirectStepV9Export {
+  // Convert before computing the STEP history digest. Only the pinned legacy
+  // kernel requires the millimetre writer compatibility path below.
+  if (cadCandidateActive) return callGeometryRust('brep_nurbs_export_step_v9', { model, units })
+  const result = callGeometryRust<DirectStepV9Export>('brep_nurbs_export_step_v9', {
+    model: stepModelInUnits(model, units),
+  })
+  if (units === 'mm') return result
+  const { text, extraEntities } = stepExportUnits(result.text, units)
+  return { ...result, text, reachableCount: result.reachableCount + extraEntities }
+}
 /** Export authored local solids once each, keeping their assembly-space placements. */
 export function exportSharedStepAssembly(
   definitions: readonly NurbsBrep[],
@@ -281,9 +296,23 @@ export function exportSharedStepAssembly(
     parents: (number | null)[]
     colours?: ({ name: string; rgb: [number, number, number] } | null)[]
   },
+  units: DocumentLengthUnit = 'mm',
 ): string {
-  return callGeometryRust<{ text: string }>('brep_nurbs_export_shared_step', { definitions, occurrences, ...hierarchy })
-    .text
+  const op = 'brep_nurbs_export_shared_step'
+  if (cadCandidateActive)
+    return callGeometryRust<{ text: string }>(op, { definitions, occurrences, ...hierarchy, units }).text
+  const { text } = callGeometryRust<{ text: string }>(op, {
+    definitions: definitions.map(model => stepModelInUnits(model, units)),
+    occurrences:
+      units === 'mm'
+        ? occurrences
+        : occurrences.map(o => ({
+            ...o,
+            transform: stepPlacementInUnits(o.transform, units, definitions[o.definition]?.toleranceMm ?? 0),
+          })),
+    ...hierarchy,
+  })
+  return stepExportUnits(text, units).text
 }
 export function importDirectStepV9(text: string): DirectStepV9Import {
   if (STEP_V9_REFUSE_RE.test(text)) {
@@ -293,6 +322,7 @@ export function importDirectStepV9(text: string): DirectStepV9Import {
 }
 
 export interface DirectStepV10Document {
+  trimRepairs?: import('./cadAnalyticStep').CadTrimRepair[]
   source: string
   graphIdentity: string
   definitionIdentities: string[]
@@ -302,6 +332,7 @@ export interface DirectStepV10Document {
   metadataLoss: string[]
 }
 export interface DirectStepV10Import {
+  pmi?: import('./cadStepPmi').StepPmiReport
   model: NurbsBrep
   document: DirectStepV10Document
   certificate: { capability: 'step-interchange/10'; complete: true; notes: string[] }
@@ -394,60 +425,4 @@ export interface DirectStepSceneImport {
 export const importDirectStepScene = (text: string): DirectStepSceneImport =>
   callGeometryRust('brep_nurbs_import_step_scene', { text })
 
-export interface DirectStepDiagnostic {
-  code: string
-  severity: 'info' | 'warning'
-  entityId?: number | null
-  message: string
-}
-export interface DirectStepSchemaDiagnostic {
-  code: string
-  severity: 'warning'
-  schema: string | null
-  message: string
-}
-export interface DirectStepLod0Shell {
-  shellEntityId: number
-  name: string
-  source: 'step-ap242-tessellated'
-  cacheKey: string
-  mesh: { positions: number[]; indices: number[] }
-  triangleCount: number
-  vertexCount: number
-  bounds: { min: [number, number, number]; max: [number, number, number] } | null
-  exactBrepEntityIds: number[]
-  declaredTolerance: number | null
-  drift: { status: string; hausdorffCertified: false; [key: string]: unknown }
-  diagnostics: DirectStepDiagnostic[]
-}
-export interface DirectStepLod0Import {
-  source: 'step-ap242-tessellated'
-  cacheKey: string
-  cacheReady: true
-  requiresRetessellation: false
-  exactGeometryAuthoritative: true
-  lod0Shells: DirectStepLod0Shell[]
-  exactBrepEntityIds: number[]
-  diagnostics: DirectStepDiagnostic[]
-  schemaDiagnostics: DirectStepSchemaDiagnostic[]
-}
-/** Decode baked AP242 tessellation as display-only LOD-0; exact B-rep remains authoritative. */
-export const importDirectStepLod0 = (text: string): DirectStepLod0Import =>
-  callGeometryRust('brep_nurbs_import_step_lod0', { text })
-
-export interface StepLod0HausdorffEstimate {
-  method: 'two-sided-bvh-sampled-hausdorff-estimate'
-  samplePattern: 'vertices-edge-midpoints-centroids'
-  min: number
-  max: number
-  mean: number
-  rms: number
-  sampleCount: number
-  certified: false
-  limitation: string
-}
-/** Finite two-sided BVH observations in model units; never a certified Hausdorff bound. */
-export const estimateDirectStepLod0Hausdorff = (
-  exactMesh: DirectStepLod0Shell['mesh'],
-  lod0Mesh: DirectStepLod0Shell['mesh'],
-): StepLod0HausdorffEstimate => callGeometryRust('brep_nurbs_step_lod0_hausdorff_estimate', { exactMesh, lod0Mesh })
+export * from './cadStepReplica'

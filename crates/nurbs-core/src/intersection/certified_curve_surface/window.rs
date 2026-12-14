@@ -47,6 +47,24 @@ pub fn all_in_window(
     c.validate()?;
     search(Source::Curve(c), s, window, max_cells, false)
 }
+/// As `all_in_window`, with separate depth and total work limits. The depth
+/// bounds the binary subdivision tree. Local contraction and seam repair use
+/// the same cell allowance and cannot remove unresolved regions on exhaustion.
+pub fn all_in_window_bounded(
+    c: &Curve,
+    s: &Surface,
+    window: Box3,
+    max_cells: usize,
+    max_depth: usize,
+) -> Result<WindowReport> {
+    c.validate()?;
+    check(
+        (1..=64).contains(&max_depth),
+        "Window root depth must be 1..64",
+    )?;
+    search_bounded(Source::Curve(c), s, window, max_cells, false, max_depth)
+}
+
 use super::window_source::Source;
 pub(super) fn search(
     c: Source<'_>,
@@ -54,6 +72,17 @@ pub(super) fn search(
     window: Box3,
     max_cells: usize,
     stop_first: bool,
+) -> Result<WindowReport> {
+    search_bounded(c, s, window, max_cells, stop_first, 48)
+}
+
+fn search_bounded(
+    c: Source<'_>,
+    s: &Surface,
+    window: Box3,
+    max_cells: usize,
+    stop_first: bool,
+    max_depth: usize,
 ) -> Result<WindowReport> {
     s.validate()?;
     check(
@@ -86,15 +115,15 @@ pub(super) fn search(
             <= 4096,
         "Window root degree product exceeds 4096",
     )?;
-    let spans = |k: &[f64], p: usize, n: usize| {
+    let spans = |k: &[f64], p: usize, n: usize, [lo, hi]: [f64; 2]| {
         (p..n)
-            .filter(|&i| k[i] < k[i + 1])
+            .filter(|&i| k[i] < k[i + 1] && k[i] < hi && k[i + 1] > lo)
             .map(|i| (i, [k[i], k[i + 1]]))
             .collect::<Vec<_>>()
     };
-    let cs = spans(c.knots(), c.degree(), c.count());
-    let us = spans(&s.knots_u, s.degree_u, s.control_points.len());
-    let vs = spans(&s.knots_v, s.degree_v, s.control_points[0].len());
+    let cs = spans(c.knots(), c.degree(), c.count(), window[0]);
+    let us = spans(&s.knots_u, s.degree_u, s.control_points.len(), window[1]);
+    let vs = spans(&s.knots_v, s.degree_v, s.control_points[0].len(), window[2]);
     let mut stack = Vec::new();
     for &(ct, t) in &cs {
         for &(su, u) in &us {
@@ -150,7 +179,7 @@ pub(super) fn search(
                 }
             }
             Verdict::Unresolved => {
-                if cell.depth == 48 {
+                if cell.depth == max_depth {
                     out.unresolved.push(cell.domain);
                     continue;
                 }

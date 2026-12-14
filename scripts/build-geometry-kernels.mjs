@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildWasmBrotli } from './build-wasm-brotli.mjs'
@@ -13,6 +13,7 @@ import {
 import { geometryKernelCargo } from './geometry-kernel-cargo.mjs'
 import { packGeometryKernel } from './pack-geometry-kernel.mjs'
 import { optimizeWasm, optimizeWasmAsync } from './wasm-optimize.mjs'
+import { outlineWasm } from './wasm-compaction/outline.mjs'
 
 const MAX_KERNEL_BYTES = 20 * 1024 * 1024
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -20,7 +21,12 @@ const output = resolve(root, 'src/generated/geometry-kernels')
 const publicWasm = resolve(root, 'public/wasm')
 const cargoTarget = resolve(root, 'crates/target')
 
-buildWasmBrotli(root, cargoTarget)
+// Candidates can be exercised through the raw ABI without replacing the
+// qualified browser files or regenerating any delivery metadata.
+const compileOnly = process.argv.includes('--compile-only')
+const candidateOnly = process.argv.includes('--candidate-only')
+if (candidateOnly && compileOnly) throw new Error('Specify either --candidate-only or --compile-only')
+if (!compileOnly && !candidateOnly) buildWasmBrotli(root, cargoTarget)
 
 // Debug symbol names are not used by the browser bridge. The existing
 // native optimization profile remains unchanged. WASM defaults to the size profile;
@@ -29,7 +35,7 @@ buildWasmBrotli(root, cargoTarget)
 // The JSON/ABI bridge also uses the size profile; its native profile is unchanged.
 // Pin CARGO_TARGET_DIR so an inherited sandbox/cache target cannot pack a stale wasm.
 // Remap source paths so every machine packs the same bytes (see reproducible-cargo.mjs).
-const reproducible = geometryKernelCargo(root)
+const reproducible = geometryKernelCargo(root, process.env, { candidate: candidateOnly })
 const browserSizePackages = [
   'planar-geometry',
   'sdf-core',
@@ -82,10 +88,7 @@ const result = spawnSync(
 )
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
-
-mkdirSync(output, { recursive: true })
-mkdirSync(publicWasm, { recursive: true })
-for (const file of ['kernel.js', 'kernel.d.ts', 'kernel_bg.wasm.d.ts']) rmSync(resolve(output, file), { force: true })
+if (compileOnly) process.exit(0)
 
 const built = resolve(cargoTarget, 'wasm32-unknown-unknown/release/geometry_wasm.wasm')
 const builtSize = statSync(built).size
@@ -147,7 +150,31 @@ if (wasm.length > MAX_KERNEL_BYTES) {
   if (polished.length < wasm.length) wasm = polished
 }
 
+// Extract repeated typed instruction sequences only if table compaction
+// and the normal size passes cannot reach the existing delivery limit.
+// Later passes can share straight-line code inside previously extracted
+// helpers. Stop at the limit, at a fixed point, or after three passes.
+for (let pass = 0; pass < 3 && wasm.length > MAX_KERNEL_BYTES; pass++) {
+  const outlined = outlineWasm(wasm, MAX_KERNEL_BYTES)
+  if (outlined.length >= wasm.length) break
+  console.log(`WASM outline ${wasm.length} -> ${outlined.length} bytes`)
+  wasm = outlined
+}
+
 console.log(
   `geometry-kernels artifact: sha256=${createHash('sha256').update(wasm).digest('hex')} bytes=${wasm.byteLength}`,
 )
-packGeometryKernel(wasm, output, publicWasm)
+if (candidateOnly) {
+  if (!WebAssembly.validate(wasm)) throw new Error('Invalid candidate WASM')
+  const path = resolve(cargoTarget, 'wasm32-unknown-unknown/release/geometry-candidate.wasm')
+  writeFileSync(path, wasm)
+  console.log('Unpublished candidate', path)
+  if (wasm.byteLength > MAX_KERNEL_BYTES) {
+    throw new Error(`Candidate is ${wasm.byteLength - MAX_KERNEL_BYTES} bytes above the browser limit`)
+  }
+} else {
+  mkdirSync(output, { recursive: true })
+  mkdirSync(publicWasm, { recursive: true })
+  for (const file of ['kernel.js', 'kernel.d.ts', 'kernel_bg.wasm.d.ts']) rmSync(resolve(output, file), { force: true })
+  packGeometryKernel(wasm, output, publicWasm)
+}

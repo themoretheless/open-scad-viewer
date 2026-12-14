@@ -1,3 +1,4 @@
+import { normalizeDecimalCommas } from './decimalCommas'
 import { callGeometryRust } from './geometry/kernel'
 export type QuantityKind = 'length' | 'angle' | 'scalar'
 export type QuantityResult = { valid: true; value: number } | { valid: false; reason: 'number' | 'unit' | 'range' }
@@ -19,7 +20,7 @@ const KNOWN_UNITS = new Set(['mm', 'cm', 'm', 'in', 'deg', '°', 'rad'])
 const PLAIN_NUMBER_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
 
 export function evaluateSafeMathExpression(expression: string): number | null {
-  const input = expression.trim()
+  const input = normalizeDecimalCommas(expression.trim())
   if (!input || input.length > 256) return null
   if (PLAIN_NUMBER_RE.test(input)) {
     const num = Number(input)
@@ -136,10 +137,10 @@ export function evaluateSafeMathExpression(expression: string): number | null {
       return Number.NaN
     }
     // Numeric literal (supports decimal point or decimal comma when not inside function arg list)
-    const numMatch = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/.exec(input.slice(pos))
+    const numMatch = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(input.slice(pos))
     if (!numMatch) return Number.NaN
     pos += numMatch[0].length
-    const normalized = numMatch[0].replace(',', '.')
+    const normalized = numMatch[0]
     const num = Number(normalized)
     return Number.isFinite(num) ? num : Number.NaN
   }

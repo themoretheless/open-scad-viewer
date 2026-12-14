@@ -262,6 +262,14 @@ fn closed_solid_split_merge_preserves_volume_manifold_and_lineage() {
     ];
     let split =
         replace_face_with_uv_regions(&solid, top, &parts, SameSurfaceUvLimits::default()).unwrap();
+    let covered = brep_core::retained_uv_boolean::partition_face(
+        &solid,
+        top,
+        &parts,
+        SameSurfaceUvLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(covered, split);
     assert_eq!(split.faces.len(), solid.faces.len() + 1);
     assert_eq!(split.shells[0].closed, true);
     assert!(

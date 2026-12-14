@@ -1,6 +1,8 @@
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
+import { expectIndependentGeometry } from '../app/directHistoryGuards'
 import { pushPullFace, bevelBrepBody, shellSolid, splitSolid } from '../app/directSolidTools'
 import {
+  miterShell,
   openRimG2Body,
   openRimG2Strip,
   roundedRimG2Body,
@@ -17,6 +19,9 @@ export interface SolidBodyEditOptions {
   face: number
   edges: number[]
   openings: number[]
+  /** Explicit B-rep wall request. Unqualified mesh selections keep the legacy route. */
+  shellDirection?: 'inward' | 'outward'
+  openingIds?: string[]
   segments: number
   distance: number
   radius: number
@@ -38,6 +43,7 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
     index = d.bodies.findIndex(b => b.id === p.id),
     b = d.bodies[index]
   if (!b) throw Error('Select an existing body.')
+  if (p.operation !== 'edge-fillet' || p.filletMode !== 'open-rim-g2-preview') expectIndependentGeometry(b)
   switch (p.operation) {
     case 'push':
       d.bodies[index] = pushPullFace(b, p.face, p.distance)
@@ -76,7 +82,20 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
       break
     }
     case 'shell':
-      d.bodies[index] = shellSolid(b, p.openings, p.distance)
+      if (p.shellDirection !== undefined) {
+        if (!b.brep || b.instance || b.livePattern || b.exactFullRound)
+          throw Error('Select an independent B-rep solid for the shell.')
+        if (
+          p.openingIds &&
+          (p.openingIds.length !== p.openings.length ||
+            p.openingIds.some((id, i) => !id || b.brep?.topologyIds?.faces[p.openings[i]!] !== id))
+        )
+          throw Error('The selected B-rep openings have changed. Select them again.')
+        const { model: brep } = miterShell(b.brep, p.openings, p.distance, p.shellDirection)
+        d.bodies[index] = { ...b, brep, mesh: tessellateNurbsBrep(brep, 12) }
+      } else {
+        d.bodies[index] = shellSolid(b, p.openings, p.distance)
+      }
       break
     case 'split': {
       const pair = splitSolid(b, p.axis === 'x' ? [1, 0, 0] : p.axis === 'y' ? [0, 1, 0] : [0, 0, 1], p.distance)

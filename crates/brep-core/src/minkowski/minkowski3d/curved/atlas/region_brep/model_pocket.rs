@@ -511,7 +511,7 @@ pub use ordinary::{
 };
 
 mod box_boolean;
-pub(crate) use box_boolean::try_graph_box_boolean;
+pub(crate) use box_boolean::{box_bounds,try_graph_box_boolean};
 pub use box_boolean::{
     CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
     verify_graph_box_boolean,

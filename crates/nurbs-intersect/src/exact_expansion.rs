@@ -33,9 +33,6 @@ pub(crate) fn add(a: &[f64], b: &[f64]) -> Expansion {
 pub(crate) fn neg(a: &[f64]) -> Expansion {
     a.iter().map(|x| -x).collect()
 }
-pub(crate) fn sub(a: &[f64], b: &[f64]) -> Expansion {
-    add(a, &neg(b))
-}
 pub(crate) fn scale(a: &[f64], b: f64) -> Expansion {
     let mut out = Vec::new();
     for &x in a {
@@ -45,9 +42,6 @@ pub(crate) fn scale(a: &[f64], b: f64) -> Expansion {
         out = grow(&out, p);
     }
     out
-}
-pub(crate) fn mul(a: &[f64], b: &[f64]) -> Expansion {
-    b.iter().fold(Vec::new(), |acc, &x| add(&acc, &scale(a, x)))
 }
 pub(crate) fn sign(a: &[f64]) -> i8 {
     match a.last() {
@@ -61,8 +55,4 @@ pub(crate) fn sign(a: &[f64]) -> i8 {
 pub(crate) fn finite(a: &[f64]) -> bool {
     a.iter()
         .all(|x| x.is_finite() && (*x == 0. || x.abs() >= f64::MIN_POSITIVE * 4.))
-}
-/// Binary64 approximation of an expansion (summed from the smallest term).
-pub(crate) fn approximate(a: &[f64]) -> f64 {
-    a.iter().sum()
 }

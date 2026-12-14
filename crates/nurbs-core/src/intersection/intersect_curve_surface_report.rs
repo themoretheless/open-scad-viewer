@@ -1,5 +1,19 @@
 use super::*;
 
+/// Active parameter rectangle of a validated surface.
+fn surface_uv_domain(surface: &Surface) -> [[f64; 2]; 2] {
+    [
+        [
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ],
+        [
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ],
+    ]
+}
+
 /// Certified general NURBS curve/surface intersection.
 pub fn intersect_curve_surface_report(
     curve: &Curve,
@@ -22,27 +36,7 @@ pub fn intersect_curve_surface_report(
         // Reduce to certified curve/plane via residual Bernstein on the plane distance.
         let normal = plane.normal;
         let offset = plane.offset;
-        let affine_uv = surface.control_points.len() == 2
-            && surface.control_points[0].len() == 2
-            && surface
-                .weights
-                .iter()
-                .flatten()
-                .all(|w| *w == surface.weights[0][0])
-            && (0..3).all(|k| {
-                surface.control_points[1][1][k] - surface.control_points[1][0][k]
-                    == surface.control_points[0][1][k] - surface.control_points[0][0][k]
-            });
-        let uv_domain = [
-            [
-                surface.knots_u[surface.degree_u],
-                surface.knots_u[surface.control_points.len()],
-            ],
-            [
-                surface.knots_v[surface.degree_v],
-                surface.knots_v[surface.control_points[0].len()],
-            ],
-        ];
+        let uv_domain = surface_uv_domain(surface);
         for span in spans(&curve_open)? {
             let piece = curve_open.trim(span[0], span[1])?;
             let h = homogeneous4(&piece)?;
@@ -56,14 +50,17 @@ pub fn intersect_curve_surface_report(
                 // A small plane residual is not an exact coincident component.
                 // Do not replace the finite surface by its infinite support plane.
                 let inside = piece.control_points.iter().all(|p| {
-                    invert_plane_uv(surface, [p[0], p[1], p[2]]).is_ok_and(|uv| {
-                        (0..2).all(|k| uv_domain[k][0] <= uv[k] && uv[k] <= uv_domain[k][1])
+                    plane.invert_uv([p[0], p[1], p[2]]).is_ok_and(|uv| {
+                        uv.is_some_and(|uv| {
+                            (0..2).all(|k| uv_domain[k][0] <= uv[k] && uv[k] <= uv_domain[k][1])
+                        })
                     })
                 });
-                // The UV inverse above is affine only for a single uniformly
-                // weighted bilinear parallelogram. Other planar parameterizations
-                // need a rational inverse, not fabricated affine UV samples.
-                if !coeffs.iter().all(|&c| c == 0.) || !inside || !affine_uv {
+                // The inverse solves the original bilinear parameterization, so
+                // rational and non-parallelogram planar charts keep honest UV
+                // samples; any point without a unique in-domain parameter stays
+                // unresolved instead of receiving a fabricated affine UV.
+                if !coeffs.iter().all(|&c| c == 0.) || !inside {
                     unresolved.push(UnresolvedCurveSurface {
                         parameter_box: CurveSurfaceParameterBox::Curve(span),
                         reason: UnresolvedReason::ConditioningBoundary,
@@ -72,11 +69,19 @@ pub fn intersect_curve_surface_report(
                 }
                 let p0 = point3(&piece.evaluate(span[0])?.point)?;
                 let p1 = point3(&piece.evaluate(span[1])?.point)?;
-                let uv0 = invert_plane_uv(surface, p0)?;
-                let uv1 = invert_plane_uv(surface, p1)?;
                 let mid_parameter = span[0] * 0.5 + span[1] * 0.5;
-                let uv_mid =
-                    invert_plane_uv(surface, point3(&piece.evaluate(mid_parameter)?.point)?)?;
+                let midpoint = point3(&piece.evaluate(mid_parameter)?.point)?;
+                let (Some(uv0), Some(uv1), Some(uv_mid)) = (
+                    plane.invert_uv(p0)?,
+                    plane.invert_uv(p1)?,
+                    plane.invert_uv(midpoint)?,
+                ) else {
+                    unresolved.push(UnresolvedCurveSurface {
+                        parameter_box: CurveSurfaceParameterBox::Curve(span),
+                        reason: UnresolvedReason::ConditioningBoundary,
+                    });
+                    continue;
+                };
                 components.push(CurveSurfaceComponent::Overlap(CurveSurfaceOverlap {
                     curve_interval: span,
                     uv_start: uv0,
@@ -173,14 +178,13 @@ pub fn intersect_curve_surface_report(
                         });
                         continue;
                     }
-                    if !affine_uv {
+                    let Some(uv) = plane.invert_uv(point)? else {
                         unresolved.push(UnresolvedCurveSurface {
                             parameter_box: CurveSurfaceParameterBox::Curve(interval),
                             reason: UnresolvedReason::ConditioningBoundary,
                         });
                         continue;
-                    }
-                    let uv = invert_plane_uv(surface, point)?;
+                    };
                     if !(0..2).all(|k| uv_domain[k][0] <= uv[k] && uv[k] <= uv_domain[k][1]) {
                         unresolved.push(UnresolvedCurveSurface {
                             parameter_box: CurveSurfaceParameterBox::Curve(interval),
@@ -416,7 +420,6 @@ pub fn intersect_curve_surface_report(
                 continue;
             }
             let (cl, cr) = split_homogeneous(&ha);
-            let (ul, ur) = split_grid_u(&hg);
             let mid_t = tm;
             let mid_u = um;
             let mid_v = vm;
@@ -425,21 +428,25 @@ pub fn intersect_curve_surface_report(
             } else {
                 vec![(ta, ha.clone())]
             };
-            // Prefer splitting the largest surface axis.
+            // Prefer splitting the largest surface axis. The grid half must be
+            // paired with the interval half of the same parameter axis.
             let split_u = (uv[1] - uv[0]) >= (uv[3] - uv[2]);
-            for (ta2, h) in &t_sides {
-                if split_u {
+            if split_u {
+                let (ul, ur) = split_halves_u(&hg);
+                for (ta2, h) in &t_sides {
                     for (uv2, g) in [
                         ([uv[0], mid_u, uv[2], uv[3]], ul.clone()),
                         ([mid_u, uv[1], uv[2], uv[3]], ur.clone()),
                     ] {
                         pending.push_back((*ta2, uv2, Some(h.clone()), Some(g), depth + 1));
                     }
-                } else {
-                    let (vl, vr) = split_grid_v(&hg);
+                }
+            } else {
+                let (vl, vr) = split_halves_v(&hg);
+                for (ta2, h) in &t_sides {
                     for (uv2, g) in [
-                        ([uv[0], uv[1], uv[2], mid_v], vl),
-                        ([uv[0], uv[1], mid_v, uv[3]], vr),
+                        ([uv[0], uv[1], uv[2], mid_v], vl.clone()),
+                        ([uv[0], uv[1], mid_v, uv[3]], vr.clone()),
                     ] {
                         pending.push_back((*ta2, uv2, Some(h.clone()), Some(g), depth + 1));
                     }
@@ -577,3 +584,85 @@ mod original_curve_exclusion_tests {
     }
 }
 
+
+#[cfg(test)]
+mod grid_axis_pairing_tests {
+    use super::*;
+    use crate::intersection::{homogeneous_grid, split_halves_u, split_halves_v};
+
+    /// Clamped single-span bicubic sheet: its control points are the tensor
+    /// Bernstein coefficients over the unit domain.
+    fn sheet() -> Surface {
+        let control_points = (0..4)
+            .map(|i| {
+                (0..4)
+                    .map(|j| {
+                        let (x, y) = (i as f64 / 3., j as f64 / 3.);
+                        vec![x, y, 0.2 * (3. * x).sin() * (2. * y).cos()]
+                    })
+                    .collect()
+            })
+            .collect();
+        let knots = vec![0., 0., 0., 0., 1., 1., 1., 1.];
+        Surface {
+            degree_u: 3,
+            degree_v: 3,
+            knots_u: knots.clone(),
+            knots_v: knots,
+            control_points,
+            weights: vec![vec![1.; 4]; 4],
+            periodic_u: false,
+            periodic_v: false,
+        }
+    }
+
+    fn hull_contains(
+        grid: &[Vec<[f64; 4]>],
+        surface: &Surface,
+        u_range: [f64; 2],
+        v_range: [f64; 2],
+    ) -> bool {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in grid.iter().flatten() {
+            for axis in 0..3 {
+                let x = p[axis] / p[3];
+                lo[axis] = lo[axis].min(x.next_down());
+                hi[axis] = hi[axis].max(x.next_up());
+            }
+        }
+        for i in 0..=8 {
+            for j in 0..=8 {
+                let u = u_range[0] + (u_range[1] - u_range[0]) * i as f64 / 8.;
+                let v = v_range[0] + (v_range[1] - v_range[0]) * j as f64 / 8.;
+                let point = surface.evaluate(u, v).unwrap().point;
+                for axis in 0..3 {
+                    if !(lo[axis] <= point[axis] + 1e-12
+                        && point[axis] - 1e-12 <= hi[axis])
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Regression for the pre-existing axis swap in curve/surface subdivision:
+    /// `split_halves_u` must halve the U extent (columns of the Bernstein grid)
+    /// and `split_halves_v` the V extent. Pairing them the other way around
+    /// produced unsound exclusion hulls.
+    #[test]
+    fn grid_halves_follow_parameter_axes() {
+        let s = sheet();
+        let hg = homogeneous_grid(&s);
+        let (ul, ur) = split_halves_u(&hg);
+        assert!(hull_contains(&ul, &s, [0., 0.5], [0., 1.]));
+        assert!(hull_contains(&ur, &s, [0.5, 1.], [0., 1.]));
+        assert!(!hull_contains(&ul, &s, [0., 1.], [0., 1.]));
+        let (vl, vr) = split_halves_v(&hg);
+        assert!(hull_contains(&vl, &s, [0., 1.], [0., 0.5]));
+        assert!(hull_contains(&vr, &s, [0., 1.], [0.5, 1.]));
+        assert!(!hull_contains(&vl, &s, [0., 1.], [0., 1.]));
+    }
+}

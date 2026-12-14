@@ -59,121 +59,7 @@ fn points(h: &Net) -> Vec<P> {
         .filter(|p| seen.insert(p.clone()))
         .collect()
 }
-fn bounds(p: &[P], n: &P) -> (Q, Q) {
-    let v = p.iter().map(|p| dot(p, n)).collect::<Vec<_>>();
-    (
-        v.iter().min().unwrap().clone(),
-        v.iter().max().unwrap().clone(),
-    )
-}
-fn separates(a: &[P], b: &[P], n: &P) -> bool {
-    if zero(n) {
-        return false;
-    }
-    let (a0, a1) = bounds(a, n);
-    let (b0, b1) = bounds(b, n);
-    a1 < b0 || b1 < a0
-}
-/// A deliberately small set of exact separating axes. Failure only requests
-/// subdivision; no axis or floating-point proximity is treated as evidence.
-fn separated(a: &[P], b: &[P], work: &mut Work) -> Result<bool> {
-    for k in 0..3 {
-        if separates(
-            a,
-            b,
-            &std::array::from_fn(|i| if i == k { Q::one() } else { Q::zero() }),
-        ) {
-            return Ok(true);
-        }
-    }
-    let center = |p: &[P]| {
-        std::array::from_fn(|i| p.iter().map(|p| p[i].clone()).sum::<Q>() / integer(p.len() as i64))
-    };
-    if separates(a, b, &sub(&center(a), &center(b))) {
-        return Ok(true);
-    }
-    // Corner triangle face normals and crossed edge directions are cheap
-    // exact witnesses for the usual near-linear chart hulls.
-    if a.len() >= 3 && b.len() >= 3 {
-        for p in [a, b] {
-            let n = cross(&sub(&p[1], &p[0]), &sub(&p[2], &p[0]));
-            if separates(a, b, &n) {
-                return Ok(true);
-            }
-            for k in 0..3 {
-                work.charge(1)?;
-                if separates(a, b, &cross(&n, &sub(&p[(k + 1) % 3], &p[k]))) {
-                    return Ok(true);
-                }
-            }
-        }
-        for i in 0..3 {
-            for j in 0..3 {
-                work.charge(1)?;
-                if separates(
-                    a,
-                    b,
-                    &cross(&sub(&a[(i + 1) % 3], &a[i]), &sub(&b[(j + 1) % 3], &b[j])),
-                ) {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    // Convex hull face normals are useful even for spatially rotated charts.
-    for p in [a, b] {
-        for i in 0..p.len().min(6) {
-            for j in i + 1..p.len().min(6) {
-                for k in j + 1..p.len().min(6) {
-                    work.charge(1)?;
-                    if separates(a, b, &cross(&sub(&p[j], &p[i]), &sub(&p[k], &p[i]))) {
-                        return Ok(true);
-                    }
-                }
-            }
-        }
-    }
-    Ok(false)
-}
-fn disjoint(a: &[Net; 2], b: &[Net; 2], depth: u8, work: &mut Work) -> Result<bool> {
-    work.charge(1)?;
-    let pa = a.iter().flat_map(points).collect::<Vec<_>>();
-    let pb = b.iter().flat_map(points).collect::<Vec<_>>();
-    if separated(&pa, &pb, work)? {
-        return Ok(true);
-    }
-    if depth == 4 {
-        return Ok(false);
-    }
-    // Split the larger swept box; every child covers its full time interval.
-    let diameter = |p: &[P]| {
-        (0..3)
-            .map(|k| {
-                p.iter().map(|p| p[k].clone()).max().unwrap()
-                    - p.iter().map(|p| p[k].clone()).min().unwrap()
-            })
-            .max()
-            .unwrap()
-    };
-    let (first, other, swap) = if diameter(&pa) >= diameter(&pb) {
-        (a, b, false)
-    } else {
-        (b, a, true)
-    };
-    let x = bernstein::subdivide(&first[0], work)?;
-    let y = bernstein::subdivide(&first[1], work)?;
-    for (x, y) in x.into_iter().zip(y) {
-        let child = [x, y];
-        if !(if swap {
-            disjoint(other, &child, depth + 1, work)?
-        } else {
-            disjoint(&child, other, depth + 1, work)?
-        }) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
+mod separation;
 fn scalar_dot(p: &[Scalar], n: &P) -> Scalar {
     p[0].iter()
         .enumerate()
@@ -713,12 +599,13 @@ fn checked_charts_recipe(
         boundary_pairs += star(v as u32, incident, &patches, &positions, &mut work)?;
     }
     let mut pairs = 0;
+    let hulls = separation::hulls(&patches);
     for (i, a) in patches.iter().enumerate() {
-        for b in &patches[i + 1..] {
+        for (j, b) in patches.iter().enumerate().skip(i + 1) {
             if a.ids.iter().any(|id| b.ids.contains(id)) {
                 continue;
             }
-            if !disjoint(&a.motion, &b.motion, 0, &mut work)? {
+            if !separation::disjoint(&hulls[i], &hulls[j], 0, &mut work)? {
                 return Err(fail("rational atlas disjoint chart homotopy is unproved"));
             }
             pairs += 1;

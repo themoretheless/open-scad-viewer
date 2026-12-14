@@ -1,6 +1,7 @@
 //! Whole-domain SS exclusion and material classification for separated closed
 //! source boundaries. Not a transverse-intersection arrangement solver.
 use super::*;
+mod crosses_box;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NurbsMaterialRelation {
     Disjoint,
@@ -109,15 +110,19 @@ pub fn certify_nonintersecting_nurbs_boolean(
     b.validate()?;
     let ba = source_boundary(a)?;
     let bb = source_boundary(b)?;
+    if crosses_box::crosses(a, b) || crosses_box::crosses(b, a) {
+        return Err(fail("an original trim crosses the exact box boundary"));
+    }
     let (ca, pa) = checked_charts(a, depth)?;
     let (cb, pb) = checked_charts(b, depth)?;
     difference::connected_outer_volume(a, &ca)?;
     difference::connected_outer_volume(b, &cb)?;
     let mut work = Work::default();
     let mut pairs = 0;
-    for p in &pa {
-        for q in &pb {
-            if !disjoint(&p.motion, &q.motion, 0, &mut work)? {
+    let right = separation::hulls(&pb);
+    for p in separation::hulls(&pa) {
+        for q in &right {
+            if !separation::disjoint(&p, q, 0, &mut work)? {
                 return Err(fail(
                     "complete cross-operand NURBS intersection exclusion is unproved",
                 ));

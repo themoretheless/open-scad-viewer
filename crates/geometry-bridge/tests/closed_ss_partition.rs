@@ -15,6 +15,27 @@ fn request() -> Value {
     json!({"op":"brep_partition_closed_ss","a":a,"b":b,"faceA":0,"faceB":0,"toleranceMm":1e-6,"toleranceUv":1e-6})
 }
 #[test]
+fn crossed_hole_dispatch_accepts_enclosing_xor_operand() {
+    let mut input: Value = value_codec::from_str(include_str!(
+        "../../../tests/fixtures/crossed-hole-chain.json"
+    )).unwrap();
+    input["nextBoolean"] = json!({
+        "operation": "xor",
+        "model": brep_core::cuboid([-1., -1., -2.], [2., 2., 1.]).unwrap()
+    });
+    let before = input.clone();
+    let result = dispatch(input.clone()).unwrap();
+    assert_eq!(input, before);
+    assert_eq!(result["nextBoolean"]["bodies"], 1);
+    assert_eq!(result["nextBoolean"]["cavities"], 1);
+    assert_eq!(result["boundaryEdges"], 0);
+    let bounds = &result["nextBoolean"]["volumeBounds"];
+    let lo = bounds[0].as_f64().unwrap();
+    let hi = bounds[1].as_f64().unwrap();
+    assert!(lo <= 26.16 && 26.16 <= hi && hi - lo <= 0.02, "[{lo}, {hi}]");
+}
+
+#[test]
 fn native_dispatch_saves_both_closed_world_uv_partitions() {
     let input = request();
     let before = input.clone();

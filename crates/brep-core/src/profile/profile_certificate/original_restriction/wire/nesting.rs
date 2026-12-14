@@ -33,9 +33,8 @@ fn winding(nets: &[Vec<[Q; 3]>], point: &[Q; 2], work: &mut usize, limits: Limit
             return Err(refused("Exact nesting ray-cell budget exhausted"));
         }
         *work += 1;
-        let witness = ray_winding::produce(net, point)?;
         total = total
-            .checked_add(ray_winding::verify(net, point, &witness)?)
+            .checked_add(ray_winding::contribution(net, point)?)
             .ok_or_else(|| refused("Exact nesting winding overflow"))?;
     }
     Ok(total)

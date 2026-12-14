@@ -1,20 +1,60 @@
 //! Exact closed-contour face subdivision. Does not admit a mixed solid.
 use super::*;
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct CensusArrangementLimits {
     /// Per ordered contour-pair obligation; at most 64*63 queries.
     pub winding: ss::OriginalSsWindingLimits,
     /// Per exact selector query.
     pub geometry: ss::OriginalSsCurveLimits,
+    /// Bounded rotation and region work for one face whose contours cross.
+    pub sectors: ss::SsCrossingSectorLimits,
+    /// Bounded shared-vertex census for one crossing contour pair.
+    pub crossings: ss::SsWireCrossingLimits,
+}
+/// One contour set with the carrier chart it was qualified against and the budget to lay it with.
+pub type CensusOverlayCut<'a> = (&'a QualifiedInteriorSsCensus, usize, CensusArrangementLimits);
+/// One carrier face with the contour groups laid on it together and the budget they share.
+type FaceContourGroup<'a> = (usize, Vec<(&'a ClosedCutCandidate, usize)>, CensusArrangementLimits);
+/// Regions one face acquires after its cut contours are laid down together.
+pub(super) struct FaceRegions {
+    /// Contour-indexed nesting forest, or region-indexed owners once contours cross.
+    pub parents: Vec<Option<usize>>,
+    /// Exterior region first, then every remaining region face of the subdivided face.
+    pub faces: Vec<usize>,
+    /// Exact per-contour inside bits of each region, indexed like `faces`.
+    pub signatures: Vec<Vec<bool>>,
+    /// True when arrangement cells replaced the nesting forest.
+    pub crossed: bool,
+}
+impl FaceRegions {
+    /// Map an exhaustive side signature to a literal candidate face. This is
+    /// ancestry ownership, not permission to skip geometric body admission.
+    pub fn face_for_signature(&self, signature: &[bool]) -> Result<usize> {
+        if self.crossed {
+            if self.signatures.first().is_some_and(|held| held.len() != signature.len())
+                || self.signatures.is_empty()
+            {
+                return Err(unproved("Foreign contour signature length"));
+            }
+            return self
+                .signatures
+                .iter()
+                .position(|held| held.as_slice() == signature)
+                .ok_or_else(|| unproved("Crossed face region has no arrangement cell"));
+        }
+        face_for_signature(&self.parents, &self.faces, signature)
+    }
 }
 mod closed_branches;
+mod crossed_face;
+mod separation;
+use separation::{contour_contacts, pair_separation};
 pub use closed_branches::{ClosedBranchArrangement, split_closed_branch_arrangement};
 pub struct CensusFaceArrangement {
     census: Arc<QualifiedInteriorSsCensus>,
     support: usize,
     limits: CensusArrangementLimits,
-    parents: Vec<Option<usize>>,
-    faces: Vec<usize>,
+    regions: FaceRegions,
     model: MixedBrep,
 }
 impl CensusFaceArrangement {
@@ -22,21 +62,30 @@ impl CensusFaceArrangement {
         &self.model
     }
     pub fn parents(&self) -> &[Option<usize>] {
-        &self.parents
+        &self.regions.parents
     }
-    /// Exterior first, followed by each contour's immediate interior piece.
+    /// Exterior first, followed by each region the contours carve out of the face.
     pub fn region_faces(&self) -> &[usize] {
-        &self.faces
+        &self.regions.faces
     }
     pub fn geometry_admitted(&self) -> bool {
         false
+    }
+    /// True when contour pairs crossed, so regions are arrangement cells rather than
+    /// contour interiors and no region owns another contour's whole loop.
+    pub fn crossed_regions(&self) -> bool {
+        self.regions.crossed
     }
     pub fn reverify(&self) -> Result<()> {
         self.census.reverify()?;
         let fresh = self
             .census
             .build_face_arrangement(self.support, self.limits)?;
-        if fresh.parents != self.parents || fresh.faces != self.faces {
+        if fresh.regions.parents != self.regions.parents
+            || fresh.regions.faces != self.regions.faces
+            || fresh.regions.signatures != self.regions.signatures
+            || fresh.regions.crossed != self.regions.crossed
+        {
             return Err(unproved("Original contour arrangement changed"));
         }
         Ok(())
@@ -44,7 +93,7 @@ impl CensusFaceArrangement {
     /// Map an exhaustive side signature to a literal candidate face. This is
     /// ancestry ownership, not permission to skip geometric body admission.
     pub fn face_for_signature(&self, signature: &[bool]) -> Result<usize> {
-        face_for_signature(&self.parents, &self.faces, signature)
+        self.regions.face_for_signature(signature)
     }
 }
 
@@ -80,10 +129,13 @@ fn face_for_signature(
     }
 }
 
-fn nesting(
+/// Exact inside/outside matrix, where `contains[j][i]` proves that contour i has a
+/// literal point inside contour j. Only contours proved not to meet make this a nesting
+/// test, so a caller must census their contacts first.
+fn containment(
     cuts: &[(&ClosedCutCandidate, usize)],
     limits: CensusArrangementLimits,
-) -> Result<Vec<Option<usize>>> {
+) -> Result<Vec<Vec<bool>>> {
     let n = cuts.len();
     let mut contains = vec![vec![false; n]; n];
     for (i, &(cut, support)) in cuts.iter().enumerate() {
@@ -105,6 +157,11 @@ fn nesting(
             }
         }
     }
+    Ok(contains)
+}
+
+fn forest(contains: &[Vec<bool>]) -> Result<Vec<Option<usize>>> {
+    let n = contains.len();
     let mut parents = vec![None; n];
     for i in 0..n {
         let immediate: Vec<_> = (0..n)
@@ -145,13 +202,12 @@ impl QualifiedInteriorSsCensus {
     ) -> Result<CensusFaceArrangement> {
         let base = self.parent(support)?;
         let mut topology = MixedBrep::from_closed_solid(&base.source)?.topology;
-        let (parents, faces) = self.append_face_arrangement(&mut topology, support, limits)?;
+        let regions = self.append_face_arrangement(&mut topology, support, limits)?;
         Ok(CensusFaceArrangement {
             census: self.clone(),
             support,
             limits,
-            parents,
-            faces,
+            regions,
             model: MixedBrep::from_topology(topology)?,
         })
     }
@@ -161,46 +217,132 @@ impl QualifiedInteriorSsCensus {
     /// The subdivision preserves original edges and does not admit material.
     pub fn build_multi_face_arrangement(
         source: &crate::closed_solid::QualifiedClosedSolid,
-        cuts: &[(&Self, usize, CensusArrangementLimits)],
+        cuts: &[CensusOverlayCut<'_>],
     ) -> Result<(MixedBrep, Vec<Vec<usize>>)> {
         let (model, arrangements) = Self::build_multi_face_layout(source, cuts)?;
         Ok((
             model,
-            arrangements.into_iter().map(|(_, faces)| faces).collect(),
+            arrangements
+                .into_iter()
+                .map(|regions| regions.faces)
+                .collect(),
         ))
     }
 
     pub(super) fn build_multi_face_layout(
         source: &crate::closed_solid::QualifiedClosedSolid,
-        cuts: &[(&Self, usize, CensusArrangementLimits)],
-    ) -> Result<(MixedBrep, Vec<(Vec<Option<usize>>, Vec<usize>)>)> {
-        let mut cut_faces = vec![false; source.model().faces.len()];
-        for &(census, support, _) in cuts {
+        cuts: &[CensusOverlayCut<'_>],
+    ) -> Result<(MixedBrep, Vec<FaceRegions>)> {
+        let mut shared: Vec<FaceContourGroup<'_>> = Vec::new();
+        for &(census, support, limits) in cuts {
             let base = census.parent(support)?;
             if !std::ptr::eq(base.source.model(), source.model()) {
                 return Err(unproved(
                     "Multi-face arrangement needs one literal source body",
                 ));
             }
-            if std::mem::replace(&mut cut_faces[base.face], true) {
-                return Err(unproved(
-                    "Multiple cuts on one face need a joint contour arrangement",
-                ));
+            for component in &census.loops {
+                let cut = &component.cuts[support];
+                let group = shared.iter_mut().find(|(face, _, _)| *face == cut.face);
+                match group {
+                    Some((_, held, held_limits)) => {
+                        if format!("{held_limits:?}") != format!("{limits:?}") {
+                            return Err(unproved(
+                                "Shared face contours need one arrangement budget",
+                            ));
+                        }
+                        if held.iter().any(|&(other, _)| other.support != support) {
+                            return Err(unproved(
+                                "Shared face contours need one carrier support",
+                            ));
+                        }
+                        held.push((cut, support));
+                    }
+                    None => shared.push((cut.face, vec![(cut, support)], limits)),
+                }
             }
         }
         let mut topology = MixedBrep::from_closed_solid(source)?.topology;
-        let mut groups = Vec::with_capacity(cuts.len());
-        for &(census, support, limits) in cuts {
-            groups.push(census.append_face_arrangement(&mut topology, support, limits)?);
+        let mut layouts = Vec::with_capacity(shared.len());
+        // Contours of several censuses meeting on one face are subdivided together, so
+        // a crossing pair acquires joint region faces instead of a refusal.
+        for (face, group, limits) in &shared {
+            layouts.push(append_face_contours(&mut topology, *face, group, *limits)?);
         }
-        Ok((MixedBrep::from_topology(topology)?, groups))
+        Ok((MixedBrep::from_topology(topology)?, layouts))
+    }
+
+    /// Subdivide the regions of an already built arrangement with a second contour set.
+    /// Every new contour is settled against each retained one by the same separation proofs
+    /// the builder uses, so a repeat contour that meets a laid boundary stays a named refusal
+    /// instead of a duplicated edge, while the retained cut keeps its literal edges, loops and
+    /// shell uses untouched.
+    pub fn overlay_face_arrangement(
+        previous: &CensusFaceArrangement,
+        cuts: &[CensusOverlayCut<'_>],
+    ) -> Result<(MixedBrep, Vec<usize>)> {
+        let base = previous.census.parent(previous.support)?;
+        let budget = format!("{:?}", previous.limits);
+        let mut fresh: Vec<(&ClosedCutCandidate, usize)> = Vec::new();
+        for &(census, support, limits) in cuts {
+            if support != previous.support {
+                return Err(unproved("Repeat contours need the carrier support"));
+            }
+            if format!("{limits:?}") != budget {
+                return Err(unproved("Repeat contours need one arrangement budget"));
+            }
+            let owner = census.parent(support)?;
+            if owner.face != base.face || !std::ptr::eq(owner.source.model(), base.source.model()) {
+                return Err(unproved("Repeat contours need the arranged carrier face"));
+            }
+            fresh.extend(
+                census
+                    .loops
+                    .iter()
+                    .map(|component| (&component.cuts[support], support)),
+            );
+        }
+        let retained: Vec<_> = previous
+            .census
+            .loops
+            .iter()
+            .map(|component| (&component.cuts[previous.support], previous.support))
+            .collect();
+        for &(cut, support) in &fresh {
+            for &other in &retained {
+                if pair_separation((cut, support), other, previous.limits)?.is_some() {
+                    return Err(unproved(
+                        "Repeat contour crosses an existing region boundary",
+                    ));
+                }
+            }
+        }
+        let held = retained.len();
+        let contains = containment(&[retained, fresh.clone()].concat(), previous.limits)?;
+        let mut target = None;
+        for (i, _) in fresh.iter().enumerate() {
+            let bits: Vec<_> = (0..held).map(|j| contains[j][held + i]).collect();
+            let face = previous.face_for_signature(&bits)?;
+            if target.is_some_and(|kept| kept != face) {
+                return Err(unproved("Repeat contours land in different regions"));
+            }
+            target = Some(face);
+        }
+        let mut topology = previous.model.topology.clone();
+        let regions = append_face_contours(
+            &mut topology,
+            target.ok_or_else(|| unproved("Repeat overlay needs a contour"))?,
+            &fresh,
+            previous.limits,
+        )?;
+        Ok((MixedBrep::from_topology(topology)?, regions.faces))
     }
 
     pub(super) fn build_network_face_layout(
         solid: &crate::closed_solid::QualifiedClosedSolid,
         groups: &std::collections::BTreeMap<usize, Vec<(&ClosedCutCandidate, usize)>>,
         limits: CensusArrangementLimits,
-    ) -> Result<(MixedBrep, Vec<(Vec<Option<usize>>, Vec<usize>)>)> {
+    ) -> Result<(MixedBrep, Vec<FaceRegions>)> {
         let mut topology = MixedBrep::from_closed_solid(solid)?.topology;
         let mut layouts = Vec::with_capacity(groups.len());
         for (&face, cuts) in groups {
@@ -219,7 +361,7 @@ impl QualifiedInteriorSsCensus {
         t: &mut MixedTopology,
         support: usize,
         limits: CensusArrangementLimits,
-    ) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
+    ) -> Result<FaceRegions> {
         let base = self.parent(support)?;
         let cuts: Vec<_> = self
             .loops
@@ -235,8 +377,23 @@ fn append_face_contours(
     face: usize,
     cuts: &[(&ClosedCutCandidate, usize)],
     limits: CensusArrangementLimits,
-) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
-    let parents = nesting(cuts, limits)?;
+) -> Result<FaceRegions> {
+    if cuts.is_empty() {
+        return Ok(FaceRegions {
+            parents: Vec::new(),
+            faces: vec![face],
+            signatures: vec![Vec::new()],
+            crossed: false,
+        });
+    }
+    if cuts.iter().any(|&(_, support)| support != cuts[0].1) {
+        return Err(unproved("Face contours need one carrier support"));
+    }
+    if let Some(report) = contour_contacts(cuts, limits)? {
+        return crossed_face::append_crossed_face_contours(t, face, cuts, limits, report);
+    }
+    let contains = containment(cuts, limits)?;
+    let parents = forest(&contains)?;
     let n = cuts.len();
     let surface = t.faces[face].surface.clone();
     let old_holes = t.faces[face].holes.clone();
@@ -320,7 +477,23 @@ fn append_face_contours(
             }
         }
     }
-    Ok((parents, faces))
+    let signatures: Vec<Vec<bool>> = (0..=n)
+        .map(|region| {
+            let mut bits = vec![false; n];
+            let mut current = region.checked_sub(1);
+            while let Some(k) = current {
+                bits[k] = true;
+                current = parents[k];
+            }
+            bits
+        })
+        .collect();
+    Ok(FaceRegions {
+        parents,
+        faces,
+        signatures,
+        crossed: false,
+    })
 }
 
 pub struct QualifiedArrangementMaterialRectangle {
@@ -367,8 +540,7 @@ impl CensusFaceArrangement {
             .census
             .discover_arrangement_material(
                 self.support,
-                &self.parents,
-                &self.faces,
+                &self.regions,
                 operation,
                 directions,
                 limits,
@@ -416,8 +588,7 @@ impl QualifiedInteriorSsCensus {
     pub(super) fn discover_arrangement_material(
         self: &Arc<Self>,
         support: usize,
-        parents: &[Option<usize>],
-        faces: &[usize],
+        regions: &FaceRegions,
         operation: crate::closed_solid::BooleanMaterialOp,
         directions: &[[f64; 3]],
         limits: CutMaterialLimits,
@@ -429,15 +600,21 @@ impl QualifiedInteriorSsCensus {
             crate::closed_solid::BooleanSourceSide::First,
             crate::closed_solid::BooleanSourceSide::Second,
         ][support];
-        discover_material_regions(bounds, faces.len(), support, max_cells, |probe| {
-            let proof =
-                self.qualify_boolean_rectangle(operation, side, probe, directions, limits)?;
-            let signature = proof.region().signature().ok_or_else(|| {
-                unproved("Arrangement rectangle has no exhaustive side signature")
-            })?;
-            let face = face_for_signature(parents, faces, signature)?;
-            Ok((face, proof.boolean_material().retain(), proof))
-        })
+        discover_material_regions(
+            bounds,
+            regions.faces.len(),
+            support,
+            max_cells,
+            |probe| {
+                let proof =
+                    self.qualify_boolean_rectangle(operation, side, probe, directions, limits)?;
+                let signature = proof.region().signature().ok_or_else(|| {
+                    unproved("Arrangement rectangle has no exhaustive side signature")
+                })?;
+                let face = regions.face_for_signature(signature)?;
+                Ok((face, proof.boolean_material().retain(), proof))
+            },
+        )
     }
 }
 
@@ -445,41 +622,46 @@ pub(super) fn discover_network_face_material(
     query: crate::closed_solid::BooleanFace<'_>,
     support: usize,
     cuts: &[(&ClosedCutCandidate, usize)],
-    parents: &[Option<usize>],
-    faces: &[usize],
+    regions: &FaceRegions,
     directions: &[[f64; 3]],
     limits: CutMaterialLimits,
     max_cells: usize,
 ) -> Result<Vec<brep_topology::FaceUse>> {
     let bounds = finite_face_cover(query.solids[support].model(), query.face)?;
-    let retained = discover_material_regions(bounds, faces.len(), support, max_cells, |probe| {
-        let signature = cuts
-            .iter()
-            .map(|(cut, _)| {
-                let report = cut.classify_rectangle(probe, limits.region)?;
-                match (report.inside_piece(), report.outside_piece()) {
-                    (Location::Inside, Location::Outside) => Ok(true),
-                    (Location::Outside, Location::Inside) => Ok(false),
-                    _ => Err(unproved(
-                        "Network material probe has no complete contour signature",
-                    )),
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let face = face_for_signature(parents, faces, &signature)?;
-        let proof = crate::closed_solid::qualify_boolean_face_box(
-            crate::closed_solid::BooleanFace {
-                solids: query.solids,
-                operation: query.operation,
-                side: query.side,
-                face: query.face,
-            },
-            probe,
-            directions,
-            limits.boolean,
-        )?;
-        Ok((face, proof.retain(), proof.reversed_surface()))
-    })?;
+    let retained = discover_material_regions(
+        bounds,
+        regions.faces.len(),
+        support,
+        max_cells,
+        |probe| {
+            let signature: Vec<_> = cuts
+                .iter()
+                .map(|(cut, _)| {
+                    let report = cut.classify_rectangle(probe, limits.region)?;
+                    match (report.inside_piece(), report.outside_piece()) {
+                        (Location::Inside, Location::Outside) => Ok(true),
+                        (Location::Outside, Location::Inside) => Ok(false),
+                        _ => Err(unproved(
+                            "Network material probe has no complete contour signature",
+                        )),
+                    }
+                })
+                .collect::<Result<_>>()?;
+            let face = regions.face_for_signature(&signature)?;
+            let proof = crate::closed_solid::qualify_boolean_face_box(
+                crate::closed_solid::BooleanFace {
+                    solids: query.solids,
+                    operation: query.operation,
+                    side: query.side,
+                    face: query.face,
+                },
+                probe,
+                directions,
+                limits.boolean,
+            )?;
+            Ok((face, proof.retain(), proof.reversed_surface()))
+        },
+    )?;
     Ok(retained
         .into_iter()
         .map(|(face, reversed)| brep_topology::FaceUse { face, reversed })

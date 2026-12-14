@@ -254,7 +254,7 @@ fn revolution_primitives_match_independent_closed_forms() {
         );
         assert_eq!(
             euler_poincare(&case.model),
-            -2 * case.genus as i64,
+            -2 * case.genus,
             "{} Euler-Poincare",
             case.name
         );
@@ -277,7 +277,8 @@ fn extruded_polygon_with_holes_matches_shoelace_and_perimeter_oracles() {
     };
     let area = ring_area(&outer).abs() - ring_area(&hole).abs();
     let perimeter = ring_perimeter(&outer) + ring_perimeter(&hole);
-    let model = extrude_polygon_with_holes(&outer, &[hole.clone()], z_min, z_max).unwrap();
+    let model =
+        extrude_polygon_with_holes(&outer, std::slice::from_ref(&hole), z_min, z_max).unwrap();
     let measured = measured(&model);
     assert_relative(measured.signed_volume_mm3, area * height, 1e-9, "volume");
     assert_relative(

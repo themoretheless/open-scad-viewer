@@ -6,6 +6,9 @@
 pub mod close_topology_interchange;
 pub mod iges_interchange_v1;
 pub mod iges_interchange_v2;
+mod periodic_import;
+mod bounded_wires;
+pub use periodic_import::TrimRepair;
 pub mod nurbs_step_interchange;
 mod nurbs_step_shared;
 pub mod nurbs_step_solid;
@@ -13,10 +16,13 @@ pub mod nurbs_step_trimmed;
 pub mod periodic_trim_step;
 pub mod source_exchange_step;
 mod step_v3_export;
+mod step_history;
 pub mod step_pmi;
 mod step_part21;
 pub mod step_interchange;
 pub mod step_interchange_v3;
+pub use step_interchange_v3::spline_set::{StepSplineSet,StepSplineExchange,import_step_splines};
+pub use step_v3_export::export_step_splines;
 pub mod import_policy;
 
 pub use close_topology_interchange::{
@@ -25,7 +31,7 @@ pub use close_topology_interchange::{
 };
 pub use iges_interchange_v1::{export_iges, import_iges};
 pub use iges_interchange_v2::{
-    IGES_INTERCHANGE_V2_CAPABILITY, IgesV2Report, export_iges_v2, import_iges_v2,
+    IGES_INTERCHANGE_V2_CAPABILITY, IgesV2Report, export_iges_v2, export_iges_v2_in_units, import_iges_v2,
 };
 pub use nurbs_step_interchange::{
     NURBS_STEP_BICUBIC_FACE_CAPABILITY, bicubic_open_face, export_nurbs_step, import_nurbs_step,
@@ -44,6 +50,9 @@ pub use step_interchange::{
     import_step_v2,
 };
 pub use step_interchange_v3::{
+    import_step_geometry,StepGeometryImport,
+    import_step_v10_with_pmi, StepImportWithPmi,
+    StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     STEP_INTERCHANGE_V3_CAPABILITY, STEP_INTERCHANGE_V4_CAPABILITY, STEP_INTERCHANGE_V5_CAPABILITY,
     STEP_INTERCHANGE_V6_CAPABILITY, STEP_INTERCHANGE_V7_CAPABILITY, STEP_INTERCHANGE_V8_CAPABILITY,
     STEP_INTERCHANGE_V9_CAPABILITY, STEP_INTERCHANGE_V10_CAPABILITY, StepRegularityEvidence,
@@ -69,4 +78,5 @@ mod kernel_exchange;
 #[path = "tests/kernel_fixtures.rs"]
 mod kernel_fixtures;
 
-pub use step_v3_export::{StepOccurrenceColour, export_named_styled_step_assembly, export_styled_step_assembly, export_grouped_step_assembly, export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_named_step_assembly, export_step_shared_assembly};
+pub use step_v3_export::{StepLengthUnit, export_step_v9_in_units, export_step_shared_assembly_in_units};
+pub use step_v3_export::{StepOccurrenceColour, export_named_styled_step_assembly, export_styled_step_assembly, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_named_step_assembly, export_step_shared_assembly};

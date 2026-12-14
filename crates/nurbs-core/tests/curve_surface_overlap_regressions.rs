@@ -49,20 +49,40 @@ fn contained_exact_segment_keeps_overlap() {
 }
 
 #[test]
-fn rational_and_nonaffine_planar_uv_are_not_fabricated() {
-    let c = line([0.1, 0.2, 0.], [0.8, 0.7, 0.]);
+fn rational_and_nonaffine_planar_uv_follow_the_bilinear_inverse() {
     let mut rational = plane();
     rational.weights = vec![vec![1., 2.], vec![3., 6.]];
     let mut trapezoid = plane();
     trapezoid.control_points[1][1][0] = 0.5;
     for s in [rational, trapezoid] {
-        let r = intersect_curve_surface_report(&c, &s, None).unwrap();
-        assert!(
-            !r.components
-                .iter()
-                .any(|x| matches!(x, CurveSurfaceComponent::Overlap(_)))
+        // Use points known to be in the image of this chart, then verify the
+        // reported UV by mapping it back through the original parameterization.
+        let c = line(
+            s.evaluate(0.2, 0.3).unwrap().point,
+            s.evaluate(0.7, 0.6).unwrap().point,
         );
-        assert!(!r.unresolved.is_empty());
+        let r = intersect_curve_surface_report(&c, &s, None).unwrap();
+        let overlap = r
+            .components
+            .iter()
+            .find_map(|x| {
+                if let CurveSurfaceComponent::Overlap(o) = x {
+                    Some(o)
+                } else {
+                    None
+                }
+            })
+            .expect("a planar bilinear chart has an exact parametric inverse");
+        for [t, u, v] in overlap.samples {
+            let expected = c.evaluate(t).unwrap().point;
+            let actual = s.evaluate(u, v).unwrap().point;
+            for axis in 0..3 {
+                assert!(
+                    (expected[axis] - actual[axis]).abs() < 1e-12,
+                    "sample t={t} axis={axis}: curve {expected:?} vs surface({u},{v}) {actual:?}"
+                );
+            }
+        }
     }
 }
 #[test]
@@ -122,17 +142,37 @@ fn piercing_support_plane_outside_panel_has_no_surface_point() {
     assert!(!r.unresolved.is_empty());
 }
 #[test]
-fn rational_panel_does_not_get_affine_point_uv() {
+fn rational_panel_point_uv_follows_bilinear_inverse() {
     let c = line([0.3, 0.4, -1.], [0.3, 0.4, 1.]);
     let mut s = plane();
     s.weights = vec![vec![1., 2.], vec![3., 6.]];
     let r = intersect_curve_surface_report(&c, &s, None).unwrap();
+    let point = r
+        .components
+        .iter()
+        .find_map(|x| {
+            if let CurveSurfaceComponent::Point(p) = x {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .expect("the rational panel point has an exact bilinear inverse");
+    let actual = s.evaluate(point.uv[0], point.uv[1]).unwrap().point;
+    for axis in 0..3 {
+        assert!(
+            (actual[axis] - point.point[axis]).abs() <= point.residual.max(1e-12),
+            "uv {:?} maps to {actual:?}, not candidate {:?}",
+            point.uv,
+            point.point
+        );
+    }
+    // The old affine shortcut would have returned the naive (0.3, 0.4).
     assert!(
-        !r.components
-            .iter()
-            .any(|x| matches!(x, CurveSurfaceComponent::Point(_)))
+        (point.uv[0] - 0.3).abs() > 1e-6 || (point.uv[1] - 0.4).abs() > 1e-6,
+        "uv {:?} equals the fabricated affine coordinate",
+        point.uv
     );
-    assert!(!r.unresolved.is_empty());
 }
 
 #[test]

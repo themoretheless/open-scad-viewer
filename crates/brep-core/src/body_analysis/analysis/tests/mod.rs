@@ -24,13 +24,41 @@ fn dyadic_tangent_knot_crossing_is_certified_as_one_break() {
     // Curve/plane tangency is certified with multiplicity at dyadic
     // parameters, so the double root becomes one exact break instead of a
     // refusal (a non-dyadic tangency still ends in a typed refusal there).
-    let intervals = trim_intervals(&curve, &grid, 1e-7, &mut budget).unwrap();
+    let intervals = trim_intervals(&curve, &grid, 1, 1e-7, &mut budget).unwrap();
     assert_eq!(intervals, vec![[0., 0.5], [0.5, 1.]]);
     assert!(
         budget.used > curve.control_points.len(),
         "Root search work must count against the budget"
     );
 }
+#[test]
+fn horizontal_trim_must_split_for_the_green_integral_along_v() {
+    let curve = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.5], vec![1., 0.5]],
+        weights: vec![1.; 2],
+        periodic: false,
+    };
+    let grid = [vec![0., 0.25, 0.75, 1.], vec![0., 1.]];
+    let mut budget = Budget { used: 0, limit: 5000 };
+    let along_v = trim_intervals(&curve, &grid, 0, 1e-7, &mut budget).unwrap();
+    assert_eq!(along_v, [[0., 0.25], [0.25, 0.75], [0.75, 1.]]);
+    let along_u = trim_intervals(&curve, &grid, 1, 1e-7, &mut budget).unwrap();
+    assert_eq!(along_u, [[0., 1.]]);
+}
+
+#[test]
+fn ruled_conical_sector_flux_includes_area_and_second_moments() {
+    let m = crate::analytic::frustum(3., 1., 5.).unwrap();
+    let p = mass_properties(&m, 1e-8, 200_000).unwrap();
+    let pi = std::f64::consts::PI;
+    near(p.signed_volume_mm3, pi * 5. * 13. / 3.);
+    near(p.centroid[2], 5. * 18. / (4. * 13.));
+    near(p.surface_area_mm2, pi * (10. + 4. * 29_f64.sqrt()));
+    near(p.inertia_mm5[2][2], pi * 5. * (3_f64.powi(5) - 1.) / 20.);
+}
+
 #[test]
 fn planar_and_round_solids_match_analytic_mass_properties() {
     let b = mass_properties(&cuboid([1., 2., 3.], [3., 6., 9.]).unwrap(), 1e-7, 200_000).unwrap();

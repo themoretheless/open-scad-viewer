@@ -21,7 +21,7 @@ pub struct ReplaceFaceReport {
     pub model: Model,
     /// Input-model index of the replaced face.
     pub face: usize,
-    /// "plane" | "cylinder".
+    /// "plane" | "cylinder" | "cone" | "rechart".
     pub target_kind: &'static str,
     /// Loop vertices re-positioned onto the target (slide line ∩ target,
     /// nearest branch to the old position).
@@ -29,8 +29,11 @@ pub struct ReplaceFaceReport {
     /// Edges re-authored: the replaced face's loop edges plus every edge
     /// incident to a moved vertex (neighbor/neighbor slide edges included).
     pub reauthored_edges: usize,
-    /// Pcurves recomputed on the target and on the planar neighbors.
+    /// Pcurves moved to the target chart, plus updated neighbor pcurves.
     pub recomputed_pcurves: usize,
+    /// Count of UV poles requiring rounding, when transferring a chart.
+    /// Absent when a new geometric trim was built instead.
+    pub rounded_uv_poles: Option<usize>,
     /// Conservative seed + second-order + result-expanded source region.
     pub dirty_faces: usize,
     /// Faces whose surface or pcurves actually changed; all others are reused.
@@ -53,12 +56,12 @@ pub struct ReplaceFaceReport {
 /// Bilinear planar patch frame + knot domains (the rigid UV map of
 /// [`curve_to_uv`], scaled from the unit square into the actual domain).
 #[derive(Clone, Copy, Debug)]
-struct PlaneFrame {
+pub(super) struct PlaneFrame {
     origin: [f64; 3],
     u: [f64; 3],
     v: [f64; 3],
-    len_u: f64,
-    len_v: f64,
+    pub(super) len_u: f64,
+    pub(super) len_v: f64,
     domain_u: [f64; 2],
     domain_v: [f64; 2],
 }
@@ -67,7 +70,7 @@ fn knot_domain(knots: &[f64], degree: usize) -> [f64; 2] {
     [knots[degree], knots[knots.len() - 1 - degree]]
 }
 
-fn plane_frame(surface: &Surface) -> Option<PlaneFrame> {
+pub(super) fn plane_frame(surface: &Surface) -> Option<PlaneFrame> {
     if surface.degree_u != 1
         || surface.degree_v != 1
         || surface.control_points.len() != 2
@@ -436,6 +439,112 @@ pub fn replace_face(
     target.validate()?;
     let mut guard = budget.guard("replace-face");
     guard.check()?;
+    let result = match registered::replace(source, face, target, budget, &mut guard)? {
+        Some(fixed) => fixed,
+        None => slide(source, face, target, budget, &mut guard)?,
+    };
+    finish(source, face, result, budget, &mut guard)
+}
+
+/// The two endpoint pairs are in output order. For example, after a
+/// transpose, [3, 1] in the first pair sends old V-min to U=3 and V-max to U=1.
+#[derive(Clone, Copy, Debug)]
+pub struct RechartOptions {
+    pub endpoints: [[f64; 2]; 2],
+    pub transpose: bool,
+    pub require_exact_uv: bool,
+}
+
+/// Change the UV coordinates of a single face in a closed solid.
+/// Neither edges nor adjacent surfaces are re-fitted. Knot mapping must
+/// be exact, including extension knots on unclamped or periodic axes.
+pub fn rechart_face(
+    model: &Model,
+    face: usize,
+    options: RechartOptions,
+    budget: &Budget,
+) -> Result<ReplaceFaceReport> {
+    let snapshot = ModelSnapshot::new(model.clone())?;
+    let source = snapshot.model();
+    if face >= source.faces.len() {
+        return Err(error(
+            REPLACE_INVALID,
+            format!("Face {face} is out of range"),
+        ));
+    }
+    let mut guard = budget.guard("rechart-face");
+    guard.check()?;
+    let result = registered::rechart(source, face, options, &mut guard)?;
+    finish(source, face, result, budget, &mut guard)
+}
+
+fn finish(
+    source: &Model,
+    face: usize,
+    replacement: Replacement,
+    budget: &Budget,
+    guard: &mut BudgetGuard,
+) -> Result<ReplaceFaceReport> {
+    let Replacement {
+        staged,
+        target_kind,
+        retrimmed_vertices,
+        reauthored_edges,
+        tally,
+    } = replacement;
+    guard.check()?;
+    staged.validate()?;
+    let audit = crate::solid_audit::audit_solid(&staged)?;
+    let (volume_before, volume_after) = (volume_of(source)?, volume_of(&staged)?);
+    let incremental = if source.shells == staged.shells {
+        complete_incremental_rebuild(source, staged, &[face], budget)?
+    } else {
+        super::audit::complete_recharted_face(source, staged, face, budget)?
+    };
+    let (dirty_faces, rebuilt_faces, reused_faces) = (
+        incremental.dirty.len(),
+        incremental.rebuilt_faces,
+        incremental.reused_faces,
+    );
+    guard.check()?;
+    Ok(ReplaceFaceReport {
+        model: incremental.model,
+        face,
+        target_kind,
+        retrimmed_vertices,
+        reauthored_edges,
+        recomputed_pcurves: tally.recomputed,
+        rounded_uv_poles: tally.rounded_uv_poles,
+        dirty_faces,
+        rebuilt_faces,
+        reused_faces,
+        correspondences: tally.correspondences,
+        max_surface_residual_mm: tally.max_residual,
+        volume_before_mm3: volume_before,
+        volume_after_mm3: volume_after,
+        delta_volume_actual_mm3: volume_after - volume_before,
+        audit,
+    })
+}
+
+#[path = "replace/registered.rs"]
+mod registered;
+
+struct Replacement {
+    staged: Model,
+    target_kind: &'static str,
+    retrimmed_vertices: usize,
+    reauthored_edges: usize,
+    tally: PcurveTally,
+}
+
+fn slide(
+    source: &Model,
+    face: usize,
+    target: &Surface,
+    budget: &Budget,
+    guard: &mut BudgetGuard,
+) -> Result<Replacement> {
     let geom = replace_target_geom(source, face, target, budget)?;
     let mut replacement = FaceReplacement {
         source,
@@ -443,7 +552,7 @@ pub fn replace_face(
         target,
         geom: &geom,
         linear: source.tolerance_mm * 8.,
-        guard: &mut guard,
+        guard,
     };
     let mut neighbors = replacement.neighbors()?;
     let substitute = replacement.retrim_vertices(&mut neighbors)?;
@@ -460,32 +569,12 @@ pub fn replace_face(
     staged.faces[face].surface = target.clone();
     let tally = replacement.recompute_pcurves(&neighbors, &affected, &new_curves, &mut staged)?;
 
-    staged.validate()?;
-    let audit = crate::solid_audit::audit_solid(&staged)?;
-    let (volume_before, volume_after) = (volume_of(source)?, volume_of(&staged)?);
-    let incremental = complete_incremental_rebuild(source, staged, &[face], budget)?;
-    let (dirty_faces, rebuilt_faces, reused_faces) = (
-        incremental.dirty.len(),
-        incremental.rebuilt_faces,
-        incremental.reused_faces,
-    );
-    guard.check()?;
-    Ok(ReplaceFaceReport {
-        model: incremental.model,
-        face,
+    Ok(Replacement {
+        staged,
         target_kind: geom.kind(),
         retrimmed_vertices: substitute.len(),
         reauthored_edges: new_curves.len(),
-        recomputed_pcurves: tally.recomputed,
-        dirty_faces,
-        rebuilt_faces,
-        reused_faces,
-        correspondences: tally.correspondences,
-        max_surface_residual_mm: tally.max_residual,
-        volume_before_mm3: volume_before,
-        volume_after_mm3: volume_after,
-        delta_volume_actual_mm3: volume_after - volume_before,
-        audit,
+        tally,
     })
 }
 
@@ -580,6 +669,7 @@ impl ReplaceNeighbors {
 
 /// Pcurve bookkeeping accumulated over every re-mapped coedge.
 struct PcurveTally {
+    rounded_uv_poles: Option<usize>,
     recomputed: usize,
     correspondences: Vec<EdgeCorrespondenceCertificate>,
     max_residual: f64,
@@ -602,7 +692,7 @@ mod retrim;
 /// Map a 3D curve into a bilinear plane patch's UV frame, refusing control
 /// points outside the patch domain (with the caller's message) and clamping
 /// the rest into it.
-fn frame_pcurve(
+pub(super) fn frame_pcurve(
     curve: &Curve,
     frame: &PlaneFrame,
     out_of_domain: impl Fn([f64; 2]) -> String,

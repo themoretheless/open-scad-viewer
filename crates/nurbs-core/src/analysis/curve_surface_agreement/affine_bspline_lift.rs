@@ -59,13 +59,6 @@ pub(super) fn verify_ranges(
         [affine.knots_u[1], affine.knots_u[2]],
         [affine.knots_v[1], affine.knots_v[2]],
     ];
-    if uv
-        .control_points
-        .iter()
-        .any(|p| (0..2).any(|k| p[k] < domain[k][0] || p[k] > domain[k][1]))
-    {
-        return Ok(None);
-    }
     let q = |v| Q::from_float(v).unwrap();
     let bits = |v: f64| AuthoredScalar::Binary64Bits(v.to_bits());
     let encoded = |v: Q| {
@@ -97,11 +90,17 @@ pub(super) fn verify_ranges(
     let wc = active(world);
     let uc = active(uv);
     let mut values = Vec::new();
-    for (p, &w) in world.control_points[wc.clone()].iter().zip(&world.weights[wc.clone()]) {
+    for (p, &w) in world.control_points[wc.clone()]
+        .iter()
+        .zip(&world.weights[wc.clone()])
+    {
         values.extend([p[0], p[1], p[2], w].map(bits));
     }
     let lifted_start = values.len();
-    for (p, &w) in uv.control_points[uc.clone()].iter().zip(&uv.weights[uc.clone()]) {
+    for (p, &w) in uv.control_points[uc.clone()]
+        .iter()
+        .zip(&uv.weights[uc.clone()])
+    {
         let t = [0, 1].map(|k| (q(p[k]) - q(domain[k][0])) / (q(domain[k][1]) - q(domain[k][0])));
         for k in 0..3 {
             let o = q(origin[k]);
@@ -115,9 +114,19 @@ pub(super) fn verify_ranges(
         values.push(bits(w));
     }
     let world_knots = values.len();
-    values.extend(world.knots[wc.start..wc.end + world.degree + 1].iter().copied().map(bits));
+    values.extend(
+        world.knots[wc.start..wc.end + world.degree + 1]
+            .iter()
+            .copied()
+            .map(bits),
+    );
     let uv_knots = values.len();
-    values.extend(uv.knots[uc.start..uc.end + uv.degree + 1].iter().copied().map(bits));
+    values.extend(
+        uv.knots[uc.start..uc.end + uv.degree + 1]
+            .iter()
+            .copied()
+            .map(bits),
+    );
     let clock = values.len();
     // Supply the UV curve's original clock as the affine free coordinate.
     // The trimmed predicate then compares the two declared source intervals.
@@ -156,15 +165,41 @@ pub(super) fn verify_ranges(
             .collect::<Vec<_>>()
     };
     let tolerance = ToleranceContext::default_valid();
+    let mut chart = crate::core::bounded_rational::Work {
+        used: 0,
+        limit: max_work,
+    };
+    let contained = uv
+        .control_points
+        .iter()
+        .all(|p| (0..2).all(|k| p[k] >= domain[k][0] && p[k] <= domain[k][1]))
+        || matches!(
+            crate::exact_geometry::exact_projective::certify_chart_range(
+                uv, domain, uv_range, &mut chart
+            ),
+            Ok(true)
+        );
     let mut ctx = PredicateContext::new(
         &arena,
         &tolerance,
         Limits {
-            max_work,
+            max_work: max_work - chart.used,
             ..Limits::default()
         },
         None,
     );
+    if !contained || chart.used == max_work {
+        let reason = if chart.used == max_work {
+            cad_predicates::Reason::ResourceLimit
+        } else {
+            cad_predicates::Reason::MissingProof
+        };
+        return Ok(Some(BezierIdentityDecision {
+            outcome: cad_predicates::BezierIdentity::Indeterminate(reason),
+            context: ctx.identity(),
+            work_used: chart.used,
+        }));
+    }
     rational_bspline_trimmed_boundary_identity(
         &mut ctx,
         [
@@ -184,6 +219,9 @@ pub(super) fn verify_ranges(
         [leaf(clock + 6), leaf(clock + 7)],
         reversed,
     )
-    .map(Some)
+    .map(|mut report| {
+        report.work_used += chart.used;
+        Some(report)
+    })
     .map_err(|e| crate::input(e.to_string()))
 }

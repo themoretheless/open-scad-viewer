@@ -1,0 +1,544 @@
+{
+  "date": "2026-12-13",
+  "rea": "6.8.0",
+  "library_evidence": "ev_e10a56011eb0e8eaf3ddb90d199175b87b8d87aab03b22eeff4cc878555d03c4",
+  "application_evidence": "ev_00f799034f63e6e1f61d8066df1a89b054ae9243c468ccbe7c2352945a70b087",
+  "observed": {
+    "mode": "static",
+    "runtime_cases": 0,
+    "library_sha256": "19c852d2ca7377aa7c10acb1fdc4367314513f18bce49ba909447e9ae28dc0ec",
+    "application_sha256": "a8c35c7b685824901080141c7dec9ba9897b0dd26316f48f28d365383349f54c",
+    "exports_seen": 1497,
+    "exhaustive": false,
+    "pk_exports": 1244,
+    "pk_result_suffix_r_f": 141,
+    "non_pk_imports_resolved": 1,
+    "architectures": {
+      "arm64": {
+        "exports_sha256": "a2fbb7967eef73dc63f1c6fa847d73e0ab50aa4c44950390e3273417ff61e17d",
+        "dyld_sha256": "7a0ed4a6e061df8ca993cb0f292e1779d62cecbb4db66fc9eb0aad3788261ebf",
+        "nlist_sha256": "e2918b9599996d47a352a266df28f1f8ce891e6d0eee072e7e43c0a6a8dfbe18"
+      },
+      "x86_64": {
+        "exports_sha256": "a2fbb7967eef73dc63f1c6fa847d73e0ab50aa4c44950390e3273417ff61e17d",
+        "dyld_sha256": "7a0ed4a6e061df8ca993cb0f292e1779d62cecbb4db66fc9eb0aad3788261ebf",
+        "nlist_sha256": "e2918b9599996d47a352a266df28f1f8ce891e6d0eee072e7e43c0a6a8dfbe18"
+      }
+    },
+    "columns": [
+      "dyld",
+      "nlist_only",
+      "export_only"
+    ],
+    "counts": [
+      630,
+      587,
+      27
+    ],
+    "by_prefix": {
+      "APPITEM": [
+        0,
+        5,
+        0
+      ],
+      "ASSEMBLY": [
+        3,
+        5,
+        0
+      ],
+      "ATTDEF": [
+        7,
+        9,
+        2
+      ],
+      "ATTRIB": [
+        21,
+        19,
+        0
+      ],
+      "BB": [
+        2,
+        0,
+        5
+      ],
+      "BCURVE": [
+        15,
+        15,
+        0
+      ],
+      "BLENDSF": [
+        1,
+        0,
+        0
+      ],
+      "BODY": [
+        65,
+        73,
+        0
+      ],
+      "BSURF": [
+        15,
+        7,
+        0
+      ],
+      "CIRCLE": [
+        2,
+        0,
+        0
+      ],
+      "CLASS": [
+        1,
+        1,
+        0
+      ],
+      "CONE": [
+        2,
+        1,
+        0
+      ],
+      "CURVE": [
+        42,
+        12,
+        0
+      ],
+      "CYL": [
+        2,
+        1,
+        0
+      ],
+      "DEBUG": [
+        2,
+        18,
+        0
+      ],
+      "DELTA": [
+        1,
+        0,
+        0
+      ],
+      "EDGE": [
+        52,
+        15,
+        0
+      ],
+      "ELLIPSE": [
+        2,
+        0,
+        0
+      ],
+      "ENTITY": [
+        16,
+        15,
+        0
+      ],
+      "ERROR": [
+        3,
+        3,
+        0
+      ],
+      "FACE": [
+        64,
+        48,
+        0
+      ],
+      "FCURVE": [
+        0,
+        2,
+        0
+      ],
+      "FIN": [
+        17,
+        5,
+        0
+      ],
+      "FRAME": [
+        0,
+        10,
+        0
+      ],
+      "FSURF": [
+        0,
+        2,
+        0
+      ],
+      "FUNCTION": [
+        1,
+        0,
+        0
+      ],
+      "GEOM": [
+        16,
+        7,
+        0
+      ],
+      "GROUP": [
+        6,
+        11,
+        0
+      ],
+      "INSTANCE": [
+        1,
+        4,
+        0
+      ],
+      "LATTICE": [
+        0,
+        41,
+        0
+      ],
+      "LBALL": [
+        0,
+        10,
+        0
+      ],
+      "LINE": [
+        2,
+        0,
+        0
+      ],
+      "LOOP": [
+        14,
+        5,
+        0
+      ],
+      "LROD": [
+        0,
+        4,
+        0
+      ],
+      "LTOPOL": [
+        0,
+        6,
+        0
+      ],
+      "MARK": [
+        0,
+        0,
+        18
+      ],
+      "MEMORY": [
+        3,
+        4,
+        0
+      ],
+      "MESH": [
+        15,
+        10,
+        0
+      ],
+      "MFACET": [
+        4,
+        9,
+        0
+      ],
+      "MFIN": [
+        2,
+        17,
+        0
+      ],
+      "MTOPOL": [
+        0,
+        7,
+        0
+      ],
+      "MVERTEX": [
+        1,
+        6,
+        0
+      ],
+      "OFFSET": [
+        2,
+        0,
+        0
+      ],
+      "OTHER": [
+        4,
+        5,
+        2
+      ],
+      "PART": [
+        15,
+        13,
+        0
+      ],
+      "PARTITION": [
+        23,
+        33,
+        0
+      ],
+      "PLANE": [
+        2,
+        0,
+        0
+      ],
+      "PLINE": [
+        2,
+        0,
+        0
+      ],
+      "PMARK": [
+        9,
+        2,
+        0
+      ],
+      "POINT": [
+        5,
+        1,
+        0
+      ],
+      "REGION": [
+        6,
+        13,
+        0
+      ],
+      "REPORT": [
+        9,
+        1,
+        0
+      ],
+      "SESSION": [
+        42,
+        45,
+        0
+      ],
+      "SHELL": [
+        4,
+        3,
+        0
+      ],
+      "SPCURVE": [
+        2,
+        1,
+        0
+      ],
+      "SPHERE": [
+        3,
+        0,
+        0
+      ],
+      "SPUN": [
+        2,
+        0,
+        0
+      ],
+      "SURF": [
+        28,
+        13,
+        0
+      ],
+      "SWEPT": [
+        2,
+        0,
+        0
+      ],
+      "THREAD": [
+        17,
+        9,
+        0
+      ],
+      "TOPOL": [
+        23,
+        21,
+        0
+      ],
+      "TORUS": [
+        2,
+        1,
+        0
+      ],
+      "TRANSF": [
+        10,
+        6,
+        0
+      ],
+      "TRCURVE": [
+        1,
+        0,
+        0
+      ],
+      "VECTOR": [
+        4,
+        5,
+        0
+      ],
+      "VERTEX": [
+        13,
+        8,
+        0
+      ]
+    },
+    "groups": {
+      "K01": {
+        "topic": "Построение и преобразование тел",
+        "prefixes": [
+          "BODY"
+        ],
+        "target": "crates/brep-core/src/boolean",
+        "exports": 138
+      },
+      "K02": {
+        "topic": "Правка граней",
+        "prefixes": [
+          "FACE"
+        ],
+        "target": "crates/brep-core/src/features/direct_edit",
+        "exports": 112
+      },
+      "K03": {
+        "topic": "Рёбра и сопряжения",
+        "prefixes": [
+          "EDGE",
+          "BLENDSF"
+        ],
+        "target": "crates/brep-core/src/features/feature_ops",
+        "exports": 68
+      },
+      "K04": {
+        "topic": "Контуры и ориентированные границы",
+        "prefixes": [
+          "FIN",
+          "LOOP",
+          "VERTEX",
+          "SPCURVE",
+          "TRCURVE"
+        ],
+        "target": "crates/brep-topology/src",
+        "exports": 66
+      },
+      "K05": {
+        "topic": "Оболочки, области и топология",
+        "prefixes": [
+          "SHELL",
+          "REGION",
+          "TOPOL"
+        ],
+        "target": "crates/brep-core/src/model",
+        "exports": 70
+      },
+      "K06": {
+        "topic": "B-сплайны",
+        "prefixes": [
+          "BCURVE",
+          "BSURF"
+        ],
+        "target": "crates/nurbs-core/src/editing",
+        "exports": 52
+      },
+      "K07": {
+        "topic": "Кривые, поверхности и запросы",
+        "prefixes": [
+          "GEOM",
+          "CURVE",
+          "SURF",
+          "FCURVE",
+          "FSURF"
+        ],
+        "target": "crates/nurbs-intersect/src/queries",
+        "exports": 122
+      },
+      "K08": {
+        "topic": "Аналитика и преобразования",
+        "prefixes": [
+          "CIRCLE",
+          "CONE",
+          "CYL",
+          "ELLIPSE",
+          "LINE",
+          "OFFSET",
+          "PLANE",
+          "PLINE",
+          "POINT",
+          "SPHERE",
+          "SPUN",
+          "SWEPT",
+          "TORUS",
+          "TRANSF",
+          "VECTOR"
+        ],
+        "target": "crates/nurbs-core/src/construct",
+        "exports": 59
+      },
+      "K09": {
+        "topic": "Сетки",
+        "prefixes": [
+          "MESH",
+          "MFACET",
+          "MFIN",
+          "MTOPOL",
+          "MVERTEX"
+        ],
+        "target": "crates/mesh-topology/src",
+        "exports": 71
+      },
+      "K10": {
+        "topic": "Решётки",
+        "prefixes": [
+          "LATTICE",
+          "LBALL",
+          "LROD",
+          "LTOPOL"
+        ],
+        "target": "crates/geometry-bridge/src/cad_lattice.rs",
+        "exports": 61
+      },
+      "K11": {
+        "topic": "Сборки, детали и обмен",
+        "prefixes": [
+          "ASSEMBLY",
+          "INSTANCE",
+          "PART",
+          "GROUP"
+        ],
+        "target": "crates/cad-step/src",
+        "exports": 58
+      },
+      "K12": {
+        "topic": "Объекты и атрибуты",
+        "prefixes": [
+          "ENTITY",
+          "CLASS",
+          "ATTRIB",
+          "ATTDEF",
+          "APPITEM"
+        ],
+        "target": "crates/brep-topology/src/persistent_naming.rs",
+        "exports": 96
+      },
+      "K13": {
+        "topic": "Состояние и история",
+        "prefixes": [
+          "PARTITION",
+          "MARK",
+          "PMARK",
+          "DELTA"
+        ],
+        "target": "crates/brep-core/src/features/feature_history.rs",
+        "exports": 86
+      },
+      "K14": {
+        "topic": "Сессия и параллельное выполнение",
+        "prefixes": [
+          "SESSION",
+          "THREAD",
+          "MEMORY"
+        ],
+        "target": "docs/ROADMAP.md",
+        "exports": 120
+      },
+      "K15": {
+        "topic": "Отчёты и прочие интерфейсы",
+        "prefixes": [
+          "ERROR",
+          "DEBUG",
+          "FUNCTION",
+          "REPORT",
+          "FRAME",
+          "BB",
+          "OTHER"
+        ],
+        "target": "docs/ROADMAP.md",
+        "exports": 65
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { developmentManifest } from './developmentManifest'
 import packagedGeometryIdentity from '../../generated/geometry-kernels/identity'
 import {
   ACTIVE_GEOMETRY_MANIFEST_VERSIONS,
@@ -133,9 +134,7 @@ export function planGeometrySourceExecution(
   const header = parseGeometrySourceRoutingHeader(source)
   const engineClass = geometryEngineClassForLanguageContract(header.languageContract)
   const manifest =
-    engineClass === 'mesh'
-      ? GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.mesh]
-      : GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS.brep]
+    developmentManifest(engineClass) ?? GEOMETRY_MANIFEST_ARCHIVE[ACTIVE_GEOMETRY_MANIFEST_VERSIONS[engineClass]]
   return deepFreeze({
     languageContract: header.languageContract,
     requiredCapabilities: header.requiredCapabilities,

@@ -39,9 +39,13 @@ pub(super) enum RootShellTrimDomain {
 }
 
 impl RootShellTrimDomain {
-    pub(super) fn classify_box(&self, query: [[f64; 2]; 2]) -> Result<RootFaceRegion> {
+    pub(super) fn classify_box(
+        &self,
+        query: [[f64; 2]; 2],
+        pass: Option<&winding::WindingCache>,
+    ) -> Result<RootFaceRegion> {
         match self {
-            Self::Lifted(domain) => Ok(domain.classify_box(query)?.region().clone()),
+            Self::Lifted(domain) => Ok(domain.classify_with_pass(query, pass)?.region().clone()),
             Self::Quotient { source, face, limits } => {
                 let proof = source.qualify_periodic_face_membership_box(*face, query, *limits)?;
                 Ok(if proof.inside() {

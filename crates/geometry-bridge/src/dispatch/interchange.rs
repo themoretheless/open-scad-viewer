@@ -198,6 +198,7 @@ fn handle(v: Value) -> Result<Value> {
                     "lostCount": report.identity.lost_count,
                 },
                 "ignoredEntities": report.ignored_entities,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount": report.instance_count,
                 "reachableCount": report.reachable_count,
             }))
@@ -219,6 +220,7 @@ fn handle(v: Value) -> Result<Value> {
                     "lostCount": report.identity.lost_count,
                 },
                 "ignoredEntities": report.ignored_entities,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount": report.instance_count,
                 "reachableCount": report.reachable_count,
             }))
@@ -229,6 +231,7 @@ fn handle(v: Value) -> Result<Value> {
                 "text":text,"certificate":{"capability":cert.capability,"complete":cert.complete,"notes":cert.notes},
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "ignoredEntities":report.ignored_entities,"instanceCount":report.instance_count,"reachableCount":report.reachable_count,
             }))
         }
@@ -238,9 +241,16 @@ fn handle(v: Value) -> Result<Value> {
                 "model":model,"certificate":{"capability":cert.capability,"complete":cert.complete,"notes":cert.notes},
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "ignoredEntities":report.ignored_entities,"instanceCount":report.instance_count,"reachableCount":report.reachable_count,
             }))
         }
+        _ => step_versions(v),
+    }
+}
+
+fn step_versions(v: Value) -> Result<Value> {
+    match v["op"].as_str().unwrap_or("") {
         "brep_nurbs_export_step_v5" => {
             let (text, cert, report) = cad_step::export_step_v5(&field(&v, "model")?)?;
             encode(json!({
@@ -248,6 +258,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
             }))
         }
@@ -258,6 +269,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
             }))
         }
@@ -268,6 +280,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -280,6 +293,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -292,6 +306,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -304,6 +319,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -324,6 +340,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -344,11 +361,18 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
             }))
         }
+        _ => step_occurrences(v),
+    }
+}
+
+fn step_occurrences(v: Value) -> Result<Value> {
+    match v["op"].as_str().unwrap_or("") {
         "brep_nurbs_export_shared_step" => {
             let rows = v["occurrences"].as_array()
                 .ok_or_else(|| input("STEP assembly requires an occurrence array"))?;
@@ -362,28 +386,13 @@ fn handle(v: Value) -> Result<Value> {
                 transform: field(row, "transform")?,
             })).collect::<Result<Vec<_>>>()?;
             let assembly = cad_step::StepSharedAssembly::from_placed_solids(field(&v, "definitions")?, occurrences)?;
-            let text = if v.get("groups").is_some() || v.get("parents").is_some() || v.get("colours").is_some() {
-                let groups: Vec<String> = field(&v, "groups")?;
-                let parents: Vec<Option<usize>> = field(&v, "parents")?;
-                let names: Vec<_> = groups.iter().map(String::as_str).collect();
-                if let Some(styles) = v.get("colours") {
-                    let rows = styles.as_array().ok_or_else(|| input("Expected an occurrence colour array"))?;
-                    let colours = rows.iter().map(|row| {
-                        if row.is_null() { return Ok(None); }
-                        let name = row["name"].as_str().ok_or_else(|| input("Expected a colour name"))?;
-                        Ok(Some(cad_step::StepOccurrenceColour { name, rgb: field(row, "rgb")? }))
-                    }).collect::<Result<Vec<_>>>()?;
-                    cad_step::export_styled_step_assembly(&assembly, &names, &parents, &colours)?
-                } else {
-                    cad_step::export_grouped_step_assembly(&assembly, &names, &parents)?
-                }
-            } else {
-                cad_step::export_step_shared_assembly(&assembly)?
-            };
+            let text = bridge_cad::write_assembly(&assembly, &v, bridge_cad::document_unit(&v)?)?;
             Ok(json!({"text":text}))
         }
         "brep_nurbs_export_step_v9" => {
-            let (text, cert, report) = cad_step::export_step_v9(&field(&v, "model")?)?;
+            let (text, cert, report) = cad_step::export_step_v9_in_units(
+                &field(&v, "model")?, bridge_cad::document_unit(&v)?, false,
+            )?;
             let regularity=cert.regularity.iter().map(|row|json!({
                 "carrier":row.carrier,"parameterU":row.parameter_u,"parameterV":row.parameter_v,
                 "liftedPeriods":row.lifted_periods,"denominatorLowerBound":row.denominator_lower_bound,
@@ -397,6 +406,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -417,6 +427,7 @@ fn handle(v: Value) -> Result<Value> {
                 "identity":{"preserved":report.identity.preserved,"source":report.identity.source,
                     "preservedCount":report.identity.preserved_count,"createdCount":report.identity.created_count,"lostCount":report.identity.lost_count},
                 "ignoredEntities":report.ignored_entities,"metadataLoss":report.metadata_loss,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "instanceCount":report.instance_count,"reachableCount":report.reachable_count,
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
@@ -426,10 +437,11 @@ fn handle(v: Value) -> Result<Value> {
         "brep_nurbs_import_step_lod0" => crate::step_lod0::import(v),
         "brep_nurbs_step_lod0_hausdorff_estimate" => crate::step_lod0::hausdorff_estimate(v),
         "brep_nurbs_import_step_v10" => {
-            let (model, cert, document) =
-                cad_step::import_step_v10(&field::<String>(&v, "text")?)?;
+            let imported = cad_step::import_step_v10_with_pmi(&field::<String>(&v, "text")?)?;
+            let pmi = bridge_cad::step_pmi::report(&imported)?;
+            let (model,cert,document)=(imported.model,imported.certificate,imported.document);
             encode(json!({
-                "model":model,
+                "pmi":pmi, "model":model,
                 "certificate":{"capability":cert.capability,"complete":cert.complete,"notes":cert.notes},
                 "document":{
                     "source":document.source,"graphIdentity":document.graph_identity,
@@ -438,6 +450,7 @@ fn handle(v: Value) -> Result<Value> {
                     "productHierarchy":document.product_hierarchy,
                     "operatorIdentities":document.operator_identities,
                     "metadataLoss":document.metadata_loss,
+                    "trimRepairs":bridge_cad::trim_repairs(&document.trim_repairs),
                 }
             }))
         }
@@ -450,6 +463,7 @@ fn handle(v: Value) -> Result<Value> {
                 product_hierarchy: Vec::new(),
                 operator_identities: Vec::new(),
                 metadata_loss: Vec::new(),
+                trim_repairs: Vec::new(),
             };
             encode(json!({"text":cad_step::export_step_v10(&document)?,
                 "certificate":{"capability":"step-interchange/10","complete":true,
@@ -467,6 +481,12 @@ fn handle(v: Value) -> Result<Value> {
             let models = field::<Vec<brep_core::Model>>(&v, "models")?;
             encode(cad_step::compose_step_v9_occurrences(&models)?)
         }
+        _ => remaining_formats(v),
+    }
+}
+
+fn remaining_formats(v: Value) -> Result<Value> {
+    match v["op"].as_str().unwrap_or("") {
         "brep_nurbs_export_iges_v2" => {
             let (text, cert, report) = cad_step::export_iges_v2(&field(&v, "model")?)?;
             encode(json!({
@@ -478,6 +498,7 @@ fn handle(v: Value) -> Result<Value> {
                     "createdCount":report.identity.created_count,"lostCount":report.identity.lost_count,
                 },
                 "ignoredMetadata":report.ignored_metadata,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "entityCount":report.entity_count,
                 "topologyCount":report.topology_count,
             }))
@@ -501,6 +522,7 @@ fn handle(v: Value) -> Result<Value> {
                     "createdCount":report.identity.created_count,"lostCount":report.identity.lost_count,
                 },
                 "ignoredMetadata":report.ignored_metadata,
+                "trimRepairs":bridge_cad::trim_repairs(&report.trim_repairs),
                 "entityCount":report.entity_count,
                 "topologyCount":report.topology_count,
             }))

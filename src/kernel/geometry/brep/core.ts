@@ -1,3 +1,5 @@
+import { cadCandidateActive } from '../../cadCandidate'
+import type { EdgeSampling } from './edgeChords'
 import type { AuditedBrepFeature } from './edgeFeatures'
 import { transferNativeCapSelection } from '../../sweep/construction/nativeCapSelections'
 import type { DirectSketch } from '../../../app/directModeling'
@@ -7,10 +9,15 @@ import type { NurbsSurface } from '../../nurbsSurface'
 import { normalizePolygonMesh } from '../polygon'
 import type { PolygonMesh, PolygonBuild } from '../polygon'
 import type { RustChangeSet, TopoId } from '../../../core/topologyLineage'
+export interface CoedgeTrim {
+  curveParameter: [number, number]
+  pcurveParameter: [number, number]
+  periodicLift: [[number, number], [number, number]]
+}
 export interface BrepModel<C, S, P> {
   vertices: { point: [number, number, number] }[]
   edges: { vertices: [number, number]; curve: C; degenerate?: boolean }[]
-  loops: { coedges: { edge: number; reversed: boolean; pcurve: P }[] }[]
+  loops: { coedges: { edge: number; reversed: boolean; pcurve: P; trim?: CoedgeTrim }[] }[]
   faces: { surface: S; outer: number; holes: number[] }[]
   shells: { faces: { face: number; reversed: boolean }[]; closed: boolean }[]
   bodies: { outerShell: number; innerShells: number[] }[]
@@ -92,6 +99,7 @@ export interface BrepReport {
   solidGeometryStatus: 'not_certified'
 }
 export interface BrepMesh extends PolygonBuild {
+  edgeSampling?: EdgeSampling
   faceIds: number[]
   topologyFaceIds?: string[]
 }
@@ -136,10 +144,12 @@ export function brepGearFaceCount(spec: Pick<BrepGearSpec, 'teeth' | 'herringbon
   const circle = spec.internal || (spec.bore ?? 0) > 0 ? arcs : 0
   return (spec.teeth * 6 + circle) * (spec.herringbone ? 2 : 1) + 2
 }
-/** Estimate display work against the native tessellator's 20,000-triangle limit. */
-export function gearDisplaySegments(faces: number, requested: number): number {
+/** Keep display work bounded. Export may use the larger native budget for
+ * models with more than 32 faces (geometry-bridge/brep/tessellation.rs). */
+export function gearDisplaySegments(faces: number, requested: number, forExport = false): number {
+  const budget = forExport && faces > 32 ? 160_000 : 20_000
   let segments = requested
-  while (segments > 1 && 2 * faces * segments * segments > 20000) segments--
+  while (segments > 1 && 2 * faces * segments * segments > budget) segments--
   return segments
 }
 /**
@@ -351,8 +361,15 @@ export const createFacetedBrepSphere = (radius: number, radialSegments = 16, lat
 export * from './boolean'
 export * from './edgeFeatures'
 export const inspectNurbsBrep = (model: NurbsBrep): BrepReport => callGeometryRust('brep_nurbs_inspect', { model })
-export const tessellateNurbsBrep = (model: NurbsBrep, segments = 4): BrepMesh =>
-  normalizePolygonMesh(callGeometryRust('brep_nurbs_tessellate', { model, segments }))
+export function tessellateNurbsBrep(model: NurbsBrep, segments = 4, edgeToleranceMm?: number): BrepMesh {
+  if (edgeToleranceMm !== undefined && !cadCandidateActive)
+    throw Error('Verified edge sampling requires the CAD candidate.')
+  const args = edgeToleranceMm === undefined ? { model, segments } : { model, segments, edgeToleranceMm }
+  const mesh = normalizePolygonMesh(callGeometryRust<BrepMesh>('brep_nurbs_tessellate', args))
+  if (edgeToleranceMm !== undefined && mesh.edgeSampling?.requestedToleranceMm !== edgeToleranceMm)
+    throw Error('The CAD kernel did not verify the requested edge tolerance.')
+  return mesh
+}
 export interface CertifiedBrepTessellation {
   capability: 'certified-brep-tessellation/2'
   tessellation: BrepMesh

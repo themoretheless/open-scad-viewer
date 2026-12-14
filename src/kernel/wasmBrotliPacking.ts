@@ -1,4 +1,5 @@
 /** Bounded synchronous Brotli bootstrap for the generated geometry kernel. */
+import { restoreOperands, operandHeaderSize } from './wasmOperands.mjs'
 import { decodeBase91 } from './wasmBase91'
 import decoderBytes from '../generated/wasm-brotli/bytes'
 import { unpackWasmBase64 } from './wasmPacking'
@@ -24,7 +25,7 @@ export function unpackBrotliWasm(input: Uint8Array): Uint8Array<ArrayBuffer> {
     multiple = !!(word & 0x80000000)
   const size = word & 0x7fffffff
   if (size > outputLimit) throw new Error('Brotli WASM output limit')
-  const streams: { size: number; start: number; end: number }[] = []
+  const streams: { size: number; start: number; end: number; header: Uint8Array | undefined }[] = []
   if (multiple) {
     const count = input[4]
     if (!count || count > 8 || input.length <= 5 + count * 8) throw new Error('Invalid Brotli WASM stream table')
@@ -32,16 +33,23 @@ export function unpackBrotliWasm(input: Uint8Array): Uint8Array<ArrayBuffer> {
       total = 0
     for (let i = 0; i < count; i++) {
       const length = view.getUint32(5 + i * 8, true),
-        compressed = view.getUint32(9 + i * 8, true)
+        field = view.getUint32(9 + i * 8, true),
+        compressed = field & 0x7fffffff,
+        extra = field & 0x80000000 ? operandHeaderSize : 0
       const end = start + compressed
       total += length
-      if (!length || !compressed || total > size || end > input.length)
+      if (!length || compressed <= extra || compressed > 4 * 1024 * 1024 || total > size || end > input.length)
         throw new Error('Invalid Brotli WASM stream size')
-      streams.push({ size: length, start, end })
+      streams.push({
+        size: length,
+        start: start + extra,
+        end,
+        header: extra ? input.subarray(start, start + extra) : undefined,
+      })
       start = end
     }
     if (total !== size || start !== input.length) throw new Error('Brotli WASM package size mismatch')
-  } else streams.push({ size, start: 4, end: input.length })
+  } else streams.push({ size, start: 4, end: input.length, header: undefined })
   if (streams.some(stream => stream.size > streamOutputLimit)) throw new Error('Brotli WASM stream output limit')
   decoderModule ??= new WebAssembly.Module(unpackWasmBase64(decoderBytes))
   const output = new Uint8Array(size)
@@ -58,7 +66,9 @@ export function unpackBrotliWasm(input: Uint8Array): Uint8Array<ArrayBuffer> {
     const resultPointer = Number(packed & 0xffffffffn),
       resultSize = Number(packed >> 32n)
     if (resultSize !== stream.size) throw new Error('Brotli WASM package size mismatch')
-    output.set(new Uint8Array(decoder.memory.buffer, resultPointer, resultSize), offset)
+    const bytes = new Uint8Array(decoder.memory.buffer, resultPointer, resultSize)
+    if (stream.header) restoreOperands(bytes, stream.header, output.subarray(offset, offset + resultSize))
+    else output.set(bytes, offset)
     offset += resultSize
   }
   return output

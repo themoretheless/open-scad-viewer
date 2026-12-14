@@ -90,6 +90,7 @@ import { directDocumentDelta, directSnapshotDelta, snapshotReusableInstances } f
 import { resolvedInstanceGeometry } from './solidInstances'
 import {
   MAIN_SOLID_JOB_KINDS,
+  isRetainedCadJob,
   isResidentDocumentRef,
   type MainSolidJob,
   type MainSolidProgress,
@@ -98,7 +99,6 @@ import {
   type MainSolidResponse,
   type MainSolidResults,
 } from './mainSolidProtocol'
-
 /** Run the authoritative history parser here so the UI can commit without re-validating on its thread. */
 installSolidGeometryHost(requestJson => {
   const { op, ...args } = JSON.parse(requestJson) as { op: string } & Record<string, unknown>
@@ -108,8 +108,7 @@ const validatedDocumentResult = <T extends { document: DirectDocument }>(result:
   ...result,
   document: parseDirectDocument(serializeDirectDocument(result.document), instanceCache),
 })
-/** Whole-scene rebuilds (Boolean, Minkowski) answer a `delta` request against the document the
- * client sent: unchanged objects travel as ids and stay the client's own objects. */
+/** Delta replies keep the original objects for unchanged IDs in Boolean and Minkowski results. */
 const documentResult = <T extends { document: DirectDocument }>(
   job: { document: DirectDocument; delta?: true },
   result: T,
@@ -119,7 +118,6 @@ const documentResult = <T extends { document: DirectDocument }>(
     ? { ...validated, document: directDocumentDelta(job.document, validated.document) as unknown as DirectDocument }
     : validated
 }
-/** Undo/Redo: validate the snapshot; with `base`, answer only what differs from the client's state. */
 /** The last restored document stays resident with its snapshot text: Undo/Redo steps that start
  * from it (the client's base is that text) reuse its resolved linked instances instead of
  * resolving and copying them again. Worker-private; never mutated after it is stored. */
@@ -148,6 +146,7 @@ async function execute(
   job: MainSolidJob,
   onProgress?: (progress: MainSolidProgress) => void,
 ): Promise<MainSolidResults[keyof MainSolidResults]> {
+  if (isRetainedCadJob(job)) return (await import('./retainedCad')).executeRetainedCad(job)
   switch (job.kind) {
     case 'frozenGraphBodyDisplay':
       return displayFrozenGraphBody(job.artifact, job.segments, job.options)
@@ -181,7 +180,6 @@ async function execute(
       return (await import('../app/drawingSheets')).createDrawingSheets(job.bodies, job.options)
     case 'transaction':
       return executeDirectTransaction(job.document, job.script)
-
     case 'profileBridgeChords':
       return inspectProfileBridgeChords(job.options)
     case 'expressionShellInspect':
@@ -336,6 +334,8 @@ async function execute(
       return preview
     }
     case 'bodyEdit': {
+      if (job.options.operation === 'shell' && job.options.shellDirection !== undefined)
+        return (await import('./solidBodyEdit')).applySolidBodyEdit(job.document, job.options)
       const kernel = await loadSolidActions()
       const result = kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options))
       return parseDirectDocument(result, instanceCache)
@@ -386,7 +386,6 @@ async function execute(
     }
   }
 }
-
 export function createMainSolidWorkerHandler(
   post: (response: MainSolidResponse, transfer?: ArrayBuffer[]) => void,
   postProgress: (response: MainSolidProgressMessage) => void = () => {},
@@ -476,7 +475,6 @@ export function createMainSolidWorkerHandler(
     },
   })
 }
-
 const instanceCache = new SolidInstanceBatchCache()
 /** The base document of the current drag: sent once, then named by key on every move, so the
  * UI thread does not clone the whole scene per pointer event. One slot per worker realm. */

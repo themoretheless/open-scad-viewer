@@ -135,7 +135,10 @@ fn binary_stl(mesh: &MeshView<'_>) -> Result<Vec<u8>> {
         "STL float32 range exceeded.",
     )?;
     check(
-        rounded.inspect()?.degenerate_triangles == 0,
+        {
+            let report = rounded.inspect()?;
+            report.closed && report.signed_volume_mm3 > 0.
+        },
         "Binary STL precision would collapse triangles; use ASCII STL or 3MF.",
     )?;
     let mut bytes = Vec::new();
@@ -147,8 +150,21 @@ fn binary_stl(mesh: &MeshView<'_>) -> Result<Vec<u8>> {
     bytes[..header.len()].copy_from_slice(header);
     bytes[80..84].copy_from_slice(&((mesh.indices.len() / 3) as u32).to_le_bytes());
     for t in mesh.indices.as_chunks::<3>().0 {
-        let [a, b, c] = [mesh.point(t[0])?, mesh.point(t[1])?, mesh.point(t[2])?];
+        // Declare the normal of the triangle that is actually stored. Near
+        // a long thin rim float32 rounding can even reverse an individual
+        // triangle without collapsing it or reversing total volume.
+        let [u, v, w] = [mesh.point(t[0])?, mesh.point(t[1])?, mesh.point(t[2])?];
+        let [a, b, c] = [
+            rounded.point(t[0])?,
+            rounded.point(t[1])?,
+            rounded.point(t[2])?,
+        ];
+        let original = cross(sub(v, u), sub(w, u));
         let n = cross(sub(b, a), sub(c, a));
+        check(
+            n.iter().zip(original).map(|(x, y)| x * y).sum::<f64>() > 0.,
+            "Binary STL precision would reverse a facet. Use ASCII STL or 3MF.",
+        )?;
         let length = norm(n);
         for value in n.map(|v| v / length).into_iter().chain(a).chain(b).chain(c) {
             let f = value as f32;
@@ -266,6 +282,32 @@ pub fn export_obj_with_mtl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn binary_normals_match_saved_corners_and_local_inversions_are_refused() {
+        let mut positions = [
+            0., 0., 0., 10., 0., 0., 0., 10., 0., 0., 0., 10., 1000000., 0., 0., 1000001.03, 1.,
+            0., 1000002.1, 2.3, 0., 1000000., 0., 1.,
+        ];
+        let indices = [
+            0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3, 4, 6, 5, 4, 5, 7, 5, 6, 7, 6, 4, 7,
+        ];
+        let view = MeshView::new(&positions, &indices);
+        let bytes = export(&view, "stl_binary").unwrap();
+        let record = &bytes[84 + 5 * 50..];
+        let n = f32::from_le_bytes(record[0..4].try_into().unwrap());
+        assert_eq!(n, std::f32::consts::FRAC_1_SQRT_2);
+        positions[19] = 2.045;
+        let view = MeshView::new(&positions, &indices);
+        assert!(view.inspect().unwrap().signed_volume_mm3 > 0.);
+        assert!(export(&view, "stl").is_ok());
+        assert!(
+            export(&view, "stl_binary")
+                .unwrap_err()
+                .message
+                .contains("reverse a facet")
+        );
+    }
+
     #[test]
     fn bounded_text_never_appends_past_limit() {
         let mut out = Output(vec![0; MAX_BYTES - 1]);

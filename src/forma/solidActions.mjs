@@ -28,8 +28,7 @@ export function loadSolidActions() {
       const wasmPath = join(dirname(fileURLToPath(import.meta.url)), '../generated/forma-solid/solid_bg.wasm')
       await solidModule.default({ module_or_path: await readFile(wasmPath) })
     } else {
-      const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
-      await solidModule.default({ module_or_path: asset })
+      await solidModule.default()
     }
     initialized = true
     return solidModule

@@ -23,3 +23,17 @@ test('geometry-only location policy does not change other kernel build flags', (
   assert(result.env.CARGO_ENCODED_RUSTFLAGS.startsWith('--cfg=owned\x1f-Cpanic=abort\x1f-Zlocation-detail=none'))
   assert(!JSON.stringify(reproducibleCargo('/work/tree', env)).includes('location-detail'))
 })
+test('the unpublished browser profile can be repeated with preconfigured flags', () => {
+  const env = { CARGO_HOME: '/h', RUSTFLAGS: '--cfg=owned -Zunstable-options' }
+  const candidate = geometryKernelCargo('/work/tree', env, { candidate: true })
+  const flags = candidate.env.CARGO_ENCODED_RUSTFLAGS.split('\x1f')
+  assert.deepEqual(flags.slice(0, 5), [
+    '--cfg=owned',
+    '-Zunstable-options',
+    '-Cpanic=immediate-abort',
+    '-Cllvm-args=-ir-outliner',
+    '-Zlocation-detail=none',
+  ])
+  assert.equal(flags.filter(flag => flag === '-Zunstable-options').length, 1)
+  assert(!geometryKernelCargo('/work/tree', env).env.CARGO_ENCODED_RUSTFLAGS.includes('immediate-abort'))
+})

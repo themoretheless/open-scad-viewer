@@ -3,19 +3,20 @@
 //! network (one exact circle, cut into per-patch intervals at its own
 //! seams) and the shared engine splits, arranges, classifies and assembles.
 //!
-//! Both operands must be canonical stereographic sphere solids as certified
-//! by `intersections::sphere_sphere::recognize`. A provably disjoint or
+//! A double point with a certified separator can be regularized on either
+//! chart family when the boundary stays manifold. The circle splitter
+//! requires two stereographic sphere solids. A provably disjoint or
 //! strictly contained pair resolves by regularized empty algebra (a strict
 //! containment difference keeps the outer body with the inner sphere as an
 //! inverted cavity shell). Anything outside the certificate is an explicit
-//! `BREP_UNSUPPORTED_OPERATION`, never a numerical fallback: tangency and
+//! `BREP_UNSUPPORTED_OPERATION`, including unproved tangency and
 //! coincidence bands, a section plane through a patch pole of the second
 //! sphere, and sections through its vertices or grazing its seams.
 use crate::Model;
 use crate::imprint_pipeline::SpatialRelation;
 use crate::intersections::Options;
 use crate::intersections::sphere_sphere::{
-    self, CanonicalSphere, PatchUvSection, SphereSphereComponent,
+    self, CanonicalSphere, PatchUvSection, SphereSphereComponent, SupportRelation,
 };
 use crate::sphere_mate::{
     self, BOUNDARY_UV, CORNER, Circle, Imprint, Mate, TAU, cross, dist, norm, piece_of, piece_tau,
@@ -25,14 +26,39 @@ use nurbs_core::{Result, curve::Curve};
 
 /// Sphere/sphere Boolean entry: `Ok(None)` unless both operands are canonical
 /// spheres and the operation is union, difference or intersection.
-pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {
+#[cfg(test)]
+fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {
+    Ok(with_contact(a, b, operation)?.map(|(model, _)| model))
+}
+
+pub(crate) fn with_contact(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+) -> Result<Option<(Model, Option<SphereSphereComponent>)>> {
     if !matches!(operation, "union" | "difference" | "intersection") {
         return Ok(None);
     }
-    let (Some(sa), Some(sb)) = (sphere_sphere::recognize(a)?, sphere_sphere::recognize(b)?) else {
+    let (Some(sa), Some(sb)) = (
+        sphere_sphere::recognize_any(a)?,
+        sphere_sphere::recognize_any(b)?,
+    ) else {
         return Ok(None);
     };
     let report = sphere_sphere::intersect_sphere_sphere(a, b, Options::default())?;
+    if let [SphereSphereComponent::Point { relation, .. }] = &report.components[..]
+        && report.unresolved.is_empty()
+    {
+        let result = regularize_contact(a, b, operation, *relation)?;
+        return Ok(Some((result, report.components.into_iter().next())));
+    }
+    // Only the stereographic charts are supported by the circle splitter.
+    if [a, b]
+        .iter()
+        .any(|s| s.loops[s.faces[0].outer].coedges.len() != 3)
+    {
+        return Ok(None);
+    }
     if let Some(unresolved) = report.unresolved.first() {
         return Err(unsupported(format!(
             "Sphere/sphere Boolean cannot certify the intersection ({:?}); \
@@ -42,9 +68,10 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
     }
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
     match &report.components[..] {
-        [] => Ok(Some(separated_or_contained(
-            a, b, operation, &sa, &sb, tolerance,
-        )?)),
+        [] => Ok(Some((
+            separated_or_contained(a, b, operation, &sa, &sb, tolerance)?,
+            None,
+        ))),
         [
             SphereSphereComponent::Circle {
                 center,
@@ -61,10 +88,35 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
                 pieces: Imprint::<SphereMate>::sphere_boundary_pieces(b),
                 circle: (*center, *radius, *normal),
             };
-            sphere_mate::run([a, b], 1, &mate, sa, band, operation).map(Some)
+            sphere_mate::run([a, b], 1, &mate, sa, band, operation).map(|model| Some((model, None)))
         }
         _ => Err(unsupported(
             "Sphere/sphere Boolean: unexpected multiple intersection components",
+        )),
+    }
+}
+
+/// With a proven separating surface, discard contacts of zero volume.
+/// The other two operations would produce a pinched, non-manifold
+/// boundary. Never fabricate a connecting edge or a tiny clearance.
+pub(crate) fn regularize_contact(
+    a: &Model,
+    b: &Model,
+    op: &str,
+    relation: SupportRelation,
+) -> Result<Model> {
+    use SupportRelation::*;
+    match (relation, op) {
+        (External, "intersection") | (FirstInsideSecond, "difference") => {
+            Model::empty(a.tolerance_mm.max(b.tolerance_mm))
+        }
+        (External, "difference")
+        | (FirstInsideSecond, "intersection")
+        | (SecondInsideFirst, "union") => Ok(a.clone()),
+        (FirstInsideSecond, "union") | (SecondInsideFirst, "intersection") => Ok(b.clone()),
+        _ => Err(nurbs_core::Error::new(
+            "BREP_NONMANIFOLD_CONTACT",
+            "The result would have a non-manifold boundary at the tangent point",
         )),
     }
 }
@@ -356,12 +408,60 @@ mod tests {
     }
 
     #[test]
+    fn double_point_regularization_preserves_the_unchanged_operand_or_empty_set() {
+        let a = sphere(3.).unwrap();
+        let b = placed(2., [5., 0., 0.]);
+        let c = placed(1., [2., 0., 0.]);
+        let run = |a, b, op| boolean(a, b, op).unwrap().unwrap();
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            assert!(run(first, second, "intersection").bodies.is_empty());
+            assert_eq!(&run(first, second, "difference"), first);
+            assert!(boolean(first, second, "union").is_err());
+        }
+        assert!(boolean(&a, &c, "difference").is_err());
+        assert!(run(&c, &a, "difference").bodies.is_empty());
+        for (first, second) in [(&a, &c), (&c, &a)] {
+            assert_eq!(run(first, second, "union"), a);
+            assert_eq!(run(first, second, "intersection"), c);
+        }
+    }
+
+    #[test]
+    fn public_boolean_honors_the_support_proof_and_never_retries_a_pinched_boundary() {
+        for pole in [false, true] {
+            let a = if pole {
+                crate::analytic::sphere_exact(3.).unwrap()
+            } else {
+                sphere(3.).unwrap()
+            };
+            let b = placed(2., [5., 0., 0.]);
+            let c = placed(1., [2., 0., 0.]);
+            let (r, cert) =
+                crate::analytic_boolean::analytic_boolean(&a, &b, "intersection").unwrap();
+            assert!(r.bodies.is_empty());
+            assert!(cert.all_complete());
+            assert!(!cert.imprint_authored);
+            assert_eq!(cert.support_contact.as_ref().unwrap().multiplicity, 2);
+            assert_eq!(crate::boolean(&a, &b, "difference").unwrap(), a);
+            assert_eq!(crate::boolean(&a, &c, "intersection").unwrap(), c);
+            assert_eq!(crate::boolean(&c, &a, "union").unwrap(), a);
+            assert_eq!(
+                crate::boolean(&a, &b, "union").unwrap_err().code,
+                "BREP_NONMANIFOLD_CONTACT"
+            );
+            assert_eq!(
+                crate::boolean(&a, &c, "difference").unwrap_err().code,
+                "BREP_NONMANIFOLD_CONTACT"
+            );
+        }
+    }
+    #[test]
     fn tangent_and_seam_aligned_pairs_are_refused() {
         let a = sphere(3.).unwrap();
         let tangent = placed(2., [5., 0., 0.]);
         assert_eq!(
             boolean(&a, &tangent, "union").unwrap_err().code,
-            "BREP_UNSUPPORTED_OPERATION"
+            "BREP_NONMANIFOLD_CONTACT"
         );
         // Radical plane x = 4 passes through the second sphere's centre and
         // so contains its poles: refused, never approximated.

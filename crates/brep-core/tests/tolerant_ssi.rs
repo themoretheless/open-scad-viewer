@@ -420,17 +420,51 @@ fn degenerate_contacts_are_refused_explicitly() {
     let rim = translate(&sphere(13f64.sqrt()).unwrap(), [0., 0., 8.]);
     let err = boolean(&c, &rim, "union").unwrap_err();
     assert!(!err.message.is_empty());
-    // xor has no tolerant fallback.
+    // A fitted numerical candidate must not authorize a four-use rim.
     let s = translate(&sphere(2.).unwrap(), [2.5, 0.4, 5.]);
-    assert!(boolean(&c, &s, "xor").is_err());
-    // A torus at the origin meets the box exactly along its seams.
-    let b = cuboid([0., 0., 0.], [10., 10., 10.]).unwrap();
-    let err = boolean(&b, &torus(4., 1.).unwrap(), "union").unwrap_err();
-    assert!(
-        err.code == "BREP_NURBS_BOOLEAN_UNPROVED" || err.message.contains("coincident"),
-        "{}",
-        err.message
+    assert_eq!(
+        candidate_boolean(&c, &s, "xor").unwrap_err().code,
+        "BREP_UNSUPPORTED_OPERATION"
     );
+    let xor = boolean(&c, &s, "xor").unwrap();
+    assert_eq!(xor.bodies.len(), 2);
+    assert!(xor.shells.iter().all(|shell| shell.closed));
+    assert!(xor.tolerance_mm < TOLERANT_FLOOR);
+    xor.validate_continuous(4096).unwrap();
+    let mut count = vec![0; xor.edges.len()];
+    for use_ in xor.loops.iter().flat_map(|w| &w.coedges) {
+        count[use_.edge] += 1;
+    }
+    for (edge, n) in xor.edges.iter().zip(count) {
+        if !edge.degenerate {
+            assert_eq!(n, 2);
+        }
+    }
+    let common = boolean(&c, &s, "intersection").unwrap();
+    near(
+        volume(&xor),
+        volume(&c) + volume(&s) - 2. * volume(&common),
+        2e-8,
+        "XOR material",
+    );
+    // A torus at the origin meets one octant of the box along original
+    // seams. Offset contacts cannot use this seam proof.
+    let b = cuboid([0., 0., 0.], [10., 10., 10.]).unwrap();
+    let t = torus(4., 1.).unwrap();
+    let union = boolean(&b, &t, "union").unwrap();
+    union.validate_continuous(100_000).unwrap();
+    assert_eq!(union.tolerance_mm, b.tolerance_mm);
+    near(
+        volume(&union),
+        1000. + 7. * std::f64::consts::PI.powi(2),
+        1e-9,
+        "torus seam union",
+    );
+    let off = translate(&t, [0.3, 0.7, 0.4]);
+    let refused = boolean(&b, &off, "union").unwrap_err();
+    assert_eq!(refused.code, "BREP_NURBS_BOOLEAN_UNPROVED");
+    let fit = candidate_boolean(&b, &off, "union").unwrap();
+    assert!(fit.tolerance_mm >= TOLERANT_FLOOR);
 }
 
 #[test]
@@ -477,13 +511,73 @@ fn many_placements_never_panic_and_always_validate_or_refuse() {
 fn standard_boolean_never_promotes_an_unproved_numeric_crossing() {
     let c = cylinder(3., 10.).unwrap();
     let s = translate(&sphere(2.).unwrap(), [2.5, 0.4, 5.]);
+    let mut volumes = vec![];
     for operation in ["union", "intersection", "difference"] {
-        assert_eq!(
-            boolean(&c, &s, operation).unwrap_err().code,
-            "BREP_NURBS_BOOLEAN_UNPROVED"
-        );
+        let retained = boolean(&c, &s, operation).unwrap();
+        retained.validate_continuous(4096).unwrap();
+        assert!(retained.tolerance_mm >= c.tolerance_mm.max(s.tolerance_mm));
+        assert!(retained.tolerance_mm <= 10. * c.tolerance_mm.max(s.tolerance_mm));
+        assert!(retained.shells.iter().all(|shell| shell.closed));
+        // A trimmed output can narrow its support to the active UV box.
+        // Check the whole new Bernstein net against the *original* equation,
+        // including the cylinder's finite height. Planar end caps stay owned.
+        use nurbs_core::analysis::analytic_recognition::{
+            AnalyticPrimitive as P, certify_primitive,
+        };
+        let mut active = [false; 2];
+        for face in &retained.faces {
+            let t = &face.surface;
+            let (index, primitive) = match (t.degree_u, t.degree_v) {
+                (2, 2) => (
+                    0,
+                    P::Sphere {
+                        center: [2.5, 0.4, 5.],
+                        radius: 2.,
+                    },
+                ),
+                (2, 1) => {
+                    assert!(
+                        t.control_points
+                            .iter()
+                            .flatten()
+                            .all(|p| (0.0..=10.).contains(&p[2]))
+                    );
+                    (
+                        1,
+                        P::Cylinder {
+                            point: [0.; 3],
+                            axis: [0., 0., 1.],
+                            radius: 3.,
+                        },
+                    )
+                }
+                (1, 1) => {
+                    assert!(c.faces.iter().any(|source| source.surface == *t));
+                    continue;
+                }
+                other => panic!("unexpected retained degree {other:?}"),
+            };
+            active[index] = true;
+            let bound = certify_primitive(t, &primitive).unwrap().unwrap();
+            assert!(bound <= 1e-9, "{operation} off-carrier by up to {bound}");
+        }
+        assert_eq!(active, [true; 2]);
+        volumes.push(volume(&retained));
         let candidate = candidate_boolean(&c, &s, operation).unwrap();
         candidate.validate().unwrap();
         assert!(candidate.tolerance_mm >= TOLERANT_FLOOR);
+        assert!(candidate.tolerance_mm > retained.tolerance_mm);
     }
+    near(
+        volumes[0] + volumes[1],
+        volume(&c) + volume(&s),
+        2e-8,
+        "retained union and intersection",
+    );
+    near(
+        volumes[1] + volumes[2],
+        volume(&c),
+        2e-8,
+        "retained cylinder cut",
+    );
 }

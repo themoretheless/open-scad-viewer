@@ -1,4 +1,6 @@
 use super::*;
+mod skins;
+pub(crate) use skins::{AxialProfile, axial_skin, bore};
 
 pub(super) fn size(value: f64, name: &str) -> Result<()> {
     if !value.is_finite() || !(1e-5..=1e6).contains(&value) {

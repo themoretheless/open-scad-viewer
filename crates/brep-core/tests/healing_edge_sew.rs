@@ -739,3 +739,6 @@ fn reproof_refuses_tampered_t_junction_candidates() {
     };
     refused(&source, &reordered, &candidate, "reordered links");
 }
+
+#[path = "healing_edge_sew/bounded.rs"]
+mod bounded;

@@ -12,6 +12,7 @@ use crate::{
 use cad_predicates::{BezierIdentity, Reason};
 use num_rational::BigRational as Q;
 pub(super) mod denominator;
+mod oslo;
 mod split;
 mod tiling;
 pub use tiling::{TensorTiling, tile_tensor_surface};
@@ -166,6 +167,16 @@ pub fn insert(
         }
         let input = row(source, axis, index);
         let output = row(&candidate, axis, index);
+        if count == 1 {
+            match oslo::verify(
+                &input, &output, parameter, source.weights[0][0],
+                candidate.weights[0][0], &mut work,
+            ) {
+                Ok(true) => continue,
+                Ok(false) => return Ok(refused(Refusal::InvalidOutput, index, work.used)),
+                Err(r) => return Ok(refused(Refusal::Arithmetic(r), index, work.used)),
+            }
+        }
         let proof = compare_definitions(&input, &output, parameter, max_work - work.used, false)?;
         work.used += proof.work_used;
         match proof.outcome {

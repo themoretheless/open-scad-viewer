@@ -8,17 +8,30 @@ import type { NurbsCurve } from '../nurbsCurve'
   patch: number
   arcs: NurbsCurve[]
 }
-export type SphereSphereIntersection = {
-  kind: 'circle'
-  curve: NurbsCurve
-  center: Vec3
-  radius: number
-  normal: Vec3
-  firstUv: SpherePatchCircleLift[]
-  secondUv: SpherePatchCircleLift[]
-  maxSampleResidual: number
-}
-/** Analytic sphere/sphere for canonical sphere solids only (eight stereographic patches, optionally rigidly placed). Non-canonical operands are explicit unsupported_surface regions, never a numerical fallback; separate and contained pairs resolve empty, coincident spheres report coincident_trim, and every tangency or within-error tangency band stays tangency_or_multiple_root — tangent contacts are never points. Never authorizes topology changes. */
+export type SphereSphereIntersection =
+  | {
+      kind: 'circle'
+      curve: NurbsCurve
+      center: Vec3
+      radius: number
+      normal: Vec3
+      firstUv: SpherePatchCircleLift[]
+      secondUv: SpherePatchCircleLift[]
+      maxSampleResidual: number
+    }
+  | {
+      kind: 'point'
+      contact: 'tangent'
+      multiplicity: 2
+      relation: 'external' | 'first_inside_second' | 'second_inside_first'
+      point: Vec3
+      firstUv: PatchPointLift[]
+      secondUv: PatchPointLift[]
+      maxSampleResidual: number
+    }
+/** Sphere sections preserve the original stereographic or pole charts. A double
+ * point needs a shared separating plane for external tangency or a separating
+ * sphere for internal tangency. Inspect unresolved for ambiguous cases. */
 export const intersectSphereSphere = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -26,7 +39,7 @@ export const intersectSphereSphere = (
 ): IntersectionReport<SphereSphereIntersection> =>
   callGeometryRust('brep_intersect_sphere_sphere', { first, second, options })
 
-/** One cylinder face's share of an intersection circle in that face's UV: an iso-v line on a side patch, exact quarter arcs on a cap. */ export interface CylinderPatchCurveLift {
+/** One cylinder face's share of an intersection circle in that face's UV: an iso-v parallel, iso-u ruling, rational conic lift or cap arc. */ export interface CylinderPatchCurveLift {
   patch: number
   arcs: NurbsCurve[]
 }
@@ -39,6 +52,19 @@ export interface TracedIntersectionLoop {
   complete: boolean
   liftDeviation: number
 }
+/** The wall owns either a disk preimage or both seam preimages.
+ * The sphere may include complete collapsed edges at a pole. */
+interface SphereWallPoint {
+  kind: 'point'
+  point: Vec3
+  contact: 'tangent'
+  multiplicity: 2
+  relation: 'external' | 'first_inside_second'
+  site: 'side' | 'cap'
+  sphereUv: PatchPointLift[]
+  maxSampleResidual: number
+}
+
 export type SphereCylinderIntersection =
   | {
       kind: 'circle'
@@ -51,7 +77,10 @@ export type SphereCylinderIntersection =
       maxSampleResidual: number
     }
   | (TracedIntersectionLoop & { sphereUv: unknown[]; cylinderUv: unknown[] })
-/** Analytic sphere/cylinder for the canonical solids in the axial configuration only (sphere center certified on the cylinder axis; rigid affine placements admitted). Non-canonical operands and clearly off-axis pairs are explicit unsupported_surface regions — never a numerical fallback; near-axial offsets report near_coincidence, the r==R band reports coincident_trim, and every rim or cap-plane tangency stays tangency_or_multiple_root — tangent contacts are never points or guessed circles. Never authorizes topology changes. */
+  | (SphereWallPoint & { cylinderUv: PatchPointLift[] })
+/** Finite cylinder and sphere. Coaxial cuts give circles, off-axis crossings
+ * give certified traces, and isolated support can give a double point.
+ * Inconclusive tangencies and ambiguous rim contacts stay unresolved. */
 export const intersectSphereCylinder = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -78,22 +107,60 @@ export const intersectCylinderCylinder = (
 ): IntersectionReport<CylinderCylinderIntersection> =>
   callGeometryRust('brep_intersect_cylinder_cylinder', { first, second, options })
 
+export interface RevolutionWallIntersection {
+  kind: 'traced'
+  pieces: NurbsCurve[]
+  spans: number
+  complete: true
+  distanceBound: number
+  liftDeviation: number
+  firstUv: CylinderPatchCurveLift[]
+  secondUv: CylinderPatchCurveLift[]
+}
+
+/** Transverse loops between two finite circular walls. Requires the matching
+ * CAD kernel. Inconclusive cap clearance, lift or coverage returns unresolved. */
+export const intersectRevolutionWalls = (
+  first: NurbsBrep,
+  second: NurbsBrep,
+  options: IntersectionOptions = {},
+): IntersectionReport<RevolutionWallIntersection> =>
+  callGeometryRust('brep_intersect_revolution_walls', { first, second, options })
+
 /** One plane patch's share of a lifted intersection curve in that patch's UV (exact rational arcs in the unit square). */ export interface PlanePatchCurveLift {
   patch: number
   arcs: NurbsCurve[]
 }
-export type PlaneSphereIntersection = {
-  kind: 'circle'
-  curve: NurbsCurve
-  center: Vec3
-  radius: number
-  normal: Vec3
-  full: boolean
-  planeUv: PlanePatchCurveLift[]
-  sphereUv: SpherePatchCircleLift[]
+/** On a collapsed edge every parameter from uv to endUv maps to one point. */
+export interface PatchPointLift {
+  patch: number
+  uv: [number, number]
+  endUv: [number, number] | null
+}
+interface PlaneSupportPoint {
+  kind: 'point'
+  contact: 'tangent'
+  multiplicity: 2
+  point: Vec3
+  planeUv: [number, number]
   maxSampleResidual: number
 }
-/** Analytic plane/sphere for a canonical finite rectangular planar patch (one-face open model, exact bilinear affine surface, plane operand first) against a canonical sphere solid. The section is the exact circle with exact lifts: ellipse arcs in the plane UV, clipped stereographic arcs on the sphere patches. Non-canonical operands are explicit unsupported_surface regions, never a numerical fallback; misses resolve empty, every tangency (plane at distance R or the circle touching the patch boundary within the band) stays tangency_or_multiple_root — tangent contacts are never points. Never authorizes topology changes. */
+export type PlaneSphereIntersection =
+  | {
+      kind: 'circle'
+      curve: NurbsCurve
+      center: Vec3
+      radius: number
+      normal: Vec3
+      full: boolean
+      planeUv: PlanePatchCurveLift[]
+      sphereUv: SpherePatchCircleLift[]
+      maxSampleResidual: number
+    }
+  | (PlaneSupportPoint & { sphereUv: PatchPointLift[] })
+/** A double support point includes the preimages on all incident sphere charts.
+ * A crossing circle can be clipped to the finite plane. Inconclusive support and
+ * boundary cases stay in unresolved. No result authorizes topology changes. */
 export const intersectPlaneSphere = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -119,7 +186,9 @@ export type PlaneCylinderIntersection =
       start: Vec3
       end: Vec3
       direction: Vec3
-      contact: 'transverse' | 'boundary'
+      contact: 'transverse' | 'boundary' | 'tangent'
+      /** Pinned earlier kernels omit the multiplicity on simple lines. */
+      multiplicity?: 1 | 2
       planeUv: PlanePatchCurveLift[]
       cylinderUv: CylinderPatchCurveLift[]
       maxSampleResidual: number
@@ -138,7 +207,10 @@ export type PlaneCylinderIntersection =
       cylinderUv: CylinderPatchCurveLift[] | null
       maxSampleResidual: number
     }
-/** Analytic plane/cylinder for a canonical finite rectangular planar patch (plane operand first) against a canonical cylinder solid; side-surface contacts only (cap-disk chords are not components). Perpendicular planes yield the exact circle with iso-v side lifts; parallel planes yield two exact rulings with iso-u side lifts; oblique planes yield the exact ellipse (semi-minor R, semi-major R/|axis.n|) whose cylinder side lift is null — the unrolled ellipse has no low-degree exact rational UV form. Cap-plane coincidence reports coincident_trim, recognition-scale tilts report near_coincidence, and every tangency stays tangency_or_multiple_root — tangent contacts are never guessed. Never authorizes topology changes. */
+/** Intersect a finite rectangular plane with a cylinder side. An exact repeated root on the stored patches
+ * can return one tangent generator with two lifts at a seam. Circle and ellipse sections are clipped to the
+ * patch and height limits. Ellipse side lifts are rational quartics in world-parameter order. A null
+ * lift indicates an incomplete side check within the specified limits. Coincident caps and ambiguous boundary touches remain unresolved. */
 export const intersectPlaneCylinder = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -158,7 +230,10 @@ export type SphereConeIntersection =
       maxSampleResidual: number
     }
   | (TracedIntersectionLoop & { sphereUv: unknown[]; coneUv: unknown[] })
-/** Analytic sphere/cone (frustum) for the canonical solids in the axial configuration only (sphere center certified on the cone axis; rigid affine placements admitted; true-apex cones admitted, an equal-radius frustum is a cylinder and is refused). Non-canonical operands and clearly off-axis pairs are explicit unsupported_surface regions — never a numerical fallback (the general pair is a quartic); near-axial offsets report near_coincidence. Side contacts solve one exact quadratic in the axial offset: two distinct in-height roots yield exact circles of linearly interpolated ring radius with iso-v side lifts and per-patch sphere lifts, cap-plane crossings inside a ring disk yield exact cap-plane circles with UV-circle cap lifts, and provable misses resolve empty. The side tangency (double root), rim contacts, apex contacts and cap-plane touches stay tangency_or_multiple_root — tangent contacts are never points or guessed circles. Never authorizes topology changes. */
+  | (SphereWallPoint & { coneUv: PatchPointLift[] })
+/** Finite cone and sphere. Coaxial cuts give circles, off-axis crossings
+ * give certified traces, and isolated support can give a double point.
+ * Inconclusive tangencies and ambiguous rim contacts stay unresolved. */
 export const intersectSphereCone = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -185,6 +260,15 @@ export const intersectConeCone = (
 
 export type PlaneConeIntersection =
   | {
+      kind: 'point'
+      point: Vec3
+      planeUv: [number, number]
+      coneUv: CylinderPatchCurveLift[]
+      contact: 'apex'
+      multiplicity: 2
+      maxSampleResidual: number
+    }
+  | {
       kind: 'circle'
       curve: NurbsCurve
       center: Vec3
@@ -201,7 +285,9 @@ export type PlaneConeIntersection =
       start: Vec3
       end: Vec3
       direction: Vec3
-      contact: 'transverse' | 'boundary'
+      contact: 'transverse' | 'boundary' | 'tangent'
+      /** Pinned earlier kernels omit the multiplicity on simple lines. */
+      multiplicity?: 1 | 2
       planeUv: PlanePatchCurveLift[]
       coneUv: CylinderPatchCurveLift[]
       maxSampleResidual: number
@@ -244,7 +330,11 @@ export type PlaneConeIntersection =
       coneUv: CylinderPatchCurveLift[] | null
       maxSampleResidual: number
     }
-/** Analytic plane/cone (frustum) for a canonical finite rectangular planar patch (plane operand first) against a canonical conical frustum solid (true-apex cone admitted; an equal-radius frustum is a cylinder and is refused); side-surface contacts only. Perpendicular planes yield the exact circle with the radius linearly interpolated between the rings and iso-v side lifts; through-axis planes yield two exact rulings through the apex with iso-u side lifts; oblique planes yield the exact ellipse (|axis.n| > sin(alpha)), parabola (pure-rounding snap to the ruling-parallel angle, weights 1) or hyperbola arcs clipped by the height rings and the patch rectangle in closed form — the cone-side lift of those conics is null (no exact low-degree rational UV form on the ruled side). Ring-plane coincidence reports coincident_trim, the apex contact and the recognition-scale parabola threshold band stay tangency_or_multiple_root, misses resolve empty. Never authorizes topology changes. */
+/** Intersect a finite rectangular plane with the side of a frustum or cone. Generator sections use a
+ * common 3D and UV parameter. For an isolated apex, coneUv describes the four collapsed end edges.
+ * Oblique conics have rational quartic side lifts in world-parameter order when every span passes
+ * its correspondence check within the specified limits. Otherwise coneUv is null.
+ * Cap chords are outside this query. Inspect unresolved regions before using the result. */
 export const intersectPlaneCone = (
   first: NurbsBrep,
   second: NurbsBrep,
@@ -252,22 +342,29 @@ export const intersectPlaneCone = (
 ): IntersectionReport<PlaneConeIntersection> =>
   callGeometryRust('brep_intersect_plane_cone', { first, second, options })
 
-/** One torus face's share of an intersection circle in that face's UV: an exact degree-1 iso-v segment for parallels, an iso-u segment for meridians, clipped per patch quadrant. */ export interface TorusPatchCurveLift {
+/** One torus face's share of an intersection circle in that face's UV: transverse iso-lines or two rational lifts of a double parallel on the same world interval. */ export interface TorusPatchCurveLift {
   patch: number
   arcs: NurbsCurve[]
 }
-export type PlaneTorusIntersection = {
-  kind: 'circle'
-  curve: NurbsCurve
-  center: Vec3
-  radius: number
-  normal: Vec3
-  full: boolean
-  planeUv: PlanePatchCurveLift[]
-  torusUv: TorusPatchCurveLift[]
-  maxSampleResidual: number
-}
-/** Analytic plane/torus for a canonical finite rectangular planar patch (plane operand first) against a canonical ring-torus solid (sixteen exact rational biquadratic patches, strict ring R-r>=1e-5 only — the constructor refuses horn and spindle tori; rigid affine placements admitted), axial configurations only. Perpendicular planes at axial height h resolve empty for |h|>r, yield the exact parallel pair R+-sqrt(r^2-h^2) (h=0 is the equator pair R+-r) with per-quadrant iso-v torus lifts and exact plane-UV ellipse arcs, clipped to the patch rectangle in closed form; through-axis planes yield the exact meridian pair of radius r at +-R with per-quadrant iso-u torus lifts. Tangencies (|h|==r, domain-edge touches, the inner-radius collapse band) stay tangency_or_multiple_root — never guessed circles; recognition-scale tilts and near-through-axis offsets report near_coincidence; oblique planes (quartic, Villarceau) and offset axis-parallel planes (Cassini ovals) are explicit unsupported_surface regions, never a numerical fallback; plane/torus coincidence cannot arise, so coincident_trim is unused. Never authorizes topology changes. */
+export type PlaneTorusIntersection =
+  | {
+      kind: 'circle'
+      /** Prior published kernels omit both fields for transverse circles. */
+      contact?: 'transverse' | 'tangent'
+      multiplicity?: 1 | 2
+      curve: NurbsCurve
+      center: Vec3
+      radius: number
+      normal: Vec3
+      full: boolean
+      planeUv: PlanePatchCurveLift[]
+      torusUv: TorusPatchCurveLift[]
+      maxSampleResidual: number
+    }
+  | (PlaneSupportPoint & { torusUv: PatchPointLift[] })
+/** A finite rectangle against a ring torus. Exact support gives an isolated point
+ * or a double parallel with both seam charts. Other axial sections are transverse
+ * parallels or meridians. General quartic crossings need a different query. */
 export const intersectPlaneTorus = (
   first: NurbsBrep,
   second: NurbsBrep,

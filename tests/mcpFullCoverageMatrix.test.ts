@@ -8,6 +8,8 @@ import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/se
 import { exportDirectIgesV2 } from '../src/kernel/cadIges'
 import { createBrepBox } from '../src/kernel/geometry/brep'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import { ruledModelCache } from './helpers/cadKernelFixtures'
+import { saddle, section } from './helpers/ruledFixtures'
 import { createRushGraphMcpServer } from '../src/mcp/createRushGraphServer'
 import { DuckDbModelStore } from '../src/mcp/duckdbModelStore'
 import {
@@ -118,6 +120,17 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
     const exported = await callSeed('openscad_export', { model_id: 'seed:part', format: 'stl' })
     const indExport = await callSeed('openscad_independent_export', { source: 'cube(2);', format: 'stl' })
     const offExport = await callSeed('openscad_official_export', { source: 'cube(2);', format: 'stl' })
+
+    const ruled = async (surface: unknown, cap: unknown) => {
+      const result = (await request('tools/call', { name: 'brep_make_ruled_solid', arguments: { surface, cap } }))
+        .result as { isError?: boolean; structuredContent?: { model?: unknown } } | undefined
+      if (result?.isError || !result?.structuredContent?.model) throw new Error('Ruled fixture seed failed')
+      return result.structuredContent.model
+    }
+    ruledModelCache.a = await ruled(section(0), section(1))
+    ruledModelCache.b = await ruled(section(2), section(3))
+    ruledModelCache.c = await ruled(saddle(0), saddle(3))
+    ruledModelCache.d = await ruled(saddle(0), saddle(3, true))
 
     seedIds = {
       buildId: String((analyzed.build as { id: string }).id),

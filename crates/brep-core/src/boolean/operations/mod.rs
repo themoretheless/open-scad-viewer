@@ -9,6 +9,7 @@ use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod boolean;
+mod components;
 mod coincident_faces;
 pub use coincident_faces::*;
 mod seam_boolean;
@@ -18,6 +19,7 @@ pub use seam_boolean::{
 };
 mod edge_features;
 mod orthogonal_boundary;
+pub(crate) mod thick_grid;
 mod planar_boolean;
 mod planar_edit;
 mod planar_model;

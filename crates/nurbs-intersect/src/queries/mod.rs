@@ -8,6 +8,8 @@
 //! fitted curves, snapping, or tessellation participate in these queries.
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 
+mod affine;
+mod affine_pair;
 #[cfg(feature = "codec")]
 mod codec;
 mod curve_coincidence;
@@ -17,6 +19,14 @@ mod curve_plane_tangency;
 mod curve_ruled_surface;
 mod curve_segment;
 mod curve_surface;
+mod domain_clip;
+mod finite_section;
+mod graph_conic;
+mod graph_pair;
+pub(crate) mod quadratic_contact;
+pub use quadratic_contact::{RuledFootprint, RuledPolygon, RuledPartition, RuledRim, partition_ruled_footprints, partition_ruled_surfaces};
+pub use quadratic_contact::{RuledStack, inspect_ruled_stack};
+mod iso_section;
 mod ruled_coincidence;
 mod ruled_points;
 mod support;
@@ -24,6 +34,7 @@ mod surface_plane;
 mod surface_surface;
 mod surface_trace;
 mod tangents;
+mod tensor_section;
 #[cfg(test)]
 mod tests;
 pub(crate) use curve_coincidence::*;

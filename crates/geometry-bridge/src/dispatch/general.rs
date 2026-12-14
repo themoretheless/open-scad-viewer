@@ -43,7 +43,6 @@ const OPS: &[&str] = &[
     "polygon_revolve",
     "polygon_loft",
     "polygon_sweep",
-    "nurbs_patches_tessellate",
     "subdivision_refine",
     "subdivision_tessellate",
     "sdf_evaluate",
@@ -191,10 +190,6 @@ fn handle(v: Value) -> Result<Value> {
             &field::<Vec<[f64; 3]>>(&v, "path")?,
             field(&v, "up")?,
             field(&v, "caps")?,
-        )?),
-        "nurbs_patches_tessellate" => encode(reconstruction::tessellate_surface_set(
-            &field(&v, "patches")?,
-            field(&v, "segments")?,
         )?),
         "subdivision_refine" => {
             encode(field::<subdivision_core::Cage>(&v, "cage")?.subdivide(field(&v, "levels")?)?)

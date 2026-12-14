@@ -31,3 +31,8 @@ pub use certify_exact_planar_iso_intersection::*;
 pub use join_certified_multispan_fragments::*;
 #[doc(hidden)]
 pub use as_uniform_bicubic::*;
+
+pub use crate::queries::quadratic_contact::{
+    QuadraticBranch, QuadraticPoint, QuadraticSection, quadratic_plane_contacts,
+    quadratic_sheet_contacts,
+};

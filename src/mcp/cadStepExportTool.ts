@@ -1,3 +1,6 @@
+import { runCadKernel } from './cadKernel/runtime'
+import { validFullRoundExchange } from '../kernel/mainSolidProtocol/results/retainedCad'
+import { DOCUMENT_LENGTH_UNITS, type DocumentLengthUnit } from '../app/documentUnits'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
 import { meshExportBase64 } from '../exchange/meshExportFormats'
@@ -61,7 +64,12 @@ function makeStepResourceResult(structured: Record<string, unknown>, stepText: s
   }
 }
 
-async function exportDirectDocumentStep(documentJson: string, includeResource: boolean) {
+async function exportDirectDocumentStep(
+  documentJson: string,
+  includeResource: boolean,
+  units?: DocumentLengthUnit,
+  signal?: AbortSignal,
+) {
   ensureRawSourceLoader()
   await warmGeometryKernel()
   const [{ parseDirectDocument }, { exportSolidStepAssembly }] = await Promise.all([
@@ -75,8 +83,23 @@ async function exportDirectDocumentStep(documentJson: string, includeResource: b
     throw new InvalidToolInputError(error instanceof Error ? error.message : 'Invalid DirectDocument JSON.')
   }
   let stepText: string
+  const notes: string[] = []
   try {
-    stepText = await exportSolidStepAssembly(parsed)
+    // MCP can use the native replay even while the browser is running an older qualified kernel.
+    // Only the parsed exchange copy receives the rounded supports.
+    for (const body of parsed.bodies) {
+      if (!body.exactFullRound) continue
+      if (body.brep) throw new Error('Ambiguous exact Full Round body.')
+      const { history } = body.exactFullRound
+      const result = await runCadKernel('brep_full_round', { action: 'exchange', history, maxCells: 100_000 }, signal)
+      if (!validFullRoundExchange(result, history.cursor)) throw new Error('Invalid Full Round exchange geometry.')
+      body.brep = result.model
+      delete body.exactFullRound
+      notes.push(
+        `Full Round ${body.id} at revision ${result.cursor} uses binary64 supports with rounding error at most ${result.supportErrorUpperMm} mm. Edit history stays in the native document.`,
+      )
+    }
+    stepText = await exportSolidStepAssembly(units ? { ...parsed, units } : parsed, signal)
   } catch (error) {
     throw new InvalidToolInputError(error instanceof Error ? error.message : 'Solid STEP assembly export failed.', {
       code: 'invalid_geometry',
@@ -87,7 +110,7 @@ async function exportDirectDocumentStep(documentJson: string, includeResource: b
     certificate: {
       capability: 'step-interchange/solid-assembly-v9',
       complete: true,
-      notes: [] as string[],
+      notes,
     },
     identity: null,
     entity_count: countStepPattern(stepText, /^#\d+=/gm),
@@ -98,14 +121,18 @@ async function exportDirectDocumentStep(documentJson: string, includeResource: b
   return makeStepResourceResult(structured, stepText, includeResource)
 }
 
-async function exportBrepModelStep(modelInput: z.infer<typeof brepSourceInputSchema>, includeResource: boolean) {
+async function exportBrepModelStep(
+  modelInput: z.infer<typeof brepSourceInputSchema>,
+  includeResource: boolean,
+  units?: DocumentLengthUnit,
+) {
   ensureRawSourceLoader()
   await warmGeometryKernel()
   const [{ exportDirectStepV9 }, brep] = await Promise.all([
     import('../kernel/cadNurbsStep'),
     resolveBrepFromInput(modelInput),
   ])
-  const exported = exportDirectStepV9(brep)
+  const exported = exportDirectStepV9(brep, units)
   const stepText = exported.text
   const structured = {
     mode: 'brep-v9' as const,
@@ -144,6 +171,10 @@ export function registerCadExportStepTool(server: McpServer): void {
             .min(2)
             .max(16 * 1024 * 1024)
             .optional(),
+          units: z
+            .enum(DOCUMENT_LENGTH_UNITS)
+            .optional()
+            .describe('File length unit. Defaults to the document unit or mm for a standalone model.'),
           include_resource: z.boolean().optional(),
         })
         .strict(),
@@ -160,7 +191,7 @@ export function registerCadExportStepTool(server: McpServer): void {
       ),
       annotations,
     },
-    async input => {
+    async (input, context) => {
       try {
         const hasModel = input.model !== undefined
         const hasDirect = input.direct_document !== undefined
@@ -169,9 +200,14 @@ export function registerCadExportStepTool(server: McpServer): void {
         }
         const includeResource = input.include_resource === true
         if (input.direct_document !== undefined) {
-          return await exportDirectDocumentStep(input.direct_document, includeResource)
+          return await exportDirectDocumentStep(
+            input.direct_document,
+            includeResource,
+            input.units,
+            context.mcpReq.signal,
+          )
         }
-        return await exportBrepModelStep(input.model!, includeResource)
+        return await exportBrepModelStep(input.model!, includeResource, input.units)
       } catch (error) {
         return errorResult(
           error instanceof InvalidToolInputError

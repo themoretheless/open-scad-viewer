@@ -445,7 +445,7 @@ pub fn intersections(c: &Curve, s: &Surface, max_cells: usize) -> Result<Report>
 mod affine_plane;
 
 mod window;
-pub use window::{all_in_window, first_in_window, WindowReport, WindowRoot};
+pub use window::{all_in_window, all_in_window_bounded, first_in_window, WindowReport, WindowRoot};
 
 mod window_source;
 pub use window_source::{

@@ -11,10 +11,10 @@ const COMMAND_SOURCES = [
   'src/features/MeshModeler/useMeshModeler.ts',
 ]
 
-/** Each `cmd(...)` call with balanced parentheses, skipping string contents. */
+/** Each command-helper call with balanced parentheses, skipping string contents. */
 function commandCalls(source: string): string[] {
   const calls: string[] = []
-  for (const match of source.matchAll(/\bcmd\(/g)) {
+  for (const match of source.matchAll(/\b(?:cmd|catalogCommand)\(/g)) {
     let depth = 0,
       quote = ''
     for (let i = match.index! + 3; i < source.length; i++) {

@@ -416,6 +416,44 @@ describe('STEP/Direct MCP completeness, bidirectional browser bridge, and OpenCL
     expect(inspectedBy).toBe('tab-visible')
   })
 
+  it('round-trips exact Rush curves and the displayed basis through OpenCLI files', async () => {
+    const store = await DuckDbModelStore.open(':memory:')
+    const backend = createRushGraphMcpServer({ store, localEditor: true })
+    const bridge = await CodeModeBackendBridge.connect(backend)
+    const dir = mkdtempSync(join(tmpdir(), 'osv-splines-'))
+    try {
+      const source = readFileSync('examples/rush/circle-extrusion.r', 'utf8')
+      const curve = source.split('.surface_extrude')[0]!
+      for (const [program, family] of [
+        [curve, 'curves'],
+        [source, 'surfaces'],
+      ] as const) {
+        writeFileSync(join(dir, 'a.r'), program)
+        expect((await runSmartFileCheck(bridge, 'a.r', dir)).kind).toBe('rush-nurbs')
+        await runSmartFileExport(bridge, 'a.r', 'a.json', undefined, dir)
+        const doc = JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'))
+        expect(doc.language).toBe('rush/nurbs-1')
+        expect((await runSmartFileCheck(bridge, 'a.json', dir)).kind).toBe('rush-nurbs')
+        await runSmartFileExport(bridge, 'a.json', 'b.step', undefined, dir)
+        await runSmartFileExport(bridge, 'a.r', 'a.stp', undefined, dir)
+        expect(readFileSync(join(dir, 'a.stp'), 'utf8')).toBe(readFileSync(join(dir, 'b.step'), 'utf8'))
+        const checked = await runSmartFileCheck(bridge, 'a.stp', dir)
+        expect(checked.report.report).toMatchObject({ solid: false, kind: family, count: 1, protocol: 'AP242' })
+        const { language, ...legacy } = doc
+        writeFileSync(join(dir, 'legacy.json'), JSON.stringify({ ...legacy, schema: language }))
+        expect((await runSmartFileCheck(bridge, 'legacy.json', dir)).kind).toBe('rush-nurbs')
+        writeFileSync(join(dir, 'bad.json'), JSON.stringify({ ...doc, schema: 'rush/ir-1' }))
+        await expect(runSmartFileExport(bridge, 'bad.json', 'a.stp', undefined, dir)).rejects.toThrow(
+          /Conflicting Rush/,
+        )
+      }
+    } finally {
+      await bridge.close()
+      await store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180000)
+
   it('generates valid OpenCLI Specification, executes smart file check/export, parses @file CLI args, and validates @jackwener/opencli adapters', async () => {
     const store = await DuckDbModelStore.open(':memory:')
     const backend = createRushGraphMcpServer({ store, localEditor: true })

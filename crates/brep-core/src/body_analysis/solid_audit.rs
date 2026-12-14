@@ -5,10 +5,13 @@
 //! Failure is a typed refuse — never silent heal.
 
 mod box_containment;
+mod revolution;
 
 use crate::Model;
 use crate::trim_sew::{SewCertificate, sew_closed_model_edges};
 use nurbs_core::{Error, Result};
+
+pub(crate) const MAX_SOLID_BODIES: usize = 32;
 
 fn refuse(message: &str) -> Error {
     Error::new("BREP_SOLID_AUDIT_REFUSED", message)
@@ -25,7 +28,8 @@ pub struct SolidAuditCertificate {
     pub shell_bounds: Vec<AuditAabb>,
     pub body_bounds: Vec<AuditAabb>,
     pub entity_error_budget_mm: f64,
-    /// Candidate count is a resource bound, not evidence of intersection testing.
+    /// Remaining candidate pairs after strict inter-body box separation.
+    /// This is a resource bound, not evidence of intersection testing.
     pub self_intersection_pairs_candidate: usize,
     pub self_intersection_pairs_checked: usize,
     /// Includes face self-intersections, so zero face pairs is not sufficient.
@@ -250,8 +254,14 @@ fn supported_cavity_containment(model: &Model, outer: usize, inner: usize) -> Re
     if box_containment::verify(&outer, &inner, model.tolerance_mm)? {
         return Ok(true);
     }
+    if crate::graph_columns::strict_containment(&outer, &inner, model.tolerance_mm) {
+        return Ok(true);
+    }
     if crate::nurbs_ss_g6::graph_affine_strict_containment_bounds(&outer, &inner)?.is_some() {
         return Ok(true);
+    }
+    if let Some(inside) = revolution::contains(&outer, &inner, model.tolerance_mm)? {
+        return Ok(inside);
     }
     if let Some((local_outer, local_inner, _)) = crate::prism_frame::localize(&outer, &inner)?
         && let (Some(outer_layers), Some(inner_layers)) = (
@@ -331,41 +341,6 @@ fn supported_cavity_containment(model: &Model, outer: usize, inner: usize) -> Re
             return Ok(true);
         }
     }
-    if let (Some(a), Some(b)) = (
-        crate::intersections::sphere_sphere::recognize(&outer)?,
-        crate::intersections::sphere_sphere::recognize(&inner)?,
-    ) {
-        let distance = a
-            .center
-            .into_iter()
-            .zip(b.center)
-            .map(|(x, y)| (x - y) * (x - y))
-            .sum::<f64>()
-            .sqrt();
-        return Ok(distance + b.radius + a.error + b.error + model.tolerance_mm < a.radius);
-    }
-    if let (Some(a), Some(b)) = (
-        crate::intersections::recognize_cylinder(&outer)?,
-        crate::intersections::recognize_cylinder(&inner)?,
-    ) {
-        let cross = [
-            a.axis[1] * b.axis[2] - a.axis[2] * b.axis[1],
-            a.axis[2] * b.axis[0] - a.axis[0] * b.axis[2],
-            a.axis[0] * b.axis[1] - a.axis[1] * b.axis[0],
-        ];
-        let delta = std::array::from_fn::<_, 3, _>(|i| b.center[i] - a.center[i]);
-        let axial = delta
-            .into_iter()
-            .zip(a.axis)
-            .map(|(x, y)| x * y)
-            .sum::<f64>();
-        let radial = std::array::from_fn::<_, 3, _>(|i| delta[i] - axial * a.axis[i]);
-        let radial_distance = radial.into_iter().map(|x| x * x).sum::<f64>().sqrt();
-        let error = a.error + b.error + model.tolerance_mm;
-        return Ok(cross.into_iter().map(f64::abs).fold(0., f64::max) <= 1e-10
-            && radial_distance + b.radius + error < a.radius
-            && axial.abs() + b.half_height <= a.half_height + error);
-    }
     Ok(false)
 }
 
@@ -432,6 +407,11 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
 
     let left = isolated_outward_shell(model, model.bodies[left].outer_shell, false)?;
     let right = isolated_outward_shell(model, model.bodies[right].outer_shell, false)?;
+    if crate::intersection::pairs::separate_ring_pair(&left, &right)?
+        || crate::intersection::pairs::separated_radially(&left, &right)?
+    {
+        return Ok(true);
+    }
     if let Some((local_left, local_right, _)) = crate::prism_frame::localize(&left, &right)?
         && let (Some(left_layers), Some(right_layers)) = (
             crate::stepped_prism::recognize(&local_left)?,
@@ -508,8 +488,8 @@ fn audit_with_material_roles(
     check_material_roles: bool,
 ) -> Result<SolidAuditCertificate> {
     let mut notes = Vec::new();
-    if model.bodies.len() > 8 {
-        return Err(refuse("SolidSet body budget exceeded (max 8 lumps)"));
+    if model.bodies.len() > MAX_SOLID_BODIES {
+        return Err(refuse("SolidSet body budget exceeded (max 32 bodies)"));
     }
     if model.is_empty() {
         if !model.bodies.is_empty() || !model.shells.is_empty() {
@@ -582,17 +562,40 @@ fn audit_with_material_roles(
             .unwrap_or(outer),
         );
     }
+    // Count all intra-body pairs, including outer/cavity and cavity/cavity.
+    // Remove only cross-body pairs separated by the full control hulls.
+    // Contact or unknown distance consumes the original budget in full.
+    let face_counts: Vec<_> = model
+        .bodies
+        .iter()
+        .map(|body| {
+            std::iter::once(&body.outer_shell)
+                .chain(&body.inner_shells)
+                .map(|&shell| model.shells[shell].faces.len())
+                .sum::<usize>()
+        })
+        .collect();
+    let mut pair_count = model.faces.len() * model.faces.len().saturating_sub(1) / 2;
+    let mut narrow_pairs = Vec::new();
     for i in 0..body_bounds.len() {
         for j in i + 1..body_bounds.len() {
-            if check_material_roles
-                && !body_bounds[i].separated(body_bounds[j], margin)
-                && !body_bounds[i].interiors_disjoint(body_bounds[j])
-                && !supported_body_separation(model, i, j)?
-            {
-                return Err(refuse(
-                    "Body overlap is not admitted by the finite analytic matrix",
-                ));
+            if body_bounds[i].separated(body_bounds[j], margin) {
+                pair_count = pair_count
+                    .checked_sub(face_counts[i] * face_counts[j])
+                    .ok_or_else(|| refuse("Shared face ownership across separated bodies"))?;
+            } else if check_material_roles && !body_bounds[i].interiors_disjoint(body_bounds[j]) {
+                narrow_pairs.push((i, j));
             }
+        }
+    }
+    if pair_count > 32_640 {
+        return Err(refuse("Bounded self-intersection pair budget exceeded"));
+    }
+    for (i, j) in narrow_pairs {
+        if !supported_body_separation(model, i, j)? {
+            return Err(refuse(
+                "Body overlap is not admitted by the finite analytic matrix",
+            ));
         }
     }
     notes.push(if check_material_roles {
@@ -601,14 +604,6 @@ fn audit_with_material_roles(
         "material_roles_pending_geometry"
     });
 
-    let pair_count = model
-        .faces
-        .len()
-        .saturating_mul(model.faces.len().saturating_sub(1))
-        / 2;
-    if pair_count > 32_640 {
-        return Err(refuse("Bounded self-intersection pair budget exceeded"));
-    }
     // Counting face pairs only enforces a resource limit. Neither incidence
     // nor separation of different bodies excludes intersections within a face
     // or between faces of the same shell. Do not publish these as checked pairs.

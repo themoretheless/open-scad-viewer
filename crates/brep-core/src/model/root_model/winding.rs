@@ -2,6 +2,8 @@
 use super::*;
 use num_rational::BigRational as Q;
 use num_traits::{ToPrimitive, Zero};
+mod cache;
+pub(super) use cache::WindingCache;
 type Box2 = [[f64; 2]; 2];
 #[derive(Clone, Debug)]
 pub struct QualifiedRootLoopWinding {
@@ -194,7 +196,7 @@ impl QualifiedRootLoopWinding {
         query: Box2,
         limits: ss::OriginalSsWindingLimits,
     ) -> Result<Self> {
-        Self::qualify_impl(source, face, loop_in_face, query, limits, false)
+        Self::qualify_impl(source, face, loop_in_face, query, limits, false, None)
     }
 
     /// Compute winding in the universal cover. The query uses the lift whose
@@ -207,16 +209,17 @@ impl QualifiedRootLoopWinding {
         query: Box2,
         limits: ss::OriginalSsWindingLimits,
     ) -> Result<Self> {
-        Self::qualify_impl(source, face, loop_in_face, query, limits, true)
+        Self::qualify_impl(source, face, loop_in_face, query, limits, true, None)
     }
 
-    fn qualify_impl(
+    pub(super) fn qualify_impl(
         source: Arc<RootBrep>,
         face: usize,
         loop_in_face: usize,
         query: Box2,
         limits: ss::OriginalSsWindingLimits,
         lifted: bool,
+        pass: Option<&WindingCache>,
     ) -> Result<Self> {
         if !query
             .iter()
@@ -244,30 +247,49 @@ impl QualifiedRootLoopWinding {
         if uses.len() > limits.max_segments {
             return Err(unproved("Mixed-loop winding subdivision exhausted"));
         }
-        let lift = super::uv_closure::qualify_loop_lift(&source, face, id, !lifted)?;
-        if lift.winding != [0, 0] {
-            return Err(unproved("Lifted contour has nonzero period winding"));
-        }
-        let periods = face_periods(&f.surface);
-        let shifts: Vec<[Q; 2]> = if lifted {
-            lift.coedge_offsets
-                .iter()
-                .map(|offset| {
-                    std::array::from_fn(|axis| {
-                        &periods[axis] * Q::from_integer(offset[axis].into())
+        let prepare = || {
+            let lift = super::uv_closure::qualify_loop_lift(&source, face, id, !lifted)?;
+            if lift.winding != [0, 0] {
+                return Err(unproved("Lifted contour has nonzero period winding"));
+            }
+            let periods = face_periods(&f.surface);
+            let shifts: Vec<[Q; 2]> = if lifted {
+                lift.coedge_offsets
+                    .iter()
+                    .map(|offset| {
+                        std::array::from_fn(|axis| {
+                            &periods[axis] * Q::from_integer(offset[axis].into())
+                        })
                     })
-                })
-                .collect()
-        } else {
-            vec![[Q::zero(), Q::zero()]; uses.len()]
+                    .collect()
+            } else {
+                vec![[Q::zero(), Q::zero()]; uses.len()]
+            };
+            let mut remaining = limits.geometry;
+            let starts = joint_enclosures(t, uses, &shifts, &mut remaining)?;
+            Ok(cache::Prepared {
+                shifts,
+                starts,
+                remaining,
+            })
         };
-        let mut remaining = limits.geometry;
-        let starts = joint_enclosures(t, uses, &shifts, &mut remaining)?;
+        let prepared = match pass {
+            Some(pass) if lifted => pass.prepare(&source, face, id, limits.geometry, prepare)?,
+            Some(_) => return Err(unproved("Winding cache requires a lifted face")),
+            None => std::rc::Rc::new(prepare()?),
+        };
+        let shifts = &prepared.shifts;
+        let starts = &prepared.starts;
+        let mut remaining = prepared.remaining;
         let point = sample(query);
         let mut winding = 0;
         let mut segments = 0;
         for (i, c) in uses.iter().enumerate() {
             let e = &t.edges[c.edge].curve;
+            let mut project_arc = |d| match pass {
+                Some(pass) => pass.project(c.edge, d, c.pcurve.support, &mut remaining),
+                None => project(e.curve(), d, c.pcurve.support, &mut remaining),
+            };
             let (a, b) = if c.reversed {
                 (e.end(), e.start())
             } else {
@@ -297,15 +319,7 @@ impl QualifiedRootLoopWinding {
                     return Err(unproved("Mixed-loop winding subdivision exhausted"));
                 }
                 segments += 1;
-                let arc = translate(
-                    project(
-                        e.curve(),
-                        [c0.min(c1), c0.max(c1)],
-                        c.pcurve.support,
-                        &mut remaining,
-                    )?,
-                    &shifts[i],
-                )?;
+                let arc = translate(project_arc([c0.min(c1), c0.max(c1)])?, &shifts[i])?;
                 let hull: Box2 = std::array::from_fn(|k| {
                     [
                         arc[k][0].min(start[k][0]).min(end[k][0]),
@@ -319,10 +333,7 @@ impl QualifiedRootLoopWinding {
                     if !(lo < xq && xq < hi && c0.min(c1) < x && x < c0.max(c1)) {
                         return Err(unproved("Mixed winding has no strict interior clock"));
                     }
-                    let mid = translate(
-                        project(e.curve(), [x; 2], c.pcurve.support, &mut remaining)?,
-                        &shifts[i],
-                    )?;
+                    let mid = translate(project_arc([x; 2])?, &shifts[i])?;
                     let (left, right) = if forward {
                         ((lo, xq.clone()), (xq, hi))
                     } else {
@@ -363,6 +374,7 @@ impl QualifiedRootLoopWinding {
             self.query,
             self.limits,
             self.lifted,
+            None,
         )?;
         if self.winding != fresh.winding || self.segments != fresh.segments {
             return Err(unproved("Mixed winding proof changed"));

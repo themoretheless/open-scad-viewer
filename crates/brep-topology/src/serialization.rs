@@ -13,10 +13,10 @@ impl value_codec::Serialize for CoedgeTrim {
 
 impl<'de> value_codec::Deserialize<'de> for CoedgeTrim {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let curve_parameter = value_codec::Deserialize::from_value(
             object
                 .remove("curveParameter")
@@ -59,10 +59,10 @@ impl<V: value_codec::Serialize> value_codec::Serialize for Vertex<V> {
 
 impl<'de, V: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Vertex<V> {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let point: V = value_codec::Deserialize::from_value(
             object
                 .remove("point")
@@ -95,10 +95,10 @@ impl<C: value_codec::Serialize> value_codec::Serialize for Edge<C> {
 
 impl<'de, C: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Edge<C> {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let degenerate = object
             .remove("degenerate")
             .map(value_codec::Deserialize::from_value)
@@ -146,10 +146,10 @@ impl<P: value_codec::Serialize> value_codec::Serialize for Coedge<P> {
 
 impl<'de, P: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Coedge<P> {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let edge: usize = value_codec::Deserialize::from_value(
             object
                 .remove("edge")
@@ -194,10 +194,10 @@ impl<P: value_codec::Serialize> value_codec::Serialize for Loop<P> {
 
 impl<'de, P: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Loop<P> {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let coedges: Vec<Coedge<P>> = value_codec::Deserialize::from_value(
             object
                 .remove("coedges")
@@ -231,10 +231,10 @@ impl<S: value_codec::Serialize> value_codec::Serialize for Face<S> {
 
 impl<'de, S: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Face<S> {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let surface: S = value_codec::Deserialize::from_value(
             object
                 .remove("surface")
@@ -275,10 +275,10 @@ impl value_codec::Serialize for FaceUse {
 
 impl<'de> value_codec::Deserialize<'de> for FaceUse {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let face: usize = value_codec::Deserialize::from_value(
             object
                 .remove("face")
@@ -313,10 +313,10 @@ impl value_codec::Serialize for Shell {
 
 impl<'de> value_codec::Deserialize<'de> for Shell {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let faces: Vec<FaceUse> = value_codec::Deserialize::from_value(
             object
                 .remove("faces")
@@ -351,10 +351,10 @@ impl value_codec::Serialize for Body {
 
 impl<'de> value_codec::Deserialize<'de> for Body {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let outer_shell: usize = value_codec::Deserialize::from_value(
             object
                 .remove("outerShell")
@@ -432,10 +432,10 @@ impl<
 > value_codec::Deserialize<'de> for Model<C, S, P, V>
 {
     fn from_value(value: value_codec::Value) -> value_codec::Result<Self> {
-        let mut object = value
-            .as_object()
-            .ok_or_else(|| value_codec::error("Expected object"))?
-            .clone();
+        let mut object = match value {
+            value_codec::Value::Object(object) => object,
+            _ => return Err(value_codec::error("Expected object")),
+        };
         let vertices: Vec<Vertex<V>> = value_codec::Deserialize::from_value(
             object
                 .remove("vertices")

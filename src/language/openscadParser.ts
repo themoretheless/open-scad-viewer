@@ -357,7 +357,7 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
       if (spec.module <= 0 || spec.teeth < 3 || spec.height <= 0)
         evaluationError(ctx, node.p, 'brep_gear needs a positive module and height and at least 3 teeth')
       // Six wall faces per tooth (twice for a herringbone), each tessellated into
-      // about 2*detail^2 triangles: keep every gear under the bridge's display
+      // about 2*detail^2 triangles: keep every gear under the bridge's tessellation
       // budget instead of letting a large ring gear fail at the user's $fn.
       const faces = brepGearFaceCount(spec)
       const isUltra = ctx.exportQuality === 'ultra'
@@ -368,7 +368,7 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
         1,
         Math.min(maxDetail, Math.round(segments(node, ctx, 64, 16, (spec.module * spec.teeth) / 2) / divisor)),
       )
-      const detail = gearDisplaySegments(faces, requestedDetail)
+      const detail = gearDisplaySegments(faces, requestedDetail, isHigh || isUltra)
       return [
         trackedSolid(
           kernelCall(ctx, node.p, () => ctx.kernel.gear(spec, detail)),

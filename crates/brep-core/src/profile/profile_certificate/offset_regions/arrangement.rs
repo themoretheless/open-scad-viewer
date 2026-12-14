@@ -1,6 +1,8 @@
 //! Exact rational positive-winding arrangement of represented polygon wires.
 //! Crossings, coincident edges and touching vertices are split before selection.
 use super::*;
+mod publish;
+pub(crate) use publish::select_uv_rings;
 use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::profile::profile_certificate) type Point = [Q; 2];
 pub(in crate::profile::profile_certificate) type Rings = Vec<Vec<Point>>;
@@ -363,7 +365,7 @@ fn trace_ring(
     }
 }
 fn arrange(sets: &[Rings], material: &dyn Fn(&[i64]) -> bool, max_edges: usize) -> Result<Rings> {
-    arrange_with_limits(sets, material, max_edges, None)
+    arrange_with_limits(sets, material, max_edges, None).map(|r| r.0)
 }
 
 /// Exact linear intersection in a shared UV chart, retaining collinear
@@ -373,7 +375,7 @@ pub(crate) fn intersection_rings(
     second: Vec<Vec<[Q; 2]>>,
     max_work: usize,
 ) -> Result<Vec<Vec<Vec<[Q; 2]>>>> {
-    let rings = arrange_with_limits(
+    let (rings, _) = arrange_with_limits(
         &[first, second],
         &|w| w[0] > 0 && w[1] > 0,
         8192,
@@ -390,7 +392,7 @@ fn arrange_with_limits(
     material: &dyn Fn(&[i64]) -> bool,
     max_edges: usize,
     max_work: Option<usize>,
-) -> Result<Rings> {
+) -> Result<(Rings, usize)> {
     let originals: Vec<_> = sets.iter().map(edges).collect();
     let original: Vec<OwnedEdge> = originals
         .iter()
@@ -415,9 +417,8 @@ fn arrange_with_limits(
     }
     let cuts = segment_cuts(&original)?;
     let atomic = atomic_edges(&original, cuts, sets.len())?;
-    if max_work
-        .is_some_and(|work| pair_tests.saturating_add(count.saturating_mul(atomic.len())) > work)
-    {
+    let cost = pair_tests.saturating_add(count.saturating_mul(atomic.len()));
+    if max_work.is_some_and(|work| cost > work || atomic.len() > max_edges) {
         return Err(budget_error());
     }
     let selected = material_boundary(&atomic, &originals, material)?;
@@ -443,7 +444,7 @@ fn arrange_with_limits(
     if result.iter().map(Vec::len).sum::<usize>() > MAX_OUTPUT_VERTICES {
         return Err(refused("Offset region output vertex budget exceeded"));
     }
-    Ok(result)
+    Ok((result, cost))
 }
 pub(in crate::profile::profile_certificate) fn groups(rings: &Rings) -> Result<Vec<Vec<usize>>> {
     let outers: Vec<_> = (0..rings.len())

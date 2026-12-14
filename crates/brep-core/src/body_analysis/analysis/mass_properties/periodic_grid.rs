@@ -3,7 +3,7 @@
 use super::*;
 use num_rational::BigRational as Q;
 use num_traits::ToPrimitive;
-pub(super) fn lift(
+pub(in crate::body_analysis::analysis) fn lift(
     model: &Model,
     face: usize,
     mut grid: [Vec<f64>; 2],

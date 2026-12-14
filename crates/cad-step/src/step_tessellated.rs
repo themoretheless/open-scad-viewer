@@ -11,6 +11,21 @@ use crate::step_part21::{
 use nurbs_core::{Error, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "step_tessellated/groups.rs"]
+mod groups;
+#[path = "step_tessellated/triangles.rs"]
+mod triangles;
+#[path = "step_tessellated/writer.rs"]
+mod writer;
+
+pub use writer::{export_tessellated_replica, export_tessellated_replica_fragment};
+
+fn label(args: &[Value]) -> Result<String> {
+    crate::step_interchange_v3::step_xde::decode_step_string(
+        name(args).ok_or_else(|| refuse("Expected STEP tessellation label"))?,
+    )
+}
+
 fn refuse(message: impl Into<String>) -> Error {
     Error::new("BREP_STEP_TESSELLATED_REFUSED", message)
 }
@@ -21,6 +36,9 @@ pub struct StepTessellatedFace {
     pub name: String,
     pub coordinates_entity_id: usize,
     pub positions: Vec<[f64; 3]>,
+    /// Empty, one constant normal, or one per local vertex.
+    pub normals: Vec<[f64; 3]>,
+    pub geometric_link: Option<usize>,
     /// Zero-based, counterclockwise-as-authored index triples.  Part 21 input
     /// uses one-based indices; conversion is checked at the boundary.
     pub triangles: Vec<[u32; 3]>,
@@ -51,6 +69,9 @@ pub enum StepDriftNotAssessedReason {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepTessellatedLod0 {
     pub shell_entity_id: usize,
+    /// Source entity family. A mesh alone never certifies a solid.
+    pub source_kind: &'static str,
+    pub linked_entity_id: Option<usize>,
     pub name: String,
     pub faces: Vec<StepTessellatedFace>,
     /// Exact MANIFOLD_SOLID_BREP/BREP_WITH_VOIDS entities related through
@@ -129,86 +150,6 @@ fn diagnostic(
     }
 }
 
-fn coordinates(
-    entities: &BTreeMap<usize, Entity>,
-    face_id: usize,
-    coordinates_id: usize,
-) -> Result<Vec<[f64; 3]>> {
-    let (ty, args) = call(entities, coordinates_id)?;
-    if ty != "COORDINATES_LIST" || args.len() != 2 {
-        return Err(refuse(format!(
-            "Tessellated face #{face_id} requires COORDINATES_LIST(name, points)"
-        )));
-    }
-    let points = list(&args[1], "COORDINATES_LIST points")?;
-    points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            let point = values(point, "tessellated coordinate")?;
-            if point.len() != 3 || point.iter().any(|coordinate| !coordinate.is_finite()) {
-                return Err(refuse(format!(
-                    "Tessellated face #{face_id} point {} is not a finite 3D point",
-                    index + 1
-                )));
-            }
-            Ok([point[0], point[1], point[2]])
-        })
-        .collect()
-}
-
-fn triangulated_face(
-    entities: &BTreeMap<usize, Entity>,
-    id: usize,
-    ty: &str,
-    args: &[Value],
-) -> Result<StepTessellatedFace> {
-    if !matches!(ty, "TRIANGULATED_FACE" | "TESSELLATED_FACE") || args.len() != 3 {
-        return Err(refuse(format!(
-            "#{id} must be TRIANGULATED_FACE/TESSELLATED_FACE(name, coordinates, triangles)"
-        )));
-    }
-    let coordinates_id = one_ref(&args[1], "tessellated coordinates")?;
-    let positions = coordinates(entities, id, coordinates_id)?;
-    let triangles = list(&args[2], "tessellated triangles")?;
-    let mut converted = Vec::with_capacity(triangles.len());
-    for (triangle_index, triangle) in triangles.iter().enumerate() {
-        let indices = list(triangle, "triangle indices")?;
-        if indices.len() != 3 {
-            return Err(refuse(format!(
-                "Tessellated face #{id} triangle {} does not have three indices",
-                triangle_index + 1
-            )));
-        }
-        let mut output = [0u32; 3];
-        for corner in 0..3 {
-            let one_based = usize_value(&indices[corner], "triangle index")?;
-            if one_based == 0 || one_based > positions.len() {
-                return Err(refuse(format!(
-                    "Tessellated face #{id} triangle {} has out-of-range index {one_based}",
-                    triangle_index + 1
-                )));
-            }
-            output[corner] = u32::try_from(one_based - 1)
-                .map_err(|_| refuse("Tessellated index exceeds the LOD-0 u32 representation"))?;
-        }
-        if output[0] == output[1] || output[1] == output[2] || output[2] == output[0] {
-            return Err(refuse(format!(
-                "Tessellated face #{id} triangle {} is topologically degenerate",
-                triangle_index + 1
-            )));
-        }
-        converted.push(output);
-    }
-    Ok(StepTessellatedFace {
-        entity_id: id,
-        name: name(args).unwrap_or("").to_string(),
-        coordinates_entity_id: coordinates_id,
-        positions,
-        triangles: converted,
-    })
-}
-
 fn file_uncertainty(entities: &BTreeMap<usize, Entity>) -> Result<Option<f64>> {
     let mut result = None;
     for entity in entities.values() {
@@ -262,7 +203,7 @@ pub fn import_ap242_tessellated_lod0(text: &str) -> Result<StepTessellatedImport
         })
         .collect();
     let exact_set: BTreeSet<usize> = exact_brep_entity_ids.iter().copied().collect();
-    let declared_tolerance = file_uncertainty(&entities)?;
+    let mut reader = triangles::Reader::default();
     let mut faces = BTreeMap::new();
     let mut diagnostics = Vec::new();
 
@@ -271,8 +212,12 @@ pub fn import_ap242_tessellated_lod0(text: &str) -> Result<StepTessellatedImport
             continue;
         };
         match ty.as_str() {
-            "TRIANGULATED_FACE" | "TESSELLATED_FACE" => {
-                faces.insert(*id, triangulated_face(&entities, *id, ty, args)?);
+            "TRIANGULATED_FACE"
+            | "TESSELLATED_FACE"
+            | "COMPLEX_TRIANGULATED_FACE"
+            | "TRIANGULATED_SURFACE_SET"
+            | "COMPLEX_TRIANGULATED_SURFACE_SET" => {
+                faces.insert(*id, reader.face(&entities, *id, ty, args)?);
             }
             "TESSELLATED_CURVE_SET" | "TESSELLATED_POINT_SET" | "TESSELLATED_WIRE" => {
                 diagnostics.push(diagnostic(
@@ -286,45 +231,15 @@ pub fn import_ap242_tessellated_lod0(text: &str) -> Result<StepTessellatedImport
         }
     }
 
-    let mut shell_faces = BTreeMap::<usize, Vec<usize>>::new();
-    let mut shell_names = BTreeMap::new();
-    let mut linked_faces = BTreeSet::new();
-    for (id, entity) in &entities {
-        let Value::Call(ty, args) = &entity.value else {
-            continue;
-        };
-        if ty != "TESSELLATED_SHELL" {
-            continue;
-        }
-        if args.len() != 2 {
-            return Err(refuse(format!(
-                "TESSELLATED_SHELL #{id} requires (name, faces)"
-            )));
-        }
-        shell_names.insert(*id, name(args).unwrap_or("").to_string());
-        for face in list(&args[1], "TESSELLATED_SHELL faces")? {
-            let face_id = one_ref(face, "TESSELLATED_SHELL face")?;
-            if !faces.contains_key(&face_id) {
-                return Err(refuse(format!(
-                    "TESSELLATED_SHELL #{id} references unsupported or missing face #{face_id}"
-                )));
-            }
-            linked_faces.insert(face_id);
-            shell_faces.entry(*id).or_default().push(face_id);
-        }
-    }
-    for face_id in faces.keys() {
-        if !linked_faces.contains(face_id) {
-            diagnostics.push(diagnostic(
-                StepTessellatedDiagnosticCode::OrphanTessellatedFace,
-                StepTessellatedSeverity::Warning,
-                Some(*face_id),
-                "Triangulated face is not referenced by a TESSELLATED_SHELL",
-            ));
-        }
-    }
-
-    let mut relationship_exact = BTreeMap::<usize, BTreeSet<usize>>::new();
+    drop(reader);
+    let groups = groups::Groups::read(&entities, &faces, &exact_set, &mut diagnostics)?;
+    let shell_faces = groups.members;
+    let fallback = if shell_faces.keys().any(|id| !groups.units.contains_key(id)) {
+        file_uncertainty(&entities)?
+    } else {
+        None
+    };
+    let mut relationship_exact = groups.links;
     let shell_set: BTreeSet<usize> = shell_faces.keys().copied().collect();
     let face_set: BTreeSet<usize> = faces.keys().copied().collect();
     for (id, entity) in &entities {
@@ -418,13 +333,20 @@ pub fn import_ap242_tessellated_lod0(text: &str) -> Result<StepTessellatedImport
                 "LOD-0 resolves to multiple exact B-rep roots; parent must not choose silently",
             ));
         }
+        let (scale, declared_tolerance) = groups
+            .units
+            .get(&shell_id)
+            .copied()
+            .unwrap_or((1., fallback));
         lod0_shells.push(StepTessellatedLod0 {
             shell_entity_id: shell_id,
-            name: shell_names.get(&shell_id).cloned().unwrap_or_default(),
+            source_kind: groups.kinds[&shell_id],
+            linked_entity_id: groups.targets.get(&shell_id).copied(),
+            name: groups.names.get(&shell_id).cloned().unwrap_or_default(),
             faces: face_ids
                 .into_iter()
-                .map(|face_id| faces[&face_id].clone())
-                .collect(),
+                .map(|face_id| groups::scaled(&faces[&face_id], scale))
+                .collect::<Result<_>>()?,
             exact_brep_entity_ids,
             declared_tolerance,
             drift: StepDriftAssessment::NotAssessed {
@@ -539,104 +461,6 @@ pub fn assess_lod0_vertex_drift(
         },
         diagnostics,
     )
-}
-
-fn real(value: f64) -> String {
-    // Canonicalize negative zero as well as using a platform-stable scientific
-    // representation, so repeated exports are byte-identical.
-    let value = if value == 0.0 { 0.0 } else { value };
-    format!("{value:.17E}")
-}
-
-#[derive(Default)]
-struct ReplicaWriter {
-    next_id: usize,
-    rows: Vec<String>,
-}
-
-impl ReplicaWriter {
-    fn emit(&mut self, body: String) -> usize {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.rows.push(format!("#{id}={body};"));
-        id
-    }
-}
-
-fn quoted(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
-/// Deterministically export a DATA fragment.  Exact B-rep references are
-/// external to this fragment and are resolved by the parent when it splices the
-/// rows next to the authoritative B-rep graph.
-pub fn export_tessellated_replica_fragment(
-    lod0: &StepTessellatedLod0,
-    first_entity_id: usize,
-) -> Result<String> {
-    if first_entity_id == 0 {
-        return Err(refuse("Part 21 entity numbers start at one"));
-    }
-    let mut writer = ReplicaWriter {
-        next_id: first_entity_id,
-        rows: Vec::new(),
-    };
-    let mut face_ids = Vec::new();
-    for face in &lod0.faces {
-        let points = face
-            .positions
-            .iter()
-            .map(|point| format!("({},{},{})", real(point[0]), real(point[1]), real(point[2])))
-            .collect::<Vec<_>>()
-            .join(",");
-        let coordinates_id = writer.emit(format!("COORDINATES_LIST({},({points}))", quoted("")));
-        let triangles = face
-            .triangles
-            .iter()
-            .map(|triangle| {
-                format!(
-                    "({},{},{})",
-                    triangle[0] as usize + 1,
-                    triangle[1] as usize + 1,
-                    triangle[2] as usize + 1
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        face_ids.push(writer.emit(format!(
-            "TRIANGULATED_FACE({},#{coordinates_id},({triangles}))",
-            quoted(&face.name)
-        )));
-    }
-    let face_refs = face_ids
-        .iter()
-        .map(|id| format!("#{id}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let shell_id = writer.emit(format!(
-        "TESSELLATED_SHELL({},({face_refs}))",
-        quoted(&lod0.name)
-    ));
-    for exact_id in &lod0.exact_brep_entity_ids {
-        writer.emit(format!(
-            "GEOMETRIC_MODEL_RELATIONSHIP('','',#{shell_id},#{exact_id})"
-        ));
-    }
-    Ok(writer.rows.join("\n") + "\n")
-}
-
-/// Export a standalone AP242 mesh-only replica.  Linked LODs are rejected so a
-/// standalone file can never contain dangling exact-B-rep relationship refs.
-pub fn export_tessellated_replica(lod0: &StepTessellatedLod0) -> Result<String> {
-    if !lod0.exact_brep_entity_ids.is_empty() {
-        return Err(refuse(
-            "Standalone replica cannot preserve exact-B-rep links; export a fragment beside the exact graph",
-        ));
-    }
-    let fragment = export_tessellated_replica_fragment(lod0, 1)?;
-    Ok(format!(
-        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('OpenSCAD Viewer AP242 LOD-0 replica'),'2;1');\nFILE_NAME('lod0-replica.step','1970-01-01T00:00:00',('open-scad-viewer'),(''),'brep-core','','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n{fragment}ENDSEC;\nEND-ISO-10303-21;\n"
-    ))
 }
 
 #[cfg(test)]

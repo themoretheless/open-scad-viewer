@@ -15,18 +15,7 @@ pub(super) fn curve_points(c: &Curve, n: &P) -> Vec<P> {
 }
 
 pub(super) fn plane_separated(a: &[P], b: &[P], n: &P, work: &mut Work) -> Result<bool> {
-    for p in [a, b] {
-        for i in 0..p.len() {
-            for j in i + 1..p.len() {
-                work.charge(1)?;
-                let edge = sub(&p[j], &p[i]);
-                if separates(a, b, &edge) || separates(a, b, &cross(n, &edge)) {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
+    separation::projected(a, b, n, work)
 }
 
 pub(super) fn monotone(c: &Curve, n: &P, work: &mut Work) -> Result<bool> {

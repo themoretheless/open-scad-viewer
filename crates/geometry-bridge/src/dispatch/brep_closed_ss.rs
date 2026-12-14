@@ -3,33 +3,7 @@ use crate::*;
 use value_codec::Serialize;
 
 pub(in crate::dispatch) fn closed_solid_policy(tolerance_uv: f64) -> brep_core::closed_solid::AdmissionPolicy {
-    use brep_core::{boundary_embedding, closed_solid, face_contacts, volume_validity};
-    closed_solid::AdmissionPolicy {
-        tolerance_uv,
-        max_linear_cells: 100_000,
-        geometry: volume_validity::Limits {
-            boundary: boundary_embedding::Limits {
-                exact_work: 1_000_000,
-                trim_pairs: 1000,
-                trim_cells: 10_000,
-                trim_domain_cells: 100_000,
-                spans: 8192,
-                contacts: face_contacts::Limits {
-                    pairs: 1000,
-                    cells: 100_000,
-                    domain_cells: 1_000_000,
-                    cells_per_pair: 1024,
-                    domain_cells_per_pair: 10_000,
-                },
-            },
-            nesting_pairs: 100,
-            nesting_cells: 10_000,
-            nesting_domain_cells: 100_000,
-            orientation_cells: 10_000,
-            orientation_domain_cells: 100_000,
-            orientation_spans: 8192,
-        },
-    }
+    brep_core::closed_solid::AdmissionPolicy::standard(tolerance_uv)
 }
 
 /// Execute the solid-level Boolean and retain its replayable CAD source.
