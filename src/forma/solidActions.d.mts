@@ -1,8 +1,3 @@
-import type { MainSolidJob, MainSolidResults } from '../kernel/mainSolidProtocol'
-
-type SurfaceMatchArgs = Extract<MainSolidJob, { kind: 'surfaceMatch' }>['args']
-type SeamPrepareArgs = Extract<MainSolidJob, { kind: 'seamPrepare' }>['args']
-
 export interface SolidKernelModule {
   connectedEdgeChain(edges: string, seeds: string): string
   partialAnnularPreview(input: string, edge: number, radius: number): string
@@ -34,5 +29,3 @@ export function connectedEdgeChain(
   edges: ReadonlyArray<{ a: unknown; b: unknown }>,
   seeds: readonly number[],
 ): Promise<number[]>
-export function editSolidSurfaces(prepare: false, ...args: SurfaceMatchArgs): Promise<MainSolidResults['surfaceMatch']>
-export function editSolidSurfaces(prepare: true, ...args: SeamPrepareArgs): Promise<MainSolidResults['seamPrepare']>

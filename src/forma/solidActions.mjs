@@ -44,20 +44,3 @@ export async function connectedEdgeChain(edges, seeds) {
   const endpoints = edges.map(({ a, b }) => [a, b])
   return JSON.parse(kernel.connectedEdgeChain(JSON.stringify(endpoints), JSON.stringify(seeds)))
 }
-
-export async function editSolidSurfaces(prepare, document, reference, edited, options) {
-  const kernel = await loadSolidActions()
-  const surfaces = (document.surfaces ?? []).filter(o => o.id === reference || o.id === edited)
-  const input = surfaces.map(({ id, surface }) => ({ id, surface }))
-  const result = JSON.parse(
-    kernel.surfaceEdit(prepare, JSON.stringify(input), reference, edited, JSON.stringify(options)),
-  )
-  const next = structuredClone(document)
-  for (const edit of result.edits) {
-    const target = next.surfaces.find(o => o.id === edit.id)
-    target.surface = edit.surface
-  }
-  return prepare
-    ? { document: next, report: result.report, basis: result.basis }
-    : { document: next, report: result.report, candidate: result.candidate }
-}
