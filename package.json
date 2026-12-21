@@ -71,6 +71,7 @@
     "test:mechanics": "vitest run tests/mechanicsVerification.test.ts tests/trussAnalysis.test.ts tests/frameAnalysis.test.ts tests/structuralDiagnostics.test.ts tests/bucklingAnalysis.test.ts tests/structuralSections.test.ts tests/modalAnalysis.test.ts tests/collapseAnalysis.test.ts tests/thinWalledSection.test.ts tests/influenceAnalysis.test.ts tests/nonlinearTruss.test.ts tests/structuralProfiles.test.ts tests/trussTopology.test.ts",
     "audit:architecture": "node scripts/audit-architecture.mjs",
     "audit:clippy": "node scripts/audit-clippy.mjs",
+    "audit:nurbs-catalog": "node scripts/audit-nurbs-catalog.mjs && node scripts/map-nurbs-api.mjs --check",
     "test:architecture": "node --test tests/auditArchitecture.test.mjs tests/auditLint.test.mjs tests/nativeTestPartition.test.mjs tests/manifoldRequiredChecks.test.mjs tests/vitestSuitePartition.test.mjs",
     "test:manifold:core": "cargo test --locked --manifest-path crates/Cargo.toml -p manifold-core -p manifold-ops",
     "test:manifold:abi": "cargo test --locked --manifest-path crates/Cargo.toml -p geometry-bridge abi::tests::manifold_ -- --nocapture",

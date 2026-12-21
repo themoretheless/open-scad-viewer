@@ -45,6 +45,8 @@ jobs:
             ~/.cargo/registry
             crates/target
           key: rust-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Check NURBS catalog evidence and generated API map
+        run: npm run audit:nurbs-catalog
       - name: Block new clippy warnings (per-crate pins in architecture-baseline.json)
         run: node scripts/audit-clippy.mjs
       - name: Check typed geometry without wire codecs
