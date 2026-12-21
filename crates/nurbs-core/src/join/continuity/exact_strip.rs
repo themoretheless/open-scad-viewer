@@ -100,7 +100,7 @@ pub(crate) struct StripPair<'a> {
 }
 /// Jet order, normal scale and exact-work limit of one strip jet check.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct StripJetRequest {
+pub struct StripJetRequest {
     pub order: usize,
     pub scale: f64,
     pub max_work: u64,

@@ -71,7 +71,13 @@ pub fn regularize_clock_mapped_periodic_winding(
         ));
     }
     let source = periodic::assemble_clock_mapped_source_chart(
-        sources, partitions, windings, chart, anchor, limits, specs, max_work,
+        sources,
+        partitions,
+        windings,
+        periodic::ChartFrame { chart, anchor },
+        limits,
+        specs,
+        max_work,
     )?;
     let g = graph(&source)?;
     let c = compress(g)?;

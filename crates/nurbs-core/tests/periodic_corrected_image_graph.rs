@@ -29,8 +29,10 @@ fn image_compaction_retains_actual_nonzero_perimeter_correction() {
             &[c],
             &[part],
             &[[0; 2]],
-            [[0., 1.]; 2],
-            [0.5, 0.5],
+            p::ChartFrame {
+                chart: [[0., 1.]; 2],
+                anchor: [0.5, 0.5],
+            },
             limits,
             &[],
             1_000_000,

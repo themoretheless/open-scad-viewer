@@ -165,20 +165,23 @@ pub(super) fn section_interpolation(
         out.reason = Some("retained-section-basis-correspondence-unproved");
         return Ok(out);
     }
+    let stations = super::spatial_first::RetainedStations {
+        count,
+        qs: &qs,
+        sections: &sections,
+    };
     if sweep.spatial_rmf_error_limits.is_none() && max_cells <= 10000 {
         // An unconfigured default-sized allowance supports one first-image
         // cover. Explicit sweep policies and larger direct ledgers retain both
         // bounds below, including every profile's remaining-work subledger.
         return super::spatial_first::section_interpolation(
-            sweep, count, transport, &qs, &sections, max_cells, out, shared_pose,
+            sweep, stations, transport, max_cells, out, shared_pose,
         );
     }
     let first = super::spatial_first::section_interpolation(
         sweep,
-        count,
+        stations,
         transport,
-        &qs,
-        &sections,
         max_cells,
         out.clone(),
         shared_pose.as_deref_mut(),

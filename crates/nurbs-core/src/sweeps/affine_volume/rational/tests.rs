@@ -413,8 +413,10 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
         true,
         projection(),
         window,
-        100000,
-        1000000,
+        MotionWork {
+            max_cells: 100000,
+            max_exact_work: 1000000,
+        },
     )
     .unwrap();
     assert!(
@@ -441,8 +443,10 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
             true,
             projection(),
             window,
-            cells,
-            exact,
+            MotionWork {
+                max_cells: cells,
+                max_exact_work: exact,
+            },
         )
         .unwrap();
         assert!(!short.volume.embedding_certified);
@@ -456,8 +460,10 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
             true,
             projection(),
             window,
-            100000,
-            1000000
+            MotionWork {
+                max_cells: 100000,
+                max_exact_work: 1000000,
+            },
         )
         .unwrap()
         .volume
@@ -475,8 +481,10 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
             true,
             projection(),
             window,
-            10000,
-            1000000
+            MotionWork {
+                max_cells: 10000,
+                max_exact_work: 1000000,
+            },
         )
         .unwrap()
         .volume
@@ -495,8 +503,10 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
             true,
             projection(),
             [[-0.01, 1.], [0., 1.]],
-            0,
-            0
+            MotionWork {
+                max_cells: 0,
+                max_exact_work: 0,
+            },
         )
         .is_err()
     );

@@ -272,12 +272,11 @@ pub fn certify_rational_preconditioned_window(
     closed: bool,
     projection: [[f64; 3]; 3],
     uv_window: [[f64; 2]; 2],
-    max_cells: usize,
-    max_exact_work: u64,
+    work: MotionWork,
 ) -> Result<PreconditionedReport> {
     let mut coordinates = None;
     let mut source_shear = None;
-    let volume = certify_motion_impl(MotionSource { carrier, origin, pieces: Motion::Rational(pieces), closed, projection, uv_window, second: None }, MotionWork { max_cells, max_exact_work }, true, ProofOutputs { coordinates: &mut coordinates, source_shear: &mut source_shear })?;
+    let volume = certify_motion_impl(MotionSource { carrier, origin, pieces: Motion::Rational(pieces), closed, projection, uv_window, second: None }, work, true, ProofOutputs { coordinates: &mut coordinates, source_shear: &mut source_shear })?;
     Ok(PreconditionedReport {
         volume,
         coordinates,

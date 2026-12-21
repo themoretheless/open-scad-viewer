@@ -1,11 +1,16 @@
 //! surface self chord algorithm: qualify_polar_anchored_chords_impl.
 use super::*;
+/// Prepared pole factors per side; each one is bound to its own source and pole end.
+pub struct PolarFactors<'f,'s> {
+    pub differential:[Option<&'f crate::rational_pole_differential::Certificate<'s>>;2],
+    pub normals:[Option<&'f crate::factored_surface_normals::Certificate<'s>>;2],
+}
 pub fn qualify_polar_anchored_chords_impl<'a>(
     anchors:[&SurfaceAnchorCertificate<'a>;2],rectangles:[[[f64;2];2];2],
-    differential:[Option<&crate::rational_pole_differential::Certificate<'_>>;2],
-    normals:[Option<&crate::factored_surface_normals::Certificate<'_>>;2],
+    factors:PolarFactors<'_,'_>,
     projections:&[[f64;3]],sine:f64,max_spans:usize,adaptive:bool,
 )->Result<(Option<CornerChordCertificate<'a>>,usize)> {
+    let PolarFactors{differential,normals}=factors;
     check(anchors[0].world==anchors[1].world&&(1..=100000).contains(&max_spans)
         &&(1..=26).contains(&projections.len())&&projections.iter().flatten().all(|x|x.is_finite())&&sine.is_finite()&&(0. ..1.).contains(&sine),
         "Use identical exact anchors and bounded original polar path work")?;

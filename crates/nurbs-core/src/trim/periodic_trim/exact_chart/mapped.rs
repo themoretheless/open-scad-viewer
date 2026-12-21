@@ -6,6 +6,12 @@ pub struct ClockAliasSpec {
     pub edges: [usize; 2],
     pub clock: Curve,
 }
+/// Fundamental UV rectangle and the anchor whose winding calibrates the chart.
+#[derive(Clone, Copy, Debug)]
+pub struct ChartFrame {
+    pub chart: [[f64; 2]; 2],
+    pub anchor: [f64; 2],
+}
 #[derive(Clone, Debug)]
 pub struct ClockMappedSourceChart {
     source: ExactSourceChart,
@@ -41,8 +47,10 @@ impl ClockMappedSourceChart {
             &s.sources,
             &s.partitions,
             &s.windings,
-            s.chart,
-            s.anchor,
+            ChartFrame {
+                chart: s.chart,
+                anchor: s.anchor,
+            },
             s.limits,
             &self.specs,
             s.max_work,
@@ -76,8 +84,7 @@ pub fn assemble_clock_mapped_source_chart(
     sources: &[Curve],
     partitions: &[Report],
     windings: &[[i32; 2]],
-    chart: [[f64; 2]; 2],
-    anchor: [f64; 2],
+    frame: ChartFrame,
     limits: ChartAssemblyLimits,
     specs: &[ClockAliasSpec],
     max_work: u64,
@@ -87,7 +94,13 @@ pub fn assemble_clock_mapped_source_chart(
         "Too many actual candidate clock bindings",
     )?;
     let source = assemble_exact_source_chart(
-        sources, partitions, windings, chart, anchor, limits, max_work,
+        sources,
+        partitions,
+        windings,
+        frame.chart,
+        frame.anchor,
+        limits,
+        max_work,
     )?;
     let mut out = ClockMappedSourceChart {
         work: source.work_used(),
@@ -223,8 +236,10 @@ mod tests {
             &sources,
             &partitions,
             &[[0, 0]; 2],
-            [[0., 8.]; 2],
-            [1., 1.],
+            ChartFrame {
+                chart: [[0., 8.]; 2],
+                anchor: [1., 1.],
+            },
             limits,
             &specs,
             1_000_000,

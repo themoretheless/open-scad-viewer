@@ -541,8 +541,10 @@ fn inspect_volume(
         true,
         l.volume.projection,
         proof_window,
-        l.volume.cells,
-        l.volume.exact_work,
+        affine_volume::MotionWork {
+            max_cells: l.volume.cells,
+            max_exact_work: l.volume.exact_work,
+        },
     )?;
     r.chart.proof_coordinates = proof.coordinates;
     r.chart.source_shear = proof.source_shear;

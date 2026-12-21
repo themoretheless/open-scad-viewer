@@ -1,11 +1,18 @@
 use crate::{
     continuity::{
-        inspect_surface_mapped_projective_strip_jets as mapped,
+        StripJetRequest, inspect_surface_mapped_projective_strip_jets as mapped,
         inspect_surface_projective_strip_jets as inferred,
     },
     curve::Curve,
     surface::Surface,
 };
+fn request(order: usize, max_work: u64) -> StripJetRequest {
+    StripJetRequest {
+        order,
+        scale: 1.,
+        max_work,
+    }
+}
 #[path = "../../../../tests/support/gram_seam_map.rs"]
 mod gram_fixture;
 #[test]
@@ -71,30 +78,30 @@ fn authored_map_proves_general_quartic_without_inverse_and_charges_complete_part
             .certified,
         "Coupled inverse must now discover the former authored-only map"
     );
-    let proof = mapped(&a, &b, "vMax", "vMin", 2, 1., &map, 1000000).unwrap();
+    let proof = mapped(&a, &b, "vMax", "vMin", request(2, 1000000), &map).unwrap();
     assert!(proof.certified, "{proof:?}");
     assert!(proof.work > 0 && proof.work <= 1000000);
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 2, 1., &map, proof.work - 1)
+        !mapped(&a, &b, "vMax", "vMin", request(2, proof.work - 1), &map)
             .unwrap()
             .certified
     );
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 2, 1., &map, 0)
+        !mapped(&a, &b, "vMax", "vMin", request(2, 0), &map)
             .unwrap()
             .certified
     );
     let mut wrong = map.clone();
     wrong.control_points[1][0] = 0.125f64.next_up();
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 2, 1., &wrong, 1000000)
+        !mapped(&a, &b, "vMax", "vMin", request(2, 1000000), &wrong)
             .unwrap()
             .certified
     );
     let mut gap = map.clone();
     gap.control_points[4][0] = 0.9;
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 2, 1., &gap, 1000000)
+        !mapped(&a, &b, "vMax", "vMin", request(2, 1000000), &gap)
             .unwrap()
             .certified
     );
@@ -105,14 +112,14 @@ fn authored_map_proves_general_quartic_without_inverse_and_charges_complete_part
         .map(|&v| vec![v, 0.])
         .collect();
     jump.weights = vec![1.; 6];
-    match mapped(&a, &b, "vMax", "vMin", 2, 1., &jump, 1000000) {
+    match mapped(&a, &b, "vMax", "vMin", request(2, 1000000), &jump) {
         Ok(p) => assert!(!p.certified),
         Err(e) => assert_eq!(e.code, "NURBS_INVALID_INPUT"),
     }
     let mut changed = b.clone();
     changed.control_points[4][0][1] = 90.75f64.next_up();
     assert!(
-        !mapped(&a, &changed, "vMax", "vMin", 2, 1., &map, 1000000)
+        !mapped(&a, &changed, "vMax", "vMin", request(2, 1000000), &map)
             .unwrap()
             .certified
     );
@@ -125,19 +132,19 @@ fn authored_map_does_not_promote_curvature_and_refuses_noncovering_or_reversed_p
         row[2][1] += 0.125;
     }
     assert!(
-        mapped(&a, &b, "vMax", "vMin", 1, 1., &map, 1000000)
+        mapped(&a, &b, "vMax", "vMin", request(1, 1000000), &map)
             .unwrap()
             .certified
     );
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 2, 1., &map, 1000000)
+        !mapped(&a, &b, "vMax", "vMin", request(2, 1000000), &map)
             .unwrap()
             .certified
     );
     let (_, b, mut reversed) = fixture::fixture();
     reversed.control_points.reverse();
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 1, 1., &reversed, 1000000)
+        !mapped(&a, &b, "vMax", "vMin", request(1, 1000000), &reversed)
             .unwrap()
             .certified
     );
@@ -146,7 +153,7 @@ fn authored_map_does_not_promote_curvature_and_refuses_noncovering_or_reversed_p
         p[0] *= 2.;
     }
     assert!(
-        !mapped(&a, &b, "vMax", "vMin", 1, 1., &double, 1000000)
+        !mapped(&a, &b, "vMax", "vMin", request(1, 1000000), &double)
             .unwrap()
             .certified
     );

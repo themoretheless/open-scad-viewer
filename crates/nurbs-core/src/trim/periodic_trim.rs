@@ -11,8 +11,8 @@ mod clock;
 pub use clock::{CurveClockCorrespondence, verify_curve_clock_correspondence};
 mod exact_chart;
 pub use exact_chart::{
-    ClockAliasSpec, ClockMappedSourceChart, ExactSourceChart, assemble_clock_mapped_source_chart,
-    assemble_exact_source_chart,
+    ChartFrame, ClockAliasSpec, ClockMappedSourceChart, ExactSourceChart,
+    assemble_clock_mapped_source_chart, assemble_exact_source_chart,
 };
 mod exact_partition;
 pub use exact_partition::{ExactPartitionIdentity, verify_exact_partition_identity};
