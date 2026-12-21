@@ -111,10 +111,33 @@ function mergeRuns(runs) {
   }
 }
 
+/**
+ * Combine repeated runs of one revision. Another tenant of a hosted machine can
+ * only slow a round down, so each case keeps its fastest round. Every round must
+ * measure the same cases under the same contracts.
+ */
+function measureRounds(runs, label) {
+  if (runs.length === 0) throw new Error(`${label}: no rbench rounds`)
+  const [first, ...rest] = runs.map((run, index) => measureRun(run, runs.length > 1 ? `${label} round ${index + 1}` : label))
+  const measurements = new Map(first.measurements)
+  for (const round of rest) {
+    if (round.environment.arch !== first.environment.arch || round.environment.os !== first.environment.os) {
+      throw new Error(`${label}: rounds ran in different environments`)
+    }
+    if (round.contracts.size !== first.contracts.size) throw new Error(`${label}: rounds measured different cases`)
+    for (const [id, contract] of first.contracts) {
+      if (JSON.stringify(round.contracts.get(id)) !== JSON.stringify(contract)) throw new Error(`${label}/${id}: rounds differ in cases or contracts`)
+      measurements.set(id, Math.min(measurements.get(id), round.measurements.get(id)))
+    }
+  }
+  return { ...first, measurements }
+}
+
+/** Each side is one run or an array of repeated rounds. */
 function compareRuns(baselineRun, currentRun, maxRegression = DEFAULT_MAX_REGRESSION) {
   if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
-  const baseline = measureRun(baselineRun, 'baseline')
-  const current = measureRun(currentRun, 'current')
+  const baseline = measureRounds([baselineRun].flat(), 'baseline')
+  const current = measureRounds([currentRun].flat(), 'current')
   if (baseline.environment.arch !== current.environment.arch || baseline.environment.os !== current.environment.os) {
     throw new Error(`Environment mismatch: baseline=${baseline.environment.os}/${baseline.environment.arch}, current=${current.environment.os}/${current.environment.arch}`)
   }
@@ -178,7 +201,8 @@ const USAGE = `Usage:
   node rbench-regression.mjs record  [--baseline FILE] [--profile thorough]
   node rbench-regression.mjs check   [--baseline FILE] [--record-missing FILE] [--max-regression 0.15] [--report FILE] [--profile thorough]
   node rbench-regression.mjs measure --out RUN.json [--root CHECKOUT] [--profile thorough]
-  node rbench-regression.mjs compare --baseline RUN.json --current RUN.json [--max-regression 0.15] [--report FILE]
+  node rbench-regression.mjs compare --baseline RUN.json... --current RUN.json... [--max-regression 0.15] [--report FILE]
+Repeat --baseline and --current to compare the fastest of several rounds.
 The default baseline is rbench-baseline.<os>-<arch>.json for the current host.`
 
 async function main() {
@@ -186,8 +210,8 @@ async function main() {
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
-      baseline: { type: 'string' },
-      current: { type: 'string' },
+      baseline: { type: 'string', multiple: true },
+      current: { type: 'string', multiple: true },
       report: { type: 'string' },
       out: { type: 'string' },
       root: { type: 'string' },
@@ -201,8 +225,9 @@ async function main() {
   if (!['quick', 'normal', 'thorough'].includes(values.profile)) throw new Error('Invalid rbench profile')
   if (command === 'compare' && (!values.current || !values.baseline)) throw new Error('compare requires --baseline and --current RUN.json')
   if (command === 'measure' && !values.out) throw new Error('measure requires --out RUN.json')
+  if (command !== 'compare' && values.baseline?.length > 1) throw new Error('Only compare accepts several baselines')
   const maxRegression = Number(values['max-regression'])
-  const baselineFile = path.resolve(values.baseline || platformBaselinePath())
+  const baselineFile = path.resolve(values.baseline?.[0] || platformBaselinePath())
   if (command === 'measure') {
     const run = await runBench(values.profile, path.resolve(values.root || repositoryRoot))
     measureRun(run, 'measurement')
@@ -225,8 +250,9 @@ async function main() {
     console.log(`No baseline at ${baselineFile}; recorded ${run.cases.length} cases in ${values['record-missing']} instead (nothing compared).`)
     return
   }
-  const current = command === 'compare' ? await readJson(values.current) : await runBench(values.profile)
-  const report = compareRuns(await readJson(baselineFile), current, maxRegression)
+  const current = command === 'compare' ? await Promise.all(values.current.map(readJson)) : await runBench(values.profile)
+  const baseline = command === 'compare' ? await Promise.all(values.baseline.map(readJson)) : await readJson(baselineFile)
+  const report = compareRuns(baseline, current, maxRegression)
   const reportFile = path.resolve(values.report || path.join(toolDirectory, 'tmp', 'rbench-comparison.json'))
   await writeJson(reportFile, report)
   for (const testCase of report.cases) {
@@ -240,7 +266,7 @@ async function main() {
   if (!report.ok) throw new Error(`Performance regression exceeds ${(maxRegression * 100).toFixed(2)}%`)
 }
 
-export { compareRuns, hostEnvironment, measureRun, median, mergeRuns, platformBaselinePath }
+export { compareRuns, hostEnvironment, measureRounds, measureRun, median, mergeRuns, platformBaselinePath }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await main().catch(error => {
     console.error(error instanceof Error ? error.message : error)

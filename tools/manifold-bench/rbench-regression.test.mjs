@@ -100,3 +100,20 @@ test('names the per-platform baseline with rbench environment names', () => {
   assert.deepEqual(hostEnvironment('linux', 'x64'), { os: 'linux', arch: 'x86_64' })
   assert.equal(path.basename(platformBaselinePath({ os: 'linux', arch: 'x86_64' })), 'rbench-baseline.linux-x86_64.json')
 })
+
+test('compares the fastest round of each revision', () => {
+  // One disturbed round on either side neither fails nor hides a change.
+  assert.equal(compareRuns([run(), run()], [run([220, 260]), run()], 0.15).ok, true)
+  const slower = compareRuns([run([220, 260]), run()], [run([150, 180]), run([150, 180])], 0.15)
+  assert.equal(slower.ok, false)
+  assert.equal(slower.cases[0].baselineNs, 80)
+  assert.equal(slower.cases[0].currentNs, 120)
+})
+
+test('rejects rounds that measured different work', () => {
+  assert.throws(() => compareRuns([], run()), /no rbench rounds/)
+  assert.throws(() => compareRuns([run(), run([100, 120], [1, 2], 'check/cube')], run()), /rounds differ/)
+  const otherEnvironment = run()
+  otherEnvironment.environment.os = 'linux'
+  assert.throws(() => compareRuns(run(), [run(), otherEnvironment]), /different environments/)
+})
