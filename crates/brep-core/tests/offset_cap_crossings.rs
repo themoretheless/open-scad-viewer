@@ -1,5 +1,4 @@
 use nurbs_core::{
-    surface::Surface,
     surface_offset::contact_curve::chain::{
         self, Limits, Span,
         region::{self},

@@ -1,6 +1,5 @@
 use nurbs_core::{
     curve::Curve,
-    surface::Surface,
     surface_offset::contact_curve::lift::{Limits, certify},
 };
 #[path = "common/unit_plane.rs"]

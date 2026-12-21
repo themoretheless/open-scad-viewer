@@ -1,4 +1,4 @@
-use nurbs_core::{curve::Curve, surface::Surface, surface_g2_pcurves};
+use nurbs_core::{curve::Curve, surface_g2_pcurves};
 #[path = "common/unit_plane.rs"]
 mod unit_plane;
 use unit_plane::plane;
