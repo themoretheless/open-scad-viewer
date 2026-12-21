@@ -232,7 +232,7 @@ fn verify_impl(
             // Reserve at least half the budget for the original interval path.
             let limit = ((max_cells / 4) as u64 * 128).min(100_000);
             let restriction =
-                crate::editing::exact_curve_merge::clamp_exact_curve_on(p, range, limit)?;
+                crate::core::exact_curve_arithmetic::clamp_active(p, Some(range), limit)?;
             report.cells += restriction.work_used.div_ceil(128) as usize;
             if let Some(active) = restriction.curve.filter(|v| v.domain() == range) {
                 let relation = super::verify(

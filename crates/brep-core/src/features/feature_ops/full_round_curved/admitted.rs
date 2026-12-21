@@ -64,6 +64,25 @@ impl AdmittedFullRound {
     pub fn selected_faces(&self) -> [usize; 3] {
         self.selected_faces
     }
+    /// Exchange-only copy retaining the admitted patch and coedge graph.
+    /// See `prism::exchange::exchange_model` for the deviation bound it returns.
+    pub fn exchange_model(&self, max_cells: usize) -> Result<(Model, f64)> {
+        let identities = || {
+            let lineage = self.lineage()?;
+            let ids = lineage.identities;
+            Ok(crate::TopologyIds {
+                vertices: ids.vertices,
+                edges: ids.edges,
+                loops: ids.loops,
+                faces: ids.faces,
+                shells: ids.shells,
+                bodies: ids.bodies,
+                change_set: lineage.change_set,
+                ..crate::TopologyIds::default()
+            })
+        };
+        prism::exchange::exchange_model(self.model(), identities, max_cells)
+    }
     fn verify_ownership(&self) -> Result<()> {
         let outer = self
             .material

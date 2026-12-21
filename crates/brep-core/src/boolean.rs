@@ -23,6 +23,7 @@ pub(crate) mod revolution_section;
 pub mod same_surface_uv_boolean;
 pub(crate) mod separated_prisms;
 pub mod sheet_boolean;
+pub mod sheet_semantics;
 pub(crate) mod sphere_boolean;
 pub(crate) mod sphere_mate;
 pub mod tolerant_boolean;

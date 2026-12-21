@@ -37,7 +37,9 @@ use crate::boolean::retained_uv_rim;
 pub use crate::boolean::same_surface_uv_boolean;
 pub use crate::boolean::sheet_boolean;
 use crate::boolean::sphere_mate;
+pub use crate::boolean::sheet_semantics;
 pub use crate::boolean::tolerant_boolean;
+pub use crate::features::prism_lightening;
 pub use crate::contact::boundary_agreement;
 pub use crate::contact::boundary_certificate;
 pub use crate::contact::boundary_embedding;
@@ -59,7 +61,11 @@ pub use crate::features::feature_ops;
 pub use crate::features::history_snapshots;
 pub use crate::features::journal;
 use crate::model::body_edit;
-pub use crate::model::boolean_robustness;
+/// Operand classification and UV domains from `model`, sheet dispatch from `boolean`.
+pub mod boolean_robustness {
+    pub use crate::model::boolean_robustness::*;
+    pub use crate::sheet_semantics::*;
+}
 use crate::model::boolean_support;
 #[doc(hidden)]
 pub use crate::model::face_senses;

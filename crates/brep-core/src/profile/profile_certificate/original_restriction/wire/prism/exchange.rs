@@ -2,7 +2,6 @@
 //! The exact model remains authoritative. No proof of material inclusion or
 //! exact tangency is transferred to the binary64 copy.
 use super::*;
-use crate::feature_ops::AdmittedFullRound;
 use crate::{Model, TopologyIds};
 use num_traits::ToPrimitive;
 use nurbs_core::surface::Surface as FloatSurface;
@@ -117,85 +116,77 @@ fn surface(s: &Surface, bound: &mut Rounding) -> Result<FloatSurface> {
     })
 }
 
-impl AdmittedFullRound {
-    /// Exchange-only copy retaining the admitted patch and coedge graph.
-    /// The second result bounds the deviation of 3D curves and untrimmed
-    /// supports at corresponding normalized parameters, in millimetres.
-    /// Trim lifts receive a separate whole-interval check on the rounded model.
-    pub fn exchange_model(&self, max_cells: usize) -> Result<(Model, f64)> {
-        let m = self.model();
-        let mut xyz = Rounding::default();
-        let mut vertices = Vec::new();
-        for v in &m.vertices {
-            let (p, _) = xyz.control(&v.point, &Q::one())?;
-            vertices.push(Vertex {
-                point: [p[0], p[1], p[2]],
-            });
-        }
-        let mut edges = Vec::new();
-        for e in &m.edges {
-            edges.push(Edge {
-                curve: curve(&e.curve.net, &mut xyz)?,
-                vertices: e.vertices,
-                degenerate: e.degenerate,
-            });
-        }
-        let mut loops = Vec::new();
-        for wire in &m.loops {
-            let mut coedges = Vec::new();
-            for c in &wire.coedges {
-                if c.trim().is_some() {
-                    return Err(refused("Unexpected partial use in exact extrusion"));
-                }
-                let pc = curve(&c.pcurve.net, &mut Rounding::default())?;
-                coedges.push(Coedge::new(c.edge, c.reversed, pc));
-            }
-            loops.push(Loop { coedges });
-        }
-        let mut faces = Vec::new();
-        for f in &m.faces {
-            faces.push(Face {
-                surface: surface(&f.surface, &mut xyz)?,
-                outer: f.outer,
-                holes: f.holes.clone(),
-            });
-        }
-        let bound = xyz.upper()?;
-        let approx = rounded(&bound)?;
-        let upper = if q(approx)? < bound {
-            approx.next_up()
-        } else {
-            approx
-        };
-        if upper > m.tolerance_mm / 4. {
-            return Err(refused(
-                "Rational exchange error exceeds one quarter of the model tolerance",
-            ));
-        }
-        let lineage = self.lineage()?;
-        let ids = lineage.identities;
-        let result = Model(
-            brep_topology::Model {
-                vertices,
-                edges,
-                loops,
-                faces,
-                shells: m.shells.clone(),
-                bodies: m.bodies.clone(),
-                tolerance_mm: m.tolerance_mm,
-            },
-            TopologyIds {
-                vertices: ids.vertices,
-                edges: ids.edges,
-                loops: ids.loops,
-                faces: ids.faces,
-                shells: ids.shells,
-                bodies: ids.bodies,
-                change_set: lineage.change_set,
-                ..TopologyIds::default()
-            },
-        );
-        result.validate_continuous(max_cells)?;
-        Ok((result, upper))
+/// Exchange-only copy retaining the admitted patch and coedge graph.
+/// The second result bounds the deviation of 3D curves and untrimmed
+/// supports at corresponding normalized parameters, in millimetres.
+/// Trim lifts receive a separate whole-interval check on the rounded model.
+/// `identities` is asked only after the rounding error passes the tolerance gate.
+pub(crate) fn exchange_model(
+    m: &Topology,
+    identities: impl FnOnce() -> Result<TopologyIds>,
+    max_cells: usize,
+) -> Result<(Model, f64)> {
+    let mut xyz = Rounding::default();
+    let mut vertices = Vec::new();
+    for v in &m.vertices {
+        let (p, _) = xyz.control(&v.point, &Q::one())?;
+        vertices.push(Vertex {
+            point: [p[0], p[1], p[2]],
+        });
     }
+    let mut edges = Vec::new();
+    for e in &m.edges {
+        edges.push(Edge {
+            curve: curve(&e.curve.net, &mut xyz)?,
+            vertices: e.vertices,
+            degenerate: e.degenerate,
+        });
+    }
+    let mut loops = Vec::new();
+    for wire in &m.loops {
+        let mut coedges = Vec::new();
+        for c in &wire.coedges {
+            if c.trim().is_some() {
+                return Err(refused("Unexpected partial use in exact extrusion"));
+            }
+            let pc = curve(&c.pcurve.net, &mut Rounding::default())?;
+            coedges.push(Coedge::new(c.edge, c.reversed, pc));
+        }
+        loops.push(Loop { coedges });
+    }
+    let mut faces = Vec::new();
+    for f in &m.faces {
+        faces.push(Face {
+            surface: surface(&f.surface, &mut xyz)?,
+            outer: f.outer,
+            holes: f.holes.clone(),
+        });
+    }
+    let bound = xyz.upper()?;
+    let approx = rounded(&bound)?;
+    let upper = if q(approx)? < bound {
+        approx.next_up()
+    } else {
+        approx
+    };
+    if upper > m.tolerance_mm / 4. {
+        return Err(refused(
+            "Rational exchange error exceeds one quarter of the model tolerance",
+        ));
+    }
+    let ids = identities()?;
+    let result = Model(
+        brep_topology::Model {
+            vertices,
+            edges,
+            loops,
+            faces,
+            shells: m.shells.clone(),
+            bodies: m.bodies.clone(),
+            tolerance_mm: m.tolerance_mm,
+        },
+        ids,
+    );
+    result.validate_continuous(max_cells)?;
+    Ok((result, upper))
 }

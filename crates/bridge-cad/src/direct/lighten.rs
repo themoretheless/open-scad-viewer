@@ -1,7 +1,7 @@
 //! One validated cut plan is used for direct edits, saved steps, and the
 //! workbench. No display triangles participate in admission or placement.
 use super::*;
-use brep_core::prism::{LighteningPlan, lighten};
+use brep_core::prism_lightening::{LighteningPlan, lighten};
 pub(super) const KEYS: &[&str] = &[
     "kind",
     "axis",

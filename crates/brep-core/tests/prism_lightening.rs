@@ -1,7 +1,7 @@
 use brep_core::{
     analysis::mass_properties,
     cuboid, extrude_polygon_with_holes,
-    prism::{LighteningPlan, lighten},
+    prism_lightening::{LighteningPlan, lighten},
     solid_audit::audit_solid,
     tube,
 };

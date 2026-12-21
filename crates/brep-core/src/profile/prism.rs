@@ -5,7 +5,7 @@ use crate::*;
 pub const MAX_PROFILE_LOOPS: usize = 64;
 pub const MAX_PROFILE_CURVES: usize = 254;
 pub const MAX_PROFILE_CONTROLS: usize = 8192;
-const TOLERANCE: f64 = 1e-7;
+pub(crate) const TOLERANCE: f64 = 1e-7;
 
 #[derive(Clone, Debug)]
 pub struct ProfilePrism {
@@ -57,7 +57,7 @@ fn push_loop(model: &mut Model, coedges: Vec<Coedge>) -> usize {
     model.loops.push(Loop { coedges });
     id
 }
-fn push_face(
+pub(crate) fn push_face(
     model: &mut Model,
     surface: Surface,
     outer: usize,
@@ -167,7 +167,7 @@ fn normalize_profile(loops: &[Vec<Curve>]) -> Result<Vec<Vec<Curve>>> {
     Ok(profile)
 }
 
-fn build_prism_wall(
+pub(crate) fn build_prism_wall(
     model: &mut Model, wire: &[Curve], z_min: f64, z_max: f64,
     cap_curve: impl Fn(&Curve) -> Curve, face_uses: &mut Vec<FaceUse>,
 ) -> (usize, usize) {
@@ -431,5 +431,3 @@ pub(crate) use recognition::{cap_plane_is_proven, directed_edge, planar_cap_z, s
 #[path = "../tests/prism_imported_caps.rs"]
 mod imported_cap_tests;
 
-mod lightening;
-pub use lightening::{LighteningPlan, LighteningResult, lighten};

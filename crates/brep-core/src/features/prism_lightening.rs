@@ -1,6 +1,7 @@
 //! Prismatic lightening on original, trimmed NURBS stock. A cut which
 //! cannot fit as a whole never produces a partial wall or a loose pocket.
-use super::*;
+use crate::prism::*;
+use crate::*;
 use crate::{analysis::mass_properties, solid_audit::audit_solid};
 use planar_geometry::voronoi::generate_lightening_cells;
 mod admission;

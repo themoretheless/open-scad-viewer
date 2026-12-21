@@ -22,6 +22,7 @@ pub mod journal;
 pub mod operation_contracts;
 pub(crate) mod operation_tolerance;
 pub mod pcurve_repair;
+pub mod prism_lightening;
 pub mod region_replacement;
 pub mod rounded_patch_network;
 pub mod section_solid;
