@@ -24,6 +24,7 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@nightly
       - run: npm ci
+      - uses: ./.github/actions/forma-solid
       - name: Build and run independent AP242 oracle
         run: node scripts/qualify-step-interchange-v8.mjs
       - name: Verify kernel and bridge certificates

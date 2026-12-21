@@ -16,6 +16,7 @@ on:
       - 'tests/qualificationStep.test.mjs'
       - 'tools/browser-qualification/**'
       - '.github/workflows/step-interchange-v10.yml'
+      - '.github/actions/forma-solid/**'
   pull_request:
     paths:
       - 'crates/cad-step/src/step_interchange_v3/**'
@@ -31,6 +32,7 @@ on:
       - 'tests/qualificationStep.test.mjs'
       - 'tools/browser-qualification/**'
       - '.github/workflows/step-interchange-v10.yml'
+      - '.github/actions/forma-solid/**'
 jobs:
   qualify:
     runs-on: ubuntu-latest
@@ -44,6 +46,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: npm ci
       - run: node --test tests/qualificationStep.test.mjs
+      - uses: ./.github/actions/forma-solid
       - run: npm ci --prefix tools/browser-qualification --ignore-scripts --include=dev --audit=false --fund=false
       - run: tools/browser-qualification/node_modules/.bin/playwright install --with-deps chromium
       - run: node scripts/qualify-step-interchange-v10.mjs

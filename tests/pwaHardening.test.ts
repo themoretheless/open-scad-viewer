@@ -6,6 +6,7 @@ import {
   CONTENT_SECURITY_POLICY,
   deriveCacheVersion,
   findInlineScripts,
+  pwaBuildPlugin,
   stampServiceWorker,
 } from '../scripts/pwa-build.mjs'
 
@@ -131,5 +132,17 @@ describe('shell security and manifest', () => {
     }
     expect(manifest.icons.map(icon => icon.sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']))
     expect(manifest.icons.some(icon => icon.purpose === 'maskable')).toBe(true)
+  })
+})
+
+describe('PWA build plugin', () => {
+  it('leaves a failed build to report its own error', () => {
+    const plugin = pwaBuildPlugin()
+    plugin.configResolved({ root: '/missing-build-root', build: { outDir: 'dist' } })
+    plugin.buildStart()
+    expect(() => plugin.closeBundle()).not.toThrow()
+    // A completed build without its output is still an error.
+    plugin.writeBundle()
+    expect(() => plugin.closeBundle()).toThrow(/ENOENT/)
   })
 })
