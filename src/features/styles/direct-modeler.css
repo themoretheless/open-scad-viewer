@@ -101,6 +101,9 @@
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px);
 }
 .direct-workspace .canvas-viewport :deep(.modeling-grid-controls details > div) { top: auto; bottom: 100%; right: auto; left: 0; }
+/* A narrow pane has no room beside the grid controls: stack the zoom buttons under the toolbar instead. */
+.direct-workspace .canvas-viewport { container-type: inline-size; }
+@container (max-width: 400px) { .direct-workspace .canvas-viewport > .zoom-tools { flex-direction: column; top: 60px; bottom: auto; } }
 /* The grid controls take the bottom-left corner, so the frame-time badge sits above them. */
 .direct-workspace .canvas-viewport .fps-badge { bottom: 52px; }
 .direct-workspace .workspace-state { gap: 6px; padding: 0; border-bottom: 0; background: transparent; }

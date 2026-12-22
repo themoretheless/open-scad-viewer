@@ -69,10 +69,10 @@ export async function checkWorkbenchAndViewport({
             return r.right > innerWidth + 1 || r.left < -1
           }).length
         // Floating pane toolbars must not cover the other pane overlays (grid controls,
-        // body actions, frame-time badge): each overlay is hit-testable at its centre.
+        // body actions, zoom buttons, frame-time badge): each overlay is hit-testable at its centre.
         const covered = [
           ...document.querySelectorAll(
-            '.split-workspace .modeling-grid-controls, .split-workspace .workspace-action-bar, .split-workspace .fps-badge',
+            '.split-workspace .modeling-grid-controls, .split-workspace .workspace-action-bar, .split-workspace .zoom-tools button, .split-workspace .fps-badge',
           ),
         ]
           .filter(el => el.checkVisibility?.() && el.getBoundingClientRect().width > 0)
@@ -102,6 +102,20 @@ export async function checkWorkbenchAndViewport({
         metrics.region[2] >= 1000 && metrics.region[3] >= 600,
         `Solid region fills the viewport: ${metrics.region}`,
       )
+      // Panes too narrow for the zoom buttons beside the grid controls must still offer both.
+      for (const width of [1024, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        const hidden = await page.evaluate(() =>
+          [...document.querySelectorAll('.split-workspace .zoom-tools button')]
+            .filter(button => {
+              const r = button.getBoundingClientRect()
+              return !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+            })
+            .map(button => button.getAttribute('aria-label')),
+        )
+        assert.deepEqual(hidden, [], `zoom buttons are reachable at ${width} px`)
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
       for (const [state, colors] of Object.entries(expected))
         assert.equal(hex(metrics.chips[state] ?? ''), colors[scheme], `${scheme} ${state} scene row colour`)
       layout[scheme] = { ...metrics, screenshot: path.basename(file) }
