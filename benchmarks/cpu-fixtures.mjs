@@ -21,12 +21,15 @@ difference() {
   {
     id: 'many-bodies',
     description: '256 independent cubes; per-entity overhead and publication validation.',
-    source: Array.from({ length: 256 }, (_, i) =>
-      `translate([${(i % 16) * 3},${Math.floor(i / 16) * 3},0]) cube([2,2,2]);`).join('\n'),
+    source: Array.from(
+      { length: 256 },
+      (_, i) => `translate([${(i % 16) * 3},${Math.floor(i / 16) * 3},0]) cube([2,2,2]);`,
+    ).join('\n'),
   },
   {
     id: 'dense-sphere',
-    description: 'One mesh containing three separated spheres at $fn=128; dense analysis, BVH and export below the 100k-triangle mesh budget.',
+    description:
+      'One mesh containing three separated spheres at $fn=128; dense analysis, BVH and export below the 100k-triangle mesh budget.',
     source: '$fn=128; union() { sphere(r=30); translate([90,0,0]) sphere(r=30); translate([180,0,0]) sphere(r=30); }',
   },
 ]

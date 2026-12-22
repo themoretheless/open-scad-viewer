@@ -33,7 +33,10 @@ function optionsFromArgs(args) {
   assert.ok(Number.isSafeInteger(options.iterations) && options.iterations >= 1 && options.iterations <= 100)
   assert.ok(Number.isSafeInteger(options.warmups) && options.warmups >= 0 && options.warmups <= 20)
   for (const id of options.fixtures) {
-    assert.ok(cpuFixtures.some(item => item.id === id), `Unknown fixture ${id}`)
+    assert.ok(
+      cpuFixtures.some(item => item.id === id),
+      `Unknown fixture ${id}`,
+    )
   }
   return options
 }

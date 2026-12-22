@@ -45,9 +45,15 @@ const report = {
 }
 await mkdir(path.dirname(path.resolve(out)), { recursive: true })
 await writeFile(out, `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx' })
-console.log(JSON.stringify({
-  report: path.resolve(out),
-  first: rows[0],
-  last: rows.at(-1),
-  triangles,
-}, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      report: path.resolve(out),
+      first: rows[0],
+      last: rows.at(-1),
+      triangles,
+    },
+    null,
+    2,
+  ),
+)

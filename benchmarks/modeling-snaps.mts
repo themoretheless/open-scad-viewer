@@ -37,11 +37,13 @@ for (const { segments, runs } of cases) {
     checksum += resolveModelingSnap([9.4 + (run % 7) * 0.01, 9.1, 0], geometry, options).point[0]
   }
   const elapsedMs = performance.now() - started
-  console.log(JSON.stringify({
-    segments,
-    runs,
-    totalMs: Number(elapsedMs.toFixed(3)),
-    avgUs: Number(((elapsedMs * 1_000) / runs).toFixed(3)),
-    checksum: Number(checksum.toFixed(3)),
-  }))
+  console.log(
+    JSON.stringify({
+      segments,
+      runs,
+      totalMs: Number(elapsedMs.toFixed(3)),
+      avgUs: Number(((elapsedMs * 1_000) / runs).toFixed(3)),
+      checksum: Number(checksum.toFixed(3)),
+    }),
+  )
 }

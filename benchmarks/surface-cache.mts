@@ -21,21 +21,46 @@ if (variant === 'unbounded' || variant === 'bounded') {
   }
   await collect()
   const retainedArrayBufferDelta = process.memoryUsage().arrayBuffers - before
-  const latest = cache instanceof SurfaceGroupContentCache
-    ? cache.getOrCompute('asset:synthetic:999', () => { throw Error('Latest entry missing') })
-    : cache.get('asset:synthetic:999')!
+  const latest =
+    cache instanceof SurfaceGroupContentCache
+      ? cache.getOrCompute('asset:synthetic:999', () => {
+          throw Error('Latest entry missing')
+        })
+      : cache.get('asset:synthetic:999')!
   assert.equal(latest[0], 999)
-  console.log(JSON.stringify({ variant, publications: 1000, trianglesPerPublication: 32768,
-    entries: cache.size, retainedArrayBufferDelta,
-    accountedBytes: cache instanceof SurfaceGroupContentCache ? cache.retainedBytes : null }))
+  console.log(
+    JSON.stringify({
+      variant,
+      publications: 1000,
+      trianglesPerPublication: 32768,
+      entries: cache.size,
+      retainedArrayBufferDelta,
+      accountedBytes: cache instanceof SurfaceGroupContentCache ? cache.retainedBytes : null,
+    }),
+  )
 } else {
   const samples = ['unbounded', 'bounded'].map(variant => {
-    const result = spawnSync(process.execPath, ['--expose-gc', '--import', 'tsx', fileURLToPath(import.meta.url), variant],
-      { encoding: 'utf8', timeout: 30_000 })
+    const result = spawnSync(
+      process.execPath,
+      ['--expose-gc', '--import', 'tsx', fileURLToPath(import.meta.url), variant],
+      { encoding: 'utf8', timeout: 30_000 },
+    )
     if (result.error) throw result.error
     if (result.status !== 0) throw Error(result.stderr || result.stdout)
     return JSON.parse(result.stdout.trim())
   })
-  console.log(JSON.stringify({ schema: 1, node: process.version, platform: process.platform,
-    method: 'Separate Node processes, 1000 synthetic unique publications, GC before/after; ArrayBuffer delta, not RSS or grouping latency.', samples }, null, 2))
+  console.log(
+    JSON.stringify(
+      {
+        schema: 1,
+        node: process.version,
+        platform: process.platform,
+        method:
+          'Separate Node processes, 1000 synthetic unique publications, GC before/after; ArrayBuffer delta, not RSS or grouping latency.',
+        samples,
+      },
+      null,
+      2,
+    ),
+  )
 }

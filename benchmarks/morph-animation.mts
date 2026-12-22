@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import {cpus} from 'node:os'
-import {pathToFileURL} from 'node:url'
-import {resolve} from 'node:path'
-import {identity, type Mat4} from '../src/kernel/geometry/math3d'
+import { cpus } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
+import { identity, type Mat4 } from '../src/kernel/geometry/math3d'
 
 // A/B benchmark for the GPU-driven vertex morph (candidate) vs the CPU
 // interpolation + full vertex-buffer rewrite (baseline).
@@ -19,10 +19,15 @@ type RendererModule = typeof import('../src/render/webgpuRenderer')
 
 class FakeBuffer {
   readonly contents: Uint8Array
-  constructor(readonly size: number, readonly usage: number) {
+  constructor(
+    readonly size: number,
+    readonly usage: number,
+  ) {
     this.contents = new Uint8Array(size)
   }
-  destroy() { /* GC-owned; destroy counting is not part of this benchmark */ }
+  destroy() {
+    /* GC-owned; destroy counting is not part of this benchmark */
+  }
 }
 
 class FakeDevice {
@@ -45,7 +50,9 @@ class FakeDevice {
     this.buffers.push(buffer)
     return buffer
   }
-  createBindGroup() { return {} }
+  createBindGroup() {
+    return {}
+  }
 }
 
 interface MorphMeshState {
@@ -69,30 +76,36 @@ function createHarness(module: RendererModule) {
   return {
     renderer,
     device,
-    meshes: () => (internal.meshes as MorphMeshState[]),
+    meshes: () => internal.meshes as MorphMeshState[],
     advance: (now: number) => (internal.advanceGeometryAnimation as (n: number) => boolean).call(renderer, now),
   }
 }
 
 function gridFixture(side: number) {
   const vertices = new Float32Array((side + 1) ** 2 * 6)
-  for (let y = 0; y <= side; y++) for (let x = 0; x <= side; x++) {
-    const offset = (y * (side + 1) + x) * 6
-    vertices[offset] = x
-    vertices[offset + 1] = y
-    vertices[offset + 5] = 1
-  }
+  for (let y = 0; y <= side; y++)
+    for (let x = 0; x <= side; x++) {
+      const offset = (y * (side + 1) + x) * 6
+      vertices[offset] = x
+      vertices[offset + 1] = y
+      vertices[offset + 5] = 1
+    }
   const indices = new Uint32Array(side * side * 6)
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-    const a = y * (side + 1) + x, b = a + 1, c = a + side + 1, d = c + 1
-    indices.set([a, b, c, b, d, c], (y * side + x) * 6)
-  }
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      const a = y * (side + 1) + x,
+        b = a + 1,
+        c = a + side + 1,
+        d = c + 1
+      indices.set([a, b, c, b, d, c], (y * side + x) * 6)
+    }
   const rest = identity() as Mat4
   const moved = identity() as Mat4
   moved[3] = 20
   const publication = (transform: Float32Array) => ({
     entityId: 'entity:grid',
-    vertices, indices,
+    vertices,
+    indices,
     edgeIndices: new Uint32Array(0),
     faceIds: new Uint32Array(indices.length / 3),
     transform,
@@ -144,13 +157,13 @@ try {
     // Exact output parity outside timing: the finished vertex buffer and the
     // retired morph state must be identical for both implementations.
     const baseFinal = runRep(hBase, fixture)
-    const candFinal = runRep(hCand, fixture)
+    runRep(hCand, fixture)
     assert.equal(hBase.meshes()[0].morph, undefined)
     assert.equal(hCand.meshes()[0].morph, undefined)
     assert.deepEqual(hCand.meshes()[0].vb.contents, hBase.meshes()[0].vb.contents)
 
-    const before: typeof baseFinal[] = []
-    const after: typeof candFinal[] = []
+    const before: (typeof baseFinal)[] = []
+    const after: (typeof baseFinal)[] = []
     const SAMPLES = 9
     for (let sample = 0; sample < SAMPLES; sample++) {
       for (const current of sample % 2 ? [true, false] : [false, true]) {
@@ -167,7 +180,10 @@ try {
       setupMs: { baseline: field(before, r => r.setupMs), candidate: field(after, r => r.setupMs) },
       msPerFrame: { baseline: field(before, r => r.msPerFrame), candidate: field(after, r => r.msPerFrame) },
       bytesPerFrame: { baseline: field(before, r => r.bytesPerFrame), candidate: field(after, r => r.bytesPerFrame) },
-      writeCallsPerFrame: { baseline: field(before, r => r.writeCallsPerFrame), candidate: field(after, r => r.writeCallsPerFrame) },
+      writeCallsPerFrame: {
+        baseline: field(before, r => r.writeCallsPerFrame),
+        candidate: field(after, r => r.writeCallsPerFrame),
+      },
     })
     hBase.renderer.destroy()
     hCand.renderer.destroy()
@@ -177,9 +193,15 @@ try {
   else globalStub.GPUBufferUsage = previousUsage
 }
 
-console.log(JSON.stringify({
-  node: process.version,
-  cpu: cpus()[0]?.model,
-  method: `Transform-only morph (worst case for the old path: it rewrote every vertex every frame even though from == target). ${FRAMES} frames at 60 fps per rep, 9 alternating baseline/candidate samples, medians. FakeDevice models upload cost as a memcpy into the destination buffer.`,
-  samples,
-}, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      node: process.version,
+      cpu: cpus()[0]?.model,
+      method: `Transform-only morph (worst case for the old path: it rewrote every vertex every frame even though from == target). ${FRAMES} frames at 60 fps per rep, 9 alternating baseline/candidate samples, medians. FakeDevice models upload cost as a memcpy into the destination buffer.`,
+      samples,
+    },
+    null,
+    2,
+  ),
+)

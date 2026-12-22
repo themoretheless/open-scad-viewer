@@ -24,17 +24,34 @@ const server = createServer(async (request, response) => {
       return
     }
     const file = path.resolve(root, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`)
-    if (!file.startsWith(`${root}${path.sep}`)) { response.writeHead(403).end(); return }
-    response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream')
+    if (!file.startsWith(`${root}${path.sep}`)) {
+      response.writeHead(403).end()
+      return
+    }
+    response.setHeader(
+      'Content-Type',
+      file.endsWith('.js')
+        ? 'text/javascript'
+        : file.endsWith('.css')
+          ? 'text/css'
+          : file.endsWith('.html')
+            ? 'text/html'
+            : file.endsWith('.wasm')
+              ? 'application/wasm'
+              : 'application/octet-stream',
+    )
     response.end(await readFile(file))
-  } catch { response.writeHead(404).end() }
+  } catch {
+    response.writeHead(404).end()
+  }
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${server.address().port}`
 let browser
 try {
   const { playwright } = await loadQualificationPlaywrightPackage()
-  browser = await playwright.chromium.launch({ headless: true,
+  browser = await playwright.chromium.launch({
+    headless: true,
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
   })
   const page = await browser.newPage()
@@ -56,40 +73,69 @@ try {
     await readFile('examples/rush-frontend/planetary-spinner.r', 'utf8'),
   ]
   const profiler = process.env.EXACT_SOLID_PROFILE === '1' ? await page.context().newCDPSession(page) : null
-  if (profiler) { await profiler.send('Profiler.enable'); await profiler.send('Profiler.start') }
-  const result = await page.evaluate(async ({ clientFile, sources }) => {
-    const module = await import(`/assets/${clientFile}`)
-    const build = Object.values(module).find(value => typeof value === 'function')
-    const samples = []
-    for (const source of sources) {
-      let ticks = 0, maxGapMs = 0, last = performance.now()
-      const timer = setInterval(() => { const now = performance.now(); maxGapMs = Math.max(maxGapMs, now - last); last = now; ticks++ }, 16)
+  if (profiler) {
+    await profiler.send('Profiler.enable')
+    await profiler.send('Profiler.start')
+  }
+  const result = await page.evaluate(
+    async ({ clientFile, sources }) => {
+      const module = await import(`/assets/${clientFile}`)
+      const build = Object.values(module).find(value => typeof value === 'function')
+      const samples = []
+      for (const source of sources) {
+        let ticks = 0,
+          maxGapMs = 0,
+          last = performance.now()
+        const timer = setInterval(() => {
+          const now = performance.now()
+          maxGapMs = Math.max(maxGapMs, now - last)
+          last = now
+          ticks++
+        }, 16)
+        const start = performance.now()
+        const bodies = await build(source)
+        const durationMs = performance.now() - start
+        maxGapMs = Math.max(maxGapMs, performance.now() - last)
+        clearInterval(timer)
+        const bytes = new TextEncoder().encode(JSON.stringify(bodies.map(({ id: _id, ...body }) => body)))
+        const digest = await crypto.subtle.digest('SHA-256', bytes)
+        samples.push({
+          bodies: bodies.length,
+          faces: bodies.map(body => body.brep.faces.length),
+          durationMs,
+          ticks,
+          maxGapMs,
+          geometrySha256: Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join(''),
+        })
+      }
+      let refusal
+      try {
+        await build('hull(){cube(2);translate([6,0,0])cube(2);}')
+      } catch (error) {
+        refusal = { name: error.name, message: error.message }
+      }
+      const controller = new AbortController()
       const start = performance.now()
-      const bodies = await build(source)
-      const durationMs = performance.now() - start
-      maxGapMs = Math.max(maxGapMs, performance.now() - last)
-      clearInterval(timer)
-      const bytes = new TextEncoder().encode(JSON.stringify(bodies.map(({ id, ...body }) => body)))
-      const digest = await crypto.subtle.digest('SHA-256', bytes)
-      samples.push({ bodies: bodies.length, faces: bodies.map(body => body.brep.faces.length), durationMs, ticks, maxGapMs,
-        geometrySha256: Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('') })
-    }
-    let refusal
-    try { await build('hull(){cube(2);translate([6,0,0])cube(2);}') } catch (error) { refusal = { name: error.name, message: error.message } }
-    const controller = new AbortController()
-    const start = performance.now()
-    const cancelled = build(sources[2], controller.signal).then(() => 'unexpected success', error => error.name)
-    setTimeout(() => controller.abort(), 100)
-    const cancellation = { name: await cancelled, durationMs: performance.now() - start }
-    const recovered = await build('cube(1);')
-    return { samples, refusal, cancellation, recoveredBodies: recovered.length }
-  }, { clientFile, sources })
+      const cancelled = build(sources[2], controller.signal).then(
+        () => 'unexpected success',
+        error => error.name,
+      )
+      setTimeout(() => controller.abort(), 100)
+      const cancellation = { name: await cancelled, durationMs: performance.now() - start }
+      const recovered = await build('cube(1);')
+      return { samples, refusal, cancellation, recoveredBodies: recovered.length }
+    },
+    { clientFile, sources },
+  )
   if (profiler) {
     const { profile } = await profiler.send('Profiler.stop')
     await writeFile(path.join(out, 'main-thread.cpuprofile'), JSON.stringify(profile))
     await profiler.detach()
   }
-  assert.deepEqual(result.samples.map(sample => sample.bodies), [1, 2, 20])
+  assert.deepEqual(
+    result.samples.map(sample => sample.bodies),
+    [1, 2, 20],
+  )
   assert.ok(result.samples.every(sample => sample.ticks > 0))
   assert.equal(result.refusal?.name, 'InexactSolidError')
   assert.equal(result.cancellation.name, 'AbortError')
@@ -114,7 +160,10 @@ try {
   await page.locator('.source-toggle').click()
   await sourceEditor.fill(sources[2])
   await buildButton.click()
-  await page.locator('.editor-toolbar').getByRole('button', { name: /^(Cancel|Отмена)$/ }).click()
+  await page
+    .locator('.editor-toolbar')
+    .getByRole('button', { name: /^(Cancel|Отмена)$/ })
+    .click()
   await buildButton.waitFor({ state: 'visible' })
   assert.equal(await page.locator('.source-toggle').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.locator('.scene-list .dot.body').count(), 2)
@@ -145,8 +194,10 @@ try {
   assert.equal(await page.locator('.scene-list .dot.body').count(), 2)
   assert.equal(await sourceEditor.inputValue(), sources[2])
   result.app.mechanicalGenerator = { allKinds: true, invalidInputRefused: true, recovered: true }
-  result.streaming = { forcedFallback: forceWasmFallback,
-    successfulCompiles: await page.evaluate(() => globalThis.__successfulStreamingCompiles) }
+  result.streaming = {
+    forcedFallback: forceWasmFallback,
+    successfulCompiles: await page.evaluate(() => globalThis.__successfulStreamingCompiles),
+  }
   if (forceWasmFallback) assert.equal(result.streaming.successfulCompiles, 0)
   else assert.ok(result.streaming.successfulCompiles > 0, 'Browser startup must exercise streaming compilation')
   assert.deepEqual(pageErrors, [])
@@ -156,8 +207,24 @@ try {
     assets.push({ file, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
   }
   const sourceSha256 = sources.map(source => createHash('sha256').update(source).digest('hex'))
-  await writeFile(path.join(out, 'report.json'), JSON.stringify({ browser: browser.version(), platform: process.platform,
-    arch: process.arch, profiled: !!profiler, clientFile, sourceSha256, assets, ...result, pageErrors }, null, 2))
+  await writeFile(
+    path.join(out, 'report.json'),
+    JSON.stringify(
+      {
+        browser: browser.version(),
+        platform: process.platform,
+        arch: process.arch,
+        profiled: !!profiler,
+        clientFile,
+        sourceSha256,
+        assets,
+        ...result,
+        pageErrors,
+      },
+      null,
+      2,
+    ),
+  )
   console.log(JSON.stringify(result, null, 2))
 } finally {
   await browser?.close()

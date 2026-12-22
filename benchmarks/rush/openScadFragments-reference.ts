@@ -201,9 +201,7 @@ function expandCssHex(value: string): string | null {
   const match = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu.exec(value)
   if (!match) return null
   const digits = match[1]
-  return digits.length <= 4
-    ? [...digits].map(digit => `${digit}${digit}`).join('')
-    : digits
+  return digits.length <= 4 ? [...digits].map(digit => `${digit}${digit}`).join('') : digits
 }
 
 export interface OpenScadColorResolution {
@@ -215,24 +213,23 @@ export interface OpenScadColorResolution {
 
 const INVALID_COLOR = Object.freeze([-1, -1, -1, -1]) as OpenScadRgba
 
-function warnColorRanges(
-  rgba: OpenScadRgba,
-  context: OpenScadStableModuleSemanticsContext,
-): void {
+function warnColorRanges(rgba: OpenScadRgba, context: OpenScadStableModuleSemanticsContext): void {
   for (let index = 0; index < 3; index++) {
     const value = rgba[index]
-    if (value < 0 || value > 1) context.warn({
-      code: 'OPENSCAD_COLOR_CHANNEL_RANGE',
-      message: `Color channel ${index} is outside the inclusive 0..1 range`,
-      value,
-    })
+    if (value < 0 || value > 1)
+      context.warn({
+        code: 'OPENSCAD_COLOR_CHANNEL_RANGE',
+        message: `Color channel ${index} is outside the inclusive 0..1 range`,
+        value,
+      })
   }
   const alpha = rgba[3]
-  if (alpha < 0 || alpha > 1) context.warn({
-    code: 'OPENSCAD_COLOR_ALPHA_RANGE',
-    message: 'The color vector alpha channel is outside the inclusive 0..1 range',
-    value: alpha,
-  })
+  if (alpha < 0 || alpha > 1)
+    context.warn({
+      code: 'OPENSCAD_COLOR_ALPHA_RANGE',
+      message: 'The color vector alpha channel is outside the inclusive 0..1 range',
+      value: alpha,
+    })
 }
 
 /**
@@ -251,10 +248,12 @@ export function resolveOpenScadColor(
   let source: OpenScadColorResolution['source']
 
   if (Array.isArray(value)) {
-    rgba = Object.freeze([0, 1, 2, 3].map(index => {
-      if (index >= value.length) return 1
-      return typeof value[index] === 'number' ? value[index] : 0
-    })) as unknown as OpenScadRgba
+    rgba = Object.freeze(
+      [0, 1, 2, 3].map(index => {
+        if (index >= value.length) return 1
+        return typeof value[index] === 'number' ? value[index] : 0
+      }),
+    ) as unknown as OpenScadRgba
     source = 'vector'
   } else if (typeof value === 'string') {
     const expanded = expandCssHex(value)
@@ -320,11 +319,7 @@ function numericOrZero(value: unknown): number {
   return typeof value === 'number' ? value : 0
 }
 
-function stableSpecial(
-  input: OpenScadFragmentResolutionInput,
-  name: 'fn' | 'fa' | 'fs',
-  fallback: number,
-): number {
+function stableSpecial(input: OpenScadFragmentResolutionInput, name: 'fn' | 'fa' | 'fs', fallback: number): number {
   return Object.prototype.hasOwnProperty.call(input, name) ? numericOrZero(input[name]) : fallback
 }
 
@@ -333,8 +328,8 @@ export function referenceOpenScadFragments(
   input: OpenScadFragmentResolutionInput,
   context: OpenScadStableModuleSemanticsContext = SILENT_CONTEXT,
 ): OpenScadFragmentResolution {
-  const maximum = input.maximum
-    ?? (input.quality === 'preview' ? OPENSCAD_PREVIEW_MAX_FRAGMENTS : OPENSCAD_FULL_MAX_FRAGMENTS)
+  const maximum =
+    input.maximum ?? (input.quality === 'preview' ? OPENSCAD_PREVIEW_MAX_FRAGMENTS : OPENSCAD_FULL_MAX_FRAGMENTS)
   if (!Number.isSafeInteger(maximum) || maximum < 3) {
     throw new RangeError('OpenSCAD fragment maximum must be a safe integer of at least 3')
   }
@@ -405,7 +400,7 @@ export function referenceOpenScadFragments(
     unboundedFragments = Math.trunc(Math.max(effectiveFn, 3))
   } else {
     source = '$fa/$fs'
-    const calculated = Math.max(Math.min(360 / fa, radius * 2 * Math.PI / fs), 5)
+    const calculated = Math.max(Math.min(360 / fa, (radius * 2 * Math.PI) / fs), 5)
     unboundedFragments = Math.ceil(calculated)
     if (!Number.isFinite(unboundedFragments)) {
       context.warn({
@@ -420,13 +415,23 @@ export function referenceOpenScadFragments(
 
   const fragments = Math.min(unboundedFragments, maximum)
   const reduced = fragments !== unboundedFragments
-  if (reduced) context.warn({
-    code: 'OPENSCAD_FRAGMENTS_CLAMPED',
-    message: `Fragment count was clamped to the engine safety limit ${maximum}`,
-    value: unboundedFragments,
-    limit: maximum,
+  if (reduced)
+    context.warn({
+      code: 'OPENSCAD_FRAGMENTS_CLAMPED',
+      message: `Fragment count was clamped to the engine safety limit ${maximum}`,
+      value: unboundedFragments,
+      limit: maximum,
+    })
+  return Object.freeze({
+    fragments,
+    unboundedFragments,
+    source,
+    effectiveFn,
+    effectiveFa: fa,
+    effectiveFs: fs,
+    maximum,
+    reduced,
   })
-  return Object.freeze({ fragments, unboundedFragments, source, effectiveFn, effectiveFa: fa, effectiveFs: fs, maximum, reduced })
 }
 
 export interface OpenScadSweepFragmentResolution extends OpenScadFragmentResolution {
@@ -442,11 +447,12 @@ export function referenceOpenScadSweepFragments(
   const full = referenceOpenScadFragments(input, context)
   const authoredSweep = Number.isFinite(input.sweepDegrees) ? Math.abs(input.sweepDegrees) : 360
   const sweepDegrees = Math.min(authoredSweep, 360)
-  const sweepFragments = sweepDegrees === 0
-    ? 0
-    : sweepDegrees === 360
-      ? full.fragments
-      : Math.max(1, Math.floor(full.fragments * sweepDegrees / 360))
+  const sweepFragments =
+    sweepDegrees === 0
+      ? 0
+      : sweepDegrees === 360
+        ? full.fragments
+        : Math.max(1, Math.floor((full.fragments * sweepDegrees) / 360))
   return Object.freeze({ ...full, sweepDegrees, sweepFragments })
 }
 

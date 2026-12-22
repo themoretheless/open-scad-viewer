@@ -504,23 +504,16 @@
     "nurbs-foundation": 75
   },
   "eslint": {
-    "benchmarks": 6,
-    "benchmarks/own-cad": 12,
-    "benchmarks/rush": 37,
+    "benchmarks/rush": 36,
     "scripts": 450,
     "tests": 8,
-    "tools/browser-qualification": 19,
-    "tools/refactor-audit": 3
+    "tools/browser-qualification": 19
   },
   "prettier": {
-    "benchmarks": 42,
-    "benchmarks/own-cad": 9,
-    "benchmarks/rush": 30,
-    "examples": 1,
+    "benchmarks/rush": 5,
     "examples/skadis-box": 10,
     "scripts": 432,
     "tools/browser-qualification": 48,
-    "tools/manifold-bench": 7,
-    "tools/refactor-audit": 4
+    "tools/manifold-bench": 3
   }
 }
