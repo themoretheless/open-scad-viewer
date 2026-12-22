@@ -129,10 +129,26 @@ fn job_profile(v: &Value, toolpath: &ToolpathSettings) -> Result<JobProfile> {
     )
 }
 
+fn flag(v: &Value, key: &str) -> Result<bool> {
+    match v.get(key) {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(input(format!("{key} must be boolean"))),
+    }
+}
+
+/// With `beadLayers` a layer is the slab its beads fill: the nozzle runs along
+/// the top of the slab and the section is taken through its middle, so a part
+/// standing at `zMin` is printed from one layer height above it.
 fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
     let settings = settings(v)?;
-    let z_min = field(v, "zMin")?;
-    let z_max = field(v, "zMax")?;
+    let half = if flag(v, "beadLayers")? {
+        settings.layer_height_mm / 2.0
+    } else {
+        0.0
+    };
+    let z_min = field::<f64>(v, "zMin")? + 2.0 * half;
+    let z_max = field::<f64>(v, "zMax")? + half;
     let mesh: Mesh = field(v, "mesh")?;
     if mesh.indices.len() / 3 > MAX_SLICE_TRIANGLES {
         return Err(Error::new(
@@ -145,7 +161,7 @@ fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
     let mut visits = 0usize;
     let layers = slicer_core::schedule_layers(
         |z| {
-            let section = index.section(z).map_err(crate::legacy_mesh_error)?;
+            let section = index.section(z - half).map_err(crate::legacy_mesh_error)?;
             visits += section.candidate_triangles;
             if visits > MAX_SLICE_TRIANGLE_VISITS {
                 return Err(Error::new(
@@ -154,7 +170,7 @@ fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
                 ));
             }
             Ok(planar_geometry::LayerSection {
-                z_mm: section.z_mm,
+                z_mm: z,
                 contours: section
                     .contours
                     .into_iter()
@@ -284,6 +300,52 @@ fn mesh_body(mesh: &Mesh) -> MeshBody {
     }
 }
 
+/// Every printed point must lie inside the build volume.
+fn require_on_bed(layers: &[ToolpathLayer], profile: &gcode_core::PrinterProfile) -> Result<()> {
+    let [x, y, z] = profile.bed_size_mm;
+    let inside = layers.iter().filter(|layer| !layer.paths.is_empty()).all(|layer| {
+        layer.z_mm > 0.0
+            && layer.z_mm <= z
+            && layer.paths.iter().flat_map(|path| &path.points).all(|p| {
+                (0.0..=x).contains(&p[0]) && (0.0..=y).contains(&p[1])
+            })
+    });
+    if inside {
+        return Ok(());
+    }
+    Err(Error::new(
+        "GCODE_BED_BOUNDS",
+        "The part leaves the printer bed; place it on the bed first",
+    ))
+}
+
+/// The machine named by `printer`, printing with the settings of this request.
+fn printer(
+    v: &Value,
+    job: &gcode_core::JobProfile,
+    options: &gcode_core::JobOutputOptions,
+) -> Result<Option<gcode_core::PrinterProfile>> {
+    let id = match v.get("printer") {
+        None => return Ok(None),
+        Some(value) => value.as_str().ok_or_else(|| input("printer must be a string"))?,
+    };
+    if options.inches || options.relative_xyz || options.relative_e {
+        return Err(Error::new(
+            "GCODE_PRINTER_UNITS",
+            "Machine commands need absolute millimetre output",
+        ));
+    }
+    let mut profile = gcode_core::printer_profile(id)?;
+    if profile.job.flavor != job.flavor {
+        return Err(Error::new(
+            "GCODE_FLAVOR",
+            "The job flavor does not match the printer",
+        ));
+    }
+    profile.job = job.clone();
+    Ok(Some(profile))
+}
+
 /// Job dialect + thick `.gcode.3mf` after optimize.
 pub(crate) fn export_job(v: &Value) -> Result<Value> {
     let packed = packed_moves(v)?;
@@ -292,18 +354,35 @@ pub(crate) fn export_job(v: &Value) -> Result<Value> {
     let optimize = optimize_settings(v)?;
     let job = job_profile(v, &settings)?;
     let canonical = slicer_core::emit_job_gcode(&layers, &job, &optimize)?;
-    let boolean = |key: &str| -> Result<bool> {match v.get(key) {None=>Ok(false),Some(Value::Bool(value))=>Ok(*value),_=>Err(input(format!("{key} must be boolean")))}};
     let options=gcode_core::JobOutputOptions {
-        inches:boolean("inches")?,relative_xyz:boolean("relativeXyz")?,relative_e:boolean("relativeE")?,
+        inches:flag(v,"inches")?,relative_xyz:flag(v,"relativeXyz")?,relative_e:flag(v,"relativeE")?,
         z_hop_mm:optional_non_negative(v,"zHopMm",0.0)?,
         start_template:match v.get("startTemplate") {None=>String::new(),Some(value)=>value.as_str().ok_or_else(||input("startTemplate must be a string"))?.to_owned()},
         chamber_temp_c:match v.get("chamberTempC") {None=>None,Some(value)=>Some(value.as_f64().ok_or_else(||input("chamberTempC must be numeric"))?)},
     };
     let mut options=options;
     if options.chamber_temp_c==Some(0.0) {options.chamber_temp_c=None;}
-    let configured=options.inches||options.relative_xyz||options.relative_e||options.z_hop_mm>0.0||!options.start_template.is_empty()||options.chamber_temp_c.is_some();
-    let gcode=if configured {gcode_core::configure_job_gcode(&canonical,&job,&options)?}else{canonical};
-    let preview = if configured {gcode_core::parse_foreign(&gcode)?}else{slicer_core::parse_gcode_job(&gcode)?};
+    let printer = printer(v, &job, &options)?;
+    if let Some(profile) = &printer {
+        require_on_bed(&layers, profile)?;
+    }
+    // The strict job dialect admits no commands of a particular machine.
+    let configured=printer.is_some()||options.inches||options.relative_xyz||options.relative_e||options.z_hop_mm>0.0||!options.start_template.is_empty()||options.chamber_temp_c.is_some();
+    let strict = slicer_core::parse_gcode_job(&canonical)?;
+    let (gcode, preview) = if configured {
+        let mut gcode = gcode_core::configure_job_gcode(&canonical, &job, &options)?;
+        if let Some(profile) = &printer {
+            gcode = gcode_core::wrap_printer_job(&gcode, profile)?;
+        }
+        let mut preview = gcode_core::parse_foreign(&gcode)?;
+        // The tolerant reader also counts the filament pushed back after a
+        // retraction; the beads of this job are known exactly.
+        preview.extrusion_mm = strict.extrusion_mm;
+        preview.deposited_volume_mm3 = strict.deposited_volume_mm3;
+        (gcode, preview)
+    } else {
+        (canonical, strict)
+    };
     require_positive_extrusion(&preview)?;
     let packaged = gcode_core::package_job_3mf(&gcode,&job,Some(&mesh_body(&mesh)))?;
     Ok(json!({

@@ -147,3 +147,77 @@ fn preview_rejects_unsupported_modes_and_bad_inputs() {
     }
     assert!(dispatch(json!({"op": "gcode_preview", "gcode": 123})).is_err());
 }
+
+fn bead_job() -> Value {
+    let mut v = request("mesh_gcode_job");
+    v["beadLayers"] = json!(true);
+    v
+}
+
+#[test]
+fn bead_layers_print_above_the_bed_up_to_the_top_of_the_part() {
+    let result = dispatch(bead_job()).unwrap();
+    assert_eq!(result["layerCount"], 5);
+    let bounds = &result["preview"]["bounds"];
+    assert_eq!(bounds["min"][2], 0.2);
+    assert_eq!(bounds["max"][2], 1.0);
+    let mut wrong = bead_job();
+    wrong["beadLayers"] = json!("yes");
+    assert!(dispatch(wrong).is_err());
+}
+
+#[test]
+fn machine_commands_follow_homing_and_heating_and_precede_the_shutdown() {
+    let mut v = bead_job();
+    v["printer"] = json!("voron-2.4-350");
+    v["flavor"] = json!("klipper");
+    v["homeAxes"] = json!(true);
+    v["nozzleTempC"] = json!(235.);
+    let plain = {
+        let mut plain = v.clone();
+        plain.as_object_mut().unwrap().remove("printer");
+        dispatch(plain).unwrap()
+    };
+    let result = dispatch(v.clone()).unwrap();
+    let gcode = result["gcode"].as_str().unwrap();
+    let at = |text: &str| gcode.lines().position(|l| l.starts_with(text)).unwrap_or_else(|| panic!("{text}"));
+    // Leveling needs a homed machine and a hot nozzle; the first layer comes after it.
+    assert!(at("G28") < at("QUAD_GANTRY_LEVEL"));
+    assert!(at("TEMPERATURE_WAIT") < at("QUAD_GANTRY_LEVEL"));
+    assert!(at("QUAD_GANTRY_LEVEL") < at(";LAYER:0"));
+    assert!(at(";LAYER:4") < at(";END_GCODE"));
+    assert!(gcode.contains("TARGET=235"));
+    assert_eq!(result["layerCount"], plain["layerCount"]);
+    // Same beads; the tolerant reader sums rounded printed coordinates.
+    let filament = |v: &Value| v["preview"]["extrusionMm"].as_f64().unwrap();
+    assert!((filament(&result) - filament(&plain)).abs() < 1e-3, "{} {}", filament(&result), filament(&plain));
+
+    // A template and a Z hop keep the order.
+    let mut configured = v.clone();
+    configured["startTemplate"] = json!("; before everything\nG92 E0");
+    configured["zHopMm"] = json!(0.4);
+    let text = dispatch(configured).unwrap()["gcode"].as_str().unwrap().to_owned();
+    let line = |t: &str| text.lines().position(|l| l.starts_with(t)).unwrap();
+    assert!(line("; before everything") < line("G28") && line("G28") < line("QUAD_GANTRY_LEVEL"));
+    assert!(line("QUAD_GANTRY_LEVEL") < line(";LAYER:0"));
+}
+
+#[test]
+fn a_machine_job_is_refused_off_the_bed_or_with_a_foreign_dialect() {
+    let mut v = bead_job();
+    v["printer"] = json!("prusa-mk3s");
+    dispatch(v.clone()).unwrap();
+    let code = |v: Value| dispatch(v).unwrap_err().to_string();
+    let mut flavor = v.clone();
+    flavor["flavor"] = json!("klipper");
+    assert!(code(flavor).contains("flavor"));
+    let mut inches = v.clone();
+    inches["inches"] = json!(true);
+    assert!(code(inches).contains("millimetre"));
+    let mut unknown = v.clone();
+    unknown["printer"] = json!("nothing");
+    assert!(code(unknown).contains("Unknown printer"));
+    let mesh = polygon_core::solid::primitives::cube([10., 10., 10.], true).unwrap();
+    v["mesh"] = json!(mesh);
+    assert!(code(v).contains("bed"));
+}

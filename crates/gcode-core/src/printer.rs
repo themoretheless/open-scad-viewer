@@ -359,13 +359,26 @@ pub fn emit_printer_job(
     profile.validate()?;
     require_bed_bounds(layers, profile)?;
     let body = emit_job_variable_width(layers, widths, &profile.job)?;
+    wrap_printer_job(&body, profile)
+}
+
+/// Insert the printer's own commands into an emitted job of its flavor: the
+/// start ones after heating, homing and the prologue, the end ones before the
+/// heaters go off. The job keeps absolute millimetres, which they rely on.
+pub fn wrap_printer_job(body: &str, profile: &PrinterProfile) -> Result<String> {
+    profile.validate()?;
     let flavor = profile.job.flavor;
     let prologue_end = flavor.prologue().last().copied().unwrap_or("G92 E0");
     let shutdown_start = flavor.shutdown_commands()[0];
     let lines: Vec<&str> = body.lines().collect();
-    let start_at = lines
+    // A start template may repeat a prologue command; the job's own comes last.
+    let first_layer = lines
         .iter()
-        .position(|l| *l == prologue_end)
+        .position(|l| l.starts_with(";LAYER:"))
+        .ok_or_else(|| invalid("GCODE_NUMERIC", "Job has no layers"))?;
+    let start_at = lines[..first_layer]
+        .iter()
+        .rposition(|l| *l == prologue_end)
         .map(|i| i + 1)
         .ok_or_else(|| invalid("GCODE_NUMERIC", "Job prologue missing"))?;
     let end_at = lines

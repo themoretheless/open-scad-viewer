@@ -29,7 +29,7 @@ mod parser;
 mod printer;
 pub use printer::{
     PrinterProfile, builtin_printer_ids, builtin_printer_profiles, emit_job_variable_width,
-    emit_printer_job, extrusion_length_mm, printer_profile,
+    emit_printer_job, extrusion_length_mm, printer_profile, wrap_printer_job,
 };
 pub mod stats;
 mod writer;
