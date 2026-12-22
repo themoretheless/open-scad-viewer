@@ -55,3 +55,27 @@ it('drops cancelled and mutated results and isolates per-body failures', async (
   expect((await retry).errors).toEqual([{ id: 'a', message: 'bad input' }])
   expect(queue.get(b)).toEqual(geometry)
 })
+it('scans a slow scene in slices and stops at the first one after a cancel', async () => {
+  let now = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5))
+  try {
+    const run = vi.fn(async () => structuredClone(geometry)),
+      yields = vi.fn(async () => {}),
+      queue = new SolidSnapPreparation({ run, cancel: vi.fn() }, yields),
+      bodies = Array.from({ length: 6 }, (_, i) => {
+        const item = body('b' + i)
+        item.mesh.positions[0] = i + 1
+        return item
+      })
+    expect((await queue.prepare(bodies)).changed).toBe(true)
+    expect(yields.mock.calls.length).toBeGreaterThan(1)
+    expect(run).toHaveBeenCalledTimes(6)
+    yields.mockImplementationOnce(async () => queue.cancel())
+    run.mockClear()
+    bodies.forEach(item => (item.mesh.positions[1] = 7))
+    expect(await queue.prepare(bodies)).toEqual({ changed: false, errors: [] })
+    expect(run).not.toHaveBeenCalled()
+  } finally {
+    clock.mockRestore()
+  }
+})

@@ -1,21 +1,11 @@
 import type { MainSolidJob } from './mainSolidProtocol'
 import type { DirectBody } from '../app/directModeling'
+import { yieldToInput } from './yieldToInput'
 import { SolidDisplayCache, solidDisplayKey, type DisplayMesh } from './solidDisplayCache'
 type DisplayJob = Extract<MainSolidJob, { kind: 'displayMesh' }>
 interface DisplayPort {
   run(job: DisplayJob): Promise<DisplayMesh>
   cancel(): void
-}
-function yieldDisplayScan(): Promise<void> {
-  return new Promise(resolve => {
-    const channel = new MessageChannel()
-    channel.port1.onmessage = () => {
-      channel.port1.close()
-      channel.port2.close()
-      resolve()
-    }
-    channel.port2.postMessage(null)
-  })
 }
 /** One request in flight bounds temporary response allocations. Cache publication
  * belongs to a generation; a cancelled scene never receives its old display data. */
@@ -25,7 +15,7 @@ export class SolidDisplayQueue {
   constructor(
     private port: DisplayPort,
     private cache: SolidDisplayCache,
-    private yieldScan: () => Promise<void> = yieldDisplayScan,
+    private yieldScan: () => Promise<void> = yieldToInput,
   ) {}
   cancel() {
     this.generation++

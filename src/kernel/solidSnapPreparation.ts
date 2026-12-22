@@ -2,6 +2,7 @@ import type { DirectBody } from '../app/directModeling'
 import type { SnapGeometry } from '../app/modelingSnaps'
 import type { MainSolidJob } from './mainSolidProtocol'
 import { stringifyMeshJson } from '../exchange/meshJson'
+import { yieldToInput } from './yieldToInput'
 type Job = Extract<MainSolidJob, { kind: 'bodySnaps' }>
 interface Port {
   run(job: Job): Promise<SnapGeometry>
@@ -13,7 +14,10 @@ export class SolidSnapPreparation {
   private generation = 0
   private cache = new Map<string, SnapGeometry>()
   private keys = new WeakMap<DirectBody, string>()
-  constructor(private port: Port) {}
+  constructor(
+    private port: Port,
+    private yieldScan: () => Promise<void> = yieldToInput,
+  ) {}
   get size() {
     return this.cache.size
   }
@@ -36,8 +40,18 @@ export class SolidSnapPreparation {
   async prepare(bodies: readonly DirectBody[]) {
     this.cancel()
     const generation = this.generation,
-      active = new Map(bodies.map(body => [key(body), body])),
+      active = new Map<string, DirectBody>(),
       errors: { id: string; message: string }[] = []
+    // A key serializes the whole body; a large scene is scanned in slices between frames.
+    let sliceStart = performance.now()
+    for (const body of bodies) {
+      if (performance.now() - sliceStart >= 8) {
+        await this.yieldScan()
+        if (generation !== this.generation) return { changed: false, errors: [] }
+        sliceStart = performance.now()
+      }
+      active.set(key(body), body)
+    }
     for (const body of this.cache.keys()) if (!active.has(body)) this.cache.delete(body)
     let changed = false
     for (const [expected, body] of active) {

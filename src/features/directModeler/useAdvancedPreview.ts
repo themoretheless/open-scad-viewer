@@ -1,3 +1,4 @@
+import { commitCandidate } from './commitCandidate'
 import type { CommitInWorker } from './prepareDocumentCommit'
 import { rememberEdgeFeature } from '../../app/edgeFeatureEditing'
 import type { buildSolidSurface } from '../../kernel/solidSurfaceConstruction'
@@ -437,7 +438,7 @@ export function useAdvancedPreview(options: AdvancedPreviewOptions) {
     let task: Promise<boolean> | undefined
     run(() => {
       if (!advancedPreview.value.document) return
-      const d = structuredClone(advancedPreview.value.document),
+      const d = commitCandidate(advancedPreview.value.document, document.value),
         splitBody = d.bodies.find(b => b.id === 'preview-split')
       if (splitBody) splitBody.id = crypto.randomUUID()
       const prepared = advancedOp.value === 'nurbs-prepare'
