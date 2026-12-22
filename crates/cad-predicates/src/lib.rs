@@ -66,7 +66,8 @@ mod construction3;
 mod context;
 mod operation_contract;
 pub use operation_contract::{
-    OperationBoundary, OperationToleranceContract, declare_brep_tolerance_contract,
+    BREP_RESULT_TOLERANCE_ALLOWANCE, OperationBoundary, OperationToleranceContract,
+    declare_brep_tolerance_contract,
 };
 mod recipe_codec3;
 pub use recipe_codec3::*;

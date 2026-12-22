@@ -571,3 +571,26 @@ fn numerical_marching_never_claims_a_common_surface_or_tolerance_band() {
     );
     assert_eq!(crate::boolean(&a, &a, "union").unwrap().faces.len(), 6);
 }
+
+#[test]
+fn operands_that_cannot_accept_a_traced_result_are_refused_at_the_first_curve() {
+    // The public Boolean lets a result reach ten times the operand tolerance.
+    // At the default 1e-7 mm that is below the floor of every traced result, so
+    // the refusal is known as soon as one intersection curve exists.
+    let a = cuboid([0.; 3], [10.; 3]).unwrap();
+    let b = transform::affine(
+        &crate::analytic::torus(4., 1.).unwrap(),
+        [
+            [1., 0., 0., 0.3],
+            [0., 1., 0., 0.7],
+            [0., 0., 1., 0.4],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let start = std::time::Instant::now();
+    let error = crate::operations::boolean(&a, &b, "union").unwrap_err();
+    eprintln!("refusal took {:?}: {} {}", start.elapsed(), error.code, error.message);
+    assert_eq!(error.code, "BREP_NURBS_BOOLEAN_UNPROVED");
+    assert!(error.message.contains("tolerance"), "{}", error.message);
+}

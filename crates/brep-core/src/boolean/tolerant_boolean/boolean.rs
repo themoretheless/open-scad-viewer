@@ -121,6 +121,7 @@ fn trace_face_pairs(
     solid_a: &Solid<'_>,
     solid_b: &Solid<'_>,
     scale: f64,
+    limit: f64,
 ) -> Result<Vec<Traced>> {
     let step0 = scale * 0.02;
     let mut traced: Vec<Traced> = Vec::new();
@@ -152,6 +153,12 @@ fn trace_face_pairs(
         for _ in 0..4 {
             tracer.step = step;
             let chains = tracer.trace_seeds(&seeds)?;
+            if limit < TOLERANT_FLOOR && !chains.is_empty() {
+                return Err(unsupported(format!(
+                    "Traced intersection curves need a result tolerance of at least \
+                     {TOLERANT_FLOOR:e} mm; the operands allow {limit:e} mm"
+                )));
+            }
             let mut fitted = Vec::with_capacity(chains.len());
             let mut worst: f64 = 0.;
             for chain in chains {
@@ -207,6 +214,18 @@ fn trace_face_pairs(
 /// Tolerant Boolean of two closed single-shell solids. The result's
 /// `tolerance_mm` is the achieved deviation of the intersection curves.
 pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    boolean_within(a, b, operation, CEILING)
+}
+
+/// [`boolean`] for a caller that accepts no result tolerance above `limit`.
+/// A traced result never reports less than [`TOLERANT_FLOOR`], so below it the
+/// first intersection curve already decides the refusal.
+pub(crate) fn boolean_within(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+    limit: f64,
+) -> Result<Model> {
     a.validate()?;
     b.validate()?;
     if !matches!(operation, "union" | "difference" | "intersection") {
@@ -232,7 +251,7 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let solid_a = Solid::new(a)?;
     let solid_b = Solid::new(b)?;
     let scale = solid_a.scale.max(solid_b.scale);
-    let traced = trace_face_pairs(a, b, &solid_a, &solid_b, scale)?;
+    let traced = trace_face_pairs(a, b, &solid_a, &solid_b, scale, limit)?;
     let tolerance = traced
         .iter()
         .map(|t| t.fitted.deviation)

@@ -328,8 +328,9 @@ fn tolerant_boolean_fallback(
     if operation == "xor" {
         return Err(analytic_error);
     }
+    let limit = cad_predicates::BREP_RESULT_TOLERANCE_ALLOWANCE * a.tolerance_mm.max(b.tolerance_mm);
     let result =
-        crate::boolean::tolerant_boolean::boolean(a, b, operation).map_err(|tolerant| {
+        crate::boolean::tolerant_boolean::boolean_within(a, b, operation, limit).map_err(|tolerant| {
             Error::new(
                 analytic_error.code,
                 format!(
