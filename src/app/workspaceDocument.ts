@@ -189,7 +189,13 @@ export function workspaceDocumentAdvances(
     next.revision < previous.revision
   )
     return false
-  return previous.source === next.source ? next.revision === previous.revision : next.revision > previous.revision
+  // The revision counts edits of everything the build reads. An edit undone before the save
+  // leaves the content equal under a higher revision, so only a changed content needs one.
+  const sameContent =
+    previous.source === next.source &&
+    projectFilesEqual(previous.projectFiles, next.projectFiles) &&
+    stringListsEqual(previous.libraryPaths, next.libraryPaths)
+  return sameContent || next.revision > previous.revision
 }
 
 export function parseWorkspaceDocument(serialized: string): WorkspaceDocumentSnapshot | null {

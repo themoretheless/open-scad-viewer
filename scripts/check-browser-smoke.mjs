@@ -18,6 +18,7 @@ import { solidCommandMatrix } from './browserSmokeCommandMatrix.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency } from './browserSmokeLatency.mjs'
+import { projectBuildsAndPersists } from './browserSmokeProject.mjs'
 import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
 import { checkWorkbenchAndViewport } from './browserSmokeCheckWorkbenchAndViewport.mjs'
@@ -420,6 +421,14 @@ try {
 
   await step('viewer palette commands change the camera and the renderer', async () => {
     budgets.viewerCommands = await viewerCommandEffects({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('a two-file project builds with its messages, saves its draft and survives a reload', async () => {
+    budgets.project = await projectBuildsAndPersists({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,
