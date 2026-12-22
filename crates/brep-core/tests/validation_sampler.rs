@@ -66,7 +66,7 @@ fn pole_and_closed_analytic_faces_remain_valid() {
 }
 
 #[test]
-fn independent_uv_trim_clocks_preserve_loop_and_keep_unproved_continuous_checks_closed() {
+fn independent_uv_trim_clocks_are_certified_and_wrong_clocks_or_carriers_are_refused() {
     let mut model = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
     let domains = model
         .edges
@@ -100,11 +100,14 @@ fn independent_uv_trim_clocks_preserve_loop_and_keep_unproved_continuous_checks_
     }
     let before = model.clone();
     assert_eq!(model.validate().unwrap().boundary_edge_count, 0);
-    // The generic interval verifier cannot certify this independently clocked
-    // representation yet. Sampled success must not turn that into admission.
+    // Exact restriction to the authored active interval certifies the
+    // independently clocked representation over the whole edge.
     assert_eq!(
-        model.validate_continuous(10000).unwrap_err().code,
-        "BREP_GEOMETRY_UNRESOLVED"
+        model
+            .validate_continuous(10000)
+            .unwrap()
+            .geometry_agreement,
+        "continuous_with_tolerance"
     );
     assert_eq!(model, before);
     let c = &mut model.loops[0].coedges[0];
@@ -112,4 +115,31 @@ fn independent_uv_trim_clocks_preserve_loop_and_keep_unproved_continuous_checks_
     trim.pcurve_parameter[0] = 1.;
     *c = c.clone().with_trim(trim).unwrap();
     assert!(model.validate().is_err());
+    assert!(model.validate_continuous(10000).is_err());
+    // A clock that keeps both ends but bends the carrier between them agrees at
+    // the vertices only; the continuous check must still refuse it.
+    let mut bent = before;
+    let coedge = &mut bent.loops[0].coedges[0];
+    let trim = coedge.trim().unwrap();
+    let mut p = coedge.pcurve.clone();
+    let [a, b] = [p.control_points[0].clone(), p.control_points[1].clone()];
+    let along: Vec<f64> = a.iter().zip(&b).map(|(a, b)| b - a).collect();
+    let at = |t: f64, side: f64| {
+        vec![
+            a[0] + t * along[0] - side * along[1],
+            a[1] + t * along[1] + side * along[0],
+        ]
+    };
+    // Quadratic over the same clock with zero offset at both trim ends (1/4, 1/2).
+    p.degree = 2;
+    p.control_points = vec![at(0., -0.125), at(0.5, 0.25), at(1., -0.375)];
+    p.knots = vec![2., 2., 2., 6., 6., 6.];
+    p.weights = vec![1.; 3];
+    *coedge = brep_core::Coedge::new(coedge.edge, coedge.reversed, p)
+        .with_trim(trim)
+        .unwrap();
+    assert_eq!(
+        bent.validate_continuous(10000).unwrap_err().code,
+        "BREP_GEOMETRY_MISMATCH"
+    );
 }
