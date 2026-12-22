@@ -459,6 +459,7 @@ describe('C4 OpenSCAD warnings and worker errors', () => {
       'EXACT_SOLID_BODY_LIMIT',
       'EXACT_SOLID_DOCUMENT_LIMIT',
       'EXACT_SOLID_NOT_BREP',
+      'WORKER_CRASHED',
       'WORKER_TIMEOUT',
       'WORKER_RESULT_UNPUBLISHABLE',
       'ENGINE_UNAVAILABLE',

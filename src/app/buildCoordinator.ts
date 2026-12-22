@@ -783,7 +783,12 @@ export class BuildCoordinator {
     })
   }
 
-  private failForWorker(record: JobRecord, error: GeometryBuildError) {
+  private failForWorker(record: JobRecord, cause: GeometryBuildError) {
+    // The raw text ("memory access out of bounds") stays for diagnostics; the code selects what is shown.
+    const error: GeometryBuildError = {
+      ...cause,
+      code: cause.code ?? (cause.name === 'ProtocolError' ? 'GEOMETRY_PROTOCOL' : 'WORKER_CRASHED'),
+    }
     const effectiveRecord = this.primaryCurrentJob() ?? record
     if (this.retireRedundantWork(effectiveRecord)) return
     const generation = record.workerGeneration

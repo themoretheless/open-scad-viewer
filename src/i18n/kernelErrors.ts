@@ -232,6 +232,7 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   DIRECT_STEP_ASSEMBLY_CONTENT: { reason: 'stepAssemblyContent', input: 'none', step: 'exportBodiesOnly' },
   CAD_CRASH: { reason: 'crash', input: 'none', step: 'retry' },
   CAD_TIMEOUT: { reason: 'timeout', input: 'none', step: 'simplify' },
+  WORKER_CRASHED: { reason: 'crash', input: 'none', step: 'simplify' },
   WORKER_TIMEOUT: { reason: 'timeout', input: 'none', step: 'simplify' },
   CAD_TRANSPORT: { reason: 'transport', input: 'none', step: 'retry' },
   CAD_PROTOCOL: { reason: 'transport', input: 'none', step: 'retry' },
