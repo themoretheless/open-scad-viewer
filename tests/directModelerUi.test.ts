@@ -11613,17 +11613,6 @@ const MATRIX_FIXTURES: MatrixFixture[] = [
     name: 'runout source, planar end and spatial curve',
     other: 'Other surface',
     draft: matrixDraft(matrixRunout()),
-    // The 90 % seam and 0.1 mm tangents fit a 0.1 mm end curve; this 0.5 mm curve needs 50 % and 0.5 mm.
-    panel: async ui => {
-      ui.all()
-        .find(n => n.props['aria-label'] === 'Seam position, %')
-        ?.props['onUpdate:modelValue'](50)
-      const length = ui
-        .all()
-        .find(n => n.props['aria-label'] === 'Tangent length, mm' && n.props['onUpdate:modelValue'])
-      length?.props['onUpdate:modelValue']('0.5 mm')
-      await settle(150)
-    },
     setup: async ui => {
       await ui.click('Source runout')
       await ui.click('End runout', true)

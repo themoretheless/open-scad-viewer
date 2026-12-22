@@ -75,6 +75,7 @@ import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
 import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
+import { runoutDefaults } from '../app/runoutDefaults'
 import { resolveSelectionState, SELECTION_STATES, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
 import { connectedEdgeChain } from '../forma/solidActions.mjs'
 import CadQuantityInput from '../components/CadQuantityInput.svt'
@@ -895,7 +896,9 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  if(isProfileCommand(kind)||kind==='offset'){surfaceInputs.value=[...selectedIds.value];activePlane.value=structuredClone(selectedSketch.value?.plane??xyPlane());sketchPaneOpen.value=true;mode.value='2d'}
  if(kind==='nurbs-match'||kind==='nurbs-prepare'||kind==='nurbs-curve-match'){surfaceInputs.value=[...selectedIds.value];mode.value='3d'}
  if(kind==='instance-transform'){advanced.value={...advanced.value,x:0,y:0,z:0,angle:0,scale:1,axis:'z'};mode.value='3d'}
- if(kind==='nurbs-runout'){advanced.value.axialBody=(document.value.surfaces?.length??0)>=4&&!selectedIds.value.some(id=>document.value.curves?.some(c=>c.id===id));loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value.filter(id=>document.value.surfaces?.some(s=>s.id===id)),...selectedIds.value.filter(id=>document.value.curves?.some(c=>c.id===id))];advanced.value.matchBoundaryA='vMax';surfaceReversed.value=[]}
+ if(kind==='nurbs-runout'){advanced.value.axialBody=(document.value.surfaces?.length??0)>=4&&!selectedIds.value.some(id=>document.value.curves?.some(c=>c.id===id));loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value.filter(id=>document.value.surfaces?.some(s=>s.id===id)),...selectedIds.value.filter(id=>document.value.curves?.some(c=>c.id===id))];advanced.value.matchBoundaryA='vMax';surfaceReversed.value=[]
+  const source=document.value.surfaces?.find(x=>x.id===surfaceInputs.value[0]),target=document.value.curves?.find(x=>x.id===surfaceInputs.value[2]),proposal=source&&target?runoutDefaults(source.surface,'vMax',target.curve):null
+  if(proposal){advanced.value.runoutPosition=proposal.position;advanced.value.runoutTangentLength=proposal.tangentLengthMm}}
  if(kind==='loft'||kind==='nurbs-loft'||kind==='nurbs-sweep'||kind==='nurbs-patch'){loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value];surfaceReversed.value=surfaceInputs.value.map(()=>false)}
  if(kind==='instance-create'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,x:10,y:0,z:0};mode.value='3d'}
  if(kind==='instance-array'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,distance:10,axis:'x',arrayKind:[...document.value.sketches,...document.value.curves??[]].some(s=>selectedIds.value.includes(s.id))?'path':'step'};mode.value='3d'}
