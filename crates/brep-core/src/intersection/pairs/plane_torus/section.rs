@@ -6,7 +6,8 @@ use super::*;
 /// Intersect a finite plane with a canonical ring torus. Circles include
 /// transverse parallels, meridians and proven double parallels. A supporting
 /// point can be recognized in any direction. Quartic crossings outside the
-/// axial cases are traced as certified closed loops.
+/// axial cases are traced as certified closed loops, except for the exact
+/// Villarceau circles.
 pub fn intersect_plane_torus(
     plane_model: &Model,
     torus_model: &Model,
@@ -89,6 +90,8 @@ pub fn intersect_plane_torus(
         if ga >= 1. - RECOGNITION || ga <= RECOGNITION {
             // Recognition-scale tilt off an axial configuration: never forced.
             report.unresolved(domain, UnresolvedReason::NearCoincidence);
+        } else if villarceau::recognized(&quartic, distance, angular_snap) {
+            return villarceau::section(&quartic, report, domain);
         } else {
             return oblique::section(&quartic, report, domain);
         }

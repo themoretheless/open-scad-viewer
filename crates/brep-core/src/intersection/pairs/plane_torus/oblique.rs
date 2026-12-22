@@ -8,10 +8,10 @@
 //! between the saddles. Tracing only has to find that many different loops
 //! for the answer to be complete.
 //!
-//! At a saddle level the section is singular. This includes the Villarceau
-//! pair (`d = 0`, `R s = r`, two circles meeting at two points). It stays
+//! At a saddle level the section is singular and stays
 //! `TangencyOrMultipleRoot`, as does any plane too close to a critical level
-//! for a traced curve to be kept off the saddle.
+//! for a traced curve to be kept off the saddle. The one exception, the
+//! Villarceau pair (`d = 0`, `R s = r`), is exact: see `villarceau`.
 use super::*;
 use crate::intersection::pairs::{
     LIFT_TOLERANCE, TRACE_TOLERANCE,

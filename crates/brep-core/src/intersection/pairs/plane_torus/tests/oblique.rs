@@ -2,7 +2,7 @@ use super::*;
 
 /// Square patch of side `size` whose normal is tilted off z towards y by an
 /// angle of sine `s`, at signed distance `d` from the origin.
-fn tilted(s: f64, d: f64, size: f64) -> Model {
+pub(super) fn tilted(s: f64, d: f64, size: f64) -> Model {
     let c = (1. - s * s).sqrt();
     let (n, v) = ([0., s, c], [0., c, -s]);
     plane_patch(
@@ -144,8 +144,8 @@ fn clear_singular_and_clipped_sections_are_explicit() {
             "{report:?}"
         );
     }
-    // Saddle levels, the Villarceau circles among them.
-    for (s, d) in [(1. / 3., 0.), (0.6, 0.8), (1., 2.)] {
+    // Saddle levels, and planes close to the Villarceau one but not on it.
+    for (s, d) in [(0.6, 0.8), (1., 2.), (1. / 3., 1e-9), (1. / 3. + 1e-9, 0.)] {
         let report = run(&tilted(s, d, 12.));
         assert!(report.components.is_empty());
         assert_eq!(

@@ -360,6 +360,9 @@ export type PlaneTorusIntersection =
       full: boolean
       planeUv: PlanePatchCurveLift[]
       torusUv: TorusPatchCurveLift[]
+      /** Crossings of the two Villarceau circles on this arc, where the plane
+       * touches the torus. Prior published kernels omit the field. */
+      singularPoints?: Vec3[]
       maxSampleResidual: number
     }
   | (PlaneSupportPoint & { torusUv: PatchPointLift[] })
@@ -367,8 +370,8 @@ export type PlaneTorusIntersection =
 /** A finite rectangle against a ring torus. Exact support gives an isolated point
  * or a double parallel with both seam charts. Other axial sections are transverse
  * parallels or meridians. Oblique and offset crossings are traced closed loops.
- * Singular levels (Villarceau circles included) and loops reaching the rectangle
- * edge stay unresolved. */
+ * Villarceau planes give two exact circles. Other singular levels and loops
+ * reaching the rectangle edge stay unresolved. */
 export const intersectPlaneTorus = (
   first: NurbsBrep,
   second: NurbsBrep,

@@ -988,6 +988,27 @@
             }
             assert!(circle["maxSampleResidual"].as_f64().unwrap() <= 1e-10);
         }
+        assert!(result["components"].as_array().unwrap().iter().all(|c| {
+            c["singularPoints"].as_array().map(Vec::len) == Some(0)
+        }));
+        // Villarceau plane y + sqrt(8) z = 0: two circles of radius 3 crossing
+        // at two listed points.
+        let c = 8_f64.sqrt() / 3.;
+        let result = run(&plane_patch(
+            [-6., -6. * c, 2.],
+            [12., 0., 0.],
+            [0., 12. * c, -4.],
+        ));
+        assert_eq!(result["coverage"].as_str(), Some("numerically_resolved"));
+        assert_eq!(result["permitsTopologyChange"].as_bool(), Some(false));
+        assert_eq!(result["components"].as_array().map(Vec::len), Some(2));
+        for circle in result["components"].as_array().unwrap() {
+            assert_eq!(circle["kind"].as_str(), Some("circle"));
+            assert!((circle["radius"].as_f64().unwrap() - 3.).abs() <= 1e-12);
+            assert!((circle["center"][0].as_f64().unwrap().abs() - 1.).abs() <= 1e-12);
+            assert_eq!(circle["torusUv"][0]["arcs"][0]["degree"].as_f64(), Some(2.));
+            assert_eq!(circle["singularPoints"].as_array().map(Vec::len), Some(2));
+        }
         // Through-axis plane y = 0: the meridian pair of radius 1 at (+-3,0,0).
         let result = run(&plane_patch([-5., 0., -5.], [10., 0., 0.], [0., 0., 10.]));
         assert_eq!(result["components"].as_array().map(Vec::len), Some(2));
