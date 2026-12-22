@@ -304,7 +304,8 @@ pub(in crate::intersection::pairs) fn apex_support(
         charge(visited, options)?;
         let s = &face.surface;
         for (p, w) in s.control_points.iter().flatten().zip(s.weights.iter().flatten()) {
-            if !(*w > 0.) || (!support.equation.eval(p)?.is_negative() && point(p)? != apex) {
+            let behind = support.equation.eval(p)?.is_negative() || point(p)? == apex;
+            if w.is_nan() || *w <= 0. || !behind {
                 return None;
             }
         }
