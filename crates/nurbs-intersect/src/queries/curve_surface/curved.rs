@@ -62,6 +62,37 @@ fn admit(c: &Curve, s: &Surface, options: Options, root: Root, out: &mut Contact
     Ok(())
 }
 
+/// Whether the curve is exactly one side of the clamped patch, in either
+/// direction: the same normalized knots, points and weights. Copies with other
+/// parametrizations are not recognized and take the general search.
+fn is_boundary(c: &Curve, s: &Surface) -> bool {
+    let last_u = s.control_points.len() - 1;
+    let last_v = s.control_points[0].len() - 1;
+    let clamped = |knots: &[f64], degree: usize| {
+        let n = knots.len();
+        knots[..=degree].iter().all(|k| *k == knots[0])
+            && knots[n - degree - 1..].iter().all(|k| *k == knots[n - 1])
+    };
+    if !clamped(&s.knots_u, s.degree_u) || !clamped(&s.knots_v, s.degree_v) {
+        return false;
+    }
+    let same = |degree: usize, knots: &[f64], side: &dyn Fn(usize) -> (usize, usize), n: usize| {
+        if c.degree != degree || c.control_points.len() != n || c.knots.len() != knots.len() {
+            return false;
+        }
+        let pole = |i: usize, j: usize| {
+            let (u, v) = side(j);
+            c.control_points[i] == s.control_points[u][v] && c.weights[i] == s.weights[u][v]
+        };
+        let m = knots.len() - 1;
+        let sum = knots[0] + knots[m];
+        c.knots == knots && (0..n).all(|i| pole(i, i))
+            || (0..=m).all(|i| c.knots[i] == sum - knots[m - i]) && (0..n).all(|i| pole(i, n - 1 - i))
+    };
+    [0, last_v].iter().any(|&v| same(s.degree_u, &s.knots_u, &|i| (i, v), last_u + 1))
+        || [0, last_u].iter().any(|&u| same(s.degree_v, &s.knots_v, &|i| (u, i), last_v + 1))
+}
+
 pub(super) fn intersect(c: &Curve, s: &Surface, options: Options) -> Result<Contacts> {
     let [u0, u1, v0, v1] = surface_domain(s);
     let window = [c.domain(), [u0, u1], [v0, v1]];
@@ -89,6 +120,11 @@ pub(super) fn intersect(c: &Curve, s: &Surface, options: Options) -> Result<Cont
     // A one-dimensional overlap cannot be enumerated by an isolated-root
     // search. Avoid spending the entire allowance rediscovering this fact.
     if (0..3).any(|k| lo[k] == hi[k] && c.control_points.iter().all(|p| p[k] == lo[k])) {
+        out.boxes_visited = 1;
+        out.unresolved(flat(window), UnresolvedReason::CoincidentTrim);
+        return Ok(out);
+    }
+    if is_boundary(c, s) {
         out.boxes_visited = 1;
         out.unresolved(flat(window), UnresolvedReason::CoincidentTrim);
         return Ok(out);
