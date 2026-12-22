@@ -44,7 +44,8 @@ try{
  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('scad-solid-modeler-v1'))?.bodies?.length===1)
  const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('scad-solid-modeler-v1')))
  assert.equal(before?.bodies?.length,1,'Initial Box must be committed before STEP import')
- const fileMenu=workspace.locator('details.file-menu')
+ // The Solid file menu is teleported into the shared top bar.
+ const fileMenu=page.locator('.solid-topbar-slot details.file-menu')
  await fileMenu.locator(':scope > summary').click()
  const choose=page.waitForEvent('filechooser')
  await fileMenu.getByRole('button',{name:'Import STEP',exact:true}).click()
@@ -122,7 +123,7 @@ try{
   await freshPage.locator('.direct-workspace').waitFor({state:'attached'})
   if(!await freshPage.locator('.direct-workspace').isVisible())await freshPage.getByRole('button',{name:'Solid',exact:true}).click()
   const freshWorkspace=freshPage.locator('.direct-workspace')
-  const freshMenu=freshWorkspace.locator('details.file-menu')
+  const freshMenu=freshPage.locator('.solid-topbar-slot details.file-menu')
   await freshMenu.locator(':scope > summary').click()
   const choosing=freshPage.waitForEvent('filechooser')
   await freshMenu.getByRole('button',{name:'Import STEP',exact:true}).click()

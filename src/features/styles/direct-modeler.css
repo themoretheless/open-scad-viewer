@@ -113,7 +113,8 @@
 .direct-workspace .canvas-wrap > .operation-card { padding-bottom: 96px; scroll-padding-bottom: 96px; }
 .direct-workspace .command-guidance.failed { border-color: var(--danger); }
 .direct-workspace .ws-count { margin-left: auto; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
-@media (max-width: 750px) { .direct-workspace .workspace-bar > .file-menu > div { left: auto; right: 0; } }
+/* The menu is teleported into the top bar, whose button sits too far right on narrow screens. */
+@media (max-width: 750px) { details.file-menu > div { position: fixed; left: auto; right: 8px; top: 44px; } }
 .direct-workspace .splitter { border: 0; background: var(--hairline); }
 .direct-workspace .splitter span { display: none; }
 .direct-workspace .splitter:hover, .direct-workspace .splitter:focus-visible { background: var(--accent); }
