@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { twoTabConflict } from './browserSmokeTwoTabs.mjs'
 import { viewerCommandEffects } from './browserSmokeViewerCommands.mjs'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
@@ -384,6 +385,14 @@ try {
 
   await step('Enter and Escape inside dimension fields apply, refuse and cancel', async () => {
     budgets.dimensionKeys = await dimensionFieldKeys({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('two tabs: the stale one is warned, overwrites nothing and keeps a copy', async () => {
+    budgets.twoTabs = await twoTabConflict({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,
