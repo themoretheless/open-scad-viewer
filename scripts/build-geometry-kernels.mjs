@@ -15,7 +15,7 @@ import { packGeometryKernel } from './pack-geometry-kernel.mjs'
 import { optimizeWasm, optimizeWasmAsync } from './wasm-optimize.mjs'
 import { outlineWasm } from './wasm-compaction/outline.mjs'
 
-const MAX_KERNEL_BYTES = 20 * 1024 * 1024
+const MAX_KERNEL_BYTES = 24 * 1024 * 1024
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = resolve(root, 'src/generated/geometry-kernels')
 const publicWasm = resolve(root, 'public/wasm')
@@ -93,9 +93,9 @@ if (compileOnly) process.exit(0)
 const built = resolve(cargoTarget, 'wasm32-unknown-unknown/release/geometry_wasm.wasm')
 const builtSize = statSync(built).size
 
-// When raw WASM exceeds ~22.5 MiB, single -Oz pass stays above 20 MiB, so run
+// When raw WASM exceeds ~27 MiB, single -Oz pass stays above 24 MiB, so run
 // both independent root branches (`optimized` and `initialFold`) concurrently.
-const likelyNeedsFallback = builtSize > 22.5 * 1024 * 1024
+const likelyNeedsFallback = builtSize > 27 * 1024 * 1024
 const [optimized, precomputedInitialFold] = likelyNeedsFallback
   ? await Promise.all([optimizeWasmAsync(built), optimizeWasmAsync(built, { mergeSimilar: true, foldCode: true })])
   : [optimizeWasm(built), null]

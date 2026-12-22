@@ -689,3 +689,14 @@ describe('C3 control models', () => {
     expect(() => shellSolid(body, [0], 1)).toThrow(DirectSolidCapabilityError)
   })
 })
+
+it('revolves the control rectangle faceted at the default 48 segments within the face budget', () => {
+  const d = applySolidRevolve(documentWith({ sketches: [rectangle('profile', 3, 0, 3, 4)] }), {
+    ...revolveOptions,
+    geometry: 'faceted',
+  })
+  const body = d.bodies.find(b => b.id === 'revolved')!
+  expect(body.brep!.faces).toHaveLength(4 * 48)
+  // A regular 48-gon prism of radius 6 with the same prism of radius 3 removed.
+  expect(measureSolidMassProperties(body).volumeMm3).toBeCloseTo(24 * Math.sin(Math.PI / 24) * (36 - 9) * 4, 6)
+})

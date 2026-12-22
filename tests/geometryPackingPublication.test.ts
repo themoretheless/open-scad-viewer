@@ -24,7 +24,7 @@ it('preserves every installed artifact when an otherwise valid WASM exceeds the 
       writeFileSync(file, bytes)
       return bytes
     })
-    const payload = Buffer.alloc(20 * 1024 * 1024 + 1),
+    const payload = Buffer.alloc(24 * 1024 * 1024 + 1),
       length: number[] = []
     let n = payload.length
     do {

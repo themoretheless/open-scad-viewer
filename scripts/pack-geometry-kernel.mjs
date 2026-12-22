@@ -148,7 +148,7 @@ function filterCode(streams, wasm, codeEnd) {
 // Separate packing from compilation so an existing optimized artifact can be
 // repackaged without changing its byte identity or re-running wasm-opt.
 export function packGeometryKernel(wasm, output, publicWasm) {
-  const stampPath = resolve(output, '.wasm-pack-stamp-brotli24-16-font-sections-v1-sept118-v1-bounded-streams20-v2')
+  const stampPath = resolve(output, '.wasm-pack-stamp-brotli24-16-font-sections-v1-sept118-v1-bounded-streams24-v3')
   const packOutputs = [
     resolve(output, 'kernel_bg.wasm'),
     resolve(publicWasm, 'geometry-kernel.wasm'),
@@ -159,8 +159,8 @@ export function packGeometryKernel(wasm, output, publicWasm) {
     console.log('geometry-kernels: wasm unchanged, skipping packaging (stamp hit)')
     return
   }
-  if (wasm.length > 20 * 1024 * 1024) throw new Error('Geometry WASM exceeds decompression output limit')
-  const identity = wasmArtifactIdentityModule(wasm, 20 * 1024 * 1024)
+  if (wasm.length > 24 * 1024 * 1024) throw new Error('Geometry WASM exceeds decompression output limit')
+  const identity = wasmArtifactIdentityModule(wasm, 24 * 1024 * 1024)
   const module = new WebAssembly.Module(wasm)
   if (WebAssembly.Module.imports(module).length) throw new Error('Geometry WASM must not import external functions')
   // Separate code from following data without changing decoded WASM identity.
@@ -184,8 +184,8 @@ export function packGeometryKernel(wasm, output, publicWasm) {
   const chunks = split < wasm.length ? [wasm.subarray(0, split), wasm.subarray(split)] : [wasm]
   const streams = compressBoundedSlices(chunks)
   if (streams.length > 8) throw new Error('Geometry WASM requires too many compressed streams')
-  const inputSize = streams.reduce((n, s) => n + 8 + s.compressed.length, 1)
-  if (inputSize > 8 * 1024 * 1024) filterCode(streams, wasm, split)
+  // Each stream keeps the operand filter only when it makes the download smaller.
+  filterCode(streams, wasm, split)
   const header = Buffer.alloc(5 + 8 * streams.length)
   header.writeUInt32LE(wasm.length + 0x80000000)
   header[4] = streams.length

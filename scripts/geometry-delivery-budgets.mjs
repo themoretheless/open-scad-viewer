@@ -80,6 +80,15 @@ const profiles = Object.freeze({
       'assets/mainSolid.worker-qmi3M90u.js': 119_600,
     }),
   }),
+  // Runtime v218, built without IR outlining under the 24 MiB raw limit: raw
+  // 23,936,579 bytes; packed JS 8,504,336 bytes with the operand filter.
+  '691ae5b9cece98a5e10bee2dce4aa0ea3adecee960d475ec95569f72af4bb8b8': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 234,
+    geometryChunkBytes: 8_510_000,
+    totalAssetBytes: 16_860_000,
+    rawGeometryBytes: 23_940_000,
+  }),
   ...profiles231,
   ...profiles230,
   ...profiles229,

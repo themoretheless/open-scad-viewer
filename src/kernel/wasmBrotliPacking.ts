@@ -5,7 +5,7 @@ import decoderBytes from '../generated/wasm-brotli/bytes'
 import { unpackWasmBase64 } from './wasmPacking'
 
 const inputLimit = 8 * 1024 * 1024
-const outputLimit = 20 * 1024 * 1024
+const outputLimit = 24 * 1024 * 1024
 const streamOutputLimit = 16 * 1024 * 1024
 let decoderModule: WebAssembly.Module | undefined
 interface Decoder extends WebAssembly.Exports {

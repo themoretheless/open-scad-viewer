@@ -68,7 +68,9 @@ it('compresses a face on a shared definition and preserves both placed instances
   expect(refused.step).toBe(text)
   const updated = (await query(edit(1000000), 'edited')).measurements!.at(-1)!
   expect(JSON.parse(updated.report)).toMatchObject({ accepted: true, assemblyName: 'Mount', occurrenceCount: 3 })
-  expect(updated.step!.length).toBeLessThan(text.length)
+  // Text length also depends on how many equal edge-aligned pcurves the writer can share.
+  const points = (step: string) => step.split('CARTESIAN_POINT(').length - 1
+  expect(points(updated.step!)).toBeLessThan(points(text))
   const usage = await query(edit(1000000) + '\nparts = edited.step_parts_list(preview_index:2)', 'parts')
   expect(JSON.parse(usage.measurements!.at(-1)!.report).surfaceUsage[0]).toMatchObject({
     name: 'Bracket',

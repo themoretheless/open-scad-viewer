@@ -105,14 +105,21 @@ export async function checkWorkbenchAndViewport({
       // Panes too narrow for the zoom buttons beside the grid controls must still offer both.
       for (const width of [1024, 390]) {
         await page.setViewportSize({ width, height: 844 })
-        const hidden = await page.evaluate(() =>
-          [...document.querySelectorAll('.split-workspace .zoom-tools button')]
-            .filter(button => {
-              const r = button.getBoundingClientRect()
-              return !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
-            })
-            .map(button => button.getAttribute('aria-label')),
-        )
+        const unreachable = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('.split-workspace .zoom-tools button')]
+              .filter(button => {
+                const r = button.getBoundingClientRect()
+                return !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+              })
+              .map(button => button.getAttribute('aria-label')),
+          )
+        // The panes settle some frames after the viewport changes on a busy machine.
+        let hidden = await unreachable()
+        for (let i = 0; i < 50 && hidden.length; i++) {
+          await page.waitForTimeout(100)
+          hidden = await unreachable()
+        }
         assert.deepEqual(hidden, [], `zoom buttons are reachable at ${width} px`)
       }
       await page.setViewportSize({ width: 1440, height: 900 })

@@ -94,7 +94,7 @@ describe('synchronous Brotli WASM packages', () => {
       expect(() => unpackBrotliWasmBase64(invalid)).toThrow()
     }
     const excessive = bytes.slice()
-    new DataView(excessive.buffer, excessive.byteOffset, excessive.byteLength).setUint32(0, 20 * 1024 * 1024 + 1, true)
+    new DataView(excessive.buffer, excessive.byteOffset, excessive.byteLength).setUint32(0, 24 * 1024 * 1024 + 1, true)
     expect(() => unpackBrotliWasmBase64(encodeBase85(excessive))).toThrow()
     expect(() => unpackBrotliWasmBase64('b85:' + '0'.repeat(6 + Math.ceil((8 * 1024 * 1024 + 4) / 4) * 5))).toThrow(
       /input limit/,
@@ -152,7 +152,7 @@ describe('synchronous Brotli WASM packages', () => {
     const outputOverflow = pack(new Uint8Array())
     new DataView(outputOverflow.buffer, outputOverflow.byteOffset, outputOverflow.byteLength).setUint32(
       0,
-      20 * 1024 * 1024 + 1,
+      24 * 1024 * 1024 + 1,
       true,
     )
     expect(() => unpackBrotliWasm(outputOverflow)).toThrow(/output limit/)
@@ -195,7 +195,7 @@ it('decodes sept literals through the bounded Brotli dispatcher and refuses malf
     expect(() => unpackBrotliWasmBase64(text + '!!!!!!!')).toThrow()
   }
   const overflow = pack(new Uint8Array())
-  new DataView(overflow.buffer, overflow.byteOffset, overflow.byteLength).setUint32(0, 20 * 1024 * 1024 + 1, true)
+  new DataView(overflow.buffer, overflow.byteOffset, overflow.byteLength).setUint32(0, 24 * 1024 * 1024 + 1, true)
   expect(() => unpackBrotliWasmBase64(encodeSeptBase118(overflow))).toThrow('output limit')
 })
 

@@ -99,7 +99,9 @@ export const intersectNurbsSurfacePlane = (
   options: IntersectionOptions = {},
 ): IntersectionReport<SurfacePlaneIntersection> =>
   callGeometryRust('brep_intersect_surface_plane', { surface, plane, options })
-/** Admits affine rectangular planar support surfaces; curved targets report unsupported regions. */
+/** Affine rectangles also return coplanar overlaps. On curved patches only isolated contacts are
+ * returned: a curve lying on the patch stays unresolved, usually as budget_exceeded. Periodic
+ * operands with a curved patch and very high degrees are unsupported. */
 export const intersectNurbsCurveSurface = (
   curve: NurbsCurve,
   surface: NurbsSurface,

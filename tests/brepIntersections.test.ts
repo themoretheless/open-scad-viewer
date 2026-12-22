@@ -34,6 +34,7 @@ import {
 } from '../src/kernel/geometry/intersections'
 import type { NurbsBrep } from '../src/kernel/geometry/brep'
 import type { NurbsCurve } from '../src/kernel/nurbsCurve'
+import type { CylinderPatchCurveLift, PatchPointLift } from '../src/kernel/geometry/intersections'
 import { intersectionTraceToNurbsCurveSegments } from '../src/kernel/geometry/intersections'
 
 // Kernel trace tolerance for certified traced loops (brep-intersect TRACE_TOLERANCE).
@@ -90,6 +91,55 @@ const expectCertifiedTracedLoops = (
       }
     }
   }
+}
+
+// An isolated tangent contact at a hand-derived point. The preimages must be every
+// patch that owns the point. All contacts below sit at a patch corner or a cap
+// centre, so a scan of the parameters 0, 1/2, 1 finds the owners independently.
+const expectContactOwners = (
+  model: NurbsBrep,
+  lifts: PatchPointLift[],
+  point: [number, number, number],
+  count: number,
+) => {
+  const gap = (patch: number, u: number, v: number) =>
+    Math.hypot(...evaluateNurbsSurface(model.faces[patch].surface, u, v).point.map((x, k) => x - point[k]))
+  const owners = model.faces.flatMap((_, patch) =>
+    [0, 0.5, 1].some(u => [0, 0.5, 1].some(v => gap(patch, u, v) < 1e-12)) ? [patch] : [],
+  )
+  expect(owners).toHaveLength(count)
+  expect(lifts.map(l => l.patch).sort((a, b) => a - b)).toEqual(owners)
+  for (const lift of lifts) {
+    expect(lift.endUv).toBeNull()
+    expect(gap(lift.patch, ...lift.uv)).toBeLessThan(1e-12)
+  }
+}
+// Rational quartic side lifts of a conic: they tile the parameter range of the 3D
+// curve without gaps or repeats and reproduce the curve at equal parameters.
+const expectSideLiftsFollowCurve = (model: NurbsBrep, curve: NurbsCurve, lifts: CylinderPatchCurveLift[] | null) => {
+  if (!lifts) throw Error('Expected side lifts')
+  let t = curve.knots[0]
+  for (const lift of lifts)
+    for (const arc of lift.arcs) {
+      const lo = arc.knots[0],
+        hi = arc.knots[arc.knots.length - 1]
+      expect(arc.degree).toBe(4)
+      expect(lo).toBe(t)
+      expect(hi).toBeGreaterThan(lo)
+      for (let k = 0; k <= 16; k++) {
+        const at = k === 16 ? hi : lo + ((hi - lo) * k) / 16
+        const uv = evaluateNurbsCurve(arc, at).point
+        const p = evaluateNurbsSurface(
+          model.faces[lift.patch].surface,
+          Math.min(1, Math.max(0, uv[0])),
+          Math.min(1, Math.max(0, uv[1])),
+        ).point
+        const q = evaluateNurbsCurve(curve, at).point
+        expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])).toBeLessThan(1e-9)
+      }
+      t = hi
+    }
+  expect(t).toBe(curve.knots[curve.knots.length - 1])
 }
 
 it('admits the entire ruled trace interval before returning native curves', () => {
@@ -361,9 +411,59 @@ it('distinguishes untrimmed frustum sections and unsupported curved curve/surfac
   if (section.kind !== 'curve') throw Error('Expected section curve')
   const sample = evaluateIntersectionTrace(section.trace, 0.31)
   expect(sample.point[0] ** 2 + sample.point[1] ** 2).toBeCloseTo(2.25, 10)
-  const unsupported = intersectNurbsCurveSurface(body.edges[0].curve, surface)
+  // A radial line at z=2 meets the side of radius 2-2/4=3/2 once. Its azimuth of
+  // 45 degrees is the middle of the quarter patch, so uv=(1/2,1/2) at t=1/2.
+  const reach = 3 * Math.SQRT1_2
+  const radial: NurbsCurve = {
+    degree: 1,
+    knots: [0, 0, 1, 1],
+    controlPoints: [
+      [0, 0, 2],
+      [reach, reach, 2],
+    ],
+    weights: [1, 1],
+  }
+  const crossing = intersectNurbsCurveSurface(radial, surface)
+  expect(crossing.coverage).toBe('numerically_resolved')
+  expect(crossing.unresolved).toHaveLength(0)
+  expect(crossing.components).toHaveLength(1)
+  const hit = crossing.components[0]
+  if (hit.kind !== 'point') throw Error('Expected crossing')
+  expect(hit.curve.contact).toBe('transverse')
+  expect(Math.abs(hit.curve.parameter - 0.5)).toBeLessThan(1e-12)
+  hit.uv.forEach(x => expect(Math.abs(x - 0.5)).toBeLessThan(1e-12))
+  hit.curve.point.forEach((x, k) => expect(Math.abs(x - [reach / 2, reach / 2, 2][k])).toBeLessThan(1e-12))
+  expect(hit.surfaceResidual).toBeLessThan(1e-12)
+  // The bottom ring edge is the v=0 boundary of this very patch: every t has the contact
+  // (t,0), so the query reports one coincident region instead of isolated points.
+  const ring = body.edges[0].curve
+  expect(ring.knots).toEqual(surface.knotsU)
+  expect(ring.controlPoints).toEqual(surface.controlPoints.map(row => row[0]))
+  expect(ring.weights).toEqual(surface.weights.map(row => row[0]))
+  const coincident = intersectNurbsCurveSurface(ring, surface)
+  expect(coincident.coverage).toBe('incomplete')
+  expect(coincident.components).toHaveLength(0)
+  expect(coincident.permitsTopologyChange).toBe(false)
+  expect(coincident.unresolved).toHaveLength(1)
+  expect(coincident.unresolved[0].reason).toBe('coincident_trim')
+  // A periodic source curve is outside the curved query: one region over the entire domain.
+  const unsupported = intersectNurbsCurveSurface(
+    {
+      degree: 1,
+      knots: [0, 1, 2, 3, 4],
+      controlPoints: [
+        [0, 0, 2],
+        [3, 3, 2],
+        [0, 0, 2],
+      ],
+      weights: [1, 1, 1],
+      periodic: true,
+    },
+    surface,
+  )
   expect(unsupported.coverage).toBe('incomplete')
-  expect(unsupported.unresolved[0].reason).toBe('unsupported_surface')
+  expect(unsupported.components).toHaveLength(0)
+  expect(unsupported.unresolved).toEqual([{ parameterBox: [1, 3, 0, 1, 0, 1], reason: 'unsupported_surface' }])
   expect(() => evaluateIntersectionTrace(section.trace, 2)).toThrow(/fraction/i)
 })
 
@@ -492,16 +592,50 @@ it('does not turn varying boundary weights into a generator or hide unresolved r
   surface.weights.forEach((row, i) => {
     row[1] *= [2, 3, 5][i]
   })
+  // With x-1 = 1,1,-1 on the three rows, the plane residual on a ruling is
+  // (1-v)a(u)+v b(u), a=(1-u)^2+r u(1-u)-u^2, b=2(1-u)^2+3r u(1-u)-5u^2, r=sqrt(2).
+  // The section is the single graph v=a/(a-b). With q=u/(1-u) it leaves the patch at
+  // v=0 where q^2-r q-1=0 and at v=1 where 5q^2-3r q-2=0.
+  const r = Math.SQRT2
+  const share = (q: number) => q / (1 + q)
+  const uBottom = share((r + Math.sqrt(6)) / 2),
+    uTop = share((3 * r + Math.sqrt(58)) / 10)
   const report = intersectNurbsSurfacePlane(surface, { normal: [1, 0, 0], offset: 1 }, { maxBoxes: 128 })
-  expect(report.coverage).toBe('incomplete')
-  expect(report.unresolved.length).toBeGreaterThan(0)
-  expect(report.components.length).toBeGreaterThan(0)
-  for (const component of report.components) {
-    if (component.kind !== 'curve') throw Error('Expected curve')
-    expect(component.trace.kind).toBe('ruled')
-    for (let i = 0; i <= 20; i++)
-      expect(evaluateIntersectionTrace(component.trace, i / 20).planeResidual).toBeLessThan(1e-9)
+  expect(report.coverage).toBe('numerically_resolved')
+  expect(report.unresolved).toHaveLength(0)
+  expect(report.permitsTopologyChange).toBe(false)
+  expect(report.components).toHaveLength(1)
+  const section = report.components[0]
+  if (section.kind !== 'curve') throw Error('Expected curve')
+  if (section.trace.kind !== 'pcurve') throw Error('Expected retained UV curve')
+  expect(section.trace.multiplicity).toBe(1)
+  const ends = [0, 1].map(t => evaluateIntersectionTrace(section.trace, t).uv).sort((p, q) => p[0] - q[0])
+  ends.forEach((uv, i) => {
+    expect(Math.abs(uv[0] - [uTop, uBottom][i])).toBeLessThan(1e-9)
+    expect(Math.abs(uv[1] - [1, 0][i])).toBeLessThan(1e-8)
+  })
+  let previous = NaN
+  for (let i = 0; i <= 20; i++) {
+    const sample = evaluateIntersectionTrace(section.trace, i / 20),
+      u = sample.uv[0],
+      a = (1 - u) ** 2 + r * u * (1 - u) - u * u,
+      b = 2 * (1 - u) ** 2 + 3 * r * u * (1 - u) - 5 * u * u
+    expect(Math.abs(sample.uv[1] - a / (a - b))).toBeLessThan(1e-9)
+    expect(sample.point[0]).toBeCloseTo(1, 12)
+    expect(sample.planeResidual).toBeLessThan(1e-9)
+    // A generator would keep u constant.
+    expect(sample.uv[0]).not.toBe(previous)
+    previous = sample.uv[0]
   }
+  // Four boxes are too few: the pending region still contains the whole section.
+  const limited = intersectNurbsSurfacePlane(surface, { normal: [1, 0, 0], offset: 1 }, { maxBoxes: 4 })
+  expect(limited.coverage).toBe('incomplete')
+  expect(limited.components).toHaveLength(0)
+  expect(limited.unresolved.map(u => u.reason)).toEqual(['budget_exceeded'])
+  const pending = limited.unresolved[0].parameterBox
+  expect(pending[0]).toBeLessThan(uTop)
+  expect(pending[1]).toBeGreaterThan(uBottom)
+  expect(pending.slice(2)).toEqual([0, 1])
 })
 
 it('spends a bounded section budget across source spans before refining one difficult branch', () => {
@@ -848,7 +982,47 @@ it('intersects finite affine surface pairs with corresponding retained UV traces
   expect(intersectNurbsSurfaceSurface(first, parallel).coverage).toBe('complete')
   expect(intersectNurbsSurfaceSurface(first, parallel).components).toHaveLength(0)
   const curved = createBrepCylinder(2, 4).faces.find(f => f.surface.degreeU === 2)!.surface
-  expect(intersectNurbsSurfaceSurface(first, curved).unresolved[0].reason).toBe('unsupported_surface')
+  // At z=0 the wall has x^2+y^2=4 while the square reaches only sqrt(2) from the axis,
+  // so the overlapping bounding boxes hold no common point.
+  const clear = intersectNurbsSurfaceSurface(first, curved)
+  expect(clear.coverage).toBe('numerically_resolved')
+  expect(clear.components).toHaveLength(0)
+  expect(clear.unresolved).toHaveLength(0)
+  expect(clear.permitsTopologyChange).toBe(false)
+  // Moved by (-3/2,0,-1) the wall meets the square in the arc (x+3/2)^2+y^2=4
+  // from (1/2,0) to the square edge (sqrt(3)-3/2,1), at wall height v=1/4.
+  const moved = {
+    ...curved,
+    controlPoints: curved.controlPoints.map(row => row.map(p => [p[0] - 1.5, p[1], p[2] - 1])),
+  }
+  const arc = intersectNurbsSurfaceSurface(first, moved)
+  expect(arc.coverage).toBe('numerically_resolved')
+  expect(arc.unresolved).toHaveLength(0)
+  expect(arc.permitsTopologyChange).toBe(false)
+  expect(arc.components).toHaveLength(1)
+  const wall = arc.components[0]
+  if (wall.kind !== 'curve') throw Error('Expected arc')
+  for (let i = 0; i <= 20; i++) {
+    const a = evaluateIntersectionTrace(wall.first, i / 20)
+    const b = evaluateIntersectionTrace(wall.second, i / 20)
+    a.point.forEach((x, k) => expect(Math.abs(x - b.point[k])).toBeLessThan(1e-9))
+    expect(Math.abs(Math.hypot(a.point[0] + 1.5, a.point[1]) - 2)).toBeLessThan(1e-9)
+    expect(Math.abs(a.point[2])).toBeLessThan(1e-12)
+    expect(Math.abs(b.uv[1] - 0.25)).toBeLessThan(1e-12)
+  }
+  const ends = [0, 1].map(t => evaluateIntersectionTrace(wall.first, t).point).sort((p, q) => p[1] - q[1])
+  ends.forEach((p, i) => {
+    const oracle = [
+      [0.5, 0, 0],
+      [Math.sqrt(3) - 1.5, 1, 0],
+    ][i]
+    p.forEach((x, k) => expect(Math.abs(x - oracle[k])).toBeLessThan(1e-9))
+  })
+  // Two curved carriers without a shared graph chart stay an explicit refusal.
+  const refused = intersectNurbsSurfaceSurface(curved, createBrepTorus(3, 1).faces[0].surface)
+  expect(refused.coverage).toBe('incomplete')
+  expect(refused.components).toHaveLength(0)
+  expect(refused.unresolved).toEqual([{ parameterBox: [0, 1, 0, 1, 0, 1, 0, 1], reason: 'unsupported_surface' }])
 })
 
 it('retains the paired UV polygon of a coplanar affine overlap', () => {
@@ -2014,21 +2188,41 @@ it('keeps sphere/sphere tangency, coincidence and refusals explicit through WASM
   expect(separate.components).toHaveLength(0)
   expect(separate.unresolved).toHaveLength(0)
   expect(separate.coverage).toBe('numerically_resolved')
-  // Exact external tangency and internal tangency: tangency regions, no points.
-  const external = intersectSphereSphere(sphere, place(4))
-  expect(external.components).toHaveLength(0)
-  expect(external.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
-  const internal = intersectSphereSphere(
-    createBrepSphere(1),
-    transformNurbsBrep(createBrepSphere(3), [
-      [1, 0, 0, 2],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1],
-    ]),
-  )
-  expect(internal.components).toHaveLength(0)
-  expect(internal.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  // Exact tangency is one double point on the line of centres: externally d=2+2 at
+  // (2,0,0), internally d=3-1 at (-1,0,0). Four octant patches meet at either point.
+  const large = transformNurbsBrep(createBrepSphere(3), [
+    [1, 0, 0, 2],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ])
+  for (const [a, b, relation, point] of [
+    [sphere, place(4), 'external', [2, 0, 0]],
+    [createBrepSphere(1), large, 'first_inside_second', [-1, 0, 0]],
+    [large, createBrepSphere(1), 'second_inside_first', [-1, 0, 0]],
+  ] as [NurbsBrep, NurbsBrep, string, [number, number, number]][]) {
+    const report = intersectSphereSphere(a, b)
+    expect(report.coverage).toBe('numerically_resolved')
+    expect(report.unresolved).toHaveLength(0)
+    expect(report.permitsTopologyChange).toBe(false)
+    expect(report.components).toHaveLength(1)
+    const touch = report.components[0]
+    if (touch.kind !== 'point') throw Error('Expected tangent point')
+    expect(touch.contact).toBe('tangent')
+    expect(touch.multiplicity).toBe(2)
+    expect(touch.relation).toBe(relation)
+    touch.point.forEach((x, k) => expect(Math.abs(x - point[k])).toBeLessThan(1e-12))
+    expect(touch.maxSampleResidual).toBeLessThan(1e-12)
+    expectContactOwners(a, touch.firstUv, point, 4)
+    expectContactOwners(b, touch.secondUv, point, 4)
+  }
+  // A gap or overlap of 3e-14 is inside the band but is not an exact double root.
+  for (const x of [4 - 3e-14, 4 + 3e-14]) {
+    const near = intersectSphereSphere(sphere, place(x))
+    expect(near.coverage).toBe('incomplete')
+    expect(near.components).toHaveLength(0)
+    expect(near.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  }
   // Non-canonical operands: explicit unsupported_surface, no numerical fallback.
   for (const [a, b] of [
     [sphere, createBrepCylinder(1, 2)],
@@ -2169,10 +2363,24 @@ it('keeps sphere/cylinder bands, tangencies and refusals explicit through WASM',
     expect(report.unresolved.map(u => u.reason)).toEqual(['coincident_trim'])
     expect(report.permitsTopologyChange).toBe(false)
   }
-  // Cap-plane tangency: tangency_or_multiple_root, never a point.
-  const tangent = intersectSphereCylinder(place(1.5, 0, 6.5), cylinder)
-  expect(tangent.components).toHaveLength(0)
-  expect(tangent.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  // Cap-plane tangency from inside: 6.5+1.5=8 gives one double point at the cap centre.
+  const poised = place(1.5, 0, 6.5)
+  const tangent = intersectSphereCylinder(poised, cylinder)
+  expect(tangent.coverage).toBe('numerically_resolved')
+  expect(tangent.unresolved).toHaveLength(0)
+  expect(tangent.permitsTopologyChange).toBe(false)
+  expect(tangent.components).toHaveLength(1)
+  const touch = tangent.components[0]
+  if (touch.kind !== 'point') throw Error('Expected tangent point')
+  expect(touch.contact).toBe('tangent')
+  expect(touch.multiplicity).toBe(2)
+  expect(touch.relation).toBe('first_inside_second')
+  expect(touch.site).toBe('cap')
+  touch.point.forEach((x, k) => expect(Math.abs(x - [0, 0, 8][k])).toBeLessThan(1e-12))
+  expect(touch.maxSampleResidual).toBeLessThan(1e-12)
+  expectContactOwners(poised, touch.sphereUv, [0, 0, 8], 4)
+  expectContactOwners(cylinder, touch.cylinderUv, [0, 0, 8], 1)
+  touch.cylinderUv[0].uv.forEach(x => expect(Math.abs(x - 0.5)).toBeLessThan(1e-12))
   // Rim tangency: sqrt(r^2-R^2) == h/2 lands both crossings on the caps.
   const rim = intersectSphereCylinder(place(Math.sqrt(20), 0, 4), cylinder)
   expect(rim.components).toHaveLength(0)
@@ -2579,8 +2787,8 @@ it('resolves plane/cylinder rulings and the oblique ellipse through WASM', () =>
   }
   expect(seen[0] * seen[1]).toBeLessThan(0)
   // Oblique plane through the cylinder center, beta = 30 degrees: the exact
-  // ellipse with semi-major 4/sqrt(3), semi-minor 2; the cylinder side lift
-  // is null (no exact rational UV form), the 3D curve and plane lift exact.
+  // ellipse with semi-major 4/sqrt(3), semi-minor 2. Its cylinder side lift is
+  // one rational quartic per quarter patch in the parameter of the 3D curve.
   const beta = Math.PI / 6,
     s = Math.sin(beta),
     c = Math.cos(beta)
@@ -2591,7 +2799,13 @@ it('resolves plane/cylinder rulings and the oblique ellipse through WASM', () =>
   const ellipse = section.components[0]
   if (ellipse.kind !== 'ellipse') throw Error('Expected ellipse')
   expect(ellipse.full).toBe(true)
-  expect(ellipse.cylinderUv).toBeNull()
+  expectSideLiftsFollowCurve(cylinder, ellipse.curve, ellipse.cylinderUv)
+  expect(ellipse.cylinderUv!.map(l => [l.patch, l.arcs.length]).sort((p, q) => p[0] - q[0])).toEqual([
+    [0, 1],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+  ])
   expect(Math.abs(ellipse.semiMajor - 2 / c)).toBeLessThan(1e-12)
   expect(Math.abs(ellipse.semiMinor - 2)).toBeLessThan(1e-12)
   ellipse.center.forEach((x, k) => expect(Math.abs(x - [0, 0, 4][k])).toBeLessThan(1e-12))
@@ -2605,21 +2819,35 @@ it('resolves plane/cylinder rulings and the oblique ellipse through WASM', () =>
   expect(ellipse.maxSampleResidual).toBeLessThanOrEqual(1e-12)
   const round = JSON.parse(JSON.stringify(section)) as typeof section
   if (round.components[0].kind !== 'ellipse') throw Error('Expected ellipse')
-  expect(round.components[0].cylinderUv).toBeNull()
+  expectSideLiftsFollowCurve(cylinder, round.components[0].curve, round.components[0].cylinderUv)
+  expect(JSON.stringify(round)).toBe(JSON.stringify(section))
 })
 
 it('keeps plane/quadric bands, tangencies and refusals explicit through WASM', () => {
   const sphere = createBrepSphere(2)
   const cylinder = createBrepCylinder(2, 8)
   const at = (z: number) => createPlanePatch([-1, -1, z], [2, 0, 0], [0, 2, 0])
-  // Plane/sphere tangency and within the band: never a point.
-  for (const z of [2, 2 - 3e-14]) {
-    const report = intersectPlaneSphere(at(z), sphere)
-    expect(report.coverage).toBe('incomplete')
-    expect(report.components).toHaveLength(0)
-    expect(report.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
-    expect(report.permitsTopologyChange).toBe(false)
-  }
+  // Exact plane/sphere support at z=r: one double point at the pole, the centre of the
+  // finite patch, owned by four sphere patches.
+  const support = intersectPlaneSphere(at(2), sphere)
+  expect(support.coverage).toBe('numerically_resolved')
+  expect(support.unresolved).toHaveLength(0)
+  expect(support.permitsTopologyChange).toBe(false)
+  expect(support.components).toHaveLength(1)
+  const pole = support.components[0]
+  if (pole.kind !== 'point') throw Error('Expected tangent point')
+  expect(pole.contact).toBe('tangent')
+  expect(pole.multiplicity).toBe(2)
+  pole.point.forEach((x, k) => expect(Math.abs(x - [0, 0, 2][k])).toBeLessThan(1e-12))
+  pole.planeUv.forEach(x => expect(Math.abs(x - 0.5)).toBeLessThan(1e-12))
+  expect(pole.maxSampleResidual).toBeLessThan(1e-12)
+  expectContactOwners(sphere, pole.sphereUv, [0, 0, 2], 4)
+  // Within the band but not exact: never a point.
+  const band = intersectPlaneSphere(at(2 - 3e-14), sphere)
+  expect(band.coverage).toBe('incomplete')
+  expect(band.components).toHaveLength(0)
+  expect(band.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  expect(band.permitsTopologyChange).toBe(false)
   // Clear miss: empty and resolved.
   const miss = intersectPlaneSphere(at(5), sphere)
   expect(miss.coverage).toBe('numerically_resolved')
@@ -2633,10 +2861,41 @@ it('keeps plane/quadric bands, tangencies and refusals explicit through WASM', (
   expect(coincident.coverage).toBe('incomplete')
   expect(coincident.components).toHaveLength(0)
   expect(coincident.unresolved.map(u => u.reason)).toEqual(['coincident_trim'])
-  // Tangent parallel plane: tangency region, never a line.
+  // Tangent plane x=R: y^2=0 is a double root, so one double ruling (2,0,z) for z in
+  // 0..8 on the seam u=0 of patch 0 and u=1 of patch 3, and at (1/2, z/10) in the plane.
   const tangent = intersectPlaneCylinder(createPlanePatch([2, -3, 0], [0, 6, 0], [0, 0, 10]), cylinder)
-  expect(tangent.components).toHaveLength(0)
-  expect(tangent.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  expect(tangent.coverage).toBe('numerically_resolved')
+  expect(tangent.unresolved).toHaveLength(0)
+  expect(tangent.permitsTopologyChange).toBe(false)
+  expect(tangent.components).toHaveLength(1)
+  const ruling = tangent.components[0]
+  if (ruling.kind !== 'line') throw Error('Expected tangent ruling')
+  expect(ruling.contact).toBe('tangent')
+  expect(ruling.multiplicity).toBe(2)
+  ruling.start.forEach((x, k) => expect(Math.abs(x - [2, 0, 0][k])).toBeLessThan(1e-12))
+  ruling.end.forEach((x, k) => expect(Math.abs(x - [2, 0, 8][k])).toBeLessThan(1e-12))
+  expect(ruling.direction).toEqual([0, 0, 1])
+  expect(ruling.maxSampleResidual).toBeLessThan(1e-12)
+  expect(ruling.planeUv.map(l => l.arcs.length)).toEqual([1])
+  expect(ruling.cylinderUv.map(l => [l.patch, l.arcs.length])).toEqual([
+    [0, 1],
+    [3, 1],
+  ])
+  for (let k = 0; k <= 8; k++) {
+    const p = evaluateNurbsCurve(ruling.curve, k / 8).point
+    p.forEach((x, i) => expect(Math.abs(x - [2, 0, k][i])).toBeLessThan(1e-12))
+    const q = evaluateNurbsCurve(ruling.planeUv[0].arcs[0], k / 8).point
+    q.forEach((x, i) => expect(Math.abs(x - [0.5, k / 10][i])).toBeLessThan(1e-12))
+    ruling.cylinderUv.forEach((lift, seam) => {
+      const uv = evaluateNurbsCurve(lift.arcs[0], k / 8).point
+      uv.forEach((x, i) => expect(Math.abs(x - [seam, k / 8][i])).toBeLessThan(1e-12))
+    })
+  }
+  // A plane 3e-14 inside the wall is within the band but is not an exact double root.
+  const beside = intersectPlaneCylinder(createPlanePatch([2 - 3e-14, -3, 0], [0, 6, 0], [0, 0, 10]), cylinder)
+  expect(beside.coverage).toBe('incomplete')
+  expect(beside.components).toHaveLength(0)
+  expect(beside.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
   // Provable miss: empty and resolved.
   const empty = intersectPlaneCylinder(createPlanePatch([3, -3, 0], [0, 6, 0], [0, 0, 10]), cylinder)
   expect(empty.coverage).toBe('numerically_resolved')
@@ -2715,7 +2974,7 @@ it('resolves plane/cone circle and parabola sections analytically through WASM',
   expect(round.components).toHaveLength(1)
   expect(round.components[0].kind).toBe('circle')
   // Ruling-parallel oblique plane through (0,0,2): the exact parabola, all
-  // weights 1 (pure-rounding angle snap), cone-side lift null. Frustum r 3->1
+  // weights 1 (pure-rounding angle snap), rational quartic side lifts. Frustum r 3->1
   // over z 0..5: sin(alpha)=0.4/sqrt(1.16), normal (0,cos,sin), patch exactly
   // through (0,0,2) with u along world x and v along the in-plane axis
   // projection, half-extents 6 and 7 covering the whole clipped arc.
@@ -2731,7 +2990,15 @@ it('resolves plane/cone circle and parabola sections analytically through WASM',
   if (parabola.kind !== 'parabola') throw Error('Expected parabola')
   expect(parabola.curve.degree).toBe(2)
   for (const w of parabola.curve.weights) expect(w).toBe(1)
-  expect(parabola.coneUv).toBeNull()
+  // The ends have y=0.8 and x of either sign, the vertex y=-1.1, so the arc crosses
+  // all four quarter patches once.
+  expectSideLiftsFollowCurve(frustum, parabola.curve, parabola.coneUv)
+  expect(parabola.coneUv!.map(l => [l.patch, l.arcs.length]).sort((p, q) => p[0] - q[0])).toEqual([
+    [0, 1],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+  ])
   // Exact focal-length relation |L| = 1.1 sin(alpha); direction (0,sin,-cos).
   expect(Math.abs(parabola.focalLength - 1.1 * sigma)).toBeLessThan(1e-12)
   parabola.vertex.forEach((x, k) => expect(Math.abs(x - [0, -1.0998, 4.7504][k])).toBeLessThan(1e-3))
@@ -2750,7 +3017,7 @@ it('resolves plane/cone circle and parabola sections analytically through WASM',
   expect(parabola.maxSampleResidual).toBeLessThanOrEqual(1e-12)
   const roundP = JSON.parse(JSON.stringify(section)) as typeof section
   if (roundP.components[0].kind !== 'parabola') throw Error('Expected parabola')
-  expect(roundP.components[0].coneUv).toBeNull()
+  expect(roundP.components[0].coneUv).toEqual(parabola.coneUv)
 })
 
 it('keeps plane/cone ring coincidences, apex contacts and refusals explicit through WASM', () => {
@@ -2761,11 +3028,38 @@ it('keeps plane/cone ring coincidences, apex contacts and refusals explicit thro
   expect(coincident.components).toHaveLength(0)
   expect(coincident.unresolved.map(u => u.reason)).toEqual(['coincident_trim'])
   expect(coincident.permitsTopologyChange).toBe(false)
-  // True-apex cone: the plane through the apex stays tangency_or_multiple_root,
-  // never a point component.
-  const apex = intersectPlaneCone(createPlanePatch([-3, -3, 5], [6, 0, 0], [0, 6, 0]), createBrepFrustum(3, 0, 5))
-  expect(apex.components).toHaveLength(0)
-  expect(apex.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  // True-apex cone: the plane z=5 meets x^2+y^2=(3(5-z)/5)^2 only at the apex (0,0,5),
+  // a double point. The four side patches collapse there along their whole v=1 edge.
+  const cone = createBrepFrustum(3, 0, 5)
+  const apex = intersectPlaneCone(createPlanePatch([-3, -3, 5], [6, 0, 0], [0, 6, 0]), cone)
+  expect(apex.coverage).toBe('numerically_resolved')
+  expect(apex.unresolved).toHaveLength(0)
+  expect(apex.permitsTopologyChange).toBe(false)
+  expect(apex.components).toHaveLength(1)
+  const tip = apex.components[0]
+  if (tip.kind !== 'point') throw Error('Expected apex point')
+  expect(tip.contact).toBe('apex')
+  expect(tip.multiplicity).toBe(2)
+  tip.point.forEach((x, k) => expect(Math.abs(x - [0, 0, 5][k])).toBeLessThan(1e-12))
+  tip.planeUv.forEach(x => expect(Math.abs(x - 0.5)).toBeLessThan(1e-12))
+  expect(tip.maxSampleResidual).toBeLessThan(1e-12)
+  expect(tip.coneUv.map(l => [l.patch, l.arcs.length])).toEqual([
+    [0, 1],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+  ])
+  for (const lift of tip.coneUv)
+    for (let k = 0; k <= 8; k++) {
+      const uv = evaluateNurbsCurve(lift.arcs[0], k / 8).point
+      expect(uv).toEqual([k / 8, 1])
+      const p = evaluateNurbsSurface(cone.faces[lift.patch].surface, uv[0], uv[1]).point
+      p.forEach((x, i) => expect(Math.abs(x - [0, 0, 5][i])).toBeLessThan(1e-12))
+    }
+  // The apex exactly on the patch boundary is an ambiguous clip and stays unresolved.
+  const edge = intersectPlaneCone(createPlanePatch([0, -3, 5], [6, 0, 0], [0, 6, 0]), cone)
+  expect(edge.coverage).toBe('incomplete')
+  expect(edge.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
   // Provable miss above the solid: empty and resolved.
   const miss = intersectPlaneCone(createPlanePatch([-3, -3, 7], [6, 0, 0], [0, 6, 0]), frustum)
   expect(miss.coverage).toBe('numerically_resolved')
@@ -2920,10 +3214,25 @@ it('keeps sphere/cone bands, tangencies and refusals explicit through WASM', () 
   expect(apex.coverage).toBe('incomplete')
   expect(apex.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
   expect(apex.components).toHaveLength(1)
-  // Cap-plane touch: tangency_or_multiple_root, never a point.
-  const touch = intersectSphereCone(place(1.5, 0, 4.5), frustum)
-  expect(touch.components).toHaveLength(0)
-  expect(touch.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  // Cap-plane touch from inside: 4.5+1.5=6 gives one double point at the cap centre.
+  // The side stays clear: its distance from the centre is 3.5/sqrt(1+1/9) > 1.5.
+  const poised = place(1.5, 0, 4.5)
+  const touch = intersectSphereCone(poised, frustum)
+  expect(touch.coverage).toBe('numerically_resolved')
+  expect(touch.unresolved).toHaveLength(0)
+  expect(touch.permitsTopologyChange).toBe(false)
+  expect(touch.components).toHaveLength(1)
+  const contact = touch.components[0]
+  if (contact.kind !== 'point') throw Error('Expected tangent point')
+  expect(contact.contact).toBe('tangent')
+  expect(contact.multiplicity).toBe(2)
+  expect(contact.relation).toBe('first_inside_second')
+  expect(contact.site).toBe('cap')
+  contact.point.forEach((x, k) => expect(Math.abs(x - [0, 0, 6][k])).toBeLessThan(1e-12))
+  expect(contact.maxSampleResidual).toBeLessThan(1e-12)
+  expectContactOwners(poised, contact.sphereUv, [0, 0, 6], 4)
+  expectContactOwners(frustum, contact.coneUv, [0, 0, 6], 1)
+  contact.coneUv[0].uv.forEach(x => expect(Math.abs(x - 0.5)).toBeLessThan(1e-12))
   // Near-axial within the recognition band: near_coincidence, not forced axial.
   const near = intersectSphereCone(place(2.5, 1e-10, 0.5), frustum)
   expect(near.unresolved.map(u => u.reason)).toEqual(['near_coincidence'])
@@ -2962,9 +3271,11 @@ it('keeps sphere/cone bands, tangencies and refusals explicit through WASM', () 
     expect(refused.unresolved.map(u => u.reason)).toEqual(['unsupported_surface'])
   }
   // JSON roundtrip preserves the regions.
-  const round = JSON.parse(JSON.stringify(touch)) as typeof touch
+  const round = JSON.parse(JSON.stringify(rim)) as typeof rim
   expect(round.components).toHaveLength(0)
   expect(round.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  // JSON roundtrip preserves the tangent point.
+  expect(JSON.parse(JSON.stringify(touch))).toEqual(touch)
 })
 
 it('intersects a coaxial cone/cone pair analytically through packed WASM', () => {
@@ -3257,14 +3568,51 @@ it('resolves plane/torus axial sections analytically through packed WASM', () =>
 it('keeps plane/torus tangencies, Cassini and oblique refusals explicit through WASM', () => {
   const torus = createBrepTorus(3, 1)
   const at = (z: number) => createPlanePatch([-5, -5, z], [10, 0, 0], [0, 10, 0])
-  // Tangency |h| == r and within the band: never a guessed circle.
-  for (const z of [1, 1 - 3e-14]) {
-    const report = intersectPlaneTorus(at(z), torus)
-    expect(report.coverage).toBe('incomplete')
-    expect(report.components).toHaveLength(0)
-    expect(report.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
-    expect(report.permitsTopologyChange).toBe(false)
+  // Exact tangency h=r: (rho-3)^2=0 is a double root, so one double circle of radius
+  // R=3 at z=1. It lies on the shared edge of two patch rows, v=1 on patches 0..3 and
+  // v=0 on patches 4..7, and both preimages are returned.
+  const support = intersectPlaneTorus(at(1), torus)
+  expect(support.coverage).toBe('numerically_resolved')
+  expect(support.unresolved).toHaveLength(0)
+  expect(support.permitsTopologyChange).toBe(false)
+  expect(support.components).toHaveLength(1)
+  const ring = support.components[0]
+  if (ring.kind !== 'circle') throw Error('Expected tangent circle')
+  expect(ring.contact).toBe('tangent')
+  expect(ring.multiplicity).toBe(2)
+  expect(ring.full).toBe(true)
+  expect(Math.abs(ring.radius - 3)).toBeLessThan(1e-12)
+  ring.center.forEach((x, k) => expect(Math.abs(x - [0, 0, 1][k])).toBeLessThan(1e-12))
+  expect(ring.normal).toEqual([0, 0, 1])
+  for (let i = 0; i < 16; i++) {
+    const p = evaluateNurbsCurve(ring.curve, i / 4).point
+    expect(Math.abs(Math.hypot(p[0], p[1]) - 3)).toBeLessThan(1e-12)
+    expect(Math.abs(p[2] - 1)).toBeLessThan(1e-12)
   }
+  expect(ring.maxSampleResidual).toBeLessThan(1e-12)
+  expect(ring.torusUv).toHaveLength(8)
+  for (const [v, patches] of [
+    [1, [0, 1, 2, 3]],
+    [0, [4, 5, 6, 7]],
+  ] as [number, number[]][]) {
+    const row = ring.torusUv.filter(l => patches.includes(l.patch))
+    expect(row.map(l => l.patch).sort((a, b) => a - b)).toEqual(patches)
+    for (const lift of row) for (const arc of lift.arcs) for (const p of arc.controlPoints) expect(p[1]).toBe(v)
+    expectSideLiftsFollowCurve(torus, ring.curve, row)
+  }
+  // The plane lift is the circle of radius 3/10 about the patch centre.
+  expect(ring.planeUv.map(l => l.arcs.length)).toEqual([4])
+  for (const arc of ring.planeUv[0].arcs)
+    for (let k = 0; k <= 8; k++) {
+      const q = evaluateNurbsCurve(arc, k / 8).point
+      expect(Math.abs(Math.hypot(q[0] - 0.5, q[1] - 0.5) - 0.3)).toBeLessThan(1e-12)
+    }
+  // Within the band but not exact: never a guessed circle.
+  const band = intersectPlaneTorus(at(1 - 3e-14), torus)
+  expect(band.coverage).toBe('incomplete')
+  expect(band.components).toHaveLength(0)
+  expect(band.unresolved.map(u => u.reason)).toEqual(['tangency_or_multiple_root'])
+  expect(band.permitsTopologyChange).toBe(false)
   // Clear miss: empty and resolved.
   const miss = intersectPlaneTorus(at(2), torus)
   expect(miss.coverage).toBe('numerically_resolved')

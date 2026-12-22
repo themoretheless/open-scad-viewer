@@ -14,7 +14,6 @@ test('bounded geometry profile preserves encoded flags and reproducible paths', 
     '-L/path with spaces',
     '-Zunstable-options',
     '-Cpanic=immediate-abort',
-    '-Cllvm-args=-ir-outliner',
     '-Zlocation-detail=none',
     '--remap-path-prefix=/cargo-home=/cargo',
     '--remap-path-prefix=/work/tree=/src',
@@ -30,11 +29,10 @@ test('geometry-only size policy does not change other kernel build flags', () =>
 test('preconfigured size flags are not repeated', () => {
   const env = { CARGO_HOME: '/h', RUSTFLAGS: '--cfg=owned -Zunstable-options' }
   const flags = geometryKernelCargo('/work/tree', env).env.CARGO_ENCODED_RUSTFLAGS.split('\x1f')
-  assert.deepEqual(flags.slice(0, 5), [
+  assert.deepEqual(flags.slice(0, 4), [
     '--cfg=owned',
     '-Zunstable-options',
     '-Cpanic=immediate-abort',
-    '-Cllvm-args=-ir-outliner',
     '-Zlocation-detail=none',
   ])
   assert.equal(flags.filter(flag => flag === '-Zunstable-options').length, 1)

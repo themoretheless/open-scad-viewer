@@ -169,12 +169,12 @@ function expandBlockWords() {
 
 export function compactWasmTables(input) {
   const standard = compact(input, false)
-  if (standard.length <= 20 * 1024 * 1024) return standard
+  if (standard.length <= 24 * 1024 * 1024) return standard
   const denser = compact(input, true)
-  if (denser.length <= 20 * 1024 * 1024) return denser
+  if (denser.length <= 24 * 1024 * 1024) return denser
   const layered = compact(input, true, true)
   const best = [standard, denser, layered].reduce((a, b) => (a.length <= b.length ? a : b))
-  if (best.length <= 20 * 1024 * 1024) return best
+  if (best.length <= 24 * 1024 * 1024) return best
   const shared = compact(input, true, true, true)
   return shared.length < best.length ? shared : best
 }

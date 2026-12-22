@@ -5,10 +5,11 @@ import {reproducibleCargo} from './reproducible-cargo.mjs'
 // operations, source-language spans or native profiles. The pinned nightly
 // toolchain supports this flag; keep all inherited build flags and path remaps.
 //
-// Without aborting on panic directly and outlining repeated IR, current sources
-// exceed the 20 MiB browser limit after every wasm-opt pass. A panic traps either
-// way: the kernel installs no panic hook and never unwinds.
-const SIZE_FLAGS = ['-Zunstable-options', '-Cpanic=immediate-abort', '-Cllvm-args=-ir-outliner']
+// Aborting on panic directly keeps current sources inside the 24 MiB browser limit.
+// A panic traps either way: the kernel installs no panic hook and never unwinds.
+// Outlining repeated IR would shrink the raw module further, but the outlined code
+// compresses worse and makes the download larger, so it stays off.
+const SIZE_FLAGS = ['-Zunstable-options', '-Cpanic=immediate-abort']
 
 export function geometryKernelCargo(root, env = process.env) {
   const inherited = env.CARGO_ENCODED_RUSTFLAGS

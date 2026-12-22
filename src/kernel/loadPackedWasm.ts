@@ -5,7 +5,7 @@ import { unpackWasm } from './wasmPacking'
 /** The packed asset and its decoded module have separate length contracts. */
 export async function loadPackedWasm(url: string, size: number, expected: WasmArtifactIdentity) {
   const identity = snapshotWasmIdentity(expected)
-  if (!Number.isSafeInteger(size) || size < 5 || size > 20 * 1024 * 1024) throw new Error('Invalid packed WASM size')
+  if (!Number.isSafeInteger(size) || size < 5 || size > 24 * 1024 * 1024) throw new Error('Invalid packed WASM size')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30_000)
   try {
