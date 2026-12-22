@@ -398,6 +398,10 @@ jobs:
       - run: node node_modules/typescript/bin/tsc --noEmit -p tsconfig.mcp.json
       - name: Record disposable worker memory under the Linux allocator policy
         run: timeout 60s node --expose-gc --import tsx tests/fixtures/mcp-manifold-plan-memory-probe.ts > manifold-plan-memory.json
+      # The MCP, OpenCLI and Code Mode suites run the native CAD helper as a child process.
+      - name: Build the native CAD helper
+        if: matrix.node-version == '22'
+        run: npm run build:cad-kernel
       # Each test worker may initialize WASM and spawn geometry subprocesses.
       # Inline projects with extends:true reload maxWorkers from the config,
       # ignoring the root CLI override. Vitest's environment override applies
@@ -614,6 +618,8 @@ jobs:
           path: .
       - run: node node_modules/typescript/bin/tsc --noEmit
       - run: node node_modules/typescript/bin/tsc --noEmit -p tsconfig.mcp.json
+      # The MCP, OpenCLI and Code Mode suites run the native CAD helper as a child process.
+      - run: npm run build:cad-kernel
       # Hosted Windows runs the heaviest native sweep/NURBS cases in 31-36 s,
       # past the 30 s config default; explicit per-test timeouts still apply.
       - run: node node_modules/vitest/vitest.mjs run --maxWorkers 2 --testTimeout 90000
