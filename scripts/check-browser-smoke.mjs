@@ -16,6 +16,7 @@ import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPac
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
+import { solidActionLatency } from './browserSmokeLatency.mjs'
 import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
 import { checkWorkbenchAndViewport } from './browserSmokeCheckWorkbenchAndViewport.mjs'
@@ -397,6 +398,15 @@ try {
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,
     })
+  })
+
+  await step('latency of extrude, move and undo', async () => {
+    budgets.latencyMs = await solidActionLatency({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+    console.log('latency, ms', JSON.stringify(budgets.latencyMs))
   })
 
   await step('viewer palette commands change the camera and the renderer', async () => {
