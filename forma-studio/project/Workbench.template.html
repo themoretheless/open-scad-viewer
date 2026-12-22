@@ -1,4 +1,4 @@
-  <div class="app" :class="{ 'group-source-open': editorOpen && Boolean(groupEdit) }" :style="{ '--workspace-top': topbarHeight + 'px' }" @dragover.prevent @drop.prevent="handleDrop" @pointerdown.capture="closeMenusOutside">
+  <div class="app" :class="{ 'group-source-open': editorOpen && Boolean(groupEdit) }" :style="{ '--workspace-top': topbarHeight + 'px' }" @dragover.prevent @drop.prevent="handleDrop" @pointerdown.capture="closeMenusOutside" @keydown="closeMenuOnEscape">
     <nav ref="topbarRef" class="topbar" aria-label="Application" :inert="functionReferenceOpen">
       <FormaRegion :source="topbarUi" :locale="lang" :state="{ workspaceModeGroupLabel: lang === 'ru' ? 'Режим работы' : 'Workspace mode', workspaceMode, modes: WORKSPACE_MODES.map(m => ({ id: m, label: workspaceModeLabel(m, lang), hint: workspaceModeHint(m, lang) })), workspaceConflict, conflictWarning: `⚠ ${t('storageConflict')}`, exportDraftLabel: t('exportDraft'), useIndexedLabel: t('useIndexed'), restoreDraftLabel: t('restoreDraft'), persistenceError: workspacePersistenceStatus === 'error', persistenceErrorTitle: storageFailureDetail || t('retrySave'), unsavedDraftLabel: `⚠ ${t('unsavedDraft')}`, editorOpen, sourceLabel: lang === 'ru' ? 'Исходный код' : 'Source', commandHelp: t('commandHelp'), commandsLabel: t('commands'), exportTitle: t('exportTitle'), exportLabel: t('export') }" @action="handleShellAction">
         <template #fileMenu>
@@ -55,7 +55,7 @@
                 <input type="color" :value="customAccent ?? effectiveTokens['--accent']" :aria-label="t('customAccent')" @input="setCustomColor('accent', $event)">
               </label>
               <button v-if="customAccent || customBase" type="button" @click.stop="resetCustomColors">{{ t('customReset') }}</button>
-              <button type="button" :aria-label="t('language')" @click="toggleLang">
+              <button type="button" @click="toggleLang">
                 <span>{{ t('language') }}</span><kbd>{{ lang === 'ru' ? 'RU' : 'EN' }}</kbd>
               </button>
               <button type="button" aria-keyshortcuts="?" aria-haspopup="dialog" @click="closeMenus(); shortcutHelpOpen = true">

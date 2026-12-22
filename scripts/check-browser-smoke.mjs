@@ -11,6 +11,7 @@ import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
+import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
 import { checkWorkbenchAndViewport } from './browserSmokeCheckWorkbenchAndViewport.mjs'
@@ -178,17 +179,7 @@ try {
 
   await step('main window passes the axe-core WCAG 2.1 A/AA audit', async () => {
     await page.addScriptTag({ url: AXE_ROUTE })
-    const violations = await page.evaluate(async () => {
-      const result = await window.axe.run(document, {
-        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-        resultTypes: ['violations'],
-      })
-      return result.violations.map(violation => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.map(node => node.target.join(' ')),
-      }))
-    })
+    const violations = await axeViolations(page)
     assert.deepEqual(violations, [], `axe-core violations:\n${JSON.stringify(violations, null, 2)}`)
   })
 
@@ -384,6 +375,15 @@ try {
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       directory,
+      errors,
+    })
+  })
+
+  await step('opened workbenches, menus and dialogs pass the axe-core audit in both themes', async () => {
+    budgets.accessibilityStates = await auditOpenedSurfaces({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      axeRoute: AXE_ROUTE,
       errors,
     })
   })

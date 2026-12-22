@@ -51,6 +51,17 @@ export function closeMenus() {
   for (const menu of document.querySelectorAll<HTMLDetailsElement>('.app details.menu[open]')) menu.open = false
 }
 
+/** Escape closes the header menu that holds the focus and returns it to the menu button. */
+export function closeMenuOnEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  const menu = (event.target as Element | null)?.closest<HTMLDetailsElement>('details.menu[open]')
+  if (!menu) return
+  menu.open = false
+  menu.querySelector('summary')?.focus()
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 export function closeMenusOutside(event: Event) {
   const target = event.target as Element | null
   if (target?.closest('details.menu')) return

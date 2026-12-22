@@ -25,7 +25,7 @@
 .operation-card small[role=alert]{color:var(--danger);border-left:2px solid var(--danger);padding-left:7px}
 .operation-card>small[role=alert]{position:sticky;top:0;z-index:2;background:var(--surface)}
 @media(max-width:750px){.state-legend{display:none}.command-guidance{font-size:11px}.workspace-state{gap:6px}}
-.scene-list .object-row{display:flex;align-items:center;min-width:0}.scene-list .object-row>button{flex:1;min-width:0}.object-row.muted>button{opacity:.4}.object-row.locked>button{border-left:2px dashed var(--text-dim)}.scene-group .group-name{border:0;background:transparent;text-align:left;padding:2px;font:inherit;color:inherit}.scene-group .group-name[aria-pressed=true]{color:var(--accent)}
+.scene-list .object-row{display:flex;align-items:center;min-width:0}.scene-list .object-row>button{flex:1;min-width:0}.object-row.muted>button{opacity:.4}.object-row.locked>button{border-left:2px dashed var(--text-dim)}.scene-group .group-name{border:0;background:transparent;text-align:left;padding:2px;font:inherit;color:inherit}.scene-group .group-name[aria-pressed=true]{color:color-mix(in srgb,var(--accent) 75%,var(--text))}
 
 .pane.sketch-pane{container:sketch-pane / inline-size}
 .canvas-wrap{display:flex}
@@ -58,7 +58,7 @@
 .direct-workspace.embedded{position:absolute;inset:0;z-index:9}.embedded .workspace-bar{flex-wrap:wrap;gap:8px;padding:6px}.primitive-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-bottom:1px solid var(--border)}.primitive-bar input{width:75px}.primitive-icon{width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:8px}.primitive-icon:hover{color:var(--accent)}.direct-workspace :deep(.tool-icon){width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:7px}.direct-workspace :deep(.tool-icon .tool-tag){font-size:9px;font-weight:700;letter-spacing:.04em}.direct-workspace :deep(.tool-icon:has(.tool-tag)){width:auto;padding:0 7px}.tool-group{display:inline-flex;gap:3px}.tool-divider{width:1px;height:22px;background:var(--border);margin:0 3px}.primitive-divider{width:1px;height:22px;background:var(--border);margin:0 4px}.embedded .pane-tools{padding:5px}.embedded .save-status{display:none}
 .input-hint{padding:5px 12px;color:var(--text-dim);font-size:11px;flex-shrink:0}
 .touch-mode .canvas-wrap>svg{touch-action:none}
-.scene-list .object-row{display:flex;align-items:center;min-width:0}.scene-list .object-row>button{flex:1;min-width:0}.object-row.muted>button{opacity:.4}.object-row.locked>button{border-left:2px dashed var(--text-dim)}.scene-group .group-name{border:0;background:transparent;text-align:left;padding:2px;font:inherit;color:inherit}.scene-group .group-name[aria-pressed=true]{color:var(--accent)}
+.scene-list .object-row{display:flex;align-items:center;min-width:0}.scene-list .object-row>button{flex:1;min-width:0}.object-row.muted>button{opacity:.4}.object-row.locked>button{border-left:2px dashed var(--text-dim)}.scene-group .group-name{border:0;background:transparent;text-align:left;padding:2px;font:inherit;color:inherit}.scene-group .group-name[aria-pressed=true]{color:color-mix(in srgb,var(--accent) 75%,var(--text))}
 @container sketch-pane (max-width:520px){
  .canvas-wrap{flex-direction:column}
  .canvas-wrap>.operation-card{flex:0 1 auto;width:100%;max-height:45%;border-left:0;border-right:0;gap:8px;padding:10px}
@@ -78,7 +78,7 @@
 .direct-workspace .workspace-bar > .file-menu { margin-left: auto; }
 .direct-workspace :deep(button:not(.primary)), .direct-workspace :deep(summary), .direct-workspace :deep(select) { border-color: transparent; background: transparent; border-radius: 6px; box-shadow: none; }
 .direct-workspace :deep(button:hover:not(:disabled):not(.primary)), .direct-workspace :deep(summary:hover) { background: var(--hover); }
-.direct-workspace :deep(button[aria-pressed="true"]:not(.primary)), .direct-workspace :deep(button.active:not(.primary)) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: transparent; box-shadow: none; }
+.direct-workspace :deep(button[aria-pressed="true"]:not(.primary)), .direct-workspace :deep(button.active:not(.primary)) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: color-mix(in srgb, var(--accent) 75%, var(--text)); border-color: transparent; box-shadow: none; }
 .direct-workspace :deep(button:disabled) { opacity: .4; }
 .direct-workspace .primitive-bar, .direct-workspace .sketch-start-bar { border-bottom: 1px solid var(--hairline); }
 /* Viewport first: pane tools and grid controls float over the scene instead of taking rows. */
@@ -140,6 +140,7 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--danger);bo
 [data-sel-state=invalid]{outline:3px dashed var(--sel-invalid);outline-offset:-3px}
 svg [data-sel-state=invalid]{outline:none;stroke:var(--sel-invalid);stroke-width:3px;stroke-dasharray:1 3}
 [data-sel-state=locked]{outline:2px dotted var(--sel-locked);outline-offset:-2px}
+[data-badges]::after{content:attr(data-badges)}
 .sel-state-mark{display:inline-block;min-width:1ch;font-family:var(--font-ui,sans-serif);font-size:11px;line-height:1}
 [data-sel-state=hover] .sel-state-mark{color:var(--sel-hover)}[data-sel-state=selected] .sel-state-mark{color:var(--sel-selected)}[data-sel-state=operand] .sel-state-mark{color:var(--sel-operand)}[data-sel-state=preview] .sel-state-mark{color:var(--sel-preview)}[data-sel-state=invalid] .sel-state-mark{color:var(--sel-invalid)}[data-sel-state=locked] .sel-state-mark{color:var(--sel-locked)}
 .state-legend .state-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:4px;font-size:11px}

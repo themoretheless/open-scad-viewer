@@ -9,7 +9,7 @@ import path from 'node:path'
 
 const PI = Math.PI
 
-function solidUi(page) {
+export function solidUi(page) {
   const solid = page.getByRole('region', { name: 'Solid — CAD-лепка', exact: true })
   const palette = page.getByRole('combobox', { name: 'Search commands / Поиск команд' })
   const rows = solid.locator('li.object-row > button[aria-pressed]')

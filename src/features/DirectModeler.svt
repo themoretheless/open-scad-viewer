@@ -135,7 +135,7 @@ import {isSolidSurfaceBuild,type buildSolidSurface} from '../kernel/solidSurface
 import { type BrepMassProperties, type BrepBooleanOperation } from '../kernel/geometry/brep'
 import { touchPointers, collectDragNodes, profileBooleanOperation, isProfileCommand, selectIndexKey, download, resizeSplit, canvasOf, primitiveKinds, PRIMITIVE_ICONS, type Pane } from './directModeler/helpers'
 import { usePrimitives } from './directModeler/usePrimitives'
-import { useSceneTree } from './directModeler/useSceneTree'
+import { useSceneTree, type SceneRow } from './directModeler/useSceneTree'
 import { useSourceDisplay } from './directModeler/useSourceDisplay'
 import { useAdvancedPreview } from './directModeler/useAdvancedPreview'
 import { useNurbsMatching } from './directModeler/useNurbsMatching'
@@ -2182,6 +2182,12 @@ const layoutVars = computed(() => workbenchCssVars(layout.value))
 const dockStacked = computed(() => layout.value.stacked)
 function sceneRowState(id: string): SelectionState | undefined {
   return resolveSelectionState({ invalid: invalidSceneIds.value.includes(id), locked: lockedIds.value.includes(id), operand: !!subtract.value && (subtract.value.a.includes(id) || subtract.value.b.includes(id)), selected: selectedIds.value.includes(id), hover: hovered.value === id })
+}
+/** Kind marks of a scene row: drawn by CSS beside the name and read as the row description. */
+function sceneRowBadges(row: SceneRow): string[] {
+  if (row.kind !== 'object' || !row.item) return []
+  const { instance, brep, group } = row.item
+  return [instance ? label('Экземпляр', 'Instance') : '', brep ? 'B-rep' : '', row.dot !== 'body' ? (group ?? '') : ''].filter(Boolean)
 }
 /** Why Apply is disabled, mirroring `commandReady`; shown next to the disabled button. */
 const commandBlockedReason = computed(() => {

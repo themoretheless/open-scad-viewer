@@ -45,6 +45,24 @@ function buildBodySections(document: DirectDocument, objects: readonly { group?:
   return sections
 }
 
+export interface SceneRow {
+  key: string
+  height: number
+  kind: 'object' | 'source' | 'group' | 'label' | 'empty'
+  pane?: Pane
+  dot?: string
+  title?: string
+  section?: { name: string | null; depth: number }
+  item?: {
+    id: string
+    name: string
+    group?: string
+    instance?: unknown
+    brep?: unknown
+    material?: { color: string }
+  }
+}
+
 export function useSceneTree(options: SceneTreeOptions) {
   const {
     cancelCommandState,
@@ -68,23 +86,6 @@ export function useSceneTree(options: SceneTreeOptions) {
   } = options
   const bodySections = computed(() => buildBodySections(document.value, documentObjects(document.value)))
 
-  interface SceneRow {
-    key: string
-    height: number
-    kind: 'object' | 'source' | 'group' | 'label' | 'empty'
-    pane?: Pane
-    dot?: string
-    title?: string
-    section?: { name: string | null; depth: number }
-    item?: {
-      id: string
-      name: string
-      group?: string
-      instance?: unknown
-      brep?: unknown
-      material?: { color: string }
-    }
-  }
   const sceneRows = computed(() => {
     const rows: SceneRow[] = []
     const objects = (items: SceneRow['item'][], pane: Pane, dot: string) => {

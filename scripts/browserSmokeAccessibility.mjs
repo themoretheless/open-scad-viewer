@@ -1,0 +1,104 @@
+// P7: axe-core WCAG 2.1 A/AA audit of the opened workbenches, menus and dialogs in both themes.
+import assert from 'node:assert/strict'
+import { solidUi } from './browserSmokeControlModels.mjs'
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
+
+/** axe-core violations of the whole document as plain data; the page must already hold axe. */
+export const axeViolations = page =>
+  page.evaluate(async values => {
+    const result = await window.axe.run(document, {
+      runOnly: { type: 'tag', values },
+      resultTypes: ['violations'],
+    })
+    return result.violations.map(violation => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.map(node => node.target.join(' ')),
+    }))
+  }, TAGS)
+
+export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors }) {
+  const found = {}
+  const audited = []
+  for (const colorScheme of ['light', 'dark']) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme,
+      reducedMotion: 'reduce',
+      locale: 'ru-RU',
+    })
+    try {
+      const page = await context.newPage()
+      page.on('pageerror', error => errors.push(`accessibility ${colorScheme}: ${error.stack ?? error}`))
+      await page.goto(`${origin}/?renderSeam=recording`)
+      const ui = solidUi(page)
+      await ui.solid.waitFor({ timeout: 20000 })
+      await ui.ready()
+      await page.waitForFunction(next => document.documentElement.dataset.theme === next, colorScheme)
+      await page.addScriptTag({ url: axeRoute })
+      const audit = async name => {
+        // Colours are measured after transitions, on fonts that have arrived.
+        await page.evaluate(async () => {
+          await document.fonts.ready
+          await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))
+        })
+        const violations = await axeViolations(page)
+        audited.push(`${colorScheme}: ${name}`)
+        if (violations.length) found[`${colorScheme}: ${name}`] = violations
+      }
+      await ui.edit('rectangle', () => ui.rectangle(0, 0, 10, 6))
+      const [sketch] = await ui.names()
+      await page.keyboard.press('Escape')
+      await ui.pick(sketch)
+      await ui.edit('extrude', () => ui.extrude(4))
+      await page.keyboard.press('Escape')
+      for (const tab of ['Сцена', 'Свойства']) {
+        await ui.tab(tab)
+        await audit(`Solid, ${tab}`)
+      }
+      await ui.pick(sketch)
+      await ui.command('Extrude')
+      await audit('Solid, open command')
+      await page.keyboard.press('Escape')
+
+      await page.getByRole('button', { name: 'Команды ⌘K', exact: true }).click()
+      await audit('command palette')
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+
+      const menus = page.locator('details.menu')
+      for (let i = 0; i < (await menus.count()); i++) {
+        const summary = menus.nth(i).locator('summary')
+        // The viewer toolbar lies inert under the open workbench.
+        if (await summary.evaluate(element => !!element.closest('[inert]') || !element.checkVisibility())) continue
+        const label = (await summary.getAttribute('aria-label')) ?? (await summary.innerText()).trim()
+        await summary.click()
+        await audit(`menu ${label}`)
+        await page.keyboard.press('Escape')
+        assert.equal(await menus.nth(i).getAttribute('open'), null, `Escape closes the menu ${label}`)
+      }
+
+      for (const name of [/SK.DIS · Вороной/, /^Генераторы/]) {
+        await page.getByRole('button', { name }).first().click()
+        const dialog = page.locator('dialog[open], [role=dialog][aria-modal=true]').first()
+        await dialog.waitFor()
+        await audit(`dialog ${name.source}`)
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'hidden' })
+      }
+
+      await page
+        .getByRole('tab', { name: 'Mesh', exact: true })
+        .or(page.getByRole('button', { name: 'Mesh', exact: true }))
+        .first()
+        .click()
+      await page.waitForFunction(() => !document.querySelector('[aria-label="Solid — CAD-лепка"]')?.checkVisibility())
+      await audit('Mesh')
+    } finally {
+      await context.close()
+    }
+  }
+  assert.deepEqual(found, {}, `axe-core violations:\n${JSON.stringify(found, null, 2)}`)
+  return audited
+}

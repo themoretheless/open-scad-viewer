@@ -1294,7 +1294,6 @@ summary:focus-visible,
   margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  opacity: 0.8;
 }
 .status-dot {
   width: 6px;

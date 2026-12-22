@@ -88,7 +88,7 @@ import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH, updateWork
 import type { BrowserWorkspacePersistence } from './app/workspacePersistence'
 import { assertThemeCatalog, THEME_CATALOG } from './app/themePreferences'
 import type { PickHit } from './render/rendererContracts'
-import { downloadBlob, blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenusOutside, type DockTab } from './appHelpers'
+import { downloadBlob, blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenuOnEscape, closeMenusOutside, type DockTab } from './appHelpers'
 
 assertExampleCatalog(EXAMPLE_CATALOG)
 assertThemeCatalog(THEME_CATALOG)
