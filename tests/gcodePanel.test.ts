@@ -488,3 +488,41 @@ it('fills discovery results into the printer form', async () => {
   expect(ui.input('Host / URL').value).toBe('192.168.1.50')
   expect(ui.input('Serial').value).toBe('01P00A')
 })
+
+it('fills the settings from a chosen machine, centers the part and refuses one that does not fit', async () => {
+  const ui = await mount()
+  const choose = async (id: string) => {
+    await ui.input('Machine').props.onChange!({ target: { value: id } })
+    await nextTick()
+  }
+  await choose('voron-2.4-350')
+  expect(ui.input('Nozzle, °C').value).toBe(240)
+  expect(ui.input('Travel speed, mm/s').value).toBe(300)
+  expect(ui.text()).toContain('are not written to the file')
+  service.run.mockResolvedValueOnce(jobResult())
+  await ui.click('Generate print job')
+  const [job] = service.run.mock.lastCall!
+  expect(job).toMatchObject({
+    kind: 'job',
+    zMin: 0,
+    zMax: 2,
+    settings: { flavor: 'klipper', bedTempC: 100, startTemplate: '' },
+  })
+  expect([job.mesh.transform[3], job.mesh.transform[7], job.mesh.transform[11]]).toEqual([172.5, 172.5, 0])
+
+  // Placement off keeps the scene coordinates.
+  await ui.edit('Center on the bed', false)
+  await ui.click('Generate print job')
+  expect(service.run.mock.lastCall![0]).toMatchObject({ zMin: 12, zMax: 14 })
+
+  service.run.mockClear()
+  await ui.edit('Z max, mm', 400)
+  expect(ui.text()).toContain('exceeds the machine along Z')
+  await ui.click('Generate print job')
+  expect(service.run).not.toHaveBeenCalled()
+
+  await choose('')
+  expect(ui.text()).not.toContain('exceeds the machine')
+  await ui.click('Generate print job')
+  expect(service.run.mock.lastCall![0]).toMatchObject({ zMin: 12, zMax: 400 })
+})

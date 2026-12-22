@@ -7,6 +7,7 @@ import { drawGcodeLayer, gcodeLayerRange, gcodeMeshBounds } from '../fabrication
 import { gcodePreviewMoveCount } from '../fabrication/gcodePreviewTransport'
 import { GCODE_PREVIEW_MAX_BYTES, type GcodePreviewDocument } from '../fabrication/gcodePreviewProtocol'
 import { createGcodePreviewWorker } from '../fabrication/gcodePreviewWorker'
+import { outsideBed, placeOnBed, PRINTER_MACHINES } from '../fabrication/printerProfiles'
 import { formatPrintReadinessError } from '../fabrication/printReadiness'
 import {
   companionDiscover,
@@ -56,6 +57,14 @@ const fields: { key: keyof ToolpathSettingsInput; ru: string; en: string; min: n
   { key: 'travelFeedrateMmS', ru: 'Холостой ход, мм/с', en: 'Travel speed, mm/s', min: 0.01, step: 1 },
   { key: 'filamentDiameterMm', ru: 'Диаметр филамента, мм', en: 'Filament diameter, mm', min: 0.01, step: 0.05 },
 ]
+const machineId = ref(''), centerOnBed = ref(true)
+const machine = computed(() => PRINTER_MACHINES.find(item => item.id === machineId.value) ?? null)
+function setMachine(event: Event) {
+  machineId.value = (event.target as HTMLSelectElement).value
+  if (!machine.value) return
+  Object.assign(settings, machine.value.toolpath)
+  Object.assign(jobSettings, machine.value.job)
+}
 const zMin = ref(0), zMax = ref(0), busy = ref(false), error = ref(''), message = ref('')
 const result = shallowRef<GcodePreviewDocument | null>(null)
 const filename = ref('preview.gcode'), layer = ref(0), showTravel = ref(true), canvas = ref<HTMLCanvasElement | null>(null)
@@ -83,6 +92,15 @@ const unavailable = computed(() => !props.ready
   : !selectedMesh.value ? label('Выберите ровно одно тело в сцене.', 'Select exactly one body in the scene.')
   : !selectedBounds.value ? label('Нужна корректная сетка до 100000 треугольников.', 'A valid mesh with at most 100000 triangles is required.')
   : '')
+const bedProblem = computed(() => {
+  const bounds = selectedBounds.value
+  if (!machine.value || !bounds) return ''
+  const found = outsideBed(bounds, zMin.value, zMax.value, machine.value, centerOnBed.value)
+  if (!found) return ''
+  return found.sizeMm > found.bedMm
+    ? label(`Деталь больше рабочей зоны станка по ${found.axis}: ${number(found.sizeMm)} из ${number(found.bedMm)} мм.`, `The part exceeds the machine along ${found.axis}: ${number(found.sizeMm)} of ${number(found.bedMm)} mm.`)
+    : label(`Деталь выходит за край стола по ${found.axis}. Включите «Поставить в центр стола».`, `The part leaves the bed along ${found.axis}. Turn on “Center on the bed”.`)
+})
 const preview = computed(() => result.value?.preview ?? null)
 const moveCount = computed(() => preview.value ? gcodePreviewMoveCount(preview.value) : 0)
 const isJob = computed(() => !!result.value?.gcode3mfBase64)
@@ -112,7 +130,7 @@ watch([() => props.source, () => props.ready, selectedMesh, selectedBounds, () =
   resetRange()
   invalidate(stale ? label('Модель изменилась. Постройте траектории заново.', 'Model changed. Generate the toolpaths again.') : '')
 }, { immediate: true, flush: 'sync' })
-watch([settings, jobSettings, zMin, zMax], () => {
+watch([settings, jobSettings, zMin, zMax, machineId, centerOnBed], () => {
   invalidate(result.value || busy.value ? label('Настройки изменились. Постройте траектории заново.', 'Settings changed. Generate the toolpaths again.') : '')
 }, { deep: true, flush: 'sync' })
 watch([canvas, preview, layer, showTravel], () => {
@@ -131,11 +149,17 @@ async function generate(kind: 'slice' | 'job') {
   const ticket = revision
   busy.value = true
   try {
-    const mesh = selectedMesh.value
+    if (bedProblem.value) throw new Error(bedProblem.value)
+    const source = selectedMesh.value
+    const placement = machine.value && centerOnBed.value && selectedBounds.value
+      ? placeOnBed(source.transform, selectedBounds.value, zMin.value, zMax.value, machine.value)
+      : { transform: source.transform, zMin: zMin.value, zMax: zMax.value }
+    const mesh = { vertices: source.vertices, indices: source.indices, transform: placement.transform }
+    const range = { zMin: placement.zMin, zMax: placement.zMax }
     const jobSettingsPayload: JobSettingsInput = { ...settings, ...jobSettings }
     const document = await worker.run(kind === 'job'
-      ? { kind: 'job', mesh: { vertices: mesh.vertices, indices: mesh.indices, transform: mesh.transform }, zMin: zMin.value, zMax: zMax.value, settings: jobSettingsPayload }
-      : { kind: 'slice', mesh: { vertices: mesh.vertices, indices: mesh.indices, transform: mesh.transform }, zMin: zMin.value, zMax: zMax.value, settings: { ...settings } })
+      ? { kind: 'job', mesh, ...range, settings: jobSettingsPayload }
+      : { kind: 'slice', mesh, ...range, settings: { ...settings } })
     if (ticket !== revision) return
     result.value = document; layer.value = 0
     filename.value = kind === 'job'
@@ -251,6 +275,17 @@ const number = (value: number, digits = 2) => value.toLocaleString(props.locale 
     <p v-else>{{ label('Тело', 'Body') }} {{ selection[0] + 1 }} · {{ number(selectedMesh!.indices.length / 3, 0) }} {{ label('треугольников', 'triangles') }}<br>
       {{ label('Координаты сцены, мм', 'Scene coordinates, mm') }}: Z {{ number(selectedBounds!.min[2]) }} … {{ number(selectedBounds!.max[2]) }}
     </p>
+    <label>{{ label('Станок', 'Machine') }}
+      <select :value="machineId" :aria-label="label('Станок', 'Machine')" @change="setMachine">
+        <option value="">{{ label('Свои настройки', 'Custom settings') }}</option>
+        <option v-for="item in PRINTER_MACHINES" :key="item.id" :value="item.id">{{ item.name }} · {{ item.bedSizeMm.join(' × ') }} mm</option>
+      </select>
+    </label>
+    <template v-if="machine">
+      <label><input v-model="centerOnBed" type="checkbox" :aria-label="label('Поставить в центр стола', 'Center on the bed')">{{ label('Поставить в центр стола', 'Center on the bed') }}</label>
+      <p v-if="bedProblem" role="alert">{{ bedProblem }}</p>
+      <p class="gcode-note">{{ label('Скорости, температуры, ретракт и прошивка взяты из профиля. Калибровка стола и другие собственные команды станка в файл не записываются.', 'Speeds, temperatures, retraction and firmware come from the profile. Bed leveling and other commands specific to the machine are not written to the file.') }}</p>
+    </template>
     <div class="gcode-fields">
       <label>Z min, mm<input v-model.number="zMin" aria-label="Z min, mm" type="number" step="0.1"></label>
       <label>Z max, mm<input v-model.number="zMax" aria-label="Z max, mm" type="number" step="0.1"></label>

@@ -19,6 +19,7 @@ import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
+import { printJobForMachine } from './browserSmokePrintJob.mjs'
 import { projectBuildsAndPersists } from './browserSmokeProject.mjs'
 import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
@@ -430,6 +431,14 @@ try {
 
   await step('superseded, cancelled, silent and crashed builds recover with one live worker', async () => {
     budgets.buildRecovery = await buildRecovery({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('a print job for a chosen machine lies centered on its bed', async () => {
+    budgets.printJob = await printJobForMachine({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,
