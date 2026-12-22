@@ -433,6 +433,11 @@ jobs:
           npm ci --prefix tools/browser-qualification --ignore-scripts --include=dev --registry=https://registry.npmjs.org/ --audit=false --fund=false
           tools/browser-qualification/node_modules/.bin/playwright install --with-deps chromium
       - run: node scripts/check-browser-smoke.mjs tmp/browser-smoke
+      - name: Check draft recovery after crashes, races and a full storage
+        run: |
+          for scenario in process-crash draft-concurrency draft-lease draft-pending; do
+            node "scripts/check-solid-$scenario-browser.mjs" "tmp/browser-smoke/$scenario"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

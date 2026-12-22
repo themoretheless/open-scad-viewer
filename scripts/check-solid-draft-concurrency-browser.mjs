@@ -19,7 +19,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser,page,persistentContext,profile
 const errors=[]
-const browserOptions={headless:true,channel:'chromium',args:['--enable-unsafe-webgpu']}
+const browserOptions={...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}),headless:true,channel:'chromium',args:['--enable-unsafe-webgpu']}
 const contextOptions={acceptDownloads:true,viewport:{width:1440,height:1100}}
 try{
  const {playwright}=await loadQualificationPlaywrightPackage()
@@ -30,12 +30,12 @@ try{
  page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)))
  await page.goto(origin)
  const region=p=>p.getByRole('region',{name:'Solid — CAD-лепка',exact:true})
- const menu=p=>region(p).locator('summary[title="Файл"]')
+ const topbar=p=>p.locator('#solid-topbar-slot'),menu=p=>topbar(p).locator('summary[title="Файл"]')
  async function closeMenu(p){if(await menu(p).evaluate(e=>e.parentElement.open))await menu(p).click()}
- async function command(p,name){await closeMenu(p);await p.getByRole('button',{name:'Команды',exact:true}).click();const search=p.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.fill(name);await search.press('Enter')}
- async function saved(p){await region(p).getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await region(p).getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await region(p).getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await p.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))}
- async function exportDoc(p,file){if(await menu(p).evaluate(e=>!e.parentElement.open))await menu(p).click();const download=p.waitForEvent('download');await region(p).getByRole('button',{name:'Скачать проект JSON',exact:true}).click();const item=await download;await item.saveAs(path.join(directory,file));await closeMenu(p);return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
- await menu(page).click();await region(page).locator('input[accept=".json,application/json"]').setInputFiles({name:'empty.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,sketches:[],bodies:[]}))});await closeMenu(page);await saved(page)
+ async function command(p,name){await closeMenu(p);await p.getByRole('button',{name:'Команды ⌘K',exact:true}).click();const search=p.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.fill(name);await search.press('Enter')}
+ async function saved(p){await region(p).getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await region(p).getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await topbar(p).getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await p.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))}
+ async function exportDoc(p,file){if(await menu(p).evaluate(e=>!e.parentElement.open))await menu(p).click();const download=p.waitForEvent('download');await topbar(p).getByRole('button',{name:'Скачать проект JSON',exact:true}).click();const item=await download;await item.saveAs(path.join(directory,file));await closeMenu(p);return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
+ await menu(page).click();await topbar(page).locator('input[accept=".json,application/json"]').setInputFiles({name:'empty.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,sketches:[],bodies:[]}))});await closeMenu(page);await saved(page)
  const key=await page.evaluate(()=>['scad-main-modeler-v1','scad-solid-modeler-v1'].find(k=>localStorage.getItem(k)))
  assert.ok(key)
  let other=await context.newPage();other.on('pageerror',e=>errors.push(String(e)));await other.goto(origin);await saved(other)
@@ -45,7 +45,7 @@ try{
  async function release(){await page.evaluate(()=>window.__release());await page.evaluate(()=>window.__lock)}
  await hold()
  await Promise.all([command(page,'Box'),command(other,'Sphere')])
- await Promise.all([region(page).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor(),region(other).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor()])
+ await Promise.all([topbar(page).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor(),topbar(other).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor()])
  await release()
  await Promise.all([page.waitForFunction(()=>!document.querySelector('[aria-label="Сохраняю…"]')),other.waitForFunction(()=>!document.querySelector('[aria-label="Сохраняю…"]'))])
  const conflict=async p=>(await p.locator('body').innerText()).includes('Документ изменён в другой вкладке')
@@ -61,14 +61,14 @@ try{
   Worker.prototype.postMessage=function(message,...args){if(message?.job?.kind==='restoreDocument'){window.__sharedHeld=true;this.__sharedHeld=true;return}return post.call(this,message,...args)}
   Worker.prototype.terminate=function(){if(this.__sharedHeld)window.__sharedTerminated=true;return terminate.call(this)}
  })
- await menu(loser).click();await region(loser).getByRole('button',{name:'Загрузить сохранённую версию · локальная останется в Undo',exact:true}).click()
+ await menu(loser).click();await topbar(loser).getByRole('button',{name:'Загрузить сохранённую версию · локальная останется в Undo',exact:true}).click()
  await loser.waitForFunction(()=>window.__sharedHeld)
  await loser.keyboard.press('Escape');await loser.waitForFunction(()=>window.__sharedTerminated)
  await loser.evaluate(()=>window.__restoreSharedMethods())
  assert.deepEqual(await exportDoc(loser,'cancelled-adoption.json'),local)
- await menu(loser).click();await region(loser).getByRole('button',{name:'Загрузить сохранённую версию · локальная останется в Undo',exact:true}).click();await closeMenu(loser);await saved(loser)
+ await menu(loser).click();await topbar(loser).getByRole('button',{name:'Загрузить сохранённую версию · локальная останется в Undo',exact:true}).click();await closeMenu(loser);await saved(loser)
  assert.deepEqual(await exportDoc(loser,'adopted.json'),canonical)
- await region(loser).getByRole('button',{name:'↶',exact:true}).click();await saved(loser);assert.deepEqual(await exportDoc(loser,'local-undo.json'),local)
+ await topbar(loser).locator('.history-tools button').first().click();await saved(loser);assert.deepEqual(await exportDoc(loser,'local-undo.json'),local)
  await loser.screenshot({path:path.join(directory,'recovered-local.png')})
  // A third stale writer cannot overwrite the head with subsequent edits.
  const latest=await page.evaluate(key=>localStorage.getItem(key),key)
@@ -77,7 +77,7 @@ try{
  const staleLocal=await exportDoc(stale,'third-stale-local.json')
  assert.notDeepEqual(staleLocal,normalize(JSON.parse(latest)))
  await menu(stale).click()
- assert.equal(await region(stale).getByRole('button',{name:'Повторить сохранение черновика',exact:true}).count(),0)
+ assert.equal(await stale.getByRole('button',{name:'Повторить сохранение черновика',exact:true}).count(),0)
  await closeMenu(stale);await command(stale,'Sphere')
  await stale.waitForFunction(()=>document.body.innerText.includes('Документ изменён в другой вкладке'))
  assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),latest)
@@ -89,15 +89,15 @@ try{
  // Closing a waiting writer cannot publish its abandoned state after the lock is released.
  await other.close();other=await context.newPage();await other.goto(origin);await saved(other)
  const durable=await page.evaluate(key=>localStorage.getItem(key),key)
- await hold();await command(other,'Box');await region(other).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor();await other.close();await release()
+ await hold();await command(other,'Box');await topbar(other).getByRole('status',{name:'Сохраняю…',exact:true}).waitFor();await other.close();await release()
  assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),durable)
  other=await context.newPage();await other.goto(origin);await saved(other)
  assert.deepEqual(await exportDoc(other,'after-close.json'),normalize(JSON.parse(durable)))
  // Abort an IndexedDB snapshot transaction before publication; the old reference survives.
  await other.evaluate(()=>{const add=IDBObjectStore.prototype.add;IDBObjectStore.prototype.add=function(...args){const request=add.apply(this,args);if(this.name==='snapshots'){this.transaction.abort()}return request}})
  const large={version:1,sketches:[],bodies:canonical.bodies,groups:Array.from({length:60},(_,i)=>({name:`Group ${i}`,source:' '.repeat(70000)}))}
- await menu(other).click();await region(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))});await closeMenu(other)
- await region(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
+ await menu(other).click();await topbar(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))});await closeMenu(other)
+ await topbar(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
  assert.equal(await other.evaluate(key=>localStorage.getItem(key),key),durable)
  assert.equal((await exportDoc(other,'failed-write-local.json')).groups.length,60)
  await other.reload();await saved(other);assert.deepEqual(await exportDoc(other,'after-abort-reload.json'),normalize(JSON.parse(durable)))
@@ -111,7 +111,7 @@ try{
   await other.evaluate(({key,phase})=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,...args){if(this.name==='heads'&&value.key===key){if(phase==='before')debugger;if(phase==='after')this.transaction.addEventListener('complete',()=>{debugger});return original.call(this,value,...args)}return original.call(this,value,...args)}},{key,phase})
   const paused=new Promise(resolve=>cdp.once('Debugger.paused',resolve))
   await menu(other).click()
-  await region(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'crash-large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))})
+  await topbar(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'crash-large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))})
   await paused
   const crashed=other.waitForEvent('crash')
   void cdp.send('Page.crash').catch(()=>{})
@@ -169,7 +169,7 @@ try{
    tx.oncomplete=()=>{db.close();resolve(head)};tx.onabort=()=>{db.close();reject(tx.error)}
   }
  }),key)
- await command(other,'Box');await region(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
+ await command(other,'Box');await topbar(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
  await region(other).locator('.error-bar').filter({hasText:'Сохранённая версия повреждена. Скачайте локальный JSON через меню «Файл».'}).waitFor()
  const unsavedLocal=await exportDoc(other,'corrupt-head-local.json')
  assert.notDeepEqual(unsavedLocal,canonicalAfterCrash)
@@ -180,7 +180,7 @@ try{
    tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>{db.close();reject(Error('Corrupt head was overwritten'))}
   };r.onerror=()=>reject(r.error)
  }),originalHead)
- await menu(other).click();await region(other).getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
+ await menu(other).click();await other.getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
  await other.reload();await saved(other);assert.deepEqual(await exportDoc(other,'corrupt-head-retried.json'),unsavedLocal)
  // Use Chromium's real quota manager, not a mocked IndexedDB request.
  const quotaSession=await context.newCDPSession(other)
@@ -197,7 +197,7 @@ try{
  // Expire that allowance before attempting the application write against the new quota.
  await new Promise(resolve=>setTimeout(resolve,31000))
  const quotaEvidence=await quotaSession.send('Storage.getUsageAndQuota',{origin});console.log({quotaEvidence})
- await command(other,'Sphere');await region(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
+ await command(other,'Sphere');await topbar(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
  await region(other).locator('.error-bar').filter({hasText:'Хранилище заполнено. Скачайте JSON, освободите место и повторите сохранение.'}).waitFor()
  assert.equal(await other.evaluate(key=>localStorage.getItem(key),key),beforeQuota)
  assert.deepEqual(await readHead(),headBeforeQuota)
@@ -206,7 +206,7 @@ try{
  const quotaLocal=await exportDoc(other,'quota-local.json')
  assert.notDeepEqual(quotaLocal,unsavedLocal)
  await quotaSession.send('Storage.overrideQuotaForOrigin',{origin})
- await menu(other).click();await region(other).getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
+ await menu(other).click();await other.getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
  await other.reload();await saved(other);assert.deepEqual(await exportDoc(other,'quota-retried.json'),quotaLocal)
  assert.notEqual((await readHead()).revision,headBeforeQuota.revision)
  // Large documents first add an immutable snapshot; failure must not publish a new head
@@ -220,8 +220,8 @@ try{
  const beforeLargeHead=await readHead(),beforeLargeReference=await other.evaluate(key=>localStorage.getItem(key),key),beforeLargeKeys=await snapshotKeys()
  await quotaSession.send('Storage.overrideQuotaForOrigin',{origin,quotaSize:1})
  await new Promise(resolve=>setTimeout(resolve,31000))
- await menu(other).click();await region(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'quota-large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))});await closeMenu(other)
- await region(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
+ await menu(other).click();await topbar(other).locator('input[accept=".json,application/json"]').setInputFiles({name:'quota-large.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(large))});await closeMenu(other)
+ await topbar(other).getByRole('status',{name:'Не сохранено',exact:true}).waitFor()
  await region(other).locator('.error-bar').filter({hasText:'Хранилище заполнено. Скачайте JSON, освободите место и повторите сохранение.'}).waitFor()
  assert.deepEqual(await readHead(),beforeLargeHead)
  assert.deepEqual(await snapshotKeys(),beforeLargeKeys)
@@ -229,7 +229,7 @@ try{
  const quotaLargeLocal=await exportDoc(other,'quota-large-local.json')
  assert.ok(JSON.stringify(quotaLargeLocal).length>4_000_000)
  await quotaSession.send('Storage.overrideQuotaForOrigin',{origin});await quotaSession.detach()
- await menu(other).click();await region(other).getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
+ await menu(other).click();await other.getByRole('button',{name:'Повторить сохранение черновика',exact:true}).click();await closeMenu(other);await saved(other)
  const largeReference=JSON.parse(await other.evaluate(key=>localStorage.getItem(key),key))
  assert.equal(typeof largeReference.solidDraftId,'string')
  assert.ok((await snapshotKeys()).includes(largeReference.solidDraftId))

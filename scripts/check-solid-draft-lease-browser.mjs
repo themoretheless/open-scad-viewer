@@ -38,7 +38,7 @@ const errors = []
 const webLocks = process.argv.includes('--web-locks')
 try {
   const { playwright } = await loadQualificationPlaywrightPackage()
-  browser = await playwright.chromium.launch({ headless: true, channel: 'chromium' })
+  browser = await playwright.chromium.launch({...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}), headless: true, channel: 'chromium' })
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1100 } })
   // Every page runs as a browser without Web Locks, so draft writes take the IndexedDB lease path.
   if (!webLocks) await context.addInitScript(() => {
@@ -64,7 +64,7 @@ try {
   }
   async function command(p, name) {
     await closeMenu(p)
-    await p.getByRole('button', { name: 'Команды', exact: true }).click()
+    await p.getByRole('button', { name: 'Команды ⌘K', exact: true }).click()
     const search = p.getByRole('combobox', { name: 'Search commands / Поиск команд' })
     await search.fill(name)
     await search.press('Enter')
