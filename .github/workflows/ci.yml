@@ -13,6 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Both audits stay blocking. They have a job of their own so that a failure here
+  # does not keep the native, Node and browser tests from running.
+  code-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-16
+          components: clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            crates/target
+          key: clippy-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: npm ci
+      - run: npm run audit:architecture
+      - name: Block new clippy warnings (per-crate pins in architecture-baseline.json)
+        if: always()
+        run: node scripts/audit-clippy.mjs
+
   rust:
     runs-on: ubuntu-latest
     # A cold workspace build plus whole-shell proofs exceeded 40 minutes on hosted Linux.
@@ -45,8 +72,6 @@ jobs:
             ~/.cargo/registry
             crates/target
           key: rust-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
-      - name: Block new clippy warnings (per-crate pins in architecture-baseline.json)
-        run: node scripts/audit-clippy.mjs
       - name: Check typed geometry without wire codecs
         run: cargo check --locked --manifest-path crates/Cargo.toml -p brep-core -p nurbs-intersect -p brep-intersect --no-default-features
       - name: Verify complete native test partition
@@ -314,7 +339,6 @@ jobs:
           echo "OSV_WASM_OPT_NATIVE=$wasm_opt" >> "$GITHUB_ENV"
           echo "OSV_TEST_WASM_OPT_NATIVE=$wasm_opt" >> "$GITHUB_ENV"
       - run: npm run test:architecture
-      - run: npm run audit:architecture
       # TypeScript/JavaScript lint ratchet: per-directory ESLint and Prettier counts may only go down.
       - run: npm run lint
       - run: npm run test:wasm-optimize
@@ -577,7 +601,6 @@ jobs:
           key: rust-wasm-immutable-v2-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
       - run: npm run test:architecture
-      - run: npm run audit:architecture
       - run: npm run test:qualification-drift
       - name: Use the generated application modules
         uses: actions/download-artifact@v4
