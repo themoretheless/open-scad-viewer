@@ -266,7 +266,7 @@ fn emit_coupled_organic_floor(
                 overhang: spec.wall_overhang,
                 slope: 0.0,
                 frame: 0.0,
-                radius: o.radius,
+                radius: spec.wall_radius.unwrap_or(o.radius),
                 max_segs: wall_base_max_segs,
                 keep_out: &[],
                 notches: &[],

@@ -224,7 +224,7 @@ pub fn emit_derived_settings(p: &SkadisVoronoiBoxParams) -> String {
         "eff_cell_radius = min(cell_radius, eff_cell * 0.48);".into(),
         "eff_floor_radius = min(floor_cell_radius, eff_floor_cell * 0.48);".into(),
         "couple_floor = !edge_frame && !floor_frame && (floor_fill == wall_fill) && (abs(eff_floor_cell - eff_cell) < 0.05) && (abs(slope) < 1e-6) && (bend_radius == 0) && (wall_fill != \"solid\") && (wall_fill != \"circles\") ? 1 : 0;".into(),
-        "couple_vec = couple_floor > 0 ? [perim_s, s_shift, span_x, side_span, corner_arc, inner_r, cx, cy_back, cy_front, print_optimized ? eff_overhang : 0, eff_cell, rib, voronoi_jitter, pattern_seed, max(0.5, wall_height - wall)] : [];".into(),
+        "couple_vec = couple_floor > 0 ? [perim_s, s_shift, span_x, side_span, corner_arc, inner_r, cx, cy_back, cy_front, print_optimized ? eff_overhang : 0, eff_cell, rib, voronoi_jitter, pattern_seed, max(0.5, wall_height - wall), eff_cell_radius] : [];".into(),
         "raw_r_bot = inner_r > 0 ? min(2.8, inner_r - 0.35) : min(2.8, max(wall, rib));".into(),
         "r_bot = (bottom_fillet && (couple_floor > 0 || edge_frame || floor_frame || wall_fill == \"solid\") && abs(slope) < 1e-6 && bend_radius == 0 && raw_r_bot > 0.2) ? raw_r_bot : 0;".into(),
         "r_out_bot = (bottom_fillet && abs(slope) < 1e-6 && bend_radius == 0) ? min(0.8, floor * 0.4, wall * 0.3) : 0;".into(),

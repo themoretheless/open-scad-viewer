@@ -178,7 +178,7 @@ module clip_gusset_floor(bx, by, bw, bh) {{
     translate([0, 0, -0.1]) linear_extrude(floor + r_bot + 0.3)
       intersection() {{
         translate([bx, by]) square([bw, bh]);
-        offset(r = 0.005, $fn = 4) floor_cutters_2d();
+        floor_cutters_2d();
       }}
   }}
 }}
@@ -393,15 +393,14 @@ module front_panel() {
         translate([cx, depth - wall, 0]) mirror([0, 1, 0])
           wall_gusset_local(span);
   } else {
-    union() {
-      translate([cx, depth - wall, 0]) cube([span, wall, floor]);
-      translate([cx, depth, floor]) multmatrix([[1,0,0,0],[0,1,slope,0],[0,0,1,0],[0,0,0,1]]) rotate([90, 0, 0])
-        linear_extrude(wall) difference() {
-          square([span, wall_height]);
-          wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, 0, 0, 0, wall_side_pad, wall_side_pad, front_notches);
-          if (has_rim_notch > 0) front_rim_notches_2d(wall_height);
-        }
-    }
+    // Two bodies, like the straight panel: the wall stands 0.05 mm inside its floor strip.
+    translate([cx, depth - wall, 0]) cube([span, wall, floor]);
+    translate([cx, depth, floor]) multmatrix([[1,0,0,0],[0,1,slope,0],[0,0,1,0],[0,0,0,1]]) rotate([90, 0, 0])
+      linear_extrude(wall) difference() {
+        translate([0, -0.05]) square([span, wall_height + 0.05]);
+        wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, 0, 0, 0, wall_side_pad, wall_side_pad, front_notches);
+        if (has_rim_notch > 0) front_rim_notches_2d(wall_height);
+      }
   }
 }
 module side_panel(sd, so = 0, sdir = 1, open_l = 0, open_r = 0, open_b = 0, pad_l = 0, pad_r = 0) {

@@ -403,7 +403,11 @@ pub(crate) fn generate_trabecular_cells(o: &TrabecularOptions<'_>) -> Vec<Vec<Pt
     let j_scale = (o.jitter / 0.7).clamp(0.0, 1.4);
     if o.gradient_mode == GradientMode::Radial {
         if let Some(spec) = o.couple_walls {
-            let ops = compute_trabecular_wall_openings(spec, o.gradient, o.radius);
+            let ops = compute_trabecular_wall_openings(
+                spec,
+                o.gradient,
+                spec.wall_radius.unwrap_or(o.radius),
+            );
             return emit_coupled_voronoi_floor(
                 &CoupledFloorOptions {
                     min: o.min,

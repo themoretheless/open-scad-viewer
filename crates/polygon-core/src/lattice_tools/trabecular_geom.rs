@@ -39,6 +39,8 @@ pub struct CoupleWallsSpec {
     pub wall_jitter: f64,
     pub wall_seed: f64,
     pub wall_height: Option<f64>,
+    /// Cell corner radius of the walls; the floor radius when absent.
+    pub wall_radius: Option<f64>,
 }
 
 #[derive(Clone, Debug)]

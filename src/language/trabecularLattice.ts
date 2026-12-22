@@ -25,6 +25,8 @@ export interface CoupleWallsSpec {
   wallJitter: number
   wallSeed: number
   wallHeight?: number | undefined
+  /** Cell corner radius of the walls; the floor radius when absent. */
+  wallRadius?: number | undefined
 }
 
 export interface RimNotchSpec {
@@ -1291,7 +1293,7 @@ export function emitCoupledVoronoiFloor(
   const wallOpenings = customWallOpenings
     ? normalizeWallOpenings(customWallOpenings, spec.perimeter)
     : !customWallRibS
-      ? computeTrabecularWallOpenings(spec, o.gradient, o.radius)
+      ? computeTrabecularWallOpenings(spec, o.gradient, spec.wallRadius ?? o.radius)
       : undefined
   const derivedRibSFromOpenings =
     wallOpenings && wallOpenings.length >= 3 && !customWallRibS

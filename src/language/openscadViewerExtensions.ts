@@ -116,6 +116,7 @@ function parseCoupleWalls(node: CallNode, ctx: EvalContext): CoupleWallsSpec | u
     wallJitter: v[12]!,
     wallSeed: v[13]!,
     wallHeight: v.length >= 15 ? v[14] : undefined,
+    wallRadius: v.length >= 16 ? v[15] : undefined,
   }
 }
 
@@ -347,7 +348,7 @@ function emitCoupledRustFloor(
         overhang: coupleWalls.wallOverhang,
         slope: 0,
         frame: 0,
-        radius,
+        radius: coupleWalls.wallRadius ?? radius,
         maxSegs: wallBaseMaxSegs,
         keepOut: [],
         openLeft: true,
