@@ -67,6 +67,7 @@ export function findInlineScripts(html) {
 
 export function pwaBuildPlugin() {
   let outDir = 'dist'
+  let written = false
   return {
     name: 'pwa-build',
     apply: 'build',
@@ -83,7 +84,16 @@ export function pwaBuildPlugin() {
         },
       ],
     },
+    buildStart() {
+      written = false
+    },
+    writeBundle() {
+      written = true
+    },
+    // The bundler also closes a failed build. Reading outDir then would replace
+    // the original error with a missing-directory one.
     closeBundle() {
+      if (!written) return
       const swPath = join(outDir, SERVICE_WORKER_FILE)
       const version = deriveCacheVersion(readBuildEntries(outDir))
       writeFileSync(swPath, stampServiceWorker(readFileSync(swPath, 'utf8'), version))

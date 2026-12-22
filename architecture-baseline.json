@@ -500,7 +500,7 @@
   "prettier": {
     "benchmarks/rush": 5,
     "examples/skadis-box": 10,
-    "scripts": 432,
+    "scripts": 431,
     "tools/browser-qualification": 48,
     "tools/manifold-bench": 3
   }

@@ -82,10 +82,12 @@ export default defineConfig({
         chunkFileNames: runtimeChunkFileName,
         codeSplitting: {
           groups: [
-            // Cache the immutable runtime records separately from routing.
+            // Cache the runtime records separately from routing. The group must
+            // hold every record the archive imports: one left in the routing chunk
+            // makes the two chunks import each other and is undefined at startup.
             {
               name: 'geometryExecution',
-              test: /src[\\/]core[\\/](?:geometryExecution[\\/]runtimeEvidenceByVersion|runtimeGeometryEvidenceV\d+)\.ts$/,
+              test: /src[\\/]core[\\/](?:geometryExecution[\\/]runtimeEvidenceByVersion|currentRuntimeGeometryEvidence|runtimeGeometryEvidenceV\d+)\.ts$/,
               includeDependenciesRecursively: false,
             },
             { name: 'nurbs-nodes', test: nurbsNodes, includeDependenciesRecursively: false },

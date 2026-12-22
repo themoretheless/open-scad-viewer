@@ -34,6 +34,10 @@ pub struct OperationToleranceContract {
     pub invariant: &'static str,
 }
 
+/// How far the result tolerance of an operation other than a fillet may exceed
+/// the largest operand tolerance.
+pub const BREP_RESULT_TOLERANCE_ALLOWANCE: f64 = 10.;
+
 /// Declare a B-rep operation hand-off in millimetres. Output tolerance may
 /// grow to the achieved error, never below the input. Boolean and sewing retain
 /// the migrated entity-error allowance (`10 * input`). A declared faceted
@@ -57,7 +61,7 @@ pub fn declare_brep_tolerance_contract(
     }
     let input_mm = inputs_mm.iter().copied().fold(0., f64::max);
     let exceeds_entity_allowance =
-        operation != OperationBoundary::Fillet && output_mm > input_mm * 10.;
+        operation != OperationBoundary::Fillet && output_mm > input_mm * BREP_RESULT_TOLERANCE_ALLOWANCE;
     if output_mm < input_mm || exceeds_entity_allowance {
         return Err(InputError::InvalidInput(
             "Operation output tolerance shrinks input or exceeds the operation allowance",

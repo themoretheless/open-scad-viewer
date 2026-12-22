@@ -21,7 +21,7 @@ function solidUi(page) {
         await solid.getByRole('status', { name, exact: true }).waitFor({ state: 'hidden' })
     },
     async command(name) {
-      await page.getByRole('button', { name: 'Команды', exact: true }).click()
+      await page.getByRole('button', { name: 'Команды ⌘K', exact: true }).click()
       await palette.fill(name)
       await palette.press('Enter')
       await palette.waitFor({ state: 'detached' })

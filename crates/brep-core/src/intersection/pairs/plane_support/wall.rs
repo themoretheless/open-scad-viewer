@@ -13,20 +13,30 @@ pub struct SphereWallPoint {
     pub wall_uv: Vec<PatchPointLift>,
     pub internal: bool,
     pub cap: bool,
+    /// The contact is the singular point of a true cone. Each owner is then a
+    /// whole collapsed patch edge.
+    pub apex: bool,
     pub max_sample_residual: f64,
 }
 
 #[cfg(feature = "codec")]
 impl SphereWallPoint {
     pub(in crate::intersection::pairs) fn encode(&self, key: &str) -> value_codec::Value {
-        let site = if self.cap { "cap" } else { "side" };
+        let site = if self.apex {
+            "apex"
+        } else if self.cap {
+            "cap"
+        } else {
+            "side"
+        };
+        let contact = if self.apex { "apex" } else { "tangent" };
         let relation = if self.internal {
             "first_inside_second"
         } else {
             "external"
         };
         let mut value = value_codec::json!({"kind":"point","point":self.point,"sphereUv":self.sphere_uv,
-            "site":site,"relation":relation,"contact":"tangent","multiplicity":2,
+            "site":site,"relation":relation,"contact":contact,"multiplicity":2,
             "maxSampleResidual":self.max_sample_residual});
         value[key] = value_codec::json!(self.wall_uv);
         value
@@ -239,6 +249,73 @@ pub(in crate::intersection::pairs) fn support_point(
         wall_uv: hit.owners,
         internal,
         cap: hit.cap,
+        apex: false,
         max_sample_residual: residual,
+    })
+}
+
+/// Exterior contact of a sphere with the apex of a true cone. The tangent plane
+/// of the sphere at the exact apex must leave every other control point of the
+/// solid strictly on the far side, so both boundaries meet only there.
+pub(in crate::intersection::pairs) fn apex_support(
+    sphere: &Model,
+    solid: &Model,
+    options: Options,
+    visited: &mut usize,
+) -> Option<SphereWallPoint> {
+    let (center, r2) = exact_frame(sphere)?;
+    let mut apex: Option<P> = None;
+    let mut owners = vec![];
+    for (patch, face) in solid.faces.iter().enumerate() {
+        charge(visited, options)?;
+        let s = &face.surface;
+        if s.degree_u != 2 || s.degree_v != 1 {
+            continue;
+        }
+        let end = [0, 1].into_iter().find(|&j| {
+            let ring = |i: usize| &s.control_points[i][j];
+            ring(0) == ring(1) && ring(0) == ring(2)
+        })?;
+        let p = point(&s.control_points[0][end])?;
+        if apex.as_ref().is_some_and(|q| *q != p) {
+            return None;
+        }
+        apex = Some(p);
+        owners.push(PatchPointLift {
+            patch,
+            uv: [0., end as f64],
+            end_uv: Some([1., end as f64]),
+        });
+    }
+    let apex = apex?;
+    let normal = delta(&center, &apex);
+    if norm2(&normal) != r2 {
+        return None;
+    }
+    let support = Support {
+        equation: Equation::at(apex.clone(), normal)?,
+        negative: false,
+    };
+    let ball = foot(&support, sphere, options, visited)?;
+    if ball.exact != apex {
+        return None;
+    }
+    for face in &solid.faces {
+        charge(visited, options)?;
+        let s = &face.surface;
+        for (p, w) in s.control_points.iter().flatten().zip(s.weights.iter().flatten()) {
+            if !(*w > 0.) || (!support.equation.eval(p)?.is_negative() && point(p)? != apex) {
+                return None;
+            }
+        }
+    }
+    Some(SphereWallPoint {
+        point: ball.point,
+        sphere_uv: ball.sides,
+        wall_uv: owners,
+        internal: false,
+        cap: false,
+        apex: true,
+        max_sample_residual: ball.residual,
     })
 }

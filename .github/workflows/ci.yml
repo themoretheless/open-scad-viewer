@@ -114,15 +114,46 @@ jobs:
       # kernel suite present in a checkout (manifold-core and manifold-ops);
       # suites the base lacks are reported as new and not gated.
       # thorough is 100 x 10 ms observations; the regression budget is 15%.
-      - name: Measure base manifold kernels
+      - name: Check whether the measured code changed
+        id: measured
+        run: |
+          if diff -rq baseline/crates crates && diff -q baseline/rust-toolchain.toml rust-toolchain.toml; then
+            echo "Both revisions build the same kernels; there is nothing to compare."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Hosted machines are shared and slow down under sustained load, so one run
+      # per revision can move an unchanged kernel by more than the budget. Compare
+      # the revisions within each round and swap their order between rounds; a
+      # regression must exceed the budget in every round.
+      - name: Measure base and current manifold kernels in alternating rounds
+        if: steps.measured.outputs.changed == 'true'
         working-directory: tools/manifold-bench
-        run: node rbench-regression.mjs measure --root "$GITHUB_WORKSPACE/baseline" --out "$RUNNER_TEMP/manifold-rbench-base.json" --profile thorough
-      - name: Measure current manifold kernels
-        working-directory: tools/manifold-bench
-        run: node rbench-regression.mjs measure --out "$RUNNER_TEMP/manifold-rbench-current.json" --profile thorough
+        run: |
+          set -euo pipefail
+          measure() {
+            local root="$GITHUB_WORKSPACE"
+            if [ "$1" = base ]; then root="$GITHUB_WORKSPACE/baseline"; fi
+            node rbench-regression.mjs measure --root "$root" --out "$RUNNER_TEMP/manifold-rbench-$1-$2.json" --profile thorough
+          }
+          # Build both revisions before timing either of them.
+          node rbench-regression.mjs measure --root "$GITHUB_WORKSPACE/baseline" --out "$RUNNER_TEMP/warmup-base.json" --profile quick
+          node rbench-regression.mjs measure --out "$RUNNER_TEMP/warmup-current.json" --profile quick
+          measure base 1; measure current 1
+          measure current 2; measure base 2
+          measure base 3; measure current 3
+          measure current 4; measure base 4
       - name: Block manifold performance regressions over 15 percent
+        if: steps.measured.outputs.changed == 'true'
         working-directory: tools/manifold-bench
-        run: node rbench-regression.mjs compare --baseline "$RUNNER_TEMP/manifold-rbench-base.json" --current "$RUNNER_TEMP/manifold-rbench-current.json" --max-regression 0.15 --report "$RUNNER_TEMP/manifold-rbench-comparison.json"
+        run: |
+          set -euo pipefail
+          runs=()
+          for round in 1 2 3 4; do
+            runs+=(--baseline "$RUNNER_TEMP/manifold-rbench-base-$round.json" --current "$RUNNER_TEMP/manifold-rbench-current-$round.json")
+          done
+          node rbench-regression.mjs compare "${runs[@]}" --max-regression 0.15 --report "$RUNNER_TEMP/manifold-rbench-comparison.json"
       - name: Upload the manifold performance comparison
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,8 +161,8 @@ jobs:
           name: manifold-rbench-comparison
           path: |
             ${{ runner.temp }}/manifold-rbench-comparison.json
-            ${{ runner.temp }}/manifold-rbench-base.json
-            ${{ runner.temp }}/manifold-rbench-current.json
+            ${{ runner.temp }}/manifold-rbench-base-*.json
+            ${{ runner.temp }}/manifold-rbench-current-*.json
           if-no-files-found: warn
 
   manifold-performance-linux:
@@ -209,8 +240,37 @@ jobs:
             public/wasm/geometry-kernel.wasm
           if-no-files-found: error
 
+  # Every bundle and typecheck imports these generated modules. Build them once
+  # on Linux: they do not depend on the host that consumes them.
+  app-modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-16
+          targets: wasm32-unknown-unknown
+      - run: npm ci
+      - uses: ./.github/actions/forma-solid
+      # Packs the committed, qualified kernels; it does not compile CAD kernels.
+      - run: node scripts/materialize-qualification-kernels.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-modules
+          retention-days: 1
+          path: |
+            src/generated
+            crates/target/wasm32-unknown-unknown/release/wasm_brotli.wasm
+            crates/target/wasm32-unknown-unknown/release/vr_core.wasm
+          if-no-files-found: error
+
   check:
-    needs: geometry-kernel
+    needs: [geometry-kernel, app-modules]
     runs-on: ubuntu-latest
     # The merged kernel rebuild measured 14m40 and the complete Node suite 28m49.
     # Allow cold builds and packaging; individual test deadlines/proof budgets stay fixed.
@@ -261,6 +321,11 @@ jobs:
       - run: npm run lint
       - run: npm run test:wasm-optimize
       - run: npm run test:qualification-drift
+      - name: Use the generated application modules
+        uses: actions/download-artifact@v4
+        with:
+          name: app-modules
+          path: .
       - name: Use the single hosted geometry artifact
         uses: actions/download-artifact@v4
         with:
@@ -327,7 +392,7 @@ jobs:
           if-no-files-found: warn
 
   browser-smoke:
-    needs: geometry-kernel
+    needs: app-modules
     # P5: built app in headless Chromium with the no-GPU render seam
     # (?renderSeam=recording), UI flows, operation budgets and a visual fixture.
     runs-on: ubuntu-latest
@@ -358,10 +423,11 @@ jobs:
           echo "c55b74f3109cdae97490faf089b0286d3bba926bb6ea5ed00c8c784fc53718fd  $archive" | sha256sum --check -
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "OSV_WASM_OPT_NATIVE=$RUNNER_TEMP/binaryen-version_116/bin/wasm-opt" >> "$GITHUB_ENV"
-      - name: Use the single hosted geometry artifact
+      # The app admits only the qualified kernel, so smoke-test the one that ships.
+      - name: Use the generated application modules
         uses: actions/download-artifact@v4
         with:
-          name: geometry-kernels-hosted
+          name: app-modules
           path: .
       - run: node node_modules/vite/bin/vite.js build
       - name: Install the qualification Playwright package and Chromium
@@ -377,7 +443,7 @@ jobs:
           if-no-files-found: warn
 
   native-smoke:
-    needs: geometry-kernel
+    needs: [geometry-kernel, app-modules]
     runs-on: ${{ matrix.os }}
     # Windows previously exhausted 90 minutes before the last workspace packages.
     # Fresh native geometry matrices alone took 733 + 717 seconds on the audit host.
@@ -421,6 +487,11 @@ jobs:
           key: rust-wasm-immutable-v2-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
       - run: npm run test:wasm-optimize
+      - name: Use the generated application modules
+        uses: actions/download-artifact@v4
+        with:
+          name: app-modules
+          path: .
       - name: Use the single hosted geometry artifact
         uses: actions/download-artifact@v4
         with:
@@ -459,7 +530,7 @@ jobs:
   # child processes and the official runtime differ there. The Linux-only
   # allocator memory probe stays in `check`.
   node-check:
-    needs: geometry-kernel
+    needs: [geometry-kernel, app-modules]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -493,6 +564,11 @@ jobs:
       - run: npm run test:architecture
       - run: npm run audit:architecture
       - run: npm run test:qualification-drift
+      - name: Use the generated application modules
+        uses: actions/download-artifact@v4
+        with:
+          name: app-modules
+          path: .
       - name: Use the single hosted geometry artifact
         uses: actions/download-artifact@v4
         with:
@@ -512,7 +588,7 @@ jobs:
       - run: npm run test:official
 
   official-openscad-mcp:
-    needs: geometry-kernel
+    needs: app-modules
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -533,10 +609,11 @@ jobs:
             crates/target
           key: rust-wasm-immutable-v2-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
-      - name: Use the single hosted geometry artifact
+      # test:official packs the archived runtime kernel itself.
+      - name: Use the generated application modules
         uses: actions/download-artifact@v4
         with:
-          name: geometry-kernels-hosted
+          name: app-modules
           path: .
       - run: npm run setup:openscad
       - run: npm run test:official

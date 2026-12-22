@@ -100,3 +100,24 @@ test('names the per-platform baseline with rbench environment names', () => {
   assert.deepEqual(hostEnvironment('linux', 'x64'), { os: 'linux', arch: 'x86_64' })
   assert.equal(path.basename(platformBaselinePath({ os: 'linux', arch: 'x86_64' })), 'rbench-baseline.linux-x86_64.json')
 })
+
+test('blocks a case only when every round exceeds the budget', () => {
+  const at = ns => run([ns, 2 * ns])
+  // The machine got slower between rounds; the pairs show no change.
+  assert.equal(compareRuns([at(100), at(200)], [at(105), at(205)], 0.15).ok, true)
+  // One disturbed round is not a regression.
+  assert.equal(compareRuns([at(100), at(100), at(100)], [at(150), at(101), at(140)], 0.15).ok, true)
+  const slower = compareRuns([at(100), at(200), at(150)], [at(130), at(250), at(210)], 0.15)
+  assert.equal(slower.ok, false)
+  assert.equal(slower.cases[0].regression, 0.25)
+  assert.equal(slower.cases[0].baselineNs, 200)
+})
+
+test('rejects unpaired rounds and rounds that measured different work', () => {
+  assert.throws(() => compareRuns([], []), /each baseline round/)
+  assert.throws(() => compareRuns([run(), run()], [run()]), /each baseline round/)
+  const cube = () => run([100, 120], [1, 2], 'check/cube')
+  assert.throws(() => compareRuns([run(), cube()], [run(), cube()]), /different cases/)
+  const linux = () => ({ ...run(), environment: { arch: 'aarch64', os: 'linux' } })
+  assert.throws(() => compareRuns([run(), linux()], [run(), linux()]), /different environments/)
+})

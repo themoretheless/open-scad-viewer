@@ -37,7 +37,7 @@ The runner executes the release `manifold-core`, `manifold-ops` and `polygon-cor
 npm run bench:kernel:record
 ```
 
-CI instead builds and measures the base revision and current revision on the same macOS runner (`measure --root`), then applies the same 15% gate. A separate Linux job compares with `rbench-baseline.linux-x86_64.json` when that file exists and otherwise records one and uploads it as an artifact without failing (`check --record-missing FILE`). `compare --baseline BASE/run.json --current CURRENT/run.json` compares existing reports without rerunning either revision.
+CI instead builds the base and current revisions on the same macOS runner, measures them in four rounds with alternating order (`measure --root`), and compares them within each round. The job measures nothing when `crates/` and the toolchain are identical. A case fails the same 15% gate only when it exceeds it in every round, because hosted machines change speed by up to half within minutes; a real regression near the budget can therefore pass here and needs the local baseline check. A separate Linux job compares with `rbench-baseline.linux-x86_64.json` when that file exists and otherwise records one and uploads it as an artifact without failing (`check --record-missing FILE`). `compare --baseline BASE/run.json --current CURRENT/run.json` compares existing reports without rerunning either revision; repeat both options to compare several rounds.
 
 ## Differential qualification
 

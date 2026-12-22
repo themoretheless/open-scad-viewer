@@ -111,10 +111,9 @@ function mergeRuns(runs) {
   }
 }
 
-function compareRuns(baselineRun, currentRun, maxRegression = DEFAULT_MAX_REGRESSION) {
-  if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
-  const baseline = measureRun(baselineRun, 'baseline')
-  const current = measureRun(currentRun, 'current')
+function compareRound(baselineRun, currentRun, label) {
+  const baseline = measureRun(baselineRun, `baseline${label}`)
+  const current = measureRun(currentRun, `current${label}`)
   if (baseline.environment.arch !== current.environment.arch || baseline.environment.os !== current.environment.os) {
     throw new Error(`Environment mismatch: baseline=${baseline.environment.os}/${baseline.environment.arch}, current=${current.environment.os}/${current.environment.arch}`)
   }
@@ -128,14 +127,41 @@ function compareRuns(baselineRun, currentRun, maxRegression = DEFAULT_MAX_REGRES
     const baselineNs = baseline.measurements.get(id)
     const currentNs = current.measurements.get(id)
     if (!(baselineNs > 0) || !(currentNs >= 0)) throw new Error(`${id}: invalid normalized median`)
-    const regression = currentNs / baselineNs - 1
-    return { id, baselineNs, currentNs, regression, ok: regression <= maxRegression }
+    return { id, baselineNs, currentNs, regression: currentNs / baselineNs - 1 }
   })
   // Cases added since the baseline are reported but cannot regress yet;
   // re-record the baseline to start gating them.
   const added = [...current.contracts.keys()].filter(id => !baseline.contracts.has(id)).sort()
     .map(id => ({ id, baselineNs: null, currentNs: current.measurements.get(id), regression: null, ok: true, added: true }))
-  return { schema: 1, ok: cases.every(testCase => testCase.ok), maxRegression, environment: current.environment, cases: [...cases, ...added] }
+  return { environment: current.environment, cases, added }
+}
+
+/**
+ * Compare one run with one run, or arrays of rounds measured back to back.
+ *
+ * A hosted machine can change speed by half within minutes, so only the two runs
+ * of the same round are comparable. A case regresses when it exceeds the budget
+ * in every round, and its report shows the round with the smallest change.
+ */
+function compareRuns(baselineRuns, currentRuns, maxRegression = DEFAULT_MAX_REGRESSION) {
+  if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
+  const baselines = [baselineRuns].flat()
+  const currents = [currentRuns].flat()
+  if (baselines.length === 0 || baselines.length !== currents.length) throw new Error('Provide one current run for each baseline round')
+  const rounds = baselines.map((run, index) => compareRound(run, currents[index], baselines.length > 1 ? ` round ${index + 1}` : ''))
+  const [first, ...rest] = rounds
+  const ids = round => JSON.stringify([...round.cases, ...round.added].map(testCase => testCase.id))
+  for (const round of rest) {
+    if (ids(round) !== ids(first)) throw new Error('Rounds measured different cases')
+    if (JSON.stringify([round.environment.os, round.environment.arch]) !== JSON.stringify([first.environment.os, first.environment.arch])) {
+      throw new Error('Rounds ran in different environments')
+    }
+  }
+  const cases = first.cases.map((_, index) => {
+    const best = rounds.map(round => round.cases[index]).reduce((a, b) => (b.regression < a.regression ? b : a))
+    return { ...best, ok: best.regression <= maxRegression }
+  })
+  return { schema: 1, ok: cases.every(testCase => testCase.ok), maxRegression, environment: first.environment, cases: [...cases, ...first.added] }
 }
 
 async function readJson(file) {
@@ -178,7 +204,8 @@ const USAGE = `Usage:
   node rbench-regression.mjs record  [--baseline FILE] [--profile thorough]
   node rbench-regression.mjs check   [--baseline FILE] [--record-missing FILE] [--max-regression 0.15] [--report FILE] [--profile thorough]
   node rbench-regression.mjs measure --out RUN.json [--root CHECKOUT] [--profile thorough]
-  node rbench-regression.mjs compare --baseline RUN.json --current RUN.json [--max-regression 0.15] [--report FILE]
+  node rbench-regression.mjs compare --baseline RUN.json... --current RUN.json... [--max-regression 0.15] [--report FILE]
+Repeat both options to compare several rounds; a case fails when it exceeds the budget in all of them.
 The default baseline is rbench-baseline.<os>-<arch>.json for the current host.`
 
 async function main() {
@@ -186,8 +213,8 @@ async function main() {
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
-      baseline: { type: 'string' },
-      current: { type: 'string' },
+      baseline: { type: 'string', multiple: true },
+      current: { type: 'string', multiple: true },
       report: { type: 'string' },
       out: { type: 'string' },
       root: { type: 'string' },
@@ -201,8 +228,9 @@ async function main() {
   if (!['quick', 'normal', 'thorough'].includes(values.profile)) throw new Error('Invalid rbench profile')
   if (command === 'compare' && (!values.current || !values.baseline)) throw new Error('compare requires --baseline and --current RUN.json')
   if (command === 'measure' && !values.out) throw new Error('measure requires --out RUN.json')
+  if (command !== 'compare' && values.baseline?.length > 1) throw new Error('Only compare accepts several baselines')
   const maxRegression = Number(values['max-regression'])
-  const baselineFile = path.resolve(values.baseline || platformBaselinePath())
+  const baselineFile = path.resolve(values.baseline?.[0] || platformBaselinePath())
   if (command === 'measure') {
     const run = await runBench(values.profile, path.resolve(values.root || repositoryRoot))
     measureRun(run, 'measurement')
@@ -225,8 +253,9 @@ async function main() {
     console.log(`No baseline at ${baselineFile}; recorded ${run.cases.length} cases in ${values['record-missing']} instead (nothing compared).`)
     return
   }
-  const current = command === 'compare' ? await readJson(values.current) : await runBench(values.profile)
-  const report = compareRuns(await readJson(baselineFile), current, maxRegression)
+  const current = command === 'compare' ? await Promise.all(values.current.map(readJson)) : await runBench(values.profile)
+  const baseline = command === 'compare' ? await Promise.all(values.baseline.map(readJson)) : await readJson(baselineFile)
+  const report = compareRuns(baseline, current, maxRegression)
   const reportFile = path.resolve(values.report || path.join(toolDirectory, 'tmp', 'rbench-comparison.json'))
   await writeJson(reportFile, report)
   for (const testCase of report.cases) {

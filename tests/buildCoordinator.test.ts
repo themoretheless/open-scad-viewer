@@ -312,6 +312,33 @@ describe('BuildCoordinator', () => {
     expect(coordinator.state.status).toBe('ready')
   })
 
+  it('reposts the build once when the worker script could not be loaded', () => {
+    const { coordinator, workers, published } = harness()
+    const loadFailure = { type: 'error' } as ErrorEvent
+    coordinator.requestBuild({ documentRevision: 1, source: 'cube(1);', quality: 'full' })
+    workers[0]!.emit('error', loadFailure)
+
+    expect(workers[0]!.terminated).toBe(true)
+    expect(published).toEqual([])
+    expect(coordinator.state.status).toBe('building')
+    expect(buildRequests(workers[1]!)).toEqual(buildRequests(workers[0]!))
+    workers[1]!.emitMessage(success(buildRequests(workers[1]!)[0]!))
+    expect(published.map(result => result.status)).toEqual(['succeeded'])
+
+    // A worker that has answered did load its script, so this is a crash.
+    coordinator.requestBuild({ documentRevision: 2, source: 'cube(2);', quality: 'full' })
+    workers[1]!.emit('error', loadFailure)
+    expect(workers).toHaveLength(2)
+    expect(coordinator.state).toMatchObject({ status: 'failed', documentRevision: 2 })
+
+    // Each build gets one reload, not an endless loop.
+    coordinator.requestBuild({ documentRevision: 3, source: 'cube(3);', quality: 'full' })
+    workers[2]!.emit('error', loadFailure)
+    workers[3]!.emit('error', loadFailure)
+    expect(workers).toHaveLength(4)
+    expect(coordinator.state).toMatchObject({ status: 'failed', documentRevision: 3 })
+  })
+
   it('represents a terminal stale response without publishing it', () => {
     const { coordinator, workers, published } = harness()
     coordinator.requestBuild({ documentRevision: 8, source: 'cube(8);', quality: 'preview' })

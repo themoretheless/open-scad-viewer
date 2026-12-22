@@ -21,8 +21,10 @@ export async function checkSolidPersistenceAndFillet({
   // STEP export with the expected extents and reopening the file through STEP import.
   await step('edits survive Undo/Redo and a reload, export to STEP and reopen', async () => {
     const bodiesNow = await bodies()
-    const undo = page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true })
-    const redo = page.locator('#solid-topbar-slot').getByRole('button', { name: '↷', exact: true })
+    const undo = page.locator('#solid-topbar-slot').getByRole('button', { name: 'Отменить · Ctrl/⌘ Z', exact: true })
+    const redo = page
+      .locator('#solid-topbar-slot')
+      .getByRole('button', { name: 'Повторить · Ctrl/⌘ Shift Z', exact: true })
     const edits = 4 // two rectangles and two extrusions in this session
     for (let i = 0; i < edits; i++) {
       await undo.click()
@@ -105,6 +107,13 @@ export async function checkSolidPersistenceAndFillet({
     const field = solid.getByRole('textbox', { name: 'Размер у манипулятора, мм', exact: true })
     const grip = solid.locator('[data-dimension-grip]')
     await grip.waitFor()
+    // The smoke runs with reduced motion: any transition, however short, paints the field at its
+    // provisional place for one frame, where a pointer press lands on the pane toolbar instead.
+    assert.equal(
+      await grip.evaluate(element => getComputedStyle(element.closest('.gizmo-dimension')).transitionDuration),
+      '0s',
+      'reduced motion places the dimension field without a transition frame',
+    )
     await field.fill('0.5 mm')
     await ready()
     const readRadius = async () => Number.parseFloat((await field.inputValue()).replace(',', '.'))
@@ -132,7 +141,7 @@ export async function checkSolidPersistenceAndFillet({
     const used = delta(await operations(), before)
     budgets.filletGrip = used
     assert.equal(used.historyCommits, BUDGET.historyCommitsPerApply, 'one fillet Apply = one history commit')
-    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'Отменить · Ctrl/⌘ Z', exact: true }).click()
     await ready()
     await page
       .waitForFunction(

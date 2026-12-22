@@ -35,7 +35,7 @@ if (!compileOnly && !candidateOnly) buildWasmBrotli(root, cargoTarget)
 // The JSON/ABI bridge also uses the size profile; its native profile is unchanged.
 // Pin CARGO_TARGET_DIR so an inherited sandbox/cache target cannot pack a stale wasm.
 // Remap source paths so every machine packs the same bytes (see reproducible-cargo.mjs).
-const reproducible = geometryKernelCargo(root, process.env, { candidate: candidateOnly })
+const reproducible = geometryKernelCargo(root)
 const browserSizePackages = [
   'planar-geometry',
   'sdf-core',

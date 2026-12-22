@@ -441,10 +441,26 @@ pub(crate) fn trace_intersection(
     feature: f64,
     tolerance: f64,
 ) -> Result<Vec<TracedLoop>> {
-    trace_with_budget(
+    trace_intersection_where(a, b, seed, &|_| true, scale, feature, tolerance)
+}
+
+/// [`trace_intersection`] restricted to the components whose points satisfy
+/// `keep`. The caller must know that `keep` is constant on every component:
+/// only the seeds are tested.
+pub(crate) fn trace_intersection_where(
+    a: &dyn Implicit,
+    b: &dyn Implicit,
+    seed: impl Fn(f64, f64) -> P,
+    keep: &dyn Fn(P) -> bool,
+    scale: f64,
+    feature: f64,
+    tolerance: f64,
+) -> Result<Vec<TracedLoop>> {
+    trace_components(
         a,
         b,
         seed,
+        keep,
         scale,
         feature,
         tolerance,
@@ -456,6 +472,20 @@ pub(super) fn trace_with_budget(
     a: &dyn Implicit,
     b: &dyn Implicit,
     seed: impl Fn(f64, f64) -> P,
+    scale: f64,
+    feature: f64,
+    tolerance: f64,
+    budget: &mut TraceBudget,
+) -> Result<Vec<TracedLoop>> {
+    trace_components(a, b, seed, &|_| true, scale, feature, tolerance, budget)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trace_components(
+    a: &dyn Implicit,
+    b: &dyn Implicit,
+    seed: impl Fn(f64, f64) -> P,
+    keep: &dyn Fn(P) -> bool,
     scale: f64,
     feature: f64,
     tolerance: f64,
@@ -482,7 +512,8 @@ pub(super) fn trace_with_budget(
                         hi = mid;
                     }
                 }
-                if let Some(p) = correct(a, b, seed(0.5 * (lo + hi), phi), scale) {
+                if let Some(p) = correct(a, b, seed(0.5 * (lo + hi), phi), scale).filter(|p| keep(*p))
+                {
                     seeds.push(p);
                 }
             }

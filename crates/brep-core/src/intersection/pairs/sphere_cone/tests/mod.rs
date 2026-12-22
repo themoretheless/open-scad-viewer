@@ -379,6 +379,58 @@ fn apex_contact_stays_unresolved() {
 }
 
 #[test]
+fn exterior_apex_contact_is_an_isolated_point() {
+    let up = crate::analytic::frustum(0., 3., 6.).unwrap();
+    let down = crate::analytic::frustum(3., 0., 6.).unwrap();
+    // On the axis, and off it with |center - apex| = r exactly (3-4-5). The
+    // steepest generator (1, 0, 2) stays behind the tangent plane: 3 - 8 < 0.
+    for (cone, at, radius, apex) in [
+        (&up, [0., 0., -2.], 2., [0., 0., 0.]),
+        (&up, [3., 0., -4.], 5., [0., 0., 0.]),
+        (&down, [0., -3., 10.], 5., [0., 0., 6.]),
+    ] {
+        let sphere = translated(&crate::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, cone, Options::default()).unwrap();
+        let [SphereConeComponent::Point(hit)] = &report.components[..] else {
+            panic!("{report:?}");
+        };
+        assert!(hit.apex && !hit.cap && !hit.internal);
+        assert_eq!(hit.point, apex);
+        assert_eq!(hit.wall_uv.len(), 4);
+        for lift in &hit.wall_uv {
+            let surface = &cone.faces[lift.patch].surface;
+            for [u, v] in [lift.uv, lift.end_uv.unwrap()] {
+                assert_eq!(surface.evaluate(u, v).unwrap().point, apex);
+            }
+        }
+        assert!(!hit.sphere_uv.is_empty() && report.unresolved.is_empty());
+        assert!(!report.permits_topology_change());
+    }
+}
+
+#[test]
+fn apex_contacts_that_enter_the_cone_or_miss_exactness_stay_unresolved() {
+    let cone = crate::analytic::frustum(0., 3., 6.).unwrap();
+    for (at, radius) in [
+        // The generator (1, 0, 2) is in front of the tangent plane, 4 - 3 > 0,
+        // so the sphere enters the cone at the apex.
+        ([4., 0., -1.5], 4.272001872658765),
+        ([4., 0., 3.], 5.),
+        // One rounding step away from exact contact.
+        ([3., 0., -4. - 3e-14], 5.),
+    ] {
+        let sphere = translated(&crate::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+        assert!(report.components.is_empty(), "{at:?}: {report:?}");
+        assert_eq!(report.unresolved.len(), 1);
+        assert_eq!(
+            report.unresolved[0].reason,
+            UnresolvedReason::TangencyOrMultipleRoot
+        );
+    }
+}
+
+#[test]
 fn cap_plane_touch_is_an_isolated_double_point() {
     let cone = crate::analytic::frustum(2., 4., 6.).unwrap();
     // r=1.5 sphere tangent to the top cap plane z=6 from inside.
@@ -417,23 +469,98 @@ fn near_axial_offset_within_the_band_stays_unresolved() {
     );
 }
 
+/// Every cycle is closed, complete, within both tolerances, on the finite
+/// solid's boundary and on the sphere.
+fn assert_cycles_on_finite_cone(
+    report: &Report<SphereConeComponent>,
+    [r_bottom, r_top, height]: [f64; 3],
+    center: [f64; 3],
+    radius: f64,
+) {
+    assert!(report.unresolved.is_empty(), "{:?}", report.unresolved);
+    let slope = (r_top - r_bottom) / height;
+    for component in &report.components {
+        let SphereConeComponent::Traced { pieces, distance_bound, complete, lift_deviation, .. } =
+            component
+        else {
+            panic!("expected a traced cycle");
+        };
+        assert!(*complete && *distance_bound <= crate::intersection::pairs::TRACE_TOLERANCE);
+        assert!(*lift_deviation <= crate::intersection::pairs::LIFT_TOLERANCE);
+        assert_eq!(
+            pieces.last().unwrap().control_points.last(),
+            pieces[0].control_points.first()
+        );
+        for piece in pieces {
+            let [lo, hi] = piece.domain();
+            for k in 0..=40 {
+                let p = piece.evaluate(lo + (hi - lo) * k as f64 / 40.).unwrap().point;
+                let p = [p[0], p[1], p[2]];
+                assert!(sphere_residual(p, center, radius).abs() <= 1e-6, "{p:?}");
+                let rho = p[0].hypot(p[1]);
+                let wall = (rho - r_bottom - slope * p[2]).abs() <= 1e-6;
+                let cap = (p[2].abs() <= 1e-6 && rho <= r_bottom + 1e-6)
+                    || ((p[2] - height).abs() <= 1e-6 && rho <= r_top + 1e-6);
+                assert!((-1e-6..=height + 1e-6).contains(&p[2]) && (wall || cap), "{p:?}");
+            }
+        }
+    }
+}
+
 #[test]
-fn off_axis_spheres_crossing_the_apex_plane_are_unsupported_regions() {
-    // A cone with its apex on the bottom plane: a sphere crossing that plane
-    // could reach the other nappe and is not handled.
+fn off_axis_spheres_meeting_the_other_nappe_keep_only_the_solid_nappe() {
+    // Apex on the bottom plane, strictly inside the sphere: one loop on each
+    // nappe, of which the solid owns the upper one.
     let cone = crate::analytic::frustum(0., 3., 6.).unwrap();
-    let sphere = translated(&crate::analytic::sphere(1.).unwrap(), [0.5, 0., 0.5]);
+    let at = [0.5, 0., 0.5];
+    let sphere = translated(&crate::analytic::sphere(1.).unwrap(), at);
+    let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+    assert_eq!(report.components.len(), 1, "{report:?}");
+    assert_cycles_on_finite_cone(&report, [0., 3., 6.], at, 1.);
+
+    // The same solid upside down.
+    let down = crate::analytic::frustum(3., 0., 6.).unwrap();
+    let at = [0.5, 0., 5.5];
+    let sphere = translated(&crate::analytic::sphere(1.).unwrap(), at);
+    let report = intersect_sphere_cone(&sphere, &down, Options::default()).unwrap();
+    assert_eq!(report.components.len(), 1, "{report:?}");
+    assert_cycles_on_finite_cone(&report, [3., 0., 6.], at, 1.);
+
+    // Apex plane z = -6 below the bottom cap: the sphere crosses the cap, the
+    // wall and the lower nappe.
+    let cone = crate::analytic::frustum(2., 4., 6.).unwrap();
+    let at = [1.5, 0., -4.];
+    let sphere = translated(&crate::analytic::sphere(5.).unwrap(), at);
+    let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+    assert!(!report.components.is_empty());
+    assert_cycles_on_finite_cone(&report, [2., 4., 6.], at, 5.);
+}
+
+#[test]
+fn a_sphere_on_the_other_nappe_alone_misses_the_solid() {
+    // Axis distance 1, 2 below the apex: the sphere cuts only the lower nappe
+    // and stays under the apex plane except for its top.
+    let cone = crate::analytic::frustum(0., 3., 6.).unwrap();
+    let sphere = translated(&crate::analytic::sphere(1.5).unwrap(), [1.6, 0., -1.]);
+    let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+    assert!(
+        report.components.is_empty() && report.unresolved.is_empty(),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn off_axis_apex_contact_stays_a_tangency_region() {
+    let cone = crate::analytic::frustum(0., 3., 6.).unwrap();
+    // |center - apex| == radius (3-4-5).
+    let sphere = translated(&crate::analytic::sphere(0.5).unwrap(), [0.3, 0., 0.4]);
     let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
     assert!(report.components.is_empty(), "{report:?}");
     assert_eq!(report.coverage, Coverage::Incomplete);
     assert_eq!(report.unresolved.len(), 1);
     assert_eq!(
         report.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
-    assert_eq!(
-        report.unresolved[0].parameter_box,
-        vec![0., 1., 0., 1., 0., 1., 0., 1.]
+        UnresolvedReason::TangencyOrMultipleRoot
     );
 }
 

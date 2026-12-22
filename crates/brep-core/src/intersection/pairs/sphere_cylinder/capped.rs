@@ -247,10 +247,15 @@ pub(crate) fn capped_cycles_in(
         if rho2 <= 0. {
             continue;
         }
-        if big_r <= 0. {
-            return Err(refuse("sphere reaches the apex plane of a cone"));
-        }
         let rho = rho2.sqrt();
+        if big_r <= 0. {
+            // The plane through a cone apex carries no cap disk: it meets the
+            // solid only at the apex, which lies on the circle iff d == rho.
+            if (d - rho).abs() < 1e-7 {
+                return Err(refuse("sphere reaches the apex of a cone"));
+            }
+            continue;
+        }
         let at = |phi: f64| -> P {
             let (sn, cs) = phi.sin_cos();
             let x = c2[0] + rho * cs;
