@@ -379,6 +379,58 @@ fn apex_contact_stays_unresolved() {
 }
 
 #[test]
+fn exterior_apex_contact_is_an_isolated_point() {
+    let up = crate::analytic::frustum(0., 3., 6.).unwrap();
+    let down = crate::analytic::frustum(3., 0., 6.).unwrap();
+    // On the axis, and off it with |center - apex| = r exactly (3-4-5). The
+    // steepest generator (1, 0, 2) stays behind the tangent plane: 3 - 8 < 0.
+    for (cone, at, radius, apex) in [
+        (&up, [0., 0., -2.], 2., [0., 0., 0.]),
+        (&up, [3., 0., -4.], 5., [0., 0., 0.]),
+        (&down, [0., -3., 10.], 5., [0., 0., 6.]),
+    ] {
+        let sphere = translated(&crate::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, cone, Options::default()).unwrap();
+        let [SphereConeComponent::Point(hit)] = &report.components[..] else {
+            panic!("{report:?}");
+        };
+        assert!(hit.apex && !hit.cap && !hit.internal);
+        assert_eq!(hit.point, apex);
+        assert_eq!(hit.wall_uv.len(), 4);
+        for lift in &hit.wall_uv {
+            let surface = &cone.faces[lift.patch].surface;
+            for [u, v] in [lift.uv, lift.end_uv.unwrap()] {
+                assert_eq!(surface.evaluate(u, v).unwrap().point, apex);
+            }
+        }
+        assert!(!hit.sphere_uv.is_empty() && report.unresolved.is_empty());
+        assert!(!report.permits_topology_change());
+    }
+}
+
+#[test]
+fn apex_contacts_that_enter_the_cone_or_miss_exactness_stay_unresolved() {
+    let cone = crate::analytic::frustum(0., 3., 6.).unwrap();
+    for (at, radius) in [
+        // The generator (1, 0, 2) is in front of the tangent plane, 4 - 3 > 0,
+        // so the sphere enters the cone at the apex.
+        ([4., 0., -1.5], 4.272001872658765),
+        ([4., 0., 3.], 5.),
+        // One rounding step away from exact contact.
+        ([3., 0., -4. - 3e-14], 5.),
+    ] {
+        let sphere = translated(&crate::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+        assert!(report.components.is_empty(), "{at:?}: {report:?}");
+        assert_eq!(report.unresolved.len(), 1);
+        assert_eq!(
+            report.unresolved[0].reason,
+            UnresolvedReason::TangencyOrMultipleRoot
+        );
+    }
+}
+
+#[test]
 fn cap_plane_touch_is_an_isolated_double_point() {
     let cone = crate::analytic::frustum(2., 4., 6.).unwrap();
     // r=1.5 sphere tangent to the top cap plane z=6 from inside.

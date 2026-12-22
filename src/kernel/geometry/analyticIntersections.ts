@@ -57,10 +57,11 @@ export interface TracedIntersectionLoop {
 interface SphereWallPoint {
   kind: 'point'
   point: Vec3
-  contact: 'tangent'
+  contact: 'tangent' | 'apex'
   multiplicity: 2
   relation: 'external' | 'first_inside_second'
-  site: 'side' | 'cap'
+  /** `apex`: the singular point of a true cone, lifted to whole collapsed patch edges. */
+  site: 'side' | 'cap' | 'apex'
   sphereUv: PatchPointLift[]
   maxSampleResidual: number
 }

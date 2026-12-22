@@ -17,7 +17,7 @@ mod wall;
 use net::{Net, Zeros};
 pub(crate) use spheres::sphere_pair;
 pub use wall::SphereWallPoint;
-pub(super) use wall::support_point;
+pub(super) use wall::{apex_support, support_point};
 
 /// Preimage of one contact point. A collapsed side describes every point
 /// of the segment from `uv` to `end_uv`. Regular patches have no end.

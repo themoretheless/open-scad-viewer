@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Clone, Debug)]
 pub enum SphereConeComponent {
-    /// Isolated double point on a disk or a retained seam generator.
+    /// Isolated double point on a disk, a retained seam generator or the apex.
     Point(SphereWallPoint),
     /// Transverse intersection: the exact circle plus both UV lifts.
     Circle {
@@ -151,6 +151,19 @@ pub fn intersect_sphere_cone(
         at_side,
         ..
     } = probe;
+    // The apex of a true cone lies on one of the ring planes.
+    let at_apex = [(cone.r_bottom, 0.), (cone.r_top, cone.height)]
+        .into_iter()
+        .any(|(ring, t)| {
+            ring <= band && ((s0 - t).hypot(d_perp) - sphere.radius).abs() <= band
+        });
+    if at_apex
+        && let Some(hit) =
+            plane_support::apex_support(sphere_model, cone_model, options, &mut report.boxes_visited)
+    {
+        report.components.push(SphereConeComponent::Point(hit));
+        return Ok(report);
+    }
     if at_cap || at_side {
         if let Some(hit) =
             probe.verify(sphere_model, cone_model, options, &mut report.boxes_visited)
