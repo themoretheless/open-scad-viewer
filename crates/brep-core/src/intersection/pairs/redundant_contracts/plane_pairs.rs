@@ -269,10 +269,27 @@ fn plane_torus_components_and_degeneracies_are_redundantly_verified() {
         [10., 0., 0.],
         [0., 10. * diagonal, 10. * diagonal],
     );
-    assert_typed_unresolved(
-        &intersect_plane_torus(&oblique, &torus, Options::default()).unwrap(),
-        UnresolvedReason::UnsupportedSurface,
-    );
+    // Through the center at 45 degrees R s > r, so the section is two closed
+    // quartics; every piece is checked against the independent implicits.
+    let report = intersect_plane_torus(&oblique, &torus, Options::default()).unwrap();
+    assert_resolved(&report, 2);
+    for component in &report.components {
+        let PlaneTorusComponent::Traced {
+            pieces, complete, ..
+        } = component
+        else {
+            panic!("expected a traced loop")
+        };
+        assert!(*complete);
+        for piece in pieces {
+            assert_curve_implicit(piece, 1e-6, |point| {
+                plane_residual(point, [0., 0., 0.], [0., -diagonal, diagonal])
+            });
+            assert_curve_implicit(piece, 1e-6, |point| {
+                torus_implicit_residual(point, [0., 0., 0.], [0., 0., 1.], 3., 1.)
+            });
+        }
+    }
     let cylinder = crate::analytic::cylinder(1., 2.).unwrap();
     assert_typed_unresolved(
         &intersect_plane_torus(&cylinder, &torus, Options::default()).unwrap(),

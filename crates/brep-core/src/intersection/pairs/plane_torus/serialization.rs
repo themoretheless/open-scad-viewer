@@ -20,6 +20,19 @@ impl value_codec::Serialize for PlaneTorusComponent {
                 value_codec::json!({"kind":"point","point":point,"planeUv":plane_uv,"torusUv":torus_uv,
                     "multiplicity":multiplicity,"contact":"tangent","maxSampleResidual":max_sample_residual})
             }
+            Self::Traced {
+                pieces,
+                distance_bound,
+                spans,
+                complete,
+                plane_uv,
+                torus_uv,
+                lift_deviation,
+            } => {
+                value_codec::json!({"kind":"traced","pieces":pieces,"distanceBound":distance_bound,
+                    "spans":spans,"complete":complete,"planeUv":plane_uv,"torusUv":torus_uv,
+                    "liftDeviation":lift_deviation})
+            }
             Self::Circle {
                 curve,
                 center,

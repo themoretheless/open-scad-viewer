@@ -222,15 +222,50 @@ fn drill_refuses_a_cylinder_that_grazes_the_teeth() {
     assert_eq!(error.code, "BREP_UNSUPPORTED_OPERATION");
 }
 
-#[test]
-fn tilted_and_off_axis_torus_pairs_balance_volumes() {
-    use std::f64::consts::PI;
+/// All four Booleans of the torus (3, 1) with `other` of volume `vb`.
+fn assert_torus_pair_balances(name: &str, other: &Model, vb: f64) {
     let volume = |m: &Model| {
         crate::analysis::mass_properties(m, 1e-5, 2_000_000)
             .unwrap()
             .signed_volume_mm3
     };
     let big = crate::analytic::torus(3., 1.).unwrap();
+    let va = 2. * std::f64::consts::PI.powi(2) * 3.;
+    let run = |a: &Model, b: &Model, op: &str| {
+        torus_torus_boolean(a, b, op).unwrap_or_else(|e| panic!("{name} {op}: {e:?}"))
+    };
+    let (u, i, d, r) = (
+        run(&big, other, "union"),
+        run(&big, other, "intersection"),
+        run(&big, other, "difference"),
+        run(other, &big, "difference"),
+    );
+    for m in [&u, &i, &d, &r] {
+        m.validate().unwrap();
+    }
+    let (u, i, d, r) = (volume(&u), volume(&i), volume(&d), volume(&r));
+    let tol = 1e-3 * (va + vb);
+    assert!(i > 0. && i < va.min(vb), "{name}: {i}");
+    assert!(
+        (u + i - va - vb).abs() <= tol,
+        "{name}: union {u} + {i} vs {}",
+        va + vb
+    );
+    assert!(
+        (d - (va - i)).abs() <= tol,
+        "{name}: difference {d} vs {}",
+        va - i
+    );
+    assert!(
+        (r - (vb - i)).abs() <= tol,
+        "{name}: reverse difference {r} vs {}",
+        vb - i
+    );
+}
+
+#[test]
+fn tilted_and_off_axis_torus_pairs_balance_volumes() {
+    use std::f64::consts::PI;
     let (sin, cos) = 1.0_f64.sin_cos();
     let cases: [(Model, f64); 3] = [
         // Parallel axes, shifted off the axis and along it: one loop.
@@ -264,51 +299,34 @@ fn tilted_and_off_axis_torus_pairs_balance_volumes() {
             2. * PI * PI * 2. * 0.25,
         ),
     ];
-    let va = 2. * PI * PI * 3.;
     for (index, (other, vb)) in cases.into_iter().enumerate() {
-        let run = |a: &Model, b: &Model, op: &str| {
-            torus_torus_boolean(a, b, op).unwrap_or_else(|e| panic!("case {index} {op}: {e:?}"))
-        };
-        let (u, i, d, r) = (
-            run(&big, &other, "union"),
-            run(&big, &other, "intersection"),
-            run(&big, &other, "difference"),
-            run(&other, &big, "difference"),
-        );
-        for m in [&u, &i, &d, &r] {
-            m.validate().unwrap();
-        }
-        let (u, i, d, r) = (volume(&u), volume(&i), volume(&d), volume(&r));
-        let tol = 1e-3 * (va + vb);
-        assert!(i > 0. && i < va.min(vb), "case {index}: {i}");
-        assert!(
-            (u + i - va - vb).abs() <= tol,
-            "case {index}: union {u} + {i} vs {}",
-            va + vb
-        );
-        assert!(
-            (d - (va - i)).abs() <= tol,
-            "case {index}: difference {d} vs {}",
-            va - i
-        );
-        assert!(
-            (r - (vb - i)).abs() <= tol,
-            "case {index}: reverse difference {r} vs {}",
-            vb - i
-        );
+        assert_torus_pair_balances(&format!("case {index}"), &other, vb);
     }
 }
 
 #[test]
-fn torus_loop_clipping_a_patch_corner_is_refused() {
+fn a_patch_corner_clipped_between_two_samples_keeps_both_cuts() {
+    use super::traced_lift::label_changes;
+    // The segment crosses x = 0.3001 and x = 0.3004, both between the
+    // samples 153/512 and 154/512.
+    let segment = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0., 0.], vec![1., 0., 0.]],
+        weights: vec![1., 1.],
+        periodic: false,
+    };
+    let label = |p: [f64; 3]| Ok(usize::from(p[0] > 0.3001) + usize::from(p[0] > 0.3004));
+    let cuts = label_changes(&segment, &label).unwrap();
+    assert_eq!(cuts.len(), 2, "{cuts:?}");
+    assert!((cuts[0] - 0.3001).abs() < 1e-12 && (cuts[1] - 0.3004).abs() < 1e-12);
+}
+
+#[test]
+fn torus_loop_clipping_a_patch_corner_balances_volumes() {
     // The contact curve passes 0.008 from the patch vertex (0, -3, 1) of the
-    // first torus and cuts the corner with a run too short for the lift
-    // certificate, so the Boolean refuses instead of guessing.
-    let first = crate::analytic::torus(3., 1.).unwrap();
-    let second = translated(
-        &crate::analytic::torus(3., 1.).unwrap(),
-        [1.5, 0.4, 0.3],
-    );
-    let error = torus_torus_boolean(&first, &second, "union").unwrap_err();
-    assert_eq!(error.code, "BREP_UNSUPPORTED_OPERATION");
+    // first torus and crosses the corner patch in a run of about 0.002.
+    let second = translated(&crate::analytic::torus(3., 1.).unwrap(), [1.5, 0.4, 0.3]);
+    let volume = 2. * std::f64::consts::PI.powi(2) * 3.;
+    assert_torus_pair_balances("corner", &second, volume);
 }

@@ -1028,16 +1028,18 @@
         let miss = run(&at(2.), &torus);
         assert_eq!(miss["coverage"].as_str(), Some("numerically_resolved"));
         assert_eq!(miss["components"].as_array().map(Vec::len), Some(0));
-        // Offset parallel-to-axis plane (Cassini oval): unsupported.
+        // Offset parallel-to-axis plane: two traced Cassini ovals.
         let cassini = run(
             &plane_patch([-5., 0.5, -5.], [10., 0., 0.], [0., 0., 10.]),
             &torus,
         );
-        assert_eq!(
-            cassini["unresolved"][0]["reason"].as_str(),
-            Some("unsupported_surface")
-        );
-        // Oblique plane: the quartic section is refused honestly.
+        assert_eq!(cassini["unresolved"].as_array().map(Vec::len), Some(0));
+        assert!(cassini["components"].as_array().is_some_and(|c| {
+            c.len() == 2
+                && c.iter()
+                    .all(|c| c["kind"] == "traced" && c["complete"] == true)
+        }));
+        // Oblique plane: two traced quartic loops.
         let s = std::f64::consts::FRAC_1_SQRT_2;
         let oblique = run(
             &plane_patch(
@@ -1047,10 +1049,12 @@
             ),
             &torus,
         );
-        assert_eq!(
-            oblique["unresolved"][0]["reason"].as_str(),
-            Some("unsupported_surface")
-        );
+        assert_eq!(oblique["unresolved"].as_array().map(Vec::len), Some(0));
+        assert!(oblique["components"].as_array().is_some_and(|c| {
+            c.len() == 2
+                && c.iter()
+                    .all(|c| c["kind"] == "traced" && c["complete"] == true)
+        }));
         // Non-canonical operands: a sphere is not the torus; a solid is not
         // the planar patch (fixed operand order).
         let refused = run(&at(0.4), &brep_core::analytic::sphere(2.).unwrap());

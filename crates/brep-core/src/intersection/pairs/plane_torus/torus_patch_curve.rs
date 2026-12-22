@@ -43,6 +43,19 @@ pub enum PlaneTorusComponent {
         /// equation (scaled by 4(R+r)^3 to a length) and the plane equation.
         max_sample_residual: f64,
     },
+    /// Oblique or offset section: one closed quartic loop as cubic pieces
+    /// within `distance_bound` of both surfaces. `complete` says whether the
+    /// listed loops are all the contacts of the finite operands. The torus
+    /// lift is cut at the patch seams.
+    Traced {
+        pieces: Vec<Curve>,
+        distance_bound: f64,
+        spans: usize,
+        complete: bool,
+        plane_uv: Vec<PlanePatchCurve>,
+        torus_uv: Vec<TorusPatchCurve>,
+        lift_deviation: f64,
+    },
 }
 
 /// UV line segment with unit knots/weights.

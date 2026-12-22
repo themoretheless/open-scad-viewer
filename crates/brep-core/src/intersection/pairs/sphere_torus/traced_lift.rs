@@ -415,42 +415,63 @@ pub(crate) fn point(curve: &Curve, t: f64) -> Result<[f64; 3]> {
     Ok([p[0], p[1], p[2]])
 }
 
+/// Parameters where the patch label changes along `piece`, in order. One
+/// sampling interval may hold several changes: a curve that cuts a patch
+/// corner enters a third patch and leaves it again between two samples, so
+/// each interval is searched until the label at its far end is reached.
+pub(crate) fn label_changes<L: Copy + PartialEq>(
+    piece: &Curve,
+    label: &dyn Fn([f64; 3]) -> Result<L>,
+) -> Result<Vec<f64>> {
+    const SAMPLES: usize = 512;
+    // A corner has four patches; more changes in one interval are rounding
+    // flips at a grazing seam, left to the lift certificate.
+    const CHANGES: usize = 8;
+    let [lo, hi] = piece.domain();
+    let mut out = Vec::new();
+    let (mut prev_t, mut prev) = (lo, label(point(piece, lo)?)?);
+    for k in 1..=SAMPLES {
+        let t = lo + (hi - lo) * k as f64 / SAMPLES as f64;
+        let end = label(point(piece, t)?)?;
+        for _ in 0..CHANGES {
+            if prev == end {
+                break;
+            }
+            // `a` keeps the current label, `b` does not.
+            let (mut a, mut b, mut next) = (prev_t, t, end);
+            for _ in 0..60 {
+                let m = 0.5 * (a + b);
+                let l = label(point(piece, m)?)?;
+                if l == prev {
+                    a = m;
+                } else {
+                    (b, next) = (m, l);
+                }
+            }
+            out.push(0.5 * (a + b));
+            (prev_t, prev) = (b, next);
+        }
+        (prev_t, prev) = (t, end);
+    }
+    Ok(out)
+}
+
 /// Parameters where `piece` crosses a patch seam of one surface, framed by
 /// the piece's domain ends.
 pub(crate) fn seam_breaks(ctx: &Context, piece: &Curve, torus_side: bool) -> Result<Vec<f64>> {
     let [lo, hi] = piece.domain();
-    // Seam breakpoints by bisection between samples of different labels.
-    const SAMPLES: usize = 512;
     // Seam slivers shorter than this (a piece starting or ending on a
     // seam) merge into the neighbouring run; their points are clamped
     // onto that patch at rounding scale.
     const MERGE: f64 = 1e-9;
     let mut breaks = vec![lo];
-    let mut prev_t = lo;
-    let mut prev = ctx.label(point(piece, lo)?, torus_side)?;
-    for k in 1..=SAMPLES {
-        let t = lo + (hi - lo) * k as f64 / SAMPLES as f64;
-        let label = ctx.label(point(piece, t)?, torus_side)?;
-        if label != prev {
-            let (mut a, mut b) = (prev_t, t);
-            for _ in 0..60 {
-                let m = 0.5 * (a + b);
-                if ctx.label(point(piece, m)?, torus_side)? == prev {
-                    a = m;
-                } else {
-                    b = m;
-                }
-            }
-            let cut = 0.5 * (a + b);
-            if breaks
-                .last()
-                .is_some_and(|&previous| cut - previous > MERGE * (hi - lo))
-            {
-                breaks.push(cut);
-            }
+    for cut in label_changes(piece, &|p| ctx.label(p, torus_side))? {
+        if breaks
+            .last()
+            .is_some_and(|&previous| cut - previous > MERGE * (hi - lo))
+        {
+            breaks.push(cut);
         }
-        prev = label;
-        prev_t = t;
     }
     if breaks.len() > 1
         && breaks
@@ -585,6 +606,21 @@ fn lift_onto(
     that: Other<'_>,
     pieces: &[Curve],
 ) -> Result<(PatchCurves, f64)> {
+    // The opposite surface a run lies on (a wall or a cap plane).
+    let implicit = |p| match that.patch(p) {
+        Some(f) => that.implicit_for(f),
+        None => that.implicit(),
+    };
+    lift_against(this, this_model, &implicit, pieces)
+}
+
+/// `lift_onto` against any implicit surface, chosen at the middle of a run.
+pub(crate) fn lift_against(
+    this: Other<'_>,
+    this_model: &Model,
+    that: &dyn Fn([f64; 3]) -> Box<dyn crate::intersection::pairs::implicit_trace::Implicit>,
+    pieces: &[Curve],
+) -> Result<(PatchCurves, f64)> {
     let refuse = |m: &str| Error::new("BREP_INTERSECTION_LIFT_REFUSED", m.to_string());
     let label = |p: [f64; 3]| {
         this.patch(p)
@@ -595,30 +631,13 @@ fn lift_onto(
     for piece in pieces {
         let [lo, hi] = piece.domain();
         let mut breaks = vec![lo];
-        let (mut prev_t, mut prev) = (lo, label(point(piece, lo)?)?);
-        for k in 1..=512 {
-            let t = lo + (hi - lo) * k as f64 / 512.;
-            let l = label(point(piece, t)?)?;
-            if l != prev {
-                let (mut a, mut b) = (prev_t, t);
-                for _ in 0..60 {
-                    let m = 0.5 * (a + b);
-                    if label(point(piece, m)?)? == prev {
-                        a = m;
-                    } else {
-                        b = m;
-                    }
-                }
-                let cut = 0.5 * (a + b);
-                if breaks
-                    .last()
-                    .is_some_and(|&previous| cut - previous > 1e-9 * (hi - lo))
-                {
-                    breaks.push(cut);
-                }
+        for cut in label_changes(piece, &label)? {
+            if breaks
+                .last()
+                .is_some_and(|&previous| cut - previous > 1e-9 * (hi - lo))
+            {
+                breaks.push(cut);
             }
-            prev = l;
-            prev_t = t;
         }
         if breaks.len() > 1
             && breaks
@@ -635,12 +654,7 @@ fn lift_onto(
             let mid = point(piece, 0.5 * (a + b))?;
             let face = label(mid)?;
             let surface = &this_model.faces[face].surface;
-            // The opposite surface the run lies on (a wall or a cap plane).
-            let that_implicit = match that.patch(mid) {
-                Some(f) => that.implicit_for(f),
-                None => that.implicit(),
-            };
-            let that = that_implicit.as_ref();
+            let opposite = that(mid);
             let mut count = 17;
             let (curve, deviation) = loop {
                 let uvs = (0..count)
@@ -664,7 +678,7 @@ fn lift_onto(
                 let deviation = crate::intersection::pairs::implicit_trace::certify_lift(
                     surface,
                     &curve,
-                    that,
+                    opposite.as_ref(),
                     LIFT_TOLERANCE,
                 )?
                 .unwrap_or(f64::INFINITY);

@@ -5,8 +5,8 @@ use super::*;
 
 /// Intersect a finite plane with a canonical ring torus. Circles include
 /// transverse parallels, meridians and proven double parallels. A supporting
-/// point can be recognized in any direction. General quartic crossings
-/// outside the axial cases remain explicit unsupported regions.
+/// point can be recognized in any direction. Quartic crossings outside the
+/// axial cases are traced as certified closed loops.
 pub fn intersect_plane_torus(
     plane_model: &Model,
     torus_model: &Model,
@@ -35,7 +35,7 @@ pub fn intersect_plane_torus(
     let band = plane.error + torus.error + 16. * f64::EPSILON * scale;
     // Angular certification (the plane/cylinder discipline): pure-rounding
     // tilts snap, recognition-scale tilts report near_coincidence, clearly
-    // oblique angles are refused as unsupported.
+    // oblique angles are traced.
     let angular_snap = 64. * f64::EPSILON
         + plane.error / plane.u_len.min(plane.v_len)
         + torus.error / (2. * torus.major);
@@ -47,8 +47,7 @@ pub fn intersect_plane_torus(
     let perpendicular = tilt <= angular_snap;
     let parallel = ga <= angular_snap;
     // Support distance of a ring torus in the plane normal direction.
-    // An oblique support can be a point, even when a crossing section
-    // would require a general quartic.
+    // An oblique support can be a point.
     let reach = torus.major * tilt + torus.minor;
     let distance = dot(plane.normal, sub(torus.center, plane.origin)).abs();
     if !perpendicular && (distance - reach).abs() <= band {
@@ -78,14 +77,20 @@ pub fn intersect_plane_torus(
         }
         return Ok(report);
     }
+    let quartic = oblique::Section {
+        plane: &plane,
+        torus: &torus,
+        torus_model,
+        tilt,
+        band,
+        scale,
+    };
     if !perpendicular && !parallel {
         if ga >= 1. - RECOGNITION || ga <= RECOGNITION {
             // Recognition-scale tilt off an axial configuration: never forced.
             report.unresolved(domain, UnresolvedReason::NearCoincidence);
         } else {
-            // The general oblique plane/torus section is a quartic with
-            // Villarceau degeneracies — out of scope, honestly refused.
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+            return oblique::section(&quartic, report, domain);
         }
         return Ok(report);
     }
@@ -176,15 +181,14 @@ pub fn intersect_plane_torus(
     }
     // Parallel to the axis: the through-axis meridian pair is analytic only
     // when the plane contains the axis (center in the plane at pure rounding
-    // scale). A certified offset plane cuts a Cassini oval: refused.
+    // scale). A certified offset plane cuts Cassini ovals, traced.
     let d = dot(plane.normal, sub(torus.center, plane.origin));
     let ad = d.abs();
     if ad > angular_snap * scale {
-        if ad <= band + RECOGNITION * scale {
-            report.unresolved(domain, UnresolvedReason::NearCoincidence);
-        } else {
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+        if ad > band + RECOGNITION * scale {
+            return oblique::section(&quartic, report, domain);
         }
+        report.unresolved(domain, UnresolvedReason::NearCoincidence);
         return Ok(report);
     }
     let m = cross(torus.axis, plane.normal);

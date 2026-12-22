@@ -16,7 +16,7 @@
 //! `UnsupportedSurface` region — this cell never falls back to numerical
 //! surface/surface subdivision.
 //!
-//! Only axial plane placements are analytic here:
+//! Axial plane placements give exact circles:
 //! Plane perpendicular to the torus axis at axial height h from the center
 //!   plane: |h| > r (clear beyond the outward band) resolves empty; |h| == r
 //!   requires a double edge on the retained patches of both incident
@@ -33,14 +33,16 @@
 //! Plane containing the axis (normal perpendicular to the axis, center in
 //!   the plane at pure-rounding scale): the two exact meridian circles of
 //!   radius r centered at +-R along the in-plane line where the plane meets
-//!   the center plane, clipped the same way. A parallel-to-axis plane at a
-//!   nonzero distance inside the outer support cuts a Cassini oval.
-//!   clearly offset planes are `UnsupportedSurface`, and an offset inside
-//!   the recognition-scale band reports `NearCoincidence` — never snapped.
+//!   the center plane, clipped the same way. An offset inside the
+//!   recognition-scale band reports `NearCoincidence` — never snapped.
 //! A plane at the outer support can give a single double point in several
 //! charts. Incidence and finite domain membership are checked exactly.
-//! Oblique crossings are quartic sections with Villarceau degeneracies.
-//!   clearly oblique planes are `UnsupportedSurface`, tilts inside the
+//! Clearly oblique planes and clearly offset planes parallel to the axis
+//!   (Cassini ovals) cut quartic loops: traced, certified within
+//!   `TRACE_TOLERANCE`, and complete by the critical levels of the height
+//!   over the torus (`oblique`). Singular levels, the Villarceau circles
+//!   among them, stay `TangencyOrMultipleRoot`; a loop reaching the edge of
+//!   the finite rectangle stays `BoundaryCrossing`. Tilts inside the
 //!   recognition-scale band off either axial configuration report
 //!   `NearCoincidence`.
 //! A plane can never coincide with a curved torus patch, so `CoincidentTrim`
@@ -74,6 +76,7 @@ use crate::Model;
 
 type TorusLift<'a> = dyn Fn(&CanonicalTorus, &[(f64, f64)]) -> Vec<TorusPatchCurve> + 'a;
 
+mod oblique;
 mod section;
 pub use section::intersect_plane_torus;
 mod tangent;

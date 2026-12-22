@@ -15,7 +15,7 @@
 //! Refused: axial pairs (exact circles, handled by `brep_core::boolean`),
 //! tangencies, an uncertified component set, a network vertex at an
 //! original vertex, and any piece whose fits miss the tolerance.
-use super::traced_lift::{Context, Patch, SphereSides, point, seam_breaks};
+use super::traced_lift::{Context, Patch, SphereSides, label_changes, point, seam_breaks};
 use super::*;
 use crate::network_boolean::{NetworkEnd, NetworkPiece, network_boolean};
 use nurbs_core::foundation::interpolation::{Parameterization, interpolate_curve};
@@ -695,25 +695,7 @@ fn pair_patch_cuts(
         let [lo, hi] = piece.domain();
         let mut ts = vec![lo];
         for o in 0..2 {
-            let (mut prev_t, mut prev) = (lo, label(o, point(piece, lo)?)?);
-            for k in 1..=512 {
-                let t = lo + (hi - lo) * k as f64 / 512.;
-                let l = label(o, point(piece, t)?)?;
-                if l != prev {
-                    let (mut x, mut y) = (prev_t, t);
-                    for _ in 0..60 {
-                        let m = 0.5 * (x + y);
-                        if label(o, point(piece, m)?)? == prev {
-                            x = m;
-                        } else {
-                            y = m;
-                        }
-                    }
-                    ts.push(0.5 * (x + y));
-                }
-                prev = l;
-                prev_t = t;
-            }
+            ts.extend(label_changes(piece, &|p| label(o, p))?);
         }
         ts.sort_by(f64::total_cmp);
         ts.dedup_by(|x, y| (*x - *y).abs() <= 1e-9 * (hi - lo));

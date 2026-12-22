@@ -3,6 +3,8 @@ use crate::intersections::sphere_sphere::ARC_WEIGHT;
 use super::super::test_utils::rotated_translated;
 use super::*;
 
+mod oblique;
+
 /// (curve, center, radius, full, plane_uv, torus_uv, sampled) — Copy view.
 type CircleView<'a> = (
     &'a Curve,
@@ -297,36 +299,16 @@ fn through_axis_section_matches_the_meridian_pair() {
 #[test]
 fn offset_parallel_and_oblique_planes_are_honestly_refused() {
     let torus = crate::analytic::torus(3., 1.).unwrap();
-    // Parallel to the axis at distance d: a Cassini-oval section, not a
-    // circle pair — unsupported beyond the band, near_coincidence inside
-    // the recognition-scale band, snapped only at pure rounding scale.
+    // Parallel to the axis at distance d: near_coincidence inside the
+    // recognition-scale band, snapped only at pure rounding scale. Clearly
+    // offset planes are traced (tests/oblique.rs).
     let at = |y: f64| plane_patch([-5., y, -5.], [10., 0., 0.], [0., 0., 10.]);
-    let refused = intersect_plane_torus(&at(0.5), &torus, Options::default()).unwrap();
-    assert!(refused.components.is_empty());
-    assert_eq!(
-        refused.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
     let near = intersect_plane_torus(&at(1e-12), &torus, Options::default()).unwrap();
     assert!(near.components.is_empty());
     assert_eq!(near.unresolved[0].reason, UnresolvedReason::NearCoincidence);
     // Pure rounding-scale offset snaps to through-axis and resolves.
     let snapped = intersect_plane_torus(&at(1e-16), &torus, Options::default()).unwrap();
     assert_eq!(snapped.components.len(), 2, "{snapped:?}");
-    // Oblique plane: the quartic with Villarceau degeneracies is out of
-    // scope — unsupported, never a numerical fallback.
-    let s = std::f64::consts::FRAC_1_SQRT_2;
-    let oblique = plane_patch(
-        [-5., -5. * s, -5. * s],
-        [10., 0., 0.],
-        [0., 10. * s, 10. * s],
-    );
-    let report = intersect_plane_torus(&oblique, &torus, Options::default()).unwrap();
-    assert!(report.components.is_empty());
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
     // Recognition-scale tilts off either axial configuration report
     // near_coincidence, never forced: 1 - cos(a) ~ a^2/2 <= 1e-9 off
     // perpendicular, sin(b) ~ b <= 1e-9 off parallel.
