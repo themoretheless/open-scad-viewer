@@ -1,4 +1,4 @@
-import { expandLiveBodyPatterns } from '../app/liveBodyPattern'
+import { expandLiveBodyPatterns, refuseLivePatternMember, releaseLivePatternMembers } from '../app/liveBodyPattern'
 import type { SolidInstanceBatchCache } from './solidInstanceBatchCache'
 import type { DirectDocument, DirectBody } from '../app/directModeling'
 import { normalizePolygonMesh } from './geometry/polygon'
@@ -23,7 +23,7 @@ export function transformSolidInstance(
   const next = resolveSolidInstances(structuredClone(document), cache),
     body = next.bodies.find(body => body.id === id)
   if (!body?.instance) throw Error('Select a linked instance.')
-  if (body.instance.pattern) throw Error('Edit the live pattern parameters or detach the whole pattern.')
+  refuseLivePatternMember(next, [id])
   body.instance.matrix = callGeometryRust('cad_instance_transform', {
     mesh: body.mesh,
     matrix: body.instance.matrix,
@@ -156,6 +156,7 @@ export function detachSolidInstances(
   cache?: SolidInstanceBatchCache,
 ): DirectDocument {
   const next = resolveSolidInstances(structuredClone(document), cache)
+  releaseLivePatternMembers(next, ids)
   for (const body of next.bodies) if (ids.includes(body.id)) delete body.instance
   return next
 }

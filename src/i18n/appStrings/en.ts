@@ -316,6 +316,7 @@ export const en = {
   'kernelError.curvesDistinct': 'The same curve is chosen more than once.',
   'kernelError.curveMissing': 'An input curve no longer exists.',
   'kernelError.patternSource': 'The pattern source must be an independent body, not an instance.',
+  'kernelError.patternMember': 'This copy belongs to a live array and is built from its parameters.',
   'kernelError.patternArray':
     'An instance array needs 2 to 256 placements, a finite spacing or path, unique IDs and at most 1000 linked instances.',
   'kernelError.patternGrid': 'A grid pattern needs 2 to 256 placements and a finite spacing.',
@@ -419,6 +420,7 @@ export const en = {
   'kernelStep.fixCurve': 'Check the curve knots, weights and control points.',
   'kernelStep.chooseDistinct': 'Choose a different curve in each field.',
   'kernelStep.reselectInputs': 'Choose the input curves again.',
+  'kernelStep.releaseCopy': 'Change the array parameters or choose Make independent.',
   'kernelStep.selectSource': 'Select the source body, not an instance.',
   'kernelStep.patternCount': 'Change the placement count or spacing.',
   'kernelStep.useRadius': 'Choose a radius or diameter dimension.',

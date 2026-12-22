@@ -27,6 +27,17 @@ export function prepareDocumentCommit(
   if (origin === 'edit')
     for (const source of previous?.bodies ?? [])
       if (!nextBodies.has(source.id)) {
+        // A live array builds a removed copy again unless its parameters changed as well.
+        const array = source.instance?.pattern ? nextBodies.get(source.instance.sourceId)?.livePattern : undefined
+        if (array && sameMeshJson(array, previousBodies.get(source.instance!.sourceId)?.livePattern))
+          throw Error(
+            label('Копия «', 'Copy “') +
+              source.name +
+              label(
+                '» принадлежит живому массиву. Измените его параметры или сначала сделайте копию независимой.',
+                '” belongs to a live array. Change the array parameters or make the copy independent first.',
+              ),
+          )
         const linked = next.bodies.filter(body => body.instance?.sourceId === source.id)
         if (linked.length)
           throw Error(

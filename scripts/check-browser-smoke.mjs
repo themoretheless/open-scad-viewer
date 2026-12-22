@@ -19,6 +19,7 @@ import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
+import { linkedArrayEditing } from './browserSmokeLinkedArray.mjs'
 import { printJobForMachine } from './browserSmokePrintJob.mjs'
 import { projectBuildsAndPersists } from './browserSmokeProject.mjs'
 import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
@@ -431,6 +432,14 @@ try {
 
   await step('superseded, cancelled, silent and crashed builds recover with one live worker', async () => {
     budgets.buildRecovery = await buildRecovery({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('a copy of a 240-body live array is released, deleted and restored after a reload', async () => {
+    budgets.linkedArray = await linkedArrayEditing({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,

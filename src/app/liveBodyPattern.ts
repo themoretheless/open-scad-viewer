@@ -100,23 +100,48 @@ export function setLiveBodyPattern(
   if (pattern) validateLivePatternInput(pattern, sourceId)
   if (pattern) callGeometryRust<number[][][]>('cad_live_pattern', { pattern })
   next.bodies = next.bodies.filter(b => !(b.instance?.pattern && b.instance.sourceId === sourceId))
-  if (pattern) source.livePattern = structuredClone(pattern)
-  else delete source.livePattern
+  if (pattern) {
+    source.livePattern = structuredClone(pattern)
+    renameFormerMembers(next, sourceId)
+  } else delete source.livePattern
   return next
 }
 
-export function detachLiveBodyPattern(document: DirectDocument, sourceId: string): DirectDocument {
-  const next = structuredClone(document),
-    source = next.bodies.find(b => b.id === sourceId)
-  if (!source?.livePattern)
+/** Copies kept from an earlier array hold the identities the new one is about to generate. */
+function renameFormerMembers(document: DirectDocument, sourceId: string): void {
+  const renamed = new Map<string, string>()
+  for (const body of document.bodies)
+    if (body.id.startsWith(`${sourceId}:pattern:`) && !body.instance?.pattern) {
+      const id = crypto.randomUUID()
+      renamed.set(body.id, id)
+      body.id = id
+    }
+  if (!renamed.size) return
+  for (const body of document.bodies)
+    if (body.instance) body.instance.sourceId = renamed.get(body.instance.sourceId) ?? body.instance.sourceId
+}
+
+/** Turns the arrays that own any of `ids` into ordinary linked copies, in place. */
+export function releaseLivePatternMembers(document: DirectDocument, ids: readonly string[]): void {
+  const sources = new Set(
+    document.bodies.flatMap(body => (body.instance?.pattern && ids.includes(body.id) ? [body.instance.sourceId] : [])),
+  )
+  for (const body of document.bodies) {
+    if (sources.has(body.id)) delete body.livePattern
+    if (body.instance?.pattern && sources.has(body.instance.sourceId)) delete body.instance.pattern
+  }
+}
+
+/** An array rebuilds its copies from its parameters, so an edit of a single one would be lost. */
+export function refuseLivePatternMember(document: DirectDocument, ids: readonly string[]): void {
+  const members = document.bodies.filter(
+    body => body.instance?.pattern && ids.includes(body.id) && !ids.includes(body.instance.sourceId),
+  )
+  if (members.length)
     throw new DirectInputError(
-      'DIRECT_PATTERN_SOURCE',
-      'Select a live pattern source.',
+      'DIRECT_PATTERN_MEMBER',
+      'Edit the live array parameters or make the copy independent.',
       undefined,
-      source ? [source.id] : [],
+      members.map(body => body.id),
     )
-  delete source.livePattern
-  for (const body of next.bodies)
-    if (body.instance?.pattern && body.instance.sourceId === sourceId) delete body.instance
-  return next
 }

@@ -18,7 +18,7 @@ import {
 import { worldPoints } from '../app/directSketchGeometry'
 import { sampleCurveArrayPath } from './solidInstanceArrayCurvePath'
 import { createRuledSketchLoft } from './geometry/brep'
-import { setLiveBodyPattern, type LiveBodyPattern } from '../app/liveBodyPattern'
+import { refuseLivePatternMember, setLiveBodyPattern, type LiveBodyPattern } from '../app/liveBodyPattern'
 import { stringifyMeshJson } from '../exchange/meshJson'
 export type SolidSceneEditOperation =
   | 'duplicate'
@@ -138,6 +138,7 @@ export function applySolidSceneEdit(
   if (Array.isArray(p.axis) && (p.axis.length !== 3 || !p.axis.every(Number.isFinite) || Math.hypot(...p.axis) < 1e-9))
     throw Error('Invalid transform axis.')
   if (p.operation === 'group-transform' && !p.group) throw Error('Select a saved group.')
+  if (p.operation === 'transform') refuseLivePatternMember(document, p.ids)
   if (p.operation === 'transform' || p.operation === 'group-transform')
     return resolveSolidInstances(
       transformSelection(
