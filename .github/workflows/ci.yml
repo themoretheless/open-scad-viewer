@@ -86,7 +86,8 @@ jobs:
       - name: Test recognition serially
         run: cargo test --locked --manifest-path crates/Cargo.toml --workspace aag -- --test-threads=1
       - name: Test remaining native workspace cases
-        run: cargo test --locked --manifest-path crates/Cargo.toml --workspace -- --skip aag
+        # One failing crate must not hide the results of the others.
+        run: cargo test --locked --no-fail-fast --manifest-path crates/Cargo.toml --workspace -- --skip aag
       # Five source shell proofs take minutes each in debug; they are ignored above
       # and run here once, optimized.
       - name: Test slow source shell proofs
