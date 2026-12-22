@@ -163,6 +163,82 @@ pub fn rollback_simplification(run: &SimplifyRun, face: TopoId) -> Result<Model>
     Ok(restored)
 }
 
+/// Whether an enabled analytic family may replace the support of `face`.
+fn is_candidate(
+    staged: &Model,
+    face: usize,
+    options: &SimplifyOptions,
+    budget: &Budget,
+) -> Result<bool> {
+    let strict = classify_surface(
+        &staged.faces[face].surface,
+        staged.tolerance_mm.max(1e-7),
+        budget,
+    )?;
+    let rotational = options.cylinders || options.cones;
+    let carrier = &staged.faces[face].surface;
+    if strict.class != SurfaceClass::Freeform {
+        // An already analytic but over-specified support can still
+        // shed axial knots and poles. A minimal patch is a no-op.
+        let redundant = carrier.control_points.len() > 2 && carrier.control_points[0].len() > 2;
+        if !rotational
+            || !redundant
+            || !matches!(strict.class, SurfaceClass::Cylinder | SurfaceClass::Cone)
+        {
+            return Ok(false);
+        }
+    }
+    let candidate = classify_surface(carrier, options.tolerance_mm, budget)?;
+    if candidate.class == SurfaceClass::Plane {
+        if !options.planes || strict.class != SurfaceClass::Freeform {
+            return Ok(false);
+        }
+    } else if !rotational {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Checks the volume and neighbor contracts of one replacement: the accepted
+/// neighbor displacement, or the skip code and message.
+fn replacement_drift(
+    before: &Model,
+    after: &Model,
+    face: usize,
+    [initial_volume, staged_volume, after_volume]: [f64; 3],
+    options: &SimplifyOptions,
+) -> Result<std::result::Result<f64, (&'static str, String)>> {
+    let step_delta = relative_delta(staged_volume, after_volume)?;
+    let cumulative_delta = relative_delta(initial_volume, after_volume)?;
+    if step_delta > options.max_relative_volume_delta
+        || cumulative_delta > options.max_relative_volume_delta
+    {
+        return Ok(Err((
+            SIMPLIFY_VOLUME_DRIFT,
+            format!(
+                "Relative volume delta {step_delta} step / {cumulative_delta} cumulative exceeds {}",
+                options.max_relative_volume_delta
+            ),
+        )));
+    }
+    let neighbor_displacement = neighbor_vertex_displacement(before, after, face);
+    let neighbor_surface_changed = before
+        .faces
+        .iter()
+        .zip(&after.faces)
+        .enumerate()
+        .any(|(index, (old, new))| index != face && old.surface != new.surface);
+    if neighbor_surface_changed || neighbor_displacement > before.tolerance_mm.max(1e-7) {
+        return Ok(Err((
+            SIMPLIFY_NEIGHBOR_DRIFT,
+            format!(
+                "Shared vertex displacement {neighbor_displacement} or neighbor surface change exceeds the replacement contract"
+            ),
+        )));
+    }
+    Ok(Ok(neighbor_displacement))
+}
+
 /// Simplify enabled analytic families one face at a time. Failed candidates are
 /// reported and not committed; resource exhaustion and invalid input remain
 /// hard errors. The default keeps the original plane-only behaviour.
@@ -207,30 +283,7 @@ pub fn simplify_to_analytic(
                 format!("No persistent id for face {face}"),
             )
         })?;
-        let strict = classify_surface(
-            &staged.faces[face].surface,
-            staged.tolerance_mm.max(1e-7),
-            budget,
-        )?;
-        let rotational = options.cylinders || options.cones;
-        let carrier = &staged.faces[face].surface;
-        if strict.class != SurfaceClass::Freeform {
-            // An already analytic but over-specified support can still
-            // shed axial knots and poles. A minimal patch is a no-op.
-            let redundant = carrier.control_points.len() > 2 && carrier.control_points[0].len() > 2;
-            if !rotational
-                || !redundant
-                || !matches!(strict.class, SurfaceClass::Cylinder | SurfaceClass::Cone)
-            {
-                continue;
-            }
-        }
-        let candidate = classify_surface(carrier, options.tolerance_mm, budget)?;
-        if candidate.class == SurfaceClass::Plane {
-            if !options.planes || strict.class != SurfaceClass::Freeform {
-                continue;
-            }
-        } else if !rotational {
+        if !is_candidate(&staged, face, &options, budget)? {
             continue;
         }
         let before = staged.clone();
@@ -261,38 +314,19 @@ pub fn simplify_to_analytic(
         after.validate()?;
         crate::solid_audit::audit_solid(&after)?;
         let after_volume = volume_of(&after)?;
-        let step_delta = relative_delta(staged_volume, after_volume)?;
-        let cumulative_delta = relative_delta(initial_volume, after_volume)?;
-        if step_delta > options.max_relative_volume_delta
-            || cumulative_delta > options.max_relative_volume_delta
-        {
-            skipped.push(SimplificationSkip {
-                face_id,
-                code: SIMPLIFY_VOLUME_DRIFT.into(),
-                message: format!(
-                    "Relative volume delta {step_delta} step / {cumulative_delta} cumulative exceeds {}",
-                    options.max_relative_volume_delta
-                ),
-            });
-            continue;
-        }
-        let neighbor_displacement = neighbor_vertex_displacement(&before, &after, face);
-        let neighbor_surface_changed = before
-            .faces
-            .iter()
-            .zip(&after.faces)
-            .enumerate()
-            .any(|(index, (old, new))| index != face && old.surface != new.surface);
-        if neighbor_surface_changed || neighbor_displacement > before.tolerance_mm.max(1e-7) {
-            skipped.push(SimplificationSkip {
-                face_id,
-                code: SIMPLIFY_NEIGHBOR_DRIFT.into(),
-                message: format!(
-                    "Shared vertex displacement {neighbor_displacement} or neighbor surface change exceeds the replacement contract"
-                ),
-            });
-            continue;
-        }
+        let volumes = [initial_volume, staged_volume, after_volume];
+        let neighbor_displacement =
+            match replacement_drift(&before, &after, face, volumes, &options)? {
+                Ok(displacement) => displacement,
+                Err((code, message)) => {
+                    skipped.push(SimplificationSkip {
+                        face_id,
+                        code: code.into(),
+                        message,
+                    });
+                    continue;
+                }
+            };
 
         max_deviation_mm = max_deviation_mm.max(snapped.max_deviation_mm);
         max_boundary_deviation_mm =
@@ -320,6 +354,12 @@ pub fn simplify_to_analytic(
     crate::solid_audit::audit_solid(&staged)?;
     let analytic_faces_after = analytic_face_count(&staged, budget)?;
     let abs_relative_delta_volume = relative_delta(initial_volume, staged_volume)?;
+    let count = |class| {
+        log.replacements
+            .iter()
+            .filter(|r| r.target == class)
+            .count()
+    };
     Ok(SimplifyRun {
         model: staged,
         report: SimplifyReport {
@@ -327,21 +367,9 @@ pub fn simplify_to_analytic(
             analytic_faces_after,
             total_faces: model.faces.len(),
             scanned_faces,
-            plane_replacements: log
-                .replacements
-                .iter()
-                .filter(|r| r.target == SurfaceClass::Plane)
-                .count(),
-            cylinder_replacements: log
-                .replacements
-                .iter()
-                .filter(|r| r.target == SurfaceClass::Cylinder)
-                .count(),
-            cone_replacements: log
-                .replacements
-                .iter()
-                .filter(|r| r.target == SurfaceClass::Cone)
-                .count(),
+            plane_replacements: count(SurfaceClass::Plane),
+            cylinder_replacements: count(SurfaceClass::Cylinder),
+            cone_replacements: count(SurfaceClass::Cone),
             removed_poles: log.replacements.iter().map(|r| r.removed_poles).sum(),
             volume_before_mm3: initial_volume,
             volume_after_mm3: staged_volume,

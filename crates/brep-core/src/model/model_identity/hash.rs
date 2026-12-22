@@ -356,6 +356,75 @@ impl Model {
         }
         Self::hash(parts)
     }
+    /// Separate bodies may touch while owning distinct vertices/edges.
+    /// Coordinate or curve identity alone is then insufficient. Qualify
+    /// only collisions using the owning shell's geometry, never an array
+    /// index. Indistinguishable duplicate shells remain ambiguous and are
+    /// rejected by validate rather than arbitrarily numbered.
+    fn qualify_collisions(
+        &self,
+        vertices: &mut [String],
+        edges: &mut [String],
+        loops: &mut [String],
+        faces: &mut [String],
+        shells: &[String],
+    ) {
+        if [&*vertices, &*edges, &*loops, &*faces]
+            .iter()
+            .any(|ids| ids.iter().collect::<BTreeSet<_>>().len() != ids.len())
+        {
+            let mut vertex_owners = vec![BTreeSet::new(); vertices.len()];
+            let mut edge_owners = vec![BTreeSet::new(); edges.len()];
+            let mut loop_owners = vec![BTreeSet::new(); loops.len()];
+            let mut face_owners = vec![BTreeSet::new(); faces.len()];
+            for (shell, key) in self.shells.iter().zip(shells) {
+                for use_ in &shell.faces {
+                    face_owners[use_.face].insert(key.clone());
+                    let face = &self.faces[use_.face];
+                    for &wire in std::iter::once(&face.outer).chain(&face.holes) {
+                        // Two faces on different surfaces may bound the same
+                        // curve loop in the same UV sense (a ring hole on a
+                        // plane and on a reversed sphere patch): qualify the
+                        // loop by its face, which carries the surface.
+                        loop_owners[wire].insert(faces[use_.face].clone());
+                        for coedge in &self.loops[wire].coedges {
+                            // A pole can own several collapsed UV boundaries in
+                            // one shell. They are distinct chart entities even
+                            // though their world curves and vertices coincide.
+                            let owner = if self.edges[coedge.edge].degenerate {
+                                Self::hash([
+                                    key.clone(),
+                                    faces[use_.face].clone(),
+                                    Self::directed_curve_key(&coedge.pcurve, false),
+                                ])
+                            } else {
+                                key.clone()
+                            };
+                            edge_owners[coedge.edge].insert(owner);
+                            for &vertex in &self.edges[coedge.edge].vertices {
+                                vertex_owners[vertex].insert(key.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            let qualify = |ids: &mut [String], owners: &[BTreeSet<String>]| {
+                let mut counts = BTreeMap::new();
+                for id in ids.iter() {
+                    *counts.entry(id.clone()).or_insert(0) += 1;
+                }
+                for (id, context) in ids.iter_mut().zip(owners) {
+                    if counts[id] > 1 && !context.is_empty() {
+                        *id = format!("{id}@{}", Self::hash(context.iter().cloned()));
+                    }
+                }
+            };
+            qualify(vertices, &vertex_owners);
+            qualify(edges, &edge_owners);
+            qualify(loops, &loop_owners);
+            qualify(faces, &face_owners);
+        }
+    }
     pub fn rebuild_topology_ids(&mut self) {
         // Every edge curve is formatted once per direction and reused by the
         // edge signature and every loop use; face signatures take the loop
@@ -447,66 +516,7 @@ impl Model {
                 )
             })
             .collect();
-        // Separate bodies may touch while owning distinct vertices/edges.
-        // Coordinate or curve identity alone is then insufficient. Qualify
-        // only collisions using the owning shell's geometry, never an array
-        // index. Indistinguishable duplicate shells remain ambiguous and are
-        // rejected by validate rather than arbitrarily numbered.
-        if [&vertices, &edges, &loops, &faces]
-            .iter()
-            .any(|ids| ids.iter().collect::<BTreeSet<_>>().len() != ids.len())
-        {
-            let mut vertex_owners = vec![BTreeSet::new(); vertices.len()];
-            let mut edge_owners = vec![BTreeSet::new(); edges.len()];
-            let mut loop_owners = vec![BTreeSet::new(); loops.len()];
-            let mut face_owners = vec![BTreeSet::new(); faces.len()];
-            for (shell, key) in self.shells.iter().zip(&shells) {
-                for use_ in &shell.faces {
-                    face_owners[use_.face].insert(key.clone());
-                    let face = &self.faces[use_.face];
-                    for &wire in std::iter::once(&face.outer).chain(&face.holes) {
-                        // Two faces on different surfaces may bound the same
-                        // curve loop in the same UV sense (a ring hole on a
-                        // plane and on a reversed sphere patch): qualify the
-                        // loop by its face, which carries the surface.
-                        loop_owners[wire].insert(faces[use_.face].clone());
-                        for coedge in &self.loops[wire].coedges {
-                            // A pole can own several collapsed UV boundaries in
-                            // one shell. They are distinct chart entities even
-                            // though their world curves and vertices coincide.
-                            let owner = if self.edges[coedge.edge].degenerate {
-                                Self::hash([
-                                    key.clone(),
-                                    faces[use_.face].clone(),
-                                    Self::directed_curve_key(&coedge.pcurve, false),
-                                ])
-                            } else {
-                                key.clone()
-                            };
-                            edge_owners[coedge.edge].insert(owner);
-                            for &vertex in &self.edges[coedge.edge].vertices {
-                                vertex_owners[vertex].insert(key.clone());
-                            }
-                        }
-                    }
-                }
-            }
-            let qualify = |ids: &mut [String], owners: &[BTreeSet<String>]| {
-                let mut counts = BTreeMap::new();
-                for id in ids.iter() {
-                    *counts.entry(id.clone()).or_insert(0) += 1;
-                }
-                for (id, context) in ids.iter_mut().zip(owners) {
-                    if counts[id] > 1 && !context.is_empty() {
-                        *id = format!("{id}@{}", Self::hash(context.iter().cloned()));
-                    }
-                }
-            };
-            qualify(&mut vertices, &vertex_owners);
-            qualify(&mut edges, &edge_owners);
-            qualify(&mut loops, &loop_owners);
-            qualify(&mut faces, &face_owners);
-        }
+        self.qualify_collisions(&mut vertices, &mut edges, &mut loops, &mut faces, &shells);
         self.1 = TopologyIds {
             vertices: vertices
                 .iter()

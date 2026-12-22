@@ -1598,6 +1598,78 @@ impl<'a> DirectBuilder<'a> {
         self.vertex_map.insert(id, index);
         Ok(index)
     }
+    /// Builds the oriented world curve of one EDGE_CURVE and proves that it
+    /// joins the edge vertices; the result is cached per edge entity.
+    fn world_curve(
+        &mut self,
+        id: usize,
+        curve_3d: usize,
+        [va, vb]: [usize; 2],
+        same_sense: bool,
+        direct: bool,
+        analytic_kind: Option<&str>,
+    ) -> Result<(Curve, bool)> {
+        let start = self.vertices[va].point;
+        let end = self.vertices[vb].point;
+        let bounded_line = analytic_kind == Some("LINE");
+        let circle = analytic_kind == Some("CIRCLE");
+        let points = if same_sense { [start, end] } else { [end, start] };
+        let built = if direct || bounded_line {
+            direct_bounded_curve(
+                self.entities,
+                curve_3d,
+                &start,
+                &end,
+                va == vb,
+                same_sense,
+                self.scale,
+            )?
+        } else if self.ap242_composition {
+            curve_v5(
+                self.entities,
+                curve_3d,
+                3,
+                self.scale,
+                self.interior_point_selectors,
+            )?
+        } else {
+            curve(self.entities, curve_3d, 3, self.scale)?
+        };
+        let mut c3 = if !direct && circle && va != vb {
+            angular_edges::arc(self.entities, curve_3d, self.scale, points, &built)?
+        } else { built };
+        if !direct && !same_sense && !bounded_line {
+            c3 = c3.reverse()?;
+        }
+        let curve_domain = c3.domain();
+        let curve_start = c3.evaluate(curve_domain[0])?.point;
+        let curve_end = c3.evaluate(curve_domain[1])?.point;
+        let endpoint_error = |point: &[f64], vertex: &Vertex| {
+            point
+                .iter()
+                .zip(vertex.point)
+                .map(|(left, right)| (left - right) * (left - right))
+                .sum::<f64>()
+                .sqrt()
+        };
+        if endpoint_error(&curve_start, &self.vertices[va]) > 1e-7
+            || endpoint_error(&curve_end, &self.vertices[vb]) > 1e-7
+        {
+            return Err(refuse(
+                "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
+            ));
+        }
+        // A closed edge may share its endpoint vertex while tracing a full
+        // nonconstant curve. Only a constant control hull is a pole edge.
+        let pole = self.vertices[va].point;
+        let degenerate = va == vb
+            && c3
+                .control_points
+                .iter()
+                .all(|point| point.len() == 3 && point.iter().zip(pole).all(|(a, b)| *a == b));
+        self.world_curve_cache.insert(id, (c3.clone(), degenerate));
+        Ok((c3, degenerate))
+    }
     fn edge(
         &mut self,
         id: usize,
@@ -1648,61 +1720,7 @@ impl<'a> DirectBuilder<'a> {
         let (c3, degenerate) = if let Some((cached, degenerate)) = self.world_curve_cache.get(&id) {
             (cached.clone(), *degenerate)
         } else {
-            let built = if direct || bounded_line {
-                direct_bounded_curve(
-                    self.entities,
-                    curve_3d,
-                    &start,
-                    &end,
-                    va == vb,
-                    same_sense,
-                    self.scale,
-                )?
-            } else if self.ap242_composition {
-                curve_v5(
-                    self.entities,
-                    curve_3d,
-                    3,
-                    self.scale,
-                    self.interior_point_selectors,
-                )?
-            } else {
-                curve(self.entities, curve_3d, 3, self.scale)?
-            };
-            let mut c3 = if !direct && circle && va != vb {
-                angular_edges::arc(self.entities, curve_3d, self.scale, points, &built)?
-            } else { built };
-            if !direct && !same_sense && !bounded_line {
-                c3 = c3.reverse()?;
-            }
-            let curve_domain = c3.domain();
-            let curve_start = c3.evaluate(curve_domain[0])?.point;
-            let curve_end = c3.evaluate(curve_domain[1])?.point;
-            let endpoint_error = |point: &[f64], vertex: &Vertex| {
-                point
-                    .iter()
-                    .zip(vertex.point)
-                    .map(|(left, right)| (left - right) * (left - right))
-                    .sum::<f64>()
-                    .sqrt()
-            };
-            if endpoint_error(&curve_start, &self.vertices[va]) > 1e-7
-                || endpoint_error(&curve_end, &self.vertices[vb]) > 1e-7
-            {
-                return Err(refuse(
-                    "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
-                ));
-            }
-            // A closed edge may share its endpoint vertex while tracing a full
-            // nonconstant curve. Only a constant control hull is a pole edge.
-            let pole = self.vertices[va].point;
-            let degenerate = va == vb
-                && c3
-                    .control_points
-                    .iter()
-                    .all(|point| point.len() == 3 && point.iter().zip(pole).all(|(a, b)| *a == b));
-            self.world_curve_cache.insert(id, (c3.clone(), degenerate));
-            (c3, degenerate)
+            self.world_curve(id, curve_3d, [va, vb], same_sense, direct, analytic_kind)?
         };
         // Pcurve uses are per coedge; the export shares identical pcurve
         // entities and matching_pcurves caches the construction.
@@ -1802,6 +1820,42 @@ impl<'a> DirectBuilder<'a> {
         self.loop_entity.push(id);
         Ok(index)
     }
+    /// Traverses a loop backwards, flipping every coedge and its pcurve.
+    fn reverse_loop(&mut self, index: usize) -> Result<()> {
+        for coedge in &mut self.loops[index].coedges {
+            coedge.pcurve = coedge.pcurve.reverse()?;
+            coedge.reversed = !coedge.reversed;
+        }
+        self.loops[index].coedges.reverse();
+        Ok(())
+    }
+    /// Mirrors the u axis of a surface chart together with its loops.
+    fn mirror_chart(
+        &mut self,
+        surface: &mut Surface,
+        loops: impl Iterator<Item = usize>,
+        reverse: bool,
+    ) -> Result<()> {
+        let sum = surface.knots_u[surface.degree_u]
+            + surface.knots_u[surface.knots_u.len() - surface.degree_u - 1];
+        surface.control_points.reverse();
+        surface.weights.reverse();
+        surface.knots_u.reverse();
+        for knot in &mut surface.knots_u {
+            *knot = sum - *knot
+        }
+        for loop_index in loops {
+            for coedge in &mut self.loops[loop_index].coedges {
+                for point in &mut coedge.pcurve.control_points {
+                    point[0] = sum - point[0]
+                }
+            }
+            if reverse {
+                self.reverse_loop(loop_index)?;
+            }
+        }
+        Ok(())
+    }
     fn face(&mut self, id: usize) -> Result<usize> {
         let (ty, a) = call(self.entities, id)?;
         if ty != "ADVANCED_FACE" || a.len() != 4 {
@@ -1852,11 +1906,7 @@ impl<'a> DirectBuilder<'a> {
             }
             let loop_index = self.loop_(loop_id, sid, &surface)?;
             if !boolean(&ba[2], "FACE_BOUND orientation")? {
-                for c in &mut self.loops[loop_index].coedges {
-                    c.reversed = !c.reversed;
-                    c.pcurve = c.pcurve.reverse()?;
-                }
-                self.loops[loop_index].coedges.reverse();
+                self.reverse_loop(loop_index)?;
             }
             if bty == "FACE_OUTER_BOUND" || single_chart_bound {
                 if outer.replace(loop_index).is_some() {
@@ -1910,35 +1960,10 @@ impl<'a> DirectBuilder<'a> {
             // STEP bounds traverse the oriented face. FaceUse carries the flip
             // separately in the model, so store the loop in surface orientation.
             for index in outer.into_iter().chain(holes.iter().copied()) {
-                for coedge in &mut self.loops[index].coedges {
-                    coedge.pcurve = coedge.pcurve.reverse()?;
-                    coedge.reversed = !coedge.reversed;
-                }
-                self.loops[index].coedges.reverse();
+                self.reverse_loop(index)?;
             }
         } else if !same_sense && !whole_sphere && !preserve_authored_chart && (self.ap242_composition || authored_mirror) {
-            let sum = surface.knots_u[surface.degree_u]
-                + surface.knots_u[surface.knots_u.len() - surface.degree_u - 1];
-            surface.control_points.reverse();
-            surface.weights.reverse();
-            surface.knots_u.reverse();
-            for knot in &mut surface.knots_u {
-                *knot = sum - *knot
-            }
-            for loop_index in outer.into_iter().chain(holes.iter().copied()) {
-                for coedge in &mut self.loops[loop_index].coedges {
-                    for point in &mut coedge.pcurve.control_points {
-                        point[0] = sum - point[0]
-                    }
-                    if authored_mirror {
-                        coedge.pcurve = coedge.pcurve.reverse()?;
-                        coedge.reversed = !coedge.reversed;
-                    }
-                }
-                if authored_mirror {
-                    self.loops[loop_index].coedges.reverse();
-                }
-            }
+            self.mirror_chart(&mut surface, outer.into_iter().chain(holes.iter().copied()), authored_mirror)?;
         }
         let outer = outer.ok_or_else(|| refuse("ADVANCED_FACE has no outer bound"))?;
         if !self_authored && (surface.periodic_u || surface.periodic_v) {

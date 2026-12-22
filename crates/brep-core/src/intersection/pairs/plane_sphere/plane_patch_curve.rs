@@ -352,28 +352,7 @@ pub fn intersect_plane_sphere(
     let vc = dot(rel, plane.v) / (plane.v_len * plane.v_len);
     let w1 = [rho / plane.u_len, 0.];
     let w2 = [0., rho / plane.v_len];
-    let rect = [
-        Halfplane2 {
-            normal: [-1., 0.],
-            offset: 0.,
-            band: band / plane.u_len,
-        },
-        Halfplane2 {
-            normal: [1., 0.],
-            offset: 1.,
-            band: band / plane.u_len,
-        },
-        Halfplane2 {
-            normal: [0., -1.],
-            offset: 0.,
-            band: band / plane.v_len,
-        },
-        Halfplane2 {
-            normal: [0., 1.],
-            offset: 1.,
-            band: band / plane.v_len,
-        },
-    ];
+    let rect = rect_halfplanes(&plane, band);
     let (clip, tangent) = clip_ellipse([uc, vc], w1, w2, &rect);
     if tangent {
         // The circle touches the patch boundary within the band: unresolved,

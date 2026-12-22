@@ -202,6 +202,102 @@ pub fn tessellate(surface: &Surface, tolerance: f64, max_cells: usize) -> Result
     tessellate_with(surface, tolerance, max_cells, &mut Control::none())
 }
 
+/// Picks the strip through the worst cell to halve next: the relatively longer
+/// axis first, the other when the first cannot be split or afforded.
+fn choose_split(
+    surface: &Surface,
+    worst: &Cell,
+    strips: &[StripMap; 2],
+    work: usize,
+    max_cells: usize,
+) -> std::result::Result<(usize, f64, usize, [u64; 2]), StopReason> {
+    let d = worst.domain;
+    let span = worst.span;
+    let ratios = [
+        (d[0][1] - d[0][0]) / (surface.knots_u[span[0] + 1] - surface.knots_u[span[0]]),
+        (d[1][1] - d[1][0]) / (surface.knots_v[span[1] + 1] - surface.knots_v[span[1]]),
+    ];
+    let preferred = usize::from(ratios[1] > ratios[0]);
+    let mut representable = false;
+    for axis in [preferred, 1 - preferred] {
+        let midpoint = d[axis][0] * 0.5 + d[axis][1] * 0.5;
+        if !(d[axis][0] < midpoint && midpoint < d[axis][1]) {
+            continue;
+        }
+        representable = true;
+        let key = strip_key(d[axis]);
+        let strip = strips[axis].get(&key).map_or(0, Vec::len);
+        if work + 2 * strip <= max_cells {
+            return Ok((axis, midpoint, strip, key));
+        }
+    }
+    Err(if representable {
+        StopReason::WorkLimit
+    } else {
+        StopReason::PrecisionLimit
+    })
+}
+
+/// Welds the refined grid into an indexed mesh with its certified error.
+fn assemble_report(
+    grid: Vec<Cell>,
+    corners_cache: &CornerCache,
+    work: usize,
+    reason: StopReason,
+    tolerance: f64,
+    ctl: &mut Control<'_>,
+) -> Result<Report> {
+    let mut out = Report {
+        points: ctl.memory.vec(grid.len() + 1, "surface-tessellation.points")?,
+        parameters: ctl.memory.vec(grid.len() + 1, "surface-tessellation.parameters")?,
+        triangles: ctl.memory.vec(grid.len() * 2, "surface-tessellation.triangles")?,
+        error_upper: 0.,
+        within_tolerance: reason == StopReason::Tolerance,
+        cells: work,
+        reason,
+    };
+    let cell_count = grid.len();
+    // Vertex ids follow the cell order, not the map order: every corner is
+    // looked up exactly once in grid order and the map is never iterated, so a
+    // hash map yields the same points/parameters/triangles bit for bit while
+    // avoiding the per-lookup `log(cells)` B-tree walk. Two slots per cell
+    // cover the perimeter corners of the coarsest grids without a rehash.
+    let mut ids: HashMap<[u64; 2], usize, BuildHasherDefault<CornerHasher>> =
+        HashMap::with_capacity_and_hasher(
+            cell_count.saturating_mul(2).saturating_add(4),
+            BuildHasherDefault::default(),
+        );
+    for c in grid {
+        let mut vertices = [0; 4];
+        for (i, uv) in corners(c.domain).into_iter().enumerate() {
+            let key = uv.map(|x| if x == 0. { 0 } else { x.to_bits() });
+            vertices[i] = *ids.entry(key).or_insert_with(|| {
+                let id = out.points.len();
+                // Corner positions live once in the evaluated-corner cache
+                // instead of being copied into every cell; every measured
+                // cell inserted all four of its corners there.
+                let point = *corners_cache
+                    .get(&corner_key(uv))
+                    .expect("measured cell corner");
+                out.points.push(point);
+                out.parameters.push(uv);
+                id
+            });
+        }
+        out.error_upper = out.error_upper.max(c.error);
+        for order in [[0, 1, 2], [0, 2, 3]] {
+            out.triangles.push(Triangle {
+                vertices: order.map(|i| vertices[i]),
+                error_upper: c.error,
+                within_tolerance: c.error <= tolerance,
+            });
+        }
+    }
+    // Метрика отчёта обязана быть конечной: NaN в отчёте — баг, не данные.
+    require_finite_f64(out.error_upper, "tessellation error_upper")?;
+    Ok(out)
+}
+
 /// [`tessellate`] with cooperative cancellation, progress (`done` counts
 /// evaluated rectangles against `max_cells`) and a byte budget for the grid
 /// and output buffers. A cancelled call returns `Cancelled` and no report.
@@ -268,39 +364,15 @@ pub fn tessellate_with(
             .iter()
             .rposition(|error| error.to_bits() == worst_error.to_bits())
             .unwrap();
-        let worst = &grid[worst_index];
         if worst_error <= tolerance {
             break StopReason::Tolerance;
         }
-        let d = worst.domain;
-        let span = worst.span;
-        let ratios = [
-            (d[0][1] - d[0][0]) / (surface.knots_u[span[0] + 1] - surface.knots_u[span[0]]),
-            (d[1][1] - d[1][0]) / (surface.knots_v[span[1] + 1] - surface.knots_v[span[1]]),
-        ];
-        let preferred = usize::from(ratios[1] > ratios[0]);
-        let mut choice = None;
-        let mut representable = false;
-        for axis in [preferred, 1 - preferred] {
-            let midpoint = d[axis][0] * 0.5 + d[axis][1] * 0.5;
-            if !(d[axis][0] < midpoint && midpoint < d[axis][1]) {
-                continue;
-            }
-            representable = true;
-            let key = strip_key(d[axis]);
-            let strip = strips[axis].get(&key).map_or(0, Vec::len);
-            if work + 2 * strip <= max_cells {
-                choice = Some((axis, midpoint, strip, key));
-                break;
-            }
-        }
-        let Some((axis, midpoint, strip, key)) = choice else {
-            break if representable {
-                StopReason::WorkLimit
-            } else {
-                StopReason::PrecisionLimit
+        let d = grid[worst_index].domain;
+        let (axis, midpoint, strip, key) =
+            match choose_split(surface, &grid[worst_index], &strips, work, max_cells) {
+                Ok(split) => split,
+                Err(reason) => break reason,
             };
-        };
         // Replace the strip in place and append its second halves: unchanged
         // cells are never copied, and the grid only grows by `strip` per
         // refinement instead of being rebuilt from scratch. Ascending member
@@ -356,54 +428,7 @@ pub fn tessellate_with(
         grid.len(),
         "error array mirrors the live grid"
     );
-    let mut out = Report {
-        points: ctl.memory.vec(grid.len() + 1, "surface-tessellation.points")?,
-        parameters: ctl.memory.vec(grid.len() + 1, "surface-tessellation.parameters")?,
-        triangles: ctl.memory.vec(grid.len() * 2, "surface-tessellation.triangles")?,
-        error_upper: 0.,
-        within_tolerance: reason == StopReason::Tolerance,
-        cells: work,
-        reason,
-    };
-    let cell_count = grid.len();
-    // Vertex ids follow the cell order, not the map order: every corner is
-    // looked up exactly once in grid order and the map is never iterated, so a
-    // hash map yields the same points/parameters/triangles bit for bit while
-    // avoiding the per-lookup `log(cells)` B-tree walk. Two slots per cell
-    // cover the perimeter corners of the coarsest grids without a rehash.
-    let mut ids: HashMap<[u64; 2], usize, BuildHasherDefault<CornerHasher>> =
-        HashMap::with_capacity_and_hasher(
-            cell_count.saturating_mul(2).saturating_add(4),
-            BuildHasherDefault::default(),
-        );
-    for c in grid {
-        let mut vertices = [0; 4];
-        for (i, uv) in corners(c.domain).into_iter().enumerate() {
-            let key = uv.map(|x| if x == 0. { 0 } else { x.to_bits() });
-            vertices[i] = *ids.entry(key).or_insert_with(|| {
-                let id = out.points.len();
-                // Corner positions live once in the evaluated-corner cache
-                // instead of being copied into every cell; every measured
-                // cell inserted all four of its corners there.
-                let point = *corners_cache
-                    .get(&corner_key(uv))
-                    .expect("measured cell corner");
-                out.points.push(point);
-                out.parameters.push(uv);
-                id
-            });
-        }
-        out.error_upper = out.error_upper.max(c.error);
-        for order in [[0, 1, 2], [0, 2, 3]] {
-            out.triangles.push(Triangle {
-                vertices: order.map(|i| vertices[i]),
-                error_upper: c.error,
-                within_tolerance: c.error <= tolerance,
-            });
-        }
-    }
-    // Метрика отчёта обязана быть конечной: NaN в отчёте — баг, не данные.
-    require_finite_f64(out.error_upper, "tessellation error_upper")?;
+    let out = assemble_report(grid, &corners_cache, work, reason, tolerance, ctl)?;
     ctl.finish(total, None)?;
     Ok(out)
 }

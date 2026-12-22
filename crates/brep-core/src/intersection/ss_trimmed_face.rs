@@ -69,6 +69,55 @@ fn unproved(message: &str) -> Error {
 fn need(ok: bool, message: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(unproved(message)) }
 }
+/// Proves that `spans` cover every Cox span of the third face exactly once on
+/// one SS graph; returns their candidate count.
+fn covered_records(
+    surface: &crate::Surface,
+    spans: &[Arc<ss::QualifiedSsThirdSurfaceBranchCensus>],
+    limits: &Limits,
+) -> Result<usize> {
+    let us = (surface.degree_u..surface.control_points.len())
+        .filter(|&i| surface.knots_u[i] < surface.knots_u[i + 1])
+        .collect::<Vec<_>>();
+    let vs = (surface.degree_v..surface.control_points[0].len())
+        .filter(|&i| surface.knots_v[i] < surface.knots_v[i + 1])
+        .collect::<Vec<_>>();
+    let count = us
+        .len()
+        .checked_mul(vs.len())
+        .ok_or_else(|| unproved("Third-face Cox-span count overflows"))?;
+    need(
+        count > 0 && count <= limits.max_spans && spans.len() == count,
+        "Complete third-face Cox-span coverage is missing or over budget",
+    )?;
+    let expected: BTreeSet<[usize; 2]> = us
+        .iter()
+        .flat_map(|u| vs.iter().map(move |v| [*u, *v]))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut records_count = 0usize;
+    for span in spans {
+        need(
+            Arc::ptr_eq(span.curve(), spans[0].curve())
+                && span.source().third() == surface
+                && expected.contains(&span.source().third_spans())
+                && seen.insert(span.source().third_spans()),
+            "Third-face span is duplicated, foreign or owned by a different SS graph",
+        )?;
+        records_count = records_count
+            .checked_add(span.entries().len())
+            .ok_or_else(|| unproved("Third-face candidate count overflows"))?;
+        need(
+            records_count <= limits.max_records,
+            "Third-face candidate coverage exceeds its record budget",
+        )?;
+    }
+    need(
+        seen == expected,
+        "Third-face Cox-span coverage is incomplete",
+    )?;
+    Ok(records_count)
+}
 fn outward(q: &Q, lower: bool) -> Result<f64> {
     let mut v = q
         .to_f64()
@@ -136,46 +185,7 @@ impl QualifiedSsTrimmedFaceCensus {
             .ok_or_else(|| unproved("Third face index is out of range"))?;
         let surface = &face.surface;
         surface.validate()?;
-        let us = (surface.degree_u..surface.control_points.len())
-            .filter(|&i| surface.knots_u[i] < surface.knots_u[i + 1])
-            .collect::<Vec<_>>();
-        let vs = (surface.degree_v..surface.control_points[0].len())
-            .filter(|&i| surface.knots_v[i] < surface.knots_v[i + 1])
-            .collect::<Vec<_>>();
-        let count = us
-            .len()
-            .checked_mul(vs.len())
-            .ok_or_else(|| unproved("Third-face Cox-span count overflows"))?;
-        need(
-            count > 0 && count <= limits.max_spans && spans.len() == count,
-            "Complete third-face Cox-span coverage is missing or over budget",
-        )?;
-        let expected: BTreeSet<[usize; 2]> = us
-            .iter()
-            .flat_map(|u| vs.iter().map(move |v| [*u, *v]))
-            .collect();
-        let mut seen = BTreeSet::new();
-        let mut records_count = 0usize;
-        for span in &spans {
-            need(
-                Arc::ptr_eq(span.curve(), spans[0].curve())
-                    && span.source().third() == surface
-                    && expected.contains(&span.source().third_spans())
-                    && seen.insert(span.source().third_spans()),
-                "Third-face span is duplicated, foreign or owned by a different SS graph",
-            )?;
-            records_count = records_count
-                .checked_add(span.entries().len())
-                .ok_or_else(|| unproved("Third-face candidate count overflows"))?;
-            need(
-                records_count <= limits.max_records,
-                "Third-face candidate coverage exceeds its record budget",
-            )?;
-        }
-        need(
-            seen == expected,
-            "Third-face Cox-span coverage is incomplete",
-        )?;
+        let records_count = covered_records(surface, &spans, &limits)?;
         let mut loops = Vec::new();
         for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
             need(

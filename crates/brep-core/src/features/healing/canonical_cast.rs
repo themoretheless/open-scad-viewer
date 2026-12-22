@@ -8,6 +8,7 @@
 use crate::analysis::surface_classify::{
     SurfaceClass, SurfaceClassification, classify_surface, face_area,
 };
+use crate::direct_edit::{add, cross, dot, mul, norm, sub};
 use crate::healing_report::{
     HealingConversion, HealingGapSummary, HealingReport, HealingRun, HealingStageReport,
     HealingStageSkip, HealingStatus, model_hash,
@@ -68,34 +69,6 @@ impl Default for CanonicalCastBudget {
 
 fn fail(code: &'static str, message: impl Into<String>) -> Error {
     Error::new(code, message)
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn norm(a: [f64; 3]) -> f64 {
-    dot(a, a).sqrt()
-}
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn mul(a: [f64; 3], scale: f64) -> [f64; 3] {
-    [a[0] * scale, a[1] * scale, a[2] * scale]
 }
 
 fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
@@ -622,6 +595,53 @@ fn check_wall(model: &Model, face: usize, max_cells: usize) -> Result<()> {
     Ok(())
 }
 
+fn invalid(context: &str, error: Error) -> Error {
+    fail(
+        CANONICAL_CAST_VALIDATION,
+        format!("{context}: {}", error.message),
+    )
+}
+
+/// Commits one reduced rotational support to `staged`; returns its report row
+/// with the deviations before and after the cast.
+fn cast_rotational(
+    staged: &mut Model,
+    face: usize,
+    entity_id: crate::TopoId,
+    reduced: RotationalReduction,
+    budget: &CanonicalCastBudget,
+) -> Result<(HealingConversion, [f64; 2])> {
+    let family = match reduced.recognition.primitive {
+        AnalyticPrimitive::Cone { .. } => "cone",
+        AnalyticPrimitive::Cylinder { .. } => "cylinder",
+        _ => {
+            return Err(fail(
+                CANONICAL_CAST_UNSUPPORTED,
+                "Unexpected rotational support",
+            ));
+        }
+    };
+    let before = face_area(staged, face, &budget.work)?;
+    staged.faces[face].surface = reduced.surface;
+    check_wall(staged, face, budget.max_agreement_cells)?;
+    let after = face_area(staged, face, &budget.work)?;
+    let delta = check_area_delta(before, after, budget.area_delta_cap_mm2)?;
+    let residual = reduced.recognition.distance_upper;
+    let conversion = HealingConversion {
+        entity_id,
+        from: "nurbsBSpline".into(),
+        to: family.into(),
+        rationale: format!(
+            "Removed {} axial poles, displacement <= {:.9e} mm, support residual <= {:.9e} mm, trimmed area delta {:.9e} mm^2, native pcurves retained",
+            reduced.removed_poles, reduced.deviation_upper_mm, residual, delta
+        ),
+    };
+    Ok((
+        conversion,
+        [(reduced.deviation_upper_mm + residual).next_up(), residual],
+    ))
+}
+
 /// Cast eligible faces to affine planes and ruled cylinders or cones.
 /// Already minimal rotational faces may be annotated without mutation.
 /// A failed area, boundary or validation check discards the whole batch.
@@ -639,12 +659,9 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
             "Require positive finite tolerance, non-negative area cap and bounded candidate/RANSAC/projection work",
         ));
     }
-    model.validate().map_err(|error| {
-        fail(
-            CANONICAL_CAST_VALIDATION,
-            format!("Invalid source model: {}", error.message),
-        )
-    })?;
+    model
+        .validate()
+        .map_err(|error| invalid("Invalid source model", error))?;
 
     let (candidates, annotations) = classify_candidates(model, budget)?;
     let mut staged = model.clone();
@@ -656,33 +673,11 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
         let face = match candidate {
             Cast::Plane(face) => face,
             Cast::Rotational(face, reduced) => {
-                let family = match reduced.recognition.primitive {
-                    AnalyticPrimitive::Cone { .. } => "cone",
-                    AnalyticPrimitive::Cylinder { .. } => "cylinder",
-                    _ => {
-                        return Err(fail(
-                            CANONICAL_CAST_UNSUPPORTED,
-                            "Unexpected rotational support",
-                        ));
-                    }
-                };
-                let before = face_area(&staged, face, &budget.work)?;
-                staged.faces[face].surface = reduced.surface;
-                check_wall(&staged, face, budget.max_agreement_cells)?;
-                let after = face_area(&staged, face, &budget.work)?;
-                let delta = check_area_delta(before, after, budget.area_delta_cap_mm2)?;
-                let residual = reduced.recognition.distance_upper;
-                before_deviation =
-                    before_deviation.max((reduced.deviation_upper_mm + residual).next_up());
-                after_deviation = after_deviation.max(residual);
-                conversions.push(HealingConversion {
-                    entity_id: model.1.faces[face], from: "nurbsBSpline".into(),
-                    to: family.into(),
-                    rationale: format!(
-                        "Removed {} axial poles, displacement <= {:.9e} mm, support residual <= {:.9e} mm, trimmed area delta {:.9e} mm^2, native pcurves retained",
-                        reduced.removed_poles, reduced.deviation_upper_mm, residual, delta
-                    ),
-                });
+                let (conversion, [before, after]) =
+                    cast_rotational(&mut staged, face, model.1.faces[face], *reduced, &budget)?;
+                before_deviation = before_deviation.max(before);
+                after_deviation = after_deviation.max(after);
+                conversions.push(conversion);
                 changed_wall = true;
                 continue;
             }
@@ -698,12 +693,9 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
         }
         let area_after = face_area(&staged, face, &budget.work)?;
         let delta = check_area_delta(area_before, area_after, budget.area_delta_cap_mm2)?;
-        staged.validate().map_err(|error| {
-            fail(
-                CANONICAL_CAST_VALIDATION,
-                format!("Canonical cast validation failed: {}", error.message),
-            )
-        })?;
+        staged
+            .validate()
+            .map_err(|error| invalid("Canonical cast validation failed", error))?;
         let target_normal = fit.normal;
         let post = staged.faces[face]
             .surface
@@ -730,21 +722,15 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
         });
     }
 
-    staged.validate().map_err(|error| {
-        fail(
-            CANONICAL_CAST_VALIDATION,
-            format!("Final canonical-cast validation failed: {}", error.message),
-        )
-    })?;
+    staged
+        .validate()
+        .map_err(|error| invalid("Final canonical-cast validation failed", error))?;
     if changed_wall {
         // An authored use may describe only a diagnostic subinterval.
         // Require full coverage even in the presence of such windows.
-        staged.validate_continuous(1_000_000).map_err(|error| {
-            fail(
-                CANONICAL_CAST_VALIDATION,
-                format!("Incomplete rotational boundary: {}", error.message),
-            )
-        })?;
+        staged
+            .validate_continuous(1_000_000)
+            .map_err(|error| invalid("Incomplete rotational boundary", error))?;
     }
     let fixed = conversions.len();
     let mut stages = vec![HealingStageReport {

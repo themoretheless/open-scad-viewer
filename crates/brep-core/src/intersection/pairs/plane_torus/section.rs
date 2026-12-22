@@ -89,91 +89,127 @@ pub fn intersect_plane_torus(
         }
         return Ok(report);
     }
-    let rect = rect_halfplanes(&plane, band);
     if perpendicular {
-        // Plane (anti-)perpendicular to the axis: axial height of the plane
-        // above the center plane (constant on the plane when n || axis).
-        let h = dot(torus.axis, sub(plane.origin, torus.center));
-        let ah = h.abs();
-        let r = torus.minor;
-        if ah > r + band {
-            // Provable miss: the whole band clears the minor radius.
-            return Ok(report);
-        }
-        if ah >= (r - band).max(0.) {
-            if let Some(parts) = tangent::ring(
-                plane_model,
-                torus_model,
-                &plane,
-                &torus,
-                h,
-                &rect,
-                options,
-                &mut report.boxes_visited,
-            )? {
-                report.components = parts;
-            } else {
-                report.unresolved(
-                    domain,
-                    if report.boxes_visited == options.max_boxes {
-                        UnresolvedReason::BudgetExceeded
-                    } else {
-                        UnresolvedReason::TangencyOrMultipleRoot
-                    },
-                );
-            }
-            return Ok(report);
-        }
-        let s2 = r * r - h * h;
-        if !s2.is_finite() || s2 <= 0. {
-            report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
-            return Ok(report);
-        }
-        let s = s2.sqrt();
-        if torus.major - s <= band {
-            // Inner-radius collapse (inner tangency / horn): unreachable for
-            // a canonical strict ring torus, kept unresolved, never guessed.
-            report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
-            return Ok(report);
-        }
-        let circle_center = std::array::from_fn(|k| torus.center[k] + h * torus.axis[k]);
-        for side in [1., -1.] {
-            let rho = torus.major + side * s;
-            // Profile angle: cos(phi) = side*s/r, sin(phi) = h/r.
-            let profile = h.atan2(side * s).rem_euclid(TAU);
-            let w1 = torus.frame[0].map(|x| x * rho);
-            let w2 = torus.frame[1].map(|x| x * rho);
-            let (uv_center, uv_w1, uv_w2) = plane_uv_metric(&plane, circle_center, w1, w2);
-            let (clip, tangent) = clip_ellipse(uv_center, uv_w1, uv_w2, &rect);
-            if tangent {
-                // The circle touches the patch boundary within the band:
-                // unresolved alongside any resolved arc components; a full
-                // circle is withheld, never guessed through the touch.
-                report.unresolved(domain.clone(), UnresolvedReason::TangencyOrMultipleRoot);
-            }
-            let clip = match (&clip, tangent) {
-                (EllipseClip::Full, true) => EllipseClip::Empty,
-                (clip, _) => clip.clone(),
-            };
-            let section = TorusCircleSection {
-                center: circle_center,
-                radius: rho,
-                w1,
-                w2,
-                clip,
-                uv_center,
-                uv_w1,
-                uv_w2,
-            };
-            report.components.extend(circle_components(
-                &torus,
-                &plane,
-                section,
-                &|t: &CanonicalTorus, arcs: &[(f64, f64)]| lift_parallel(t, profile, arcs),
-            )?);
+        return perpendicular_section(
+            plane_model,
+            torus_model,
+            &plane,
+            &torus,
+            band,
+            options,
+            report,
+        );
+    }
+    meridian_section(&plane, &torus, band, angular_snap, scale, report)
+}
+
+/// Two parallel circles of a plane perpendicular to the torus axis.
+fn perpendicular_section(
+    plane_model: &Model,
+    torus_model: &Model,
+    plane: &CanonicalPlane,
+    torus: &CanonicalTorus,
+    band: f64,
+    options: Options,
+    mut report: Report<PlaneTorusComponent>,
+) -> Result<Report<PlaneTorusComponent>> {
+    let domain = vec![0., 1., 0., 1., 0., 1., 0., 1.];
+    let rect = rect_halfplanes(plane, band);
+    // Plane (anti-)perpendicular to the axis: axial height of the plane
+    // above the center plane (constant on the plane when n || axis).
+    let h = dot(torus.axis, sub(plane.origin, torus.center));
+    let ah = h.abs();
+    let r = torus.minor;
+    if ah > r + band {
+        // Provable miss: the whole band clears the minor radius.
+        return Ok(report);
+    }
+    if ah >= (r - band).max(0.) {
+        if let Some(parts) = tangent::ring(
+            plane_model,
+            torus_model,
+            plane,
+            torus,
+            h,
+            &rect,
+            options,
+            &mut report.boxes_visited,
+        )? {
+            report.components = parts;
+        } else {
+            report.unresolved(
+                domain,
+                if report.boxes_visited == options.max_boxes {
+                    UnresolvedReason::BudgetExceeded
+                } else {
+                    UnresolvedReason::TangencyOrMultipleRoot
+                },
+            );
         }
         return Ok(report);
     }
+    let s2 = r * r - h * h;
+    if !s2.is_finite() || s2 <= 0. {
+        report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
+        return Ok(report);
+    }
+    let s = s2.sqrt();
+    if torus.major - s <= band {
+        // Inner-radius collapse (inner tangency / horn): unreachable for
+        // a canonical strict ring torus, kept unresolved, never guessed.
+        report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
+        return Ok(report);
+    }
+    let circle_center = std::array::from_fn(|k| torus.center[k] + h * torus.axis[k]);
+    for side in [1., -1.] {
+        let rho = torus.major + side * s;
+        // Profile angle: cos(phi) = side*s/r, sin(phi) = h/r.
+        let profile = h.atan2(side * s).rem_euclid(TAU);
+        let w1 = torus.frame[0].map(|x| x * rho);
+        let w2 = torus.frame[1].map(|x| x * rho);
+        let (uv_center, uv_w1, uv_w2) = plane_uv_metric(plane, circle_center, w1, w2);
+        let (clip, tangent) = clip_ellipse(uv_center, uv_w1, uv_w2, &rect);
+        if tangent {
+            // The circle touches the patch boundary within the band:
+            // unresolved alongside any resolved arc components; a full
+            // circle is withheld, never guessed through the touch.
+            report.unresolved(domain.clone(), UnresolvedReason::TangencyOrMultipleRoot);
+        }
+        let clip = match (&clip, tangent) {
+            (EllipseClip::Full, true) => EllipseClip::Empty,
+            (clip, _) => clip.clone(),
+        };
+        let section = TorusCircleSection {
+            center: circle_center,
+            radius: rho,
+            w1,
+            w2,
+            clip,
+            uv_center,
+            uv_w1,
+            uv_w2,
+        };
+        report.components.extend(circle_components(
+            torus,
+            plane,
+            section,
+            &|t: &CanonicalTorus, arcs: &[(f64, f64)]| lift_parallel(t, profile, arcs),
+        )?);
+    }
+    Ok(report)
+}
+
+/// Meridian circle pair of a plane through the torus axis.
+fn meridian_section(
+    plane: &CanonicalPlane,
+    torus: &CanonicalTorus,
+    band: f64,
+    angular_snap: f64,
+    scale: f64,
+    mut report: Report<PlaneTorusComponent>,
+) -> Result<Report<PlaneTorusComponent>> {
+    let domain = vec![0., 1., 0., 1., 0., 1., 0., 1.];
+    let rect = rect_halfplanes(plane, band);
     // Parallel to the axis: the through-axis meridian pair is analytic only
     // when the plane contains the axis (center in the plane at pure rounding
     // scale). A certified offset plane cuts a Cassini oval: refused.
@@ -205,7 +241,7 @@ pub fn intersect_plane_torus(
         let revolution = dot(inward, torus.frame[1])
             .atan2(dot(inward, torus.frame[0]))
             .rem_euclid(TAU);
-        let (uv_center, uv_w1, uv_w2) = plane_uv_metric(&plane, circle_center, w1, w2);
+        let (uv_center, uv_w1, uv_w2) = plane_uv_metric(plane, circle_center, w1, w2);
         let (clip, tangent) = clip_ellipse(uv_center, uv_w1, uv_w2, &rect);
         if tangent {
             report.unresolved(domain.clone(), UnresolvedReason::TangencyOrMultipleRoot);
@@ -225,8 +261,8 @@ pub fn intersect_plane_torus(
             uv_w2,
         };
         report.components.extend(circle_components(
-            &torus,
-            &plane,
+            torus,
+            plane,
             section,
             &|t: &CanonicalTorus, arcs: &[(f64, f64)]| lift_meridian(t, revolution, arcs),
         )?);

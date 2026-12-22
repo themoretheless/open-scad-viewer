@@ -116,7 +116,6 @@
     "crates/brep-core/src/features/direct_edit/defeature_hole_pocket.rs::run@1": 160,
     "crates/brep-core/src/features/direct_edit/delete.rs::delete_patch@1": 151,
     "crates/brep-core/src/features/direct_edit/movement.rs::restore_unchanged_ids@1": 211,
-    "crates/brep-core/src/features/direct_edit/simplify.rs::simplify_to_analytic@1": 160,
     "crates/brep-core/src/features/direct_edit/suppression.rs::suppress_fillet_chain@1": 202,
     "crates/brep-core/src/features/edge_partition.rs::partition_all_at_face@1": 153,
     "crates/brep-core/src/features/face_replacement.rs::replace@1": 169,
