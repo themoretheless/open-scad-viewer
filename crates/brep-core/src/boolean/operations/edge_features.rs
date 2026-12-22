@@ -31,6 +31,55 @@ fn edge_faces(model: &Model, edge_id: usize) -> Result<[(usize, Plane); 2]> {
     Ok([faces[0], faces[1]])
 }
 
+/// Records which result edges descend from each selected edge.
+fn record_edge_lineage(
+    result: &mut Model,
+    model: &Model,
+    edge_ids: &[usize],
+    planes: &[Plane],
+    cuts: Vec<std::ops::Range<usize>>,
+) -> Result<()> {
+    for (&edge_id, cut) in edge_ids.iter().zip(cuts) {
+        let rails = &planes[cut];
+        let original = &model.edges[edge_id];
+        let [a, b] = original.vertices.map(|vertex| model.vertices[vertex].point);
+        let direction = unit(sub(b, a))?;
+        let children: Vec<_> = result
+            .edges
+            .iter()
+            .enumerate()
+            .filter(|(index, edge)| {
+                result.1.edges[*index] != model.1.edges[edge_id] && {
+                    let [c, d] = edge.vertices.map(|vertex| result.vertices[vertex].point);
+                    // A parallel edge on the opposite side of the source
+                    // must never become a child of the selected edge.
+                    rails.iter().any(|p| {
+                        [c, d].iter().all(|&q| {
+                            (dot(q, p.normal) - p.offset).abs() <= model.tolerance_mm * 8.
+                        })
+                    }) && unit(sub(d, c))
+                        .is_ok_and(|candidate| dot(direction, candidate).abs() > 1. - 1e-8)
+                }
+            })
+            .map(|(index, _)| result.1.edges[index])
+            .collect();
+        if !children.is_empty() {
+            result.1.lineage.push(TopologyLineageRecord {
+                operation: if children.len() > 1 {
+                    "split"
+                } else {
+                    "persist"
+                }
+                .into(),
+                entity_kind: "edge".into(),
+                parents: vec![model.1.edges[edge_id]],
+                children,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn edge_operation(
     model: &Model,
     edge_ids: &[usize],
@@ -156,44 +205,7 @@ fn edge_operation(
         }
     }
     result.inherit_topology_ids(&[model]);
-    for (&edge_id, cut) in edge_ids.iter().zip(cuts) {
-        let rails = &planes[cut];
-        let original = &model.edges[edge_id];
-        let [a, b] = original.vertices.map(|vertex| model.vertices[vertex].point);
-        let direction = unit(sub(b, a))?;
-        let children: Vec<_> = result
-            .edges
-            .iter()
-            .enumerate()
-            .filter(|(index, edge)| {
-                result.1.edges[*index] != model.1.edges[edge_id] && {
-                    let [c, d] = edge.vertices.map(|vertex| result.vertices[vertex].point);
-                    // A parallel edge on the opposite side of the source
-                    // must never become a child of the selected edge.
-                    rails.iter().any(|p| {
-                        [c, d].iter().all(|&q| {
-                            (dot(q, p.normal) - p.offset).abs() <= model.tolerance_mm * 8.
-                        })
-                    }) && unit(sub(d, c))
-                        .is_ok_and(|candidate| dot(direction, candidate).abs() > 1. - 1e-8)
-                }
-            })
-            .map(|(index, _)| result.1.edges[index])
-            .collect();
-        if !children.is_empty() {
-            result.1.lineage.push(TopologyLineageRecord {
-                operation: if children.len() > 1 {
-                    "split"
-                } else {
-                    "persist"
-                }
-                .into(),
-                entity_kind: "edge".into(),
-                parents: vec![model.1.edges[edge_id]],
-                children,
-            });
-        }
-    }
+    record_edge_lineage(&mut result, model, edge_ids, &planes, cuts)?;
     Ok(result)
 }
 

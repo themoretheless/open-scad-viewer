@@ -483,23 +483,7 @@ pub(crate) fn audit_before_shell_repair(model: &Model) -> Result<SolidAuditCerti
     audit_with_material_roles(model, false)
 }
 
-fn audit_with_material_roles(
-    model: &Model,
-    check_material_roles: bool,
-) -> Result<SolidAuditCertificate> {
-    let mut notes = Vec::new();
-    if model.bodies.len() > MAX_SOLID_BODIES {
-        return Err(refuse("SolidSet body budget exceeded (max 32 bodies)"));
-    }
-    if model.is_empty() {
-        if !model.bodies.is_empty() || !model.shells.is_empty() {
-            return Err(refuse(
-                "Regularized empty solid must have no shell/body carrier",
-            ));
-        }
-    } else if model.bodies.is_empty() {
-        return Err(refuse("Non-empty solid has no owning body"));
-    }
+fn check_shell_ownership(model: &Model) -> Result<()> {
     let mut owned_shells = vec![false; model.shells.len()];
     for body in &model.bodies {
         if body.outer_shell >= model.shells.len() {
@@ -537,6 +521,27 @@ fn audit_with_material_roles(
             return Err(refuse("Closed shell without faces"));
         }
     }
+    Ok(())
+}
+
+fn audit_with_material_roles(
+    model: &Model,
+    check_material_roles: bool,
+) -> Result<SolidAuditCertificate> {
+    let mut notes = Vec::new();
+    if model.bodies.len() > MAX_SOLID_BODIES {
+        return Err(refuse("SolidSet body budget exceeded (max 32 bodies)"));
+    }
+    if model.is_empty() {
+        if !model.bodies.is_empty() || !model.shells.is_empty() {
+            return Err(refuse(
+                "Regularized empty solid must have no shell/body carrier",
+            ));
+        }
+    } else if model.bodies.is_empty() {
+        return Err(refuse("Non-empty solid has no owning body"));
+    }
+    check_shell_ownership(model)?;
     notes.push("orientation_shells_ok");
 
     let shell_bounds = (0..model.shells.len())

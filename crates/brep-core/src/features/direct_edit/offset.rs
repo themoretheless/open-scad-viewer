@@ -414,6 +414,91 @@ fn stage_radial_group_mutations(
     Ok(())
 }
 
+/// Scales a cap support with the rims that move its outer loop.
+fn scale_cap_support(
+    control_points: &mut [Vec<Vec<f64>>],
+    offset_plan: &CylinderOffsetPlan,
+    factors: &[f64],
+    face_groups: &BTreeSet<usize>,
+    f: usize,
+) -> Result<()> {
+    let CylinderOffsetPlan {
+        axis, linear, plan, ..
+    } = offset_plan;
+    let linear = *linear;
+    let outer_group = *face_groups.iter().next_back().expect("nonempty");
+    let max_old = plan[outer_group].0;
+    for p in control_points.iter_mut().flatten() {
+        if p.len() != 3 {
+            return Err(error(
+                OFFSET_UNSUPPORTED,
+                format!("Cap face {f} has non-3D control points"),
+            ));
+        }
+        let d = radial_distance(axis, [p[0], p[1], p[2]]);
+        let on = face_groups
+            .iter()
+            .find(|&&g| (d - plan[g].0).abs() <= linear);
+        let factor = match on {
+            Some(&g) => factors[g],
+            None if d >= max_old => factors[outer_group],
+            None => {
+                return Err(error(
+                    OFFSET_UNSUPPORTED,
+                    format!(
+                        "Cap face {f} has a control point at radius {d} that matches no offset rim; re-trim is out of scope"
+                    ),
+                ));
+            }
+        };
+        let scaled = radial_scale(axis, 1., factor, [p[0], p[1], p[2]]);
+        p.copy_from_slice(&scaled);
+    }
+    Ok(())
+}
+
+/// Proves that every fixed trim of cap `f` clears the full swept radius.
+fn clear_fixed_trims(
+    model: &Model,
+    offset_plan: &CylinderOffsetPlan,
+    changed_edges: &BTreeSet<usize>,
+    f: usize,
+    clearance_cells: &mut usize,
+    guard: &mut BudgetGuard,
+) -> Result<()> {
+    let CylinderOffsetPlan {
+        axis, linear, plan, ..
+    } = offset_plan;
+    let linear = *linear;
+    let source_face = &model.faces[f];
+    let [a, b] = offset_plan
+        .axial_extent
+        .map(|t| add(axis.point, mul(axis.direction, t)).to_vec());
+    let centerline = crate::line(a, b);
+    let radius = plan[0].0.max(plan[0].1) + linear;
+    for c in std::iter::once(&source_face.outer)
+        .chain(&source_face.holes)
+        .flat_map(|&ring| &model.loops[ring].coedges)
+        .filter(|c| !changed_edges.contains(&c.edge))
+    {
+        guard.tick()?;
+        let proof = nurbs_core::curve_distance::distance(
+            &centerline,
+            &model.edges[c.edge].curve,
+            linear,
+            (*clearance_cells).min(4096),
+        )?;
+        *clearance_cells -= proof.cells;
+        if proof.distance_interval_mm[0] <= radius {
+            return Err(error(
+                OFFSET_UNSUPPORTED,
+                format!("Offset cannot clear fixed edge {} of cap {f}", c.edge),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn retrim_cap_faces(
     model: &Model,
     staged: &mut Model,
@@ -496,64 +581,26 @@ fn retrim_cap_faces(
             .iter()
             .any(|c| changed_edges.contains(&c.edge));
         if moves_outer {
-            let outer_group = *face_groups.iter().next_back().expect("nonempty");
-            let max_old = plan[outer_group].0;
-            for p in staged.faces[f].surface.control_points.iter_mut().flatten() {
-                if p.len() != 3 {
-                    return Err(error(
-                        OFFSET_UNSUPPORTED,
-                        format!("Cap face {f} has non-3D control points"),
-                    ));
-                }
-                let d = radial_distance(axis, [p[0], p[1], p[2]]);
-                let on = face_groups
-                    .iter()
-                    .find(|&&g| (d - plan[g].0).abs() <= linear);
-                let factor = match on {
-                    Some(&g) => factors[g],
-                    None if d >= max_old => factors[outer_group],
-                    None => {
-                        return Err(error(
-                            OFFSET_UNSUPPORTED,
-                            format!(
-                                "Cap face {f} has a control point at radius {d} that matches no offset rim; re-trim is out of scope"
-                            ),
-                        ));
-                    }
-                };
-                let scaled = radial_scale(axis, 1., factor, [p[0], p[1], p[2]]);
-                p.copy_from_slice(&scaled);
-            }
+            scale_cap_support(
+                &mut staged.faces[f].surface.control_points,
+                offset_plan,
+                &factors,
+                &face_groups,
+                f,
+            )?;
         } else {
             // Never admit a through hole on its UV bounding rectangle alone.
             // Every fixed trim must clear the full swept radius, including a
             // second hole that would be swallowed by the larger circle.
             inner_wall = true;
-            let [a, b] = offset_plan
-                .axial_extent
-                .map(|t| add(axis.point, mul(axis.direction, t)).to_vec());
-            let centerline = crate::line(a, b);
-            let radius = plan[0].0.max(plan[0].1) + linear;
-            for c in std::iter::once(&source_face.outer)
-                .chain(&source_face.holes)
-                .flat_map(|&ring| &model.loops[ring].coedges)
-                .filter(|c| !changed_edges.contains(&c.edge))
-            {
-                guard.tick()?;
-                let proof = nurbs_core::curve_distance::distance(
-                    &centerline,
-                    &model.edges[c.edge].curve,
-                    linear,
-                    clearance_cells.min(4096),
-                )?;
-                clearance_cells -= proof.cells;
-                if proof.distance_interval_mm[0] <= radius {
-                    return Err(error(
-                        OFFSET_UNSUPPORTED,
-                        format!("Offset cannot clear fixed edge {} of cap {f}", c.edge),
-                    ));
-                }
-            }
+            clear_fixed_trims(
+                model,
+                offset_plan,
+                changed_edges,
+                f,
+                &mut clearance_cells,
+                guard,
+            )?;
         }
         let frame = replace::plane_frame(&staged.faces[f].surface)
             .filter(|frame| frame.len_u > linear && frame.len_v > linear)

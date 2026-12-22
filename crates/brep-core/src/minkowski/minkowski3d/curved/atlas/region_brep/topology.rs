@@ -24,6 +24,51 @@ pub(super) fn with_side_boundaries(
 )> {
     assemble_recipe(p, selected, orientation, lower_orientation, true)
 }
+fn connected_components(selected: &[u32], neighbors: &[Vec<u32>]) -> Vec<Vec<u32>> {
+    let mut components = vec![];
+    let mut assigned = BTreeSet::new();
+    for f in selected {
+        if assigned.contains(f) {
+            continue;
+        }
+        let mut todo = vec![*f];
+        let mut component = vec![];
+        while let Some(f) = todo.pop() {
+            if assigned.insert(f) {
+                component.push(f);
+                todo.extend(&neighbors[f as usize]);
+            }
+        }
+        component.sort();
+        components.push(component);
+    }
+    components
+}
+
+/// Consumes a start-vertex map of oriented edges into its closed cycles.
+fn closed_cycles(mut next: BTreeMap<u32, (u32, i32)>) -> Result<Vec<Vec<i32>>> {
+    let mut cycles = vec![];
+    while let Some((&start, _)) = next.iter().next() {
+        let mut at = start;
+        let mut cycle = vec![];
+        loop {
+            let (b, e) = next
+                .remove(&at)
+                .ok_or_else(|| fail("algebraic B-rep cycle is open"))?;
+            cycle.push(e);
+            at = b;
+            if at == start {
+                break;
+            }
+        }
+        if cycle.len() < 2 {
+            return Err(fail("algebraic B-rep boundary cycle is degenerate"));
+        }
+        cycles.push(cycle);
+    }
+    Ok(cycles)
+}
+
 fn assemble_recipe(
     p: &domains::DomainPartition,
     selected: &[u32],
@@ -88,23 +133,7 @@ fn assemble_recipe(
             return Err(fail("algebraic B-rep edge incidence exceeds two"));
         }
     }
-    let mut components = vec![];
-    let mut assigned = BTreeSet::new();
-    for f in selected {
-        if assigned.contains(f) {
-            continue;
-        }
-        let mut todo = vec![*f];
-        let mut component = vec![];
-        while let Some(f) = todo.pop() {
-            if assigned.insert(f) {
-                component.push(f);
-                todo.extend(&neighbors[f as usize]);
-            }
-        }
-        component.sort();
-        components.push(component);
-    }
+    let components = connected_components(selected, &neighbors);
     let mut faces = vec![];
     let mut seams = vec![];
     for component in &components {
@@ -133,25 +162,7 @@ fn assemble_recipe(
                 "algebraic B-rep boundary is not a union of closed cycles",
             ));
         }
-        let mut cycles = vec![];
-        while let Some((&start, _)) = next.iter().next() {
-            let mut at = start;
-            let mut cycle = vec![];
-            loop {
-                let (b, e) = next
-                    .remove(&at)
-                    .ok_or_else(|| fail("algebraic B-rep cycle is open"))?;
-                cycle.push(e);
-                at = b;
-                if at == start {
-                    break;
-                }
-            }
-            if cycle.len() < 2 {
-                return Err(fail("algebraic B-rep boundary cycle is degenerate"));
-            }
-            cycles.push(cycle);
-        }
+        let mut cycles = closed_cycles(next)?;
         if orientation {
             cycles = cycles
                 .iter()

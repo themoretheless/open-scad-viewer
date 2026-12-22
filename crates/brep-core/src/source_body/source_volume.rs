@@ -247,6 +247,111 @@ fn evaluate<E>(
         }
     }))
 }
+/// Integrates a whole constant-weight chart exactly while the shared algebra
+/// allowance lasts; `None` leaves the face to adaptive enclosures.
+fn exact_chart_bound<E>(
+    geometry: &Geometry<E>,
+    face: usize,
+    rectangle: [[f64; 2]; 2],
+    limits: &Limits,
+    algebra: &mut nurbs_core::ss_intersection::ExactSsAlgebraLimits,
+    out: &mut Report<E>,
+) -> Result<Option<I>> {
+    let s = geometry.shell().faces()[face][0].edges()[0].surface();
+    let region = &geometry.shell().regions().unwrap()[face];
+    if !region.whole_chart_material()
+        || s.periodic_u
+        || s.periodic_v
+        || algebra.max_work == 0
+        || out.cells >= limits.cells
+        || out.spans >= limits.spans
+        || s.weights.iter().flatten().any(|&w| w != s.weights[0][0])
+    {
+        return Ok(None);
+    }
+    let exact = nurbs_core::surface_flux::polynomial_bound(
+        s,
+        rectangle,
+        limits.axis,
+        limits.origin,
+        (limits.spans - out.spans).min(100_000),
+        *algebra,
+    )?;
+    algebra.max_work = algebra.max_work.saturating_sub(exact.work);
+    out.spans += exact.spans;
+    out.cells += 1;
+    if let Some([lo, hi]) = exact.integral {
+        return Ok(Some(match region.chart_winding() {
+            1 => I::new(lo, hi)?,
+            -1 => I::new(-hi, -lo)?,
+            _ => {
+                return Err(Error::new(
+                    "BREP_SOURCE_VOLUME_ORIENTATION",
+                    "Source chart orientation is unqualified",
+                ));
+            }
+        }));
+    }
+    Ok(None)
+}
+
+/// Publishes the body once the total is narrow enough and its sign is proved.
+fn settle<E>(geometry: Geometry<E>, total: I, mut out: Report<E>) -> Result<Report<E>> {
+    if total.lo > 0. || total.hi < 0. {
+        let reverse = total.hi < 0.;
+        let positive = if reverse {
+            I::new(-total.hi, -total.lo)?
+        } else {
+            total
+        };
+        out.body = Some(Body {
+            geometry,
+            signed_volume: [total.lo, total.hi],
+            volume: [positive.lo, positive.hi],
+            reverse_orientation: reverse,
+        });
+        out.uncertain_face = None;
+        out.uncertain_uv = None;
+        out.reason = "source-volume-and-orientation-qualified";
+        return Ok(out);
+    }
+    out.reason = "source-volume-sign-unresolved";
+    Ok(out)
+}
+
+/// Replaces leaf `p` by its two halves and refreshes the ancestor bounds.
+fn split_leaf(
+    nodes: &mut Vec<Node>,
+    queue: &mut BinaryHeap<Priority>,
+    p: usize,
+    parts: [([[f64; 2]; 2], I); 2],
+) -> Result<()> {
+    let face = nodes[p].face;
+    let children = [nodes.len(), nodes.len() + 1];
+    nodes[p].children = Some(children);
+    nodes[p].bound = parts[0].1.add(parts[1].1)?;
+    for ((rectangle, bound), index) in parts.into_iter().zip(children) {
+        nodes.push(Node {
+            face,
+            rectangle,
+            bound,
+            parent: Some(p),
+            children: None,
+        });
+        queue.push(Priority {
+            index,
+            width: bound.hi - bound.lo,
+        });
+    }
+    let mut current = p;
+    while let Some(parent) = nodes[current].parent {
+        let [a, b] = nodes[parent].children.unwrap();
+        nodes[parent].bound = nodes[a].bound.add(nodes[b].bound)?;
+        current = parent;
+    }
+    Ok(())
+}
+
 /// The divergence of F_axis=x_axis-origin is one. All retained holes and
 /// root-valued trims use original winding classification. Unknown rectangles
 /// keep a complete [0,1] material-mask enclosure; no area is silently omitted.
@@ -310,39 +415,8 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
         out.cells += planar.cells;
         out.spans += planar.cells;
         let mut fixed = planar.bound;
-        let region = &geometry.shell().regions().unwrap()[face];
-        if fixed.is_none()
-            && region.whole_chart_material()
-            && !s.periodic_u
-            && !s.periodic_v
-            && algebra.max_work > 0
-            && out.cells < limits.cells
-            && out.spans < limits.spans
-            && s.weights.iter().flatten().all(|&w| w == s.weights[0][0])
-        {
-            let exact = nurbs_core::surface_flux::polynomial_bound(
-                s,
-                rectangle,
-                limits.axis,
-                limits.origin,
-                (limits.spans - out.spans).min(100_000),
-                algebra,
-            )?;
-            algebra.max_work = algebra.max_work.saturating_sub(exact.work);
-            out.spans += exact.spans;
-            out.cells += 1;
-            if let Some([lo, hi]) = exact.integral {
-                fixed = Some(match region.chart_winding() {
-                    1 => I::new(lo, hi)?,
-                    -1 => I::new(-hi, -lo)?,
-                    _ => {
-                        return Err(Error::new(
-                            "BREP_SOURCE_VOLUME_ORIENTATION",
-                            "Source chart orientation is unqualified",
-                        ));
-                    }
-                });
-            }
+        if fixed.is_none() {
+            fixed = exact_chart_bound(&geometry, face, rectangle, &limits, &mut algebra, &mut out)?;
         }
         let bound = if let Some(bound) = fixed {
             bound
@@ -375,26 +449,7 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
         }
         out.signed_bounds = Some([total.lo, total.hi]);
         if I::point(total.hi).sub(I::point(total.lo))?.hi <= limits.absolute_error {
-            if total.lo > 0. || total.hi < 0. {
-                let reverse = total.hi < 0.;
-                let positive = if reverse {
-                    I::new(-total.hi, -total.lo)?
-                } else {
-                    total
-                };
-                out.body = Some(Body {
-                    geometry,
-                    signed_volume: [total.lo, total.hi],
-                    volume: [positive.lo, positive.hi],
-                    reverse_orientation: reverse,
-                });
-                out.uncertain_face = None;
-                out.uncertain_uv = None;
-                out.reason = "source-volume-and-orientation-qualified";
-                return Ok(out);
-            }
-            out.reason = "source-volume-sign-unresolved";
-            return Ok(out);
+            return settle(geometry, total, out);
         }
         if let Some(next) = queue.peek() {
             out.uncertain_face = Some(nodes[next.index].face);
@@ -429,28 +484,7 @@ pub fn qualify<E: crate::source_planar_flux::FluxSupport>(
             out.reason = "source-volume-work-limit";
             return Ok(out);
         };
-        let children = [nodes.len(), nodes.len() + 1];
-        nodes[p].children = Some(children);
-        nodes[p].bound = left.add(right)?;
-        for (rectangle, bound, index) in [(a, left, children[0]), (b, right, children[1])] {
-            nodes.push(Node {
-                face,
-                rectangle,
-                bound,
-                parent: Some(p),
-                children: None,
-            });
-            queue.push(Priority {
-                index,
-                width: bound.hi - bound.lo,
-            });
-        }
-        let mut current = p;
-        while let Some(parent) = nodes[current].parent {
-            let [a, b] = nodes[parent].children.unwrap();
-            nodes[parent].bound = nodes[a].bound.add(nodes[b].bound)?;
-            current = parent;
-        }
+        split_leaf(&mut nodes, &mut queue, p, [(a, left), (b, right)])?;
     }
 }
 

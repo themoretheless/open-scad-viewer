@@ -472,6 +472,21 @@ pub(super) fn derive(m: &Model, depth: u8) -> Result<Certificate> {
 fn checked_charts(m: &Model, depth: u8) -> Result<(Certificate, Vec<Patch>)> {
     admission::checked(m, depth)
 }
+/// Groups boundary Bernstein rows by undirected edge, all in ascending-id direction.
+fn shared_edges(patches: &[Patch]) -> BTreeMap<(u32, u32), Vec<Vec<sb::H>>> {
+    let mut edges = BTreeMap::<(u32, u32), Vec<Vec<sb::H>>>::new();
+    for p in patches {
+        for (k, mut e) in bernstein::edges(&p.h).into_iter().enumerate() {
+            let (a, b) = (p.ids[k], p.ids[(k + 1) % 3]);
+            if a > b {
+                e.reverse();
+            }
+            edges.entry((a.min(b), a.max(b))).or_default().push(e);
+        }
+    }
+    edges
+}
+
 fn checked_charts_recipe(
     m: &Model,
     depth: u8,
@@ -485,16 +500,7 @@ fn checked_charts_recipe(
         ));
     }
     conform::synchronize(&positions, &mut patches, &mut work)?;
-    let mut original = BTreeMap::<(u32, u32), Vec<Vec<sb::H>>>::new();
-    for p in &patches {
-        for (k, mut e) in bernstein::edges(&p.h).into_iter().enumerate() {
-            let (a, b) = (p.ids[k], p.ids[(k + 1) % 3]);
-            if a > b {
-                e.reverse();
-            }
-            original.entry((a.min(b), a.max(b))).or_default().push(e);
-        }
-    }
+    let original = shared_edges(&patches);
     if original
         .values()
         .any(|e| e.len() == 2 && !sb::same(&e[0], &e[1]))
@@ -525,16 +531,7 @@ fn checked_charts_recipe(
         // at a rim vertex. Subdivide the exact source charts, including their
         // neighbors, to obtain smaller conforming stars before proving them.
         // Image-only straight seam gluing is insufficient for midpoint splits.
-        let mut seams = BTreeMap::<(u32, u32), Vec<Vec<sb::H>>>::new();
-        for p in &patches {
-            for (k, mut h) in bernstein::edges(&p.h).into_iter().enumerate() {
-                let (a, b) = (p.ids[k], p.ids[(k + 1) % 3]);
-                if a > b {
-                    h.reverse();
-                }
-                seams.entry((a.min(b), a.max(b))).or_default().push(h);
-            }
-        }
+        let seams = shared_edges(&patches);
         if seams
             .values()
             .any(|e| e.len() != 2 || !sb::same(&e[0], &e[1]))
@@ -556,18 +553,11 @@ fn checked_charts_recipe(
         }
         patches = refined;
     }
-    let mut edges = BTreeMap::<(u32, u32), Vec<Vec<sb::H>>>::new();
+    let edges = shared_edges(&patches);
     let mut stars = vec![Vec::new(); positions.len()];
     for (i, p) in patches.iter().enumerate() {
         for v in p.ids {
             stars[v as usize].push(i);
-        }
-        for (k, mut e) in bernstein::edges(&p.h).into_iter().enumerate() {
-            let (a, b) = (p.ids[k], p.ids[(k + 1) % 3]);
-            if a > b {
-                e.reverse();
-            }
-            edges.entry((a.min(b), a.max(b))).or_default().push(e);
         }
     }
     for ((a, b), e) in &edges {

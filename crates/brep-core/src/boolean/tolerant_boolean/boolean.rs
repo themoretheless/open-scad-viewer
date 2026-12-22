@@ -220,6 +220,56 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
 /// [`boolean`] for a caller that accepts no result tolerance above `limit`.
 /// A traced result never reports less than [`TOLERANT_FLOOR`], so below it the
 /// first intersection curve already decides the refusal.
+/// Emits every face of operand `o` through the chart arrangement.
+fn emit_operand_faces(
+    asm: &mut Assembler<'_>,
+    o: usize,
+    model: &Model,
+    pieces: &[Vec<(usize, Curve)>],
+    other: &Solid<'_>,
+) -> Result<()> {
+    let want = asm.want_inside[o];
+    for (face, (_, face_pieces)) in model.faces.iter().zip(pieces.iter()).enumerate() {
+        let reversed = face_reversed(model, face);
+        let mut chart = ChartVertices::default();
+        let mut list: Vec<Piece<EKey>> = Vec::new();
+        for loop_pieces in asm.boundary_loops(o, face)? {
+            for (ka, kb, pcurve, key, rev) in loop_pieces {
+                let ua = pcurve_point(&pcurve, 0.)?;
+                let ub = pcurve_point(&pcurve, 1.)?;
+                let ia = chart.index(asm.chart_key(ka), ua);
+                let ib = chart.index(asm.chart_key(kb), ub);
+                list.push(Piece {
+                    v: [ia, ib],
+                    pcurve,
+                    key,
+                    reversed: rev,
+                });
+            }
+        }
+        for (k, pcurve) in face_pieces {
+            let mut pcurve = pcurve.clone();
+            let ends = asm.net[*k].ends;
+            let n = pcurve.control_points.len();
+            let ua = pcurve_point(&pcurve, 0.)?;
+            let ub = pcurve_point(&pcurve, 1.)?;
+            let ia = chart.index(asm.chart_key(ends[0]), ua);
+            let ib = chart.index(asm.chart_key(ends[1]), ub);
+            pcurve.control_points[0] = chart.uvs[ia].to_vec();
+            pcurve.control_points[n - 1] = chart.uvs[ib].to_vec();
+            list.push(Piece {
+                v: [ia, ib],
+                pcurve,
+                key: EKey::Net(*k),
+                reversed: false,
+            });
+        }
+        let keep = |p: [f64; 3]| -> Result<bool> { Ok(other.contains(p)? == want) };
+        asm.emit_chart(o, face, reversed, list, chart.len(), &keep)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn boolean_within(
     a: &Model,
     b: &Model,
@@ -339,50 +389,7 @@ pub(crate) fn boolean_within(
         }
     }
 
-    // Emit every face of both operands through the chart arrangement.
-    for (o, model, pieces, other) in [
-        (0usize, a, &pieces_a, &solid_b),
-        (1usize, b, &pieces_b, &solid_a),
-    ] {
-        let want = asm.want_inside[o];
-        for (face, (_, face_pieces)) in model.faces.iter().zip(pieces.iter()).enumerate() {
-            let reversed = face_reversed(model, face);
-            let mut chart = ChartVertices::default();
-            let mut list: Vec<Piece<EKey>> = Vec::new();
-            for loop_pieces in asm.boundary_loops(o, face)? {
-                for (ka, kb, pcurve, key, rev) in loop_pieces {
-                    let ua = pcurve_point(&pcurve, 0.)?;
-                    let ub = pcurve_point(&pcurve, 1.)?;
-                    let ia = chart.index(asm.chart_key(ka), ua);
-                    let ib = chart.index(asm.chart_key(kb), ub);
-                    list.push(Piece {
-                        v: [ia, ib],
-                        pcurve,
-                        key,
-                        reversed: rev,
-                    });
-                }
-            }
-            for (k, pcurve) in face_pieces {
-                let mut pcurve = pcurve.clone();
-                let ends = asm.net[*k].ends;
-                let n = pcurve.control_points.len();
-                let ua = pcurve_point(&pcurve, 0.)?;
-                let ub = pcurve_point(&pcurve, 1.)?;
-                let ia = chart.index(asm.chart_key(ends[0]), ua);
-                let ib = chart.index(asm.chart_key(ends[1]), ub);
-                pcurve.control_points[0] = chart.uvs[ia].to_vec();
-                pcurve.control_points[n - 1] = chart.uvs[ib].to_vec();
-                list.push(Piece {
-                    v: [ia, ib],
-                    pcurve,
-                    key: EKey::Net(*k),
-                    reversed: false,
-                });
-            }
-            let keep = |p: [f64; 3]| -> Result<bool> { Ok(other.contains(p)? == want) };
-            asm.emit_chart(o, face, reversed, list, chart.len(), &keep)?;
-        }
-    }
+    emit_operand_faces(&mut asm, 0, a, &pieces_a, &solid_b)?;
+    emit_operand_faces(&mut asm, 1, b, &pieces_b, &solid_a)?;
     asm.finish(tolerance)
 }
