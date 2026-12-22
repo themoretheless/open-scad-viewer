@@ -848,11 +848,25 @@ export class DirectHistory {
    * The parser rebuilds instance geometry from the source either way; omitting an unchanged
    * cache only skips serializing, parsing and re-checking geometry this history itself resolved.
    * A cache that differs from the current state is still sent and checked. */
-  /** The text `commit(document)` hands to the authoritative parser, for a worker to parse instead. */
+  /** The text `commit(document)` hands to the authoritative parser, for a worker to parse instead.
+   * An edit made here cannot bring a foreign cache, so new linked instances go without geometry too. */
   commitPayload(document: DirectDocument): string {
-    return this.commitText(document)
+    return this.commitText(document, true)
   }
-  private commitText(document: DirectDocument): string {
+  /** Candidate linked body -> the published one whose cached geometry it was just found equal to. */
+  private equalGeometry = new WeakMap<object, object>()
+  /** Whether a candidate keeps the geometry of a published linked body. The answer is remembered
+   * for `commitPayload` of the same candidate, which would otherwise compare every body again. */
+  keepsGeometry(candidate: DirectBody, published: DirectBody): boolean {
+    const same = sameMeshJson(
+      { mesh: candidate.mesh, brep: candidate.brep },
+      { mesh: published.mesh, brep: published.brep },
+    )
+    const owned = same ? this.twins.get(published) : undefined
+    if (owned) this.equalGeometry.set(candidate, owned)
+    return same
+  }
+  private commitText(document: DirectDocument, derivedNew = false): string {
     const current = this.current.restored ? this.currentDocument : this.current.document
     if (!current || !Array.isArray(document.bodies) || !document.bodies.some(body => body?.instance))
       return stringifyMeshJson(document)
@@ -863,7 +877,7 @@ export class DirectHistory {
         if (!body?.instance || body.mesh === undefined) return body
         const old = known.get(body.id)
         // A published copy of the owned item (not mutated in place, as `twins` assumes) is unchanged.
-        if (old && this.twins.get(body) === old) {
+        if (old ? this.twins.get(body) === old || (derivedNew && this.equalGeometry.get(body) === old) : derivedNew) {
           const { mesh: _mesh, brep: _brep, ...linked } = body
           return linked
         }

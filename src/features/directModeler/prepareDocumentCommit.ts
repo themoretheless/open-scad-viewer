@@ -1,4 +1,4 @@
-import type { DirectDocument } from '../../app/directModeling'
+import type { DirectBody, DirectDocument } from '../../app/directModeling'
 import { sameMeshJson } from '../../exchange/sameMeshJson'
 /** `commitInWorker` of the modeler: `build` runs after the previous queued commit, the worker validates,
  * a stale result is dropped, `after` runs only once the commit landed, errors go to `onError` or `error`. */
@@ -17,6 +17,8 @@ export function prepareDocumentCommit(
   origin: 'edit' | 'file',
   label: (ru: string, en: string) => string,
   resolved = false,
+  keepsGeometry: (candidate: DirectBody, published: DirectBody) => boolean = (candidate, published) =>
+    sameMeshJson({ mesh: candidate.mesh, brep: candidate.brep }, { mesh: published.mesh, brep: published.brep }),
 ) {
   const existing = new Set(previous ? documentObjects(previous).map(b => b.id) : fallbackIds)
   const sourceChanges = new Map<string, boolean>()
@@ -66,7 +68,7 @@ export function prepareDocumentCommit(
           !sourceChanges.get(sourceId) &&
           candidate?.instance &&
           sameMeshJson(candidate.instance, body.instance) &&
-          !sameMeshJson({ mesh: candidate.mesh, brep: candidate.brep }, { mesh: body.mesh, brep: body.brep })
+          !keepsGeometry(candidate, body)
         )
           throw Error(
             label('Измените источник или отсоедините экземпляр: ', 'Edit the source or detach the instance: ') +

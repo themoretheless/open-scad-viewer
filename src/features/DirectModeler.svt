@@ -1433,7 +1433,7 @@ function moveAt(e: PointerEvent) {
 function committedView():DirectDocument{return snapDocument.value}
 function sync(next:DirectDocument=history.syncedDocument) { snapDocument.value=next; document.value=next; const ids=new Set([...documentObjects(document.value),...document.value.sourceBodies??[]].map(o=>o.id));if(selection.value&&!ids.has(selection.value))selection.value='';extraSelection.value=extraSelection.value.filter(id=>ids.has(id)); if (gpuActive.value) settleAfterDrag(); const s=document.value.sketches.find(s=>s.id===selection.value);if(s&&!samePlane(s.plane,activePlane.value)){activePlane.value=s.plane??xyPlane();workplaneOutline.value=[]} undoable.value = history.canUndo; redoable.value = history.canRedo; persist() }
 function prepareCommit(next:DirectDocument,origin:'edit'|'file'='edit',resolved=false) {
- return prepareDocumentCommit(next,origin==='file'&&!lockedIds.value.length?undefined:snapDocument.value,history.objectIds,lockedIds.value,activeGroup.value,origin,label,resolved)
+ return prepareDocumentCommit(next,origin==='file'&&!lockedIds.value.length?undefined:snapDocument.value,history.objectIds,lockedIds.value,activeGroup.value,origin,label,resolved,(candidate,published)=>history.keepsGeometry(candidate,published))
 }
 function finishCommit(added:string[],next?:DirectDocument){
  sync(next)
