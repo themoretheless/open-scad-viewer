@@ -11,6 +11,8 @@ export interface WorkerErrorInfo {
   field?: string
   /** Scene object ids the refusal points at. */
   target?: string[]
+  /** Edges of the edited body the refusal is about. */
+  edges?: number[]
 }
 
 /** Bounds shared by the worker and its clients for the optional `field`/`target` keys. */
@@ -37,17 +39,30 @@ export function validWorkerErrorTarget(value: unknown): value is string[] | unde
   )
 }
 
-/** Normalize any thrown value into the {name, message, code?, field?, target?} wire error shape. */
+/** Valid `edges` key of a wire error (absent keys are valid). */
+export function validWorkerErrorEdges(value: unknown): value is number[] | undefined {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= WORKER_ERROR_TARGET_MAX &&
+      value.every(edge => Number.isSafeInteger(edge) && edge >= 0))
+  )
+}
+
+/** Normalize any thrown value into the {name, message, code?, field?, target?, edges?} wire error shape. */
 export function toWorkerErrorInfo(cause: unknown): WorkerErrorInfo {
   const error = cause instanceof Error ? cause : new Error(String(cause))
   const field = 'field' in error ? error.field : undefined
   const ids = 'targetIds' in error && Array.isArray(error.targetIds) ? [...(error.targetIds as unknown[])] : undefined
+  const edges = 'edges' in error && Array.isArray(error.edges) ? [...(error.edges as unknown[])] : undefined
   return {
     name: error.name,
     message: error.message,
     ...('code' in error && typeof error.code === 'string' ? { code: error.code } : {}),
     ...(field !== undefined && validWorkerErrorField(field) ? { field } : {}),
     ...(ids?.length && validWorkerErrorTarget(ids) ? { target: ids } : {}),
+    ...(edges?.length && validWorkerErrorEdges(edges) ? { edges } : {}),
   }
 }
 

@@ -122,6 +122,10 @@ export const KERNEL_ERROR_REASONS = [
   'emptyMesh',
   'badCoordinate',
   'emptyPlan',
+  'bedBounds',
+  'printerUnits',
+  'printerFlavor',
+  'printerUnknown',
 ] as const
 export type KernelErrorReason = (typeof KERNEL_ERROR_REASONS)[number]
 
@@ -189,6 +193,10 @@ export const KERNEL_ERROR_STEPS = [
   'overlapBodies',
   'matchSections',
   'checkPlan',
+  'centerOnBed',
+  'absoluteMillimetres',
+  'chooseMachine',
+  'matchFlavor',
 ] as const
 export type KernelErrorStep = (typeof KERNEL_ERROR_STEPS)[number]
 
@@ -329,6 +337,10 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   MESH_EXPORT_TOO_MANY_TRIANGLES: { reason: 'exportLimit', input: 'body', step: 'simplify' },
   STL_EMPTY_MESH: { reason: 'emptyMesh', input: 'file', step: 'checkFile' },
   STL_NON_FINITE_COORDINATE: { reason: 'badCoordinate', input: 'file', step: 'checkFile' },
+  GCODE_BED_BOUNDS: { reason: 'bedBounds', input: 'none', step: 'centerOnBed' },
+  GCODE_FLAVOR: { reason: 'printerFlavor', input: 'none', step: 'matchFlavor' },
+  GCODE_PRINTER_UNITS: { reason: 'printerUnits', input: 'none', step: 'absoluteMillimetres' },
+  GCODE_PRINTER_UNKNOWN: { reason: 'printerUnknown', input: 'none', step: 'chooseMachine' },
   GCODE_EMPTY_PLAN: { reason: 'emptyPlan', input: 'none', step: 'checkPlan' },
   // Geometry, exact-solid and MCP direct-geometry worker failures.
   GEOMETRY_PROTOCOL: { reason: 'transport', input: 'none', step: 'retry' },

@@ -74,7 +74,7 @@ import SceneObjectControls from '../components/SceneObjectControls.svt'
 import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
-import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
+import { meshEdgesOf, refusedEdges, invalidSubshapeTriangles } from './directModeler/invalidSubshape'
 import { faceOutline, projectFaceOutline } from './directModeler/faceOutline'
 import { runoutDefaults } from '../app/runoutDefaults'
 import { resolveSelectionState, SELECTION_STATES, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
@@ -456,11 +456,13 @@ function markError(error:unknown){
  errorField.value=presented.field??''
  invalidSceneIds.value=presented.targetIds.length?presented.targetIds:fallback
  // C4: a face/edge refusal tints only the selected subshape in the GPU viewport.
- const body=selectedBody.value
- const triangles=body&&isTopologyReadyFor(body)?invalidSubshapeTriangles(presented,topology.value,{faceIndexes:openingFaces.value.length?openingFaces.value:[faceIndex.value],edgeIndexes:edgeIndexes.value.length?edgeIndexes.value:[edgeIndex.value]}):[]
+ const body=selectedBody.value,refused=refusedEdges(error,edgeIndexes.value.length?edgeIndexes.value:edgeIndex.value<0?[]:[edgeIndex.value])
+ invalidEdges.value=['edge','field'].includes(presented.input)?refused:[]
+ const triangles=body&&isTopologyReadyFor(body)?invalidSubshapeTriangles(presented,topology.value,{faceIndexes:openingFaces.value.length?openingFaces.value:[faceIndex.value],edgeIndexes:meshEdgesOf(authoredEdges.value,refused,topology.value,body.mesh.positions)}):[]
  invalidTriangles.value=body&&triangles.length?new Map([[body.id,new Set(triangles)]]):new Map()
 }
-function clearErrorMark(){errorField.value='';invalidSceneIds.value=[];invalidTriangles.value=new Map()}
+const invalidEdges=shallowRef<readonly number[]>([])
+function clearErrorMark(){errorField.value='';invalidEdges.value=[];invalidSceneIds.value=[];invalidTriangles.value=new Map()}
 // keepPreview: a parameter edit of the same operation leaves the last preview on screen until its replacement arrives (no blinking).
 function invalidateSolidPreview(keepPreview=false) {
  clearTimeout(previewTimer);previewGeneration++;previewWorker.cancel();previewPending.value=false
@@ -1245,6 +1247,8 @@ const runoutProblemCurve=computed(()=>advancedOp.value==='nurbs-runout'&&advance
 
 
 const { sourceDisplayResults, sourceDisplayErrors, sourceDisplayPending, sourceEdgeSelection, sourceEdgeHover, cancelSourceDisplay, refreshSourceDisplay, pickSourceEdge, pickSourceBody, sourceDisplayEdges, sourceDisplayFaces, sourceUnresolvedCount, sourceUnresolvedBoxes, sourceDisplayEndpointBoxes } = useSourceDisplay({ camera, cancelCommandState, document, edgeIndex, edgeIndexes, extraSelection, faceIndex, hovered: () => hovered, kernelReady: () => kernelReady, mode, objectInView, objectSelectable, openingFaces, project, props, selection, tool })
+// A refused fillet or chamfer marks its edges in red and dashed; all of them when the kernel names none.
+const refusedEdge=(index:number)=>!!advancedPreview.value.error&&['edge-fillet','chamfer'].includes(advancedOp.value??'')&&edgeIndexes.value.includes(index)&&(!invalidEdges.value.length||invalidEdges.value.includes(index))
 const featureEdges=computed(()=>authoredEdges.value.map(edge=>({i:edge.index,id:edge.id,points:edge.points.map(point=>project(point,'3d').join(',')).join(' ')})))
 const splitPlanePoints=computed(()=>{
  if(advancedOp.value!=='split'||!selectedBody.value)return ''

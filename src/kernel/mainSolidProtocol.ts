@@ -31,7 +31,10 @@ export type MainSolidResponse = {
   timing?: { warmupMs: number; executeMs: number; prepareMs: number }
 } & (
   | { ok: true; result: MainSolidResults[keyof MainSolidResults] }
-  | { ok: false; error: { name: string; message: string; code?: string; field?: string; target?: string[] } }
+  | {
+      ok: false
+      error: { name: string; message: string; code?: string; field?: string; target?: string[]; edges?: number[] }
+    }
 )
 export interface MainSolidProgress {
   phase: string

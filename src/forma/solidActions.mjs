@@ -1,4 +1,5 @@
 // File, worker and browser objects stay in their host. The Solid document edits and unified generators run in Rust.
+import { withKernelRefusals } from './solidGeometryHost.mjs'
 import * as solidModule from '../generated/forma-solid/solid.js'
 
 let initialized = false
@@ -50,7 +51,9 @@ export async function editSolidSurfaces(prepare, document, reference, edited, op
   const surfaces = (document.surfaces ?? []).filter(o => o.id === reference || o.id === edited)
   const input = surfaces.map(({ id, surface }) => ({ id, surface }))
   const result = JSON.parse(
-    kernel.surfaceEdit(prepare, JSON.stringify(input), reference, edited, JSON.stringify(options)),
+    withKernelRefusals(() =>
+      kernel.surfaceEdit(prepare, JSON.stringify(input), reference, edited, JSON.stringify(options)),
+    ),
   )
   const next = structuredClone(document)
   for (const edit of result.edits) {

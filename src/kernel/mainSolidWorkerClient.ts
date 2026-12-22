@@ -14,7 +14,7 @@ import {
 import { decodeMainSolidResult } from './mainSolidWorkerTransport'
 import { applyDirectDocumentDelta, isDirectDocumentDelta } from './directDocumentDelta'
 import type { DirectDocument } from '../app/directModeling'
-import { validWorkerErrorField, validWorkerErrorTarget } from '../core/workerHandlerRuntime'
+import { validWorkerErrorEdges, validWorkerErrorField, validWorkerErrorTarget } from '../core/workerHandlerRuntime'
 
 export interface MainSolidPort {
   onmessage: ((event: MessageEvent) => void) | null
@@ -51,19 +51,26 @@ export class MainSolidWorkerError extends Error {
   /** Inspector field and scene ids carried by a coded refusal across the worker boundary. */
   declare readonly field?: string
   readonly targetIds: readonly string[]
+  /** Edges of the edited body the refusal is about. */
+  readonly edges: readonly number[]
   constructor(
     readonly code: string,
     message: string,
     name = 'MainSolidWorkerError',
-    mark: { field?: string | undefined; target?: readonly string[] | undefined } = {},
+    mark: {
+      field?: string | undefined
+      target?: readonly string[] | undefined
+      edges?: readonly number[] | undefined
+    } = {},
   ) {
     super(message)
     this.name = name
     if (mark.field !== undefined) this.field = mark.field
     this.targetIds = mark.target ? [...mark.target] : []
+    this.edges = mark.edges ? [...mark.edges] : []
   }
 }
-const WIRE_ERROR_KEYS = new Set(['name', 'message', 'code', 'field', 'target'])
+const WIRE_ERROR_KEYS = new Set(['name', 'message', 'code', 'field', 'target', 'edges'])
 const cancelled = () => new MainSolidWorkerError('CAD_CANCELLED', 'Operation cancelled', 'AbortError')
 
 export interface MainSolidClientOptions {
@@ -272,12 +279,14 @@ export class MainSolidWorkerClient {
           (data.error.code === undefined || typeof data.error.code === 'string') &&
           validWorkerErrorField(data.error.field) &&
           validWorkerErrorTarget(data.error.target) &&
+          validWorkerErrorEdges(data.error.edges) &&
           Object.keys(data.error).every(key => WIRE_ERROR_KEYS.has(key))
         ) {
           finish(
             new MainSolidWorkerError(data.error.code ?? 'CAD_OPERATION', data.error.message, data.error.name, {
               field: data.error.field,
               target: data.error.target,
+              edges: data.error.edges,
             }),
             undefined,
             false,

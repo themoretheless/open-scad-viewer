@@ -35,6 +35,43 @@ export function invalidSubshapeTriangles(
   return [...faces].flatMap(index => (index >= 0 ? (topology.faces[index]?.triangles ?? []) : []))
 }
 
+interface MeshEdges {
+  readonly edges: readonly { readonly a: number; readonly b: number }[]
+}
+type Point = readonly number[]
+
+/**
+ * Mesh topology edges lying on the given model edges. A B-rep numbers its edges in its own order,
+ * so an index of one list says nothing about the other; the straight ones are matched by their
+ * ends. A curved edge has no single mesh edge and is left out.
+ */
+export function meshEdgesOf(
+  modelEdges: readonly { readonly index: number; readonly points: readonly Point[] }[],
+  selected: readonly number[],
+  topology: MeshEdges,
+  positions: ArrayLike<number>,
+): number[] {
+  const at = (vertex: number, point: Point) =>
+    Math.hypot(...[0, 1, 2].map(k => positions[vertex * 3 + k]! - point[k]!)) <= 1e-6
+  return selected.flatMap(index => {
+    const points = modelEdges.find(edge => edge.index === index)?.points
+    if (points?.length !== 2) return []
+    const [p, q] = points as [Point, Point]
+    const found = topology.edges.findIndex(({ a, b }) => (at(a, p) && at(b, q)) || (at(a, q) && at(b, p)))
+    return found < 0 ? [] : [found]
+  })
+}
+
+/** Edges a refusal names, or the whole selection when it names none of the selected ones. */
+export function refusedEdges(error: unknown, selected: readonly number[]): readonly number[] {
+  const named =
+    error && typeof error === 'object' && 'edges' in error && Array.isArray(error.edges)
+      ? (error.edges as unknown[])
+      : []
+  const refused = selected.filter(edge => named.includes(edge))
+  return refused.length ? refused : selected
+}
+
 /** Hue of one display triangle: the invalid hue on refused triangles, otherwise the body hue. */
 export function subshapeTriangleHue(
   working: number,

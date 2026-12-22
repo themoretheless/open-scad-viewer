@@ -57,7 +57,7 @@ import { applySolidBoolean } from './solidBoolean'
 import { applySolidSceneEdit } from './solidSceneEdit'
 import { matchSolidCurve } from './solidCurveMatching'
 import { editSolidSurfaces, loadSolidActions } from '../forma/solidActions.mjs'
-import { installSolidGeometryHost } from '../forma/solidGeometryHost.mjs'
+import { installSolidGeometryHost, withKernelRefusals } from '../forma/solidGeometryHost.mjs'
 import { buildSolidSurface } from './solidSurfaceConstruction'
 import { refitSolidNurbs } from './solidCurveReduction'
 import { prepareSolidProfile } from './solidProfilePreparation'
@@ -329,7 +329,9 @@ async function execute(
       return applySolidProfileEdit(job.document, job.options)
     case 'partialAnnularPreview': {
       const kernel = await loadSolidActions()
-      const preview = JSON.parse(kernel.partialAnnularPreview(stringifyMeshJson(job.body), job.edge, job.radius))
+      const preview = JSON.parse(
+        withKernelRefusals(() => kernel.partialAnnularPreview(stringifyMeshJson(job.body), job.edge, job.radius)),
+      )
       preview.body.mesh = normalizePolygonMesh(preview.body.mesh)
       return preview
     }
@@ -337,7 +339,9 @@ async function execute(
       if (job.options.operation === 'shell' && job.options.shellDirection !== undefined)
         return (await import('./solidBodyEdit')).applySolidBodyEdit(job.document, job.options)
       const kernel = await loadSolidActions()
-      const result = kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options))
+      const result = withKernelRefusals(() =>
+        kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options)),
+      )
       return parseDirectDocument(result, instanceCache)
     }
     case 'fullRound':

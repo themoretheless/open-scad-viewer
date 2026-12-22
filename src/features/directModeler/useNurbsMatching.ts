@@ -1,3 +1,4 @@
+import { refusedEdges } from './invalidSubshape'
 import { type refitSolidNurbs, isSolidNurbsRefit } from '../../kernel/solidCurveReduction'
 import { errorCode, presentKernelError } from '../../i18n/kernelErrors'
 import { type matchSolidCurve } from '../../kernel/solidCurveMatching'
@@ -585,8 +586,8 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
       code === 'BREP_VALENCE3_CORNER_BLEND_REFUSED'
     ) {
       const message = error instanceof Error ? error.message : String(error)
-      const edges = (edgeIndexes.value.length ? edgeIndexes.value : [edgeIndex.value])
-        .filter(i => i >= 0)
+      const selected = (edgeIndexes.value.length ? edgeIndexes.value : [edgeIndex.value]).filter(i => i >= 0)
+      const edges = refusedEdges(error, selected)
         .map(i => i + 1)
         .join(', ')
       const context = `${selectedBody.value?.name ?? ''} · ${label('рёбра', 'edges')} ${edges}: `

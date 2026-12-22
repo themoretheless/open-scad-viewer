@@ -19,6 +19,7 @@ import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
+import { refusedChamferMarksItsEdge } from './browserSmokeRefusedEdge.mjs'
 import { linkedArrayEditing } from './browserSmokeLinkedArray.mjs'
 import { printJobForMachine } from './browserSmokePrintJob.mjs'
 import { projectBuildsAndPersists } from './browserSmokeProject.mjs'
@@ -432,6 +433,14 @@ try {
 
   await step('superseded, cancelled, silent and crashed builds recover with one live worker', async () => {
     budgets.buildRecovery = await buildRecovery({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('a chamfer that does not fit is explained and marks its edge', async () => {
+    budgets.refusedEdge = await refusedChamferMarksItsEdge({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,

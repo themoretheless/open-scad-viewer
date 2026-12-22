@@ -36,12 +36,16 @@ export {
 }
 
 export class GeometryKernelError extends Error {
+  /** B-rep edges of the request the refusal is about, when the kernel names them. */
+  readonly edges: readonly number[]
   constructor(
     public readonly code: string,
     message: string,
+    edges: readonly number[] = [],
   ) {
     super(message)
     this.name = 'GeometryKernelError'
+    this.edges = edges
   }
 }
 export class NurbsCurveError extends GeometryKernelError {
@@ -268,10 +272,12 @@ function request(op: number, value: unknown): unknown {
   }
 }
 export function decodeNurbsResult<T>(result: unknown): T {
-  const envelope = result as { ok: boolean; value: T; error: { code: string; message: string } }
+  const envelope = result as { ok: boolean; value: T; error: { code: string; message: string; edges?: number[] } }
   if (!envelope.ok) {
-    const ErrorType = envelope.error.code.startsWith('NURBS_') ? NurbsCurveError : GeometryKernelError
-    throw new ErrorType(envelope.error.code, envelope.error.message)
+    const { code, message, edges } = envelope.error
+    throw code.startsWith('NURBS_')
+      ? new NurbsCurveError(code as never, message)
+      : new GeometryKernelError(code, message, edges)
   }
   return envelope.value
 }
