@@ -195,8 +195,9 @@ const {
 const solidPaletteRequest = ref(0)
 const meshPaletteRequest = ref(0)
 function openCommandPalette() {
-  if (directModelerOpen.value) solidPaletteRequest.value++
-  else if (meshModelerOpen.value) meshPaletteRequest.value++
+  // An open source editor hides both workbenches, except while it edits a Solid group.
+  if (directModelerOpen.value && (!editorOpen.value || groupEdit.value)) solidPaletteRequest.value++
+  else if (meshModelerOpen.value && !editorOpen.value) meshPaletteRequest.value++
   else paletteOpen.value = true
 }
 const solidGpuActive=ref(false)

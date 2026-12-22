@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { viewerCommandEffects } from './browserSmokeViewerCommands.mjs'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
@@ -383,6 +384,14 @@ try {
 
   await step('Enter and Escape inside dimension fields apply, refuse and cancel', async () => {
     budgets.dimensionKeys = await dimensionFieldKeys({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('viewer palette commands change the camera and the renderer', async () => {
+    budgets.viewerCommands = await viewerCommandEffects({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       errors,
