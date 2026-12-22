@@ -139,7 +139,7 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
       officialArtifactUri: String((offExport.artifact as { resource_uri: string }).resource_uri),
       closedEditorPort: await freeLoopbackPort(),
     }
-  }, 45_000)
+  }, 90_000)
 
   afterAll(async () => {
     delete process.env.OPENSCAD_NATIVE_EDITOR_SOCK

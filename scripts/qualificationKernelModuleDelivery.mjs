@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { decodeBase91 } from './wasm-base91.mjs'
 import { fileURLToPath } from 'node:url'
-const kernel = fileURLToPath(new URL('../src/kernel/geometry/kernel.ts', import.meta.url))
-const required = fileURLToPath(new URL('../src/kernel/geometry/kernelCompilationRequired.ts', import.meta.url))
+/** Vite names modules with forward slashes on every platform. */
+const modulePath = path => fileURLToPath(new URL(path, import.meta.url)).replaceAll('\\', '/')
+const kernel = modulePath('../src/kernel/geometry/kernel.ts')
+const required = modulePath('../src/kernel/geometry/kernelCompilationRequired.ts')
 
-const lane = fileURLToPath(new URL('../src/kernel/manifoldPlanQualificationWorkerLane.ts', import.meta.url))
-const hostCompiler = fileURLToPath(new URL('../src/kernel/geometry/qualificationKernelCompilation.ts', import.meta.url))
+const lane = modulePath('../src/kernel/manifoldPlanQualificationWorkerLane.ts')
+const hostCompiler = modulePath('../src/kernel/geometry/qualificationKernelCompilation.ts')
 const generatedBytes = new URL('../src/generated/geometry-kernels/bytes.ts', import.meta.url)
 const packId = 'virtual:qualification-geometry-pack'
 
@@ -18,7 +20,9 @@ export function qualificationKernelModuleDeliveryPlugin() {
   return {
     name: 'qualification-native-module-delivery',
     enforce: 'pre',
-    configResolved(config) { building = config.command === 'build' },
+    configResolved(config) {
+      building = config.command === 'build'
+    },
     resolveId(source, importer) {
       if (source === packId) return '\0' + packId
       if (building && source === './geometry/kernelCompilation' && importer?.split('?')[0] === lane) return hostCompiler

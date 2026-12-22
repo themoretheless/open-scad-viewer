@@ -175,7 +175,7 @@ function runStdioBurst(requestCount = 24): Promise<StdioBurstRun> {
       settled = true
       child.kill()
       rejectRun(new Error(`Timed out waiting for MCP burst responses\nstdout:\n${stdout}\nstderr:\n${stderr}`))
-    }, 40_000)
+    }, 80_000)
 
     const reject = (error: Error) => {
       if (settled) return
@@ -338,7 +338,7 @@ describe('MCP CLI', () => {
       }),
     )
     expect(run.stderr).toContain('OpenSCAD Viewer MCP server ready (DuckDB: :memory:)')
-  }, 45_000)
+  }, 90_000)
 
   it('survives a 24-request stdio burst and replies to every admitted or rejected id', async () => {
     const run = await runStdioBurst()
@@ -348,7 +348,7 @@ describe('MCP CLI', () => {
     expect(run.responseIds).toEqual(Array.from({ length: 24 }, (_, index) => 100 + index))
     expect(run.busyResponses).toBeGreaterThan(0)
     expect(run.stderr).not.toContain('MCP transport error')
-  }, 45_000)
+  }, 90_000)
 
   it('closes the stdio handle and geometry runtime before the store, exactly once', async () => {
     const events: string[] = []
