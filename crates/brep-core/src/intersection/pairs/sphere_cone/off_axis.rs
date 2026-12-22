@@ -15,6 +15,7 @@ fn capped_cycles(
     domain: Vec<f64>,
     pair: Pair<'_>,
     traced: Result<Vec<crate::intersection::pairs::implicit_trace::TracedLoop>>,
+    other_nappe: Result<Vec<crate::intersection::pairs::implicit_trace::TracedLoop>>,
     s_implicit: &crate::intersection::pairs::implicit_trace::SphereImplicit,
     c_implicit: &crate::intersection::pairs::implicit_trace::ConeImplicit,
 ) -> Result<Report<SphereConeComponent>> {
@@ -25,7 +26,7 @@ fn capped_cycles(
         cone_model,
     } = pair;
     let frame = [cone.frame[0], cone.frame[1], cone.axis];
-    let loops = match traced {
+    let (loops, other_nappe) = match traced.and_then(|own| Ok((own, other_nappe?))) {
         Ok(loops) => loops,
         Err(e) => {
             let reason = if e.message.contains("tangency") {
@@ -38,6 +39,11 @@ fn capped_cycles(
         }
     };
     let wall: Vec<Vec<Curve>> = loops.iter().map(|l| l.pieces.clone()).collect();
+    let all: Vec<Vec<Curve>> = wall
+        .iter()
+        .cloned()
+        .chain(other_nappe.into_iter().map(|l| l.pieces))
+        .collect();
     let quadric = crate::intersection::pairs::sphere_torus::completeness::Quadric::Cone {
         bottom: cone.bottom,
         frame,
@@ -48,7 +54,7 @@ fn capped_cycles(
         sphere,
         &quadric,
         sphere_model,
-        &wall,
+        &all,
     );
     let slab = crate::intersection::pairs::sphere_cylinder::capped::Slab {
         origin: cone.bottom,
@@ -123,6 +129,8 @@ pub(super) fn off_axis(
     } = pair;
     let r = sphere.radius;
     let reaches_cap = s0 - r <= band || s0 + r >= cone.height - band;
+    let mut meets_other_nappe = false;
+    let mut wall_radius = 0.;
     if reaches_cap {
         if s0 - r > cone.height + band || s0 + r < -band {
             return Ok(report);
@@ -135,16 +143,19 @@ pub(super) fn off_axis(
             report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
             return Ok(report);
         }
-        // The other nappe lies beyond the apex: a sphere crossing the apex
-        // plane is handled only when it provably misses that nappe (and the
-        // apex point), so every traced loop lies on the solid's own nappe.
+        // The nappes of the double cone meet only at the apex. A sphere that
+        // stays clear of that point therefore meets each nappe in separate
+        // components, and a loop never changes nappe.
         let apex = -cone.r_bottom / cone.slope;
-        if (s0 - r - band..=s0 + r + band).contains(&apex)
-            && other_nappe_distance(s0 - apex, d_perp, cone.slope) <= r + band
-        {
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+        let apex_gap = ((s0 - apex).hypot(d_perp) - r).abs();
+        if apex_gap <= band {
+            report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
             return Ok(report);
         }
+        // No point of the sphere is closer to the apex than the gap, so this
+        // bounds the wall radius along every loop from below.
+        wall_radius = apex_gap * cone.slope.abs() / cone.slope.hypot(1.);
+        meets_other_nappe = other_nappe_distance(s0 - apex, d_perp, cone.slope) <= r + band;
     }
     let radius_at = |z: f64| cone.r_bottom + cone.slope * z;
     let (c_lo, c_hi) = {
@@ -175,13 +186,15 @@ pub(super) fn off_axis(
                 + r * (st * cp * frame[0][k] + st * sp * frame[1][k] + ct * frame[2][k])
         })
     };
+    let profile = |p: [f64; 3]| radius_at(dot(sub(p, cone.bottom), cone.axis));
     let traced = if misses_wall {
         Ok(Vec::new())
     } else {
-        crate::intersection::pairs::implicit_trace::trace_intersection(
+        crate::intersection::pairs::implicit_trace::trace_intersection_where(
             &s_implicit,
             &c_implicit,
             seed,
+            &|p| !meets_other_nappe || profile(p) > 0.,
             terms + d_perp,
             // Step scale from the wall radius over the part of the sphere's
             // axial span inside the solid: past an apex plane the linear
@@ -189,13 +202,35 @@ pub(super) fn off_axis(
             r.min(
                 radius_at((s0 - r).clamp(0., cone.height))
                     .min(radius_at((s0 + r).clamp(0., cone.height)))
+                    .max(wall_radius)
                     .max(1e-3),
             ),
             crate::intersection::pairs::TRACE_TOLERANCE,
         )
     };
     if reaches_cap {
-        return capped_cycles(report, domain, pair, traced, &s_implicit, &c_implicit);
+        // The same quadric with the profile negated is positive on the other
+        // nappe. Its loops are not part of the solid, but the completeness
+        // certificate counts every zero of the shared equation.
+        let other = if meets_other_nappe {
+            crate::intersection::pairs::implicit_trace::trace_intersection_where(
+                &s_implicit,
+                &crate::intersection::pairs::implicit_trace::ConeImplicit {
+                    bottom: cone.bottom,
+                    frame,
+                    r_bottom: -cone.r_bottom,
+                    slope: -cone.slope,
+                },
+                seed,
+                &|p| profile(p) < 0.,
+                terms + d_perp,
+                r.min(wall_radius.max(1e-3)),
+                crate::intersection::pairs::TRACE_TOLERANCE,
+            )
+        } else {
+            Ok(Vec::new())
+        };
+        return capped_cycles(report, domain, pair, traced, other, &s_implicit, &c_implicit);
     }
     match traced {
         Ok(loops) if !loops.is_empty() => {
