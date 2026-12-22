@@ -388,11 +388,16 @@ pub fn faceted_revolve(profile: &[[f64; 2]], segments: usize) -> Result<Model> {
             let b = rings[next_segment][i];
             let c = rings[next_segment][next];
             let d = rings[segment][next];
-            if !close(a, b, 1e-7) && !close(b, c, 1e-7) {
-                polygons.push(vec![a, b, c]);
+            // A profile edge and its rotated copy span a planar isosceles trapezoid.
+            // An endpoint on the axis leaves a triangle, an edge along it nothing.
+            let mut polygon = Vec::with_capacity(4);
+            for point in [a, b, c, d] {
+                if polygon.iter().all(|&kept| !close(kept, point, 1e-7)) {
+                    polygon.push(point);
+                }
             }
-            if !close(a, c, 1e-7) && !close(c, d, 1e-7) {
-                polygons.push(vec![a, c, d]);
+            if polygon.len() > 2 {
+                polygons.push(polygon);
             }
         }
     }

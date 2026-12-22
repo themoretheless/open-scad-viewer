@@ -210,23 +210,31 @@ const models = [
     },
   },
   {
-    // The live grid pattern has no palette command (only document transactions), so the six
-    // pins come from six exact circles extruded together and are subtracted as one Boolean.
+    // One pin carries the live 2 × 3 array; the source and its five copies are subtracted as one Boolean.
     name: 'plate with a 2 x 3 pattern of holes',
     expected: { volume: 60 * 40 * 4 - 6 * PI * 4 * 4, area: 2 * (2400 - 6 * 4 * PI) + 200 * 4 + 6 * 4 * PI * 4 },
     async build(ui, page) {
       const plate = await prism(ui, page, 60, 40, 4)
-      for (const y of [10, 30])
-        for (const x of [10, 30, 50]) await ui.edit(`pin circle ${x},${y}`, () => ui.circle(x, y, 2))
+      await ui.edit('pin circle', () => ui.circle(10, 10, 2))
       await page.keyboard.press('Escape')
       const before = await ui.names()
-      const circles = before.filter(name => name.startsWith('Эскиз') && !name.includes('3D')).slice(1)
-      assert.equal(circles.length, 6)
-      await ui.pick(...circles)
-      await ui.edit('extrude six pins 6 mm from z −1', () => ui.extrude(6, -1))
+      const circle = before.filter(name => name.startsWith('Эскиз') && !name.includes('3D')).at(-1)
+      await ui.pick(circle)
+      await ui.edit('extrude the pin 6 mm from z −1', () => ui.extrude(6, -1))
+      await page.keyboard.press('Escape')
+      const pin = (await ui.names()).find(name => !before.includes(name))
+      await ui.pick(pin)
+      await ui.edit('live 2 × 3 array of the pin', async () => {
+        await ui.command('Живой массив')
+        await ui.input('Строки', '2')
+        await ui.input('Столбцы', '3')
+        await ui.input('Шаг X', '20 mm')
+        await ui.input('Шаг Y', '20 mm')
+        await ui.button('Готово · Enter')
+      })
       await page.keyboard.press('Escape')
       const pins = (await ui.names()).filter(name => !before.includes(name))
-      assert.ok(pins.length >= 1, 'pin bodies')
+      assert.equal(pins.length, 6, 'the pin and its five copies')
       await ui.pick(plate, ...pins)
       await ui.edit('subtract the pins', async () => {
         await ui.command('Вычесть: A − B')

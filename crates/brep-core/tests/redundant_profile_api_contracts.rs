@@ -186,8 +186,7 @@ fn faceted_revolved_face_count(profile: &[[f64; 2]], segments: usize) -> usize {
         .zip(profile.iter().cycle().skip(1))
         .map(|(a, b)| match (a[0] == 0., b[0] == 0.) {
             (true, true) => 0,
-            (true, false) | (false, true) => 1,
-            (false, false) => 2,
+            _ => 1,
         })
         .sum();
     segments * per_segment
@@ -1937,6 +1936,8 @@ fn faceted_revolve_convex_profiles_match_polygonal_oracles() {
     let annulus = [[1., 0.], [3., 0.], [3., 2.], [1., 2.]];
     for (segments, expected) in [
         (12usize, faceted_revolved_volume(&annulus, 12)),
+        // The default resolution of the modeler must fit the face budget.
+        (48, faceted_revolved_volume(&annulus, 48)),
         (8, 45.25483399593904),
     ] {
         let model = faceted_revolve(&annulus, segments).unwrap();
@@ -1965,7 +1966,7 @@ fn faceted_revolve_convex_profiles_match_polygonal_oracles() {
             model.edges.len(),
             model.vertices.len() + model.faces.len() - 2 + 2
         );
-        assert_eq!(model.faces.len(), 2 * 4 * segments);
+        assert_eq!(model.faces.len(), 4 * segments);
         let (lo, hi) = bounds(&model);
         assert_close(lo[0], -3., 1e-9, "annulus min x");
         assert_close(hi[0], 3., 1e-9, "annulus max x");
