@@ -54,6 +54,10 @@ fn check_json(report: &ManifoldReport) -> Value {
         "degenerateTriangles": report.degenerate_triangles,
         "nonManifoldVertices": report.non_manifold_vertices,
         "isolatedVertices": report.isolated_vertices,
+        "zeroAreaTriangles": report.zero_area_triangles,
+        "sliverTriangles": report.sliver_triangles,
+        "manifoldComponentCount": report.manifold_component_count,
+        "nonOrientableComponents": report.non_orientable_components,
     })
 }
 
@@ -122,6 +126,9 @@ fn main() {
                 "splitVertices": repaired.report.split_vertices,
                 "filledHoles": repaired.report.filled_holes,
                 "filledTriangles": repaired.report.filled_triangles,
+                "removedIsolatedVertices": repaired.report.removed_isolated_vertices,
+                // The host asks for the remap only together with removing isolated vertices.
+                "vertexRemap": Value::Null,
                 "mode": 1,
                 "isManifold": repaired.is_manifold(),
                 "isManifoldWithBoundary": repaired.report.residual.is_manifold_with_boundary(),

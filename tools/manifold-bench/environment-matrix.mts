@@ -122,6 +122,17 @@ function compareValue(native:unknown, current:unknown, tolerance:number, path:st
   return { maxDelta, numbers }
 }
 
+/** Triangles of a result in a fixed order; their corners are canonical already. The precisions may
+ * list the same surface in a different order (docs/manifold-tolerance-policy.md). */
+function orderedTriangles(result:unknown):unknown {
+  const { indices, ...rest } = result as { indices?:number[] }
+  if (!indices) return result
+  const triangles:number[][] = []
+  for (let offset = 0; offset < indices.length; offset += 3) triangles.push(indices.slice(offset, offset + 3))
+  triangles.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!)
+  return { ...rest, indices:triangles.flat() }
+}
+
 const key = (record:MatrixRecord) => `${record.id}/${record.operation}/${record.precision}`
 function byKey(run:MatrixRun) {
   if (run.schemaVersion !== 1 || !Array.isArray(run.results)) throw new Error('Invalid matrix result')
@@ -148,7 +159,7 @@ for (const [recordKey, nativeRecord] of nativeByKey) {
     const other = run.get(otherKey)
     if (!other) throw new Error(`Missing ${label} precision counterpart: ${otherKey}`)
     const precisionDifferences:Difference[] = []
-    const precisionMeasured = compareValue(nativeRecord.result, other.result, 2e-5, `${label}/${otherKey}`, precisionDifferences)
+    const precisionMeasured = compareValue(orderedTriangles(nativeRecord.result), orderedTriangles(other.result), 2e-5, `${label}/${otherKey}`, precisionDifferences)
     const diagnosticDifferences = precisionDifferences.filter(difference => difference.path.endsWith('.kernel.work'))
     const differences = precisionDifferences.filter(difference => !difference.path.endsWith('.kernel.work'))
     failed += differences.length
