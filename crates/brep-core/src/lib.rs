@@ -12,6 +12,7 @@ pub mod intersection;
 pub mod minkowski;
 pub mod model;
 pub mod parts;
+pub mod refusal;
 pub mod practical_diagnostics;
 pub mod profile;
 pub mod source_body;

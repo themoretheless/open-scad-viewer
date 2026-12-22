@@ -1,4 +1,5 @@
 use super::*;
+use crate::refusal::at_edges;
 fn edge_faces(model: &Model, edge_id: usize) -> Result<[(usize, Plane); 2]> {
     if edge_id >= model.edges.len() {
         return Err(Error::new("BREP_INVALID_SELECTION", "Unknown edge"));
@@ -87,8 +88,9 @@ fn edge_operation(
     }
     let mut supports = vec![];
     let mut cuts = Vec::with_capacity(edge_ids.len());
+    let mut consuming = Vec::new();
     for &edge_id in edge_ids {
-        let adjacent = edge_faces(model, edge_id)?;
+        let adjacent = edge_faces(model, edge_id).map_err(|error| at_edges(error, [edge_id]))?;
         let [(_, a), (_, b)] = adjacent;
         let selected_vertices = model.edges[edge_id].vertices;
         let available = adjacent
@@ -103,14 +105,16 @@ fn edge_operation(
             })
             .fold(f64::INFINITY, f64::min);
         if size >= available - model.tolerance_mm * 8. {
-            return Err(unsupported(
-                "Edge size consumes an adjacent face; use a smaller value",
-            ));
+            consuming.push(edge_id);
+            continue;
         }
         let cosine = dot(a.normal, b.normal).clamp(-1., 1.);
         let alpha = cosine.acos();
         if alpha <= 1e-4 || std::f64::consts::PI - alpha <= 1e-4 {
-            return Err(unsupported("Select convex, non-tangent edges"));
+            return Err(at_edges(
+                unsupported("Select convex, non-tangent edges"),
+                [edge_id],
+            ));
         }
         let bisector = unit(add(a.normal, b.normal))?;
         let point = model.vertices[model.edges[edge_id].vertices[0]].point;
@@ -135,12 +139,21 @@ fn edge_operation(
             });
         }
         cuts.push(start..planes.len());
-        supports.extend([a, b]);
+        supports.extend([(edge_id, a), (edge_id, b)]);
+    }
+    let consumes = |edges: Vec<usize>| {
+        at_edges(
+            unsupported("Edge size consumes an adjacent face; use a smaller value"),
+            edges,
+        )
+    };
+    if !consuming.is_empty() {
+        return Err(consumes(consuming));
     }
     let mut result = model_from_planes(&planes, model.tolerance_mm)?;
     // A consumed adjacent support face means the requested size crossed a
     // neighboring feature even if the half-space intersection stayed nonempty.
-    for original in supports {
+    for (edge_id, original) in supports {
         let survives = (0..result.faces.len()).any(|face| {
             face_plane(&result, face)
                 .map(|p| {
@@ -150,9 +163,7 @@ fn edge_operation(
                 .unwrap_or(false)
         });
         if !survives {
-            return Err(unsupported(
-                "Edge size consumes an adjacent face; use a smaller value",
-            ));
+            return Err(consumes(vec![edge_id]));
         }
     }
     result.inherit_topology_ids(&[model]);
@@ -247,7 +258,7 @@ pub fn fillet_edges_certified(
     let input_mm = model.tolerance_mm;
     let mut design_approximation_mm: f64 = 0.;
     for &edge_id in edge_ids {
-        let adjacent = edge_faces(model, edge_id)?;
+        let adjacent = edge_faces(model, edge_id).map_err(|error| at_edges(error, [edge_id]))?;
         let [(_, a), (_, b)] = adjacent;
         let alpha = dot(a.normal, b.normal).clamp(-1., 1.).acos();
         let deviation = radius * ((alpha / (2. * segments as f64)).cos().recip() - 1.);

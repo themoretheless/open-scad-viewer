@@ -180,15 +180,21 @@ pub fn check_fillet_preconditions(
             ));
         }
         if !seen.insert(edge) {
-            return Err(fillet_refused(
-                "BREP_FILLET_EDGE_CHAIN_INVALID",
-                format!("edge {edge} is selected twice"),
+            return Err(crate::refusal::at_edges(
+                fillet_refused(
+                    "BREP_FILLET_EDGE_CHAIN_INVALID",
+                    format!("edge {edge} is selected twice"),
+                ),
+                [edge],
             ));
         }
         if model.edges[edge].degenerate || chord(model, edge) <= tolerance.edge_mm(model, edge) {
-            return Err(fillet_refused(
-                "BREP_FILLET_EDGE_CHAIN_INVALID",
-                format!("edge {edge} is degenerate at the effective tolerance"),
+            return Err(crate::refusal::at_edges(
+                fillet_refused(
+                    "BREP_FILLET_EDGE_CHAIN_INVALID",
+                    format!("edge {edge} is degenerate at the effective tolerance"),
+                ),
+                [edge],
             ));
         }
     }
@@ -211,6 +217,7 @@ pub fn check_fillet_preconditions(
     }
     let mut local_feature_mm = f64::INFINITY;
     let mut max_volume_change_mm3 = 0.;
+    let mut too_short = Vec::new();
     for &edge in edges {
         let lfs = face_edges
             .iter()
@@ -219,13 +226,19 @@ pub fn check_fillet_preconditions(
             .map(|&other| chord(model, other) / 2.)
             .fold(f64::INFINITY, f64::min);
         local_feature_mm = local_feature_mm.min(lfs);
+        if radius >= lfs {
+            too_short.push(edge);
+        }
         max_volume_change_mm3 +=
             chord(model, edge) * radius * radius * (1. - std::f64::consts::FRAC_PI_4);
     }
     if radius >= local_feature_mm {
-        return Err(fillet_refused(
-            "BREP_FILLET_RADIUS_EXCEEDS_FEATURE",
-            format!("radius {radius} mm reaches the local feature size {local_feature_mm} mm"),
+        return Err(crate::refusal::at_edges(
+            fillet_refused(
+                "BREP_FILLET_RADIUS_EXCEEDS_FEATURE",
+                format!("radius {radius} mm reaches the local feature size {local_feature_mm} mm"),
+            ),
+            too_short,
         ));
     }
     let volume_mm3 = volume(model).map_err(|error| {

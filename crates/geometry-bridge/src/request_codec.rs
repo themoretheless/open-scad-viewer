@@ -16,7 +16,16 @@ pub(super) fn legacy_mesh_error(error: Error) -> Error {
     }
 }
 pub(super) fn error_json(error: &Error) -> Value {
-    json!({"code": error.code, "message": error.message})
+    let mut value = json!({"code": error.code, "message": error.message});
+    if let Some(subshapes) = brep_core::refusal::take_subshapes(error) {
+        if !subshapes.edges.is_empty() {
+            value["edges"] = json!(subshapes.edges);
+        }
+        if !subshapes.faces.is_empty() {
+            value["faces"] = json!(subshapes.faces);
+        }
+    }
+    value
 }
 /// Parse the shared lumped/consistent mass-model selector.
 pub(crate) fn mass_model(v: &Value) -> Result<mechanics_core::MassModel> {

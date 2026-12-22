@@ -16,7 +16,7 @@ pub fn edit(v: Value) -> Result<Value> {
     let topology = cad_mesh_topology::topology(value_codec::json!({"mesh":body["mesh"].clone()}))?;
     let displayed: Vec<Value> = field(&topology, "edges")?;
     let mut edges = Vec::new();
-    for index in selected {
+    for &index in &selected {
         let edge = displayed
             .get(index)
             .ok_or_else(|| input("Select an edge."))?;
@@ -28,10 +28,16 @@ pub fn edit(v: Value) -> Result<Value> {
         edges.push(id);
     }
     let next = match kind.as_str() {
-        "chamfer" => brep_core::chamfer_edges(&model, &edges, size)?,
-        "fillet" => brep_core::fillet_edges(&model, &edges, size, segments)?,
+        "chamfer" => brep_core::chamfer_edges(&model, &edges, size),
+        "fillet" => brep_core::fillet_edges(&model, &edges, size, segments),
         _ => return Err(input("Invalid edge operation.")),
-    };
+    }
+    // The host selected displayed edges, so a refusal must name those.
+    .map_err(|error| {
+        brep_core::refusal::renumber_edges(error, |id| {
+            edges.iter().position(|&edge| edge == id).map(|i| selected[i])
+        })
+    })?;
     let mesh = brep::nurbs(&next, 1)?.built.mesh;
     let mut result = body
         .as_object()
