@@ -119,7 +119,14 @@ try {
     // In the isometric start view the top spans the body and the front-left side only its left half.
     assert.ok(side.box[2] <= (top.box[0] + top.box[2]) / 2 + 4, `the side stays in its half: ${side.box} / ${top.box}`)
     assert.ok(side.box[1] > top.box[1] + 50, 'the side starts below the top face')
-    report[colorScheme] = { adapter, top, side }
+    // Hue alone is not enough: the outline carries the choice, dashed when the face looks away.
+    const outline = page.locator('[data-face-outline]')
+    assert.equal(await outline.count(), 1)
+    assert.equal(await outline.getAttribute('stroke-dasharray'), null)
+    const hidden = await spread('· 10, 10, 0 mm')
+    assert.ok(await outline.getAttribute('stroke-dasharray'), 'a face turned away has a dashed outline')
+    assert.ok(hidden.count > 1000, `a hidden face is still marked: ${hidden.count}`)
+    report[colorScheme] = { adapter, top, side, hidden }
     await page.close()
   }
   await writeFile(path.join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n')

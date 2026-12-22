@@ -400,6 +400,9 @@
               <g v-if="pane==='3d' && advancedOp==='edge-fillet' && advanced.filletMode==='variable' && selectedBody?.brep && edgeIndex>=0" pointer-events="none">
                 <g v-for="(vertex,end) in selectedBody.brep.edges[edgeIndex]?.vertices??[]" :key="end" :transform="`translate(${project(selectedBody.brep.vertices[vertex].point,'3d').join(' ')})`"><circle :r="views['3d']/100" fill="#ffc977"/><text :font-size="views['3d']/35" fill="#ffc977" :x="views['3d']/80">{{ end===0?'A':'B' }}</text></g>
               </g>
+              <g v-if="pane==='3d' && pickMode==='face'" :data-body-overlay="selectedBody?.id" pointer-events="none" fill="none" stroke-linecap="round">
+                <template v-for="(face,i) in faceOutlinePaths" :key="'face-outline-'+i"><path :d="face.path" stroke="#14120f" stroke-width="6" vector-effect="non-scaling-stroke" /><path data-face-outline :d="face.path" stroke="#ffc977" stroke-width="3" :stroke-dasharray="face.away?'8 7':undefined" vector-effect="non-scaling-stroke" /></template>
+              </g>
               <g v-if="pane==='3d' && pickMode==='edge'" :data-body-overlay="selectedBody?.id">
                 <polyline v-for="edge in featureEdges" :key="edge.id" :data-topology-edge="edge.id" role="button" tabindex="0" :aria-label="label('Ребро ','Edge ')+(edge.i+1)" :aria-pressed="edgeIndexes.includes(edge.i)" @keydown.enter.stop.prevent="pickEdge($event,edge.i)" @keydown.space.stop.prevent="pickEdge($event,edge.i)" :points="edge.points" fill="none" :stroke="edgeIndexes.includes(edge.i)?(advancedPreview.error && ['edge-fillet','chamfer'].includes(advancedOp??'')?'#f87171':'#ffc977'):'#89baff'" :stroke-width="edgeIndexes.includes(edge.i)?5:3" vector-effect="non-scaling-stroke" @pointerdown="pickEdge($event,edge.i)" />
               </g>

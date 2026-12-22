@@ -75,6 +75,7 @@ import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
 import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
+import { faceOutline, projectFaceOutline } from './directModeler/faceOutline'
 import { runoutDefaults } from '../app/runoutDefaults'
 import { resolveSelectionState, SELECTION_STATES, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
 import { connectedEdgeChain } from '../forma/solidActions.mjs'
@@ -814,6 +815,8 @@ function faceSelectionKey(e: KeyboardEvent) {
 }
 const selectedFace = computed(() => topology.value.faces[faceIndex.value])
 const selectedFaceTriangles=computed(()=>new Set((openingFaces.value.length?openingFaces.value:[faceIndex.value]).flatMap(i=>topology.value.faces[i]?.triangles??[])))
+const selectedFaceOutlines=computed(()=>{const mesh=selectedBody.value?.mesh;return mesh&&pickMode.value==='face'&&selectedBody.value&&isTopologyReadyFor(selectedBody.value)?(openingFaces.value.length?openingFaces.value:[faceIndex.value]).flatMap(i=>topology.value.faces[i]?[faceOutline(mesh,topology.value.faces[i].triangles)]:[]):[]})
+const faceOutlinePaths=computed(()=>selectedFaceOutlines.value.map(outline=>projectFaceOutline(outline,point=>project(point,'3d'))))
 const samePlane = sameSketchPlane
 const surfaceDistanceOpen=ref(false),surfaceDistanceBudget=ref(10000),surfaceDistancePending=ref(false)
 const surfaceDistanceRevision=ref(0),surfaceDistanceRetryVisible=ref(false)
