@@ -209,7 +209,7 @@ svg [data-sel-state=invalid]{outline:none;stroke:var(--sel-invalid);stroke-width
 @media (prefers-reduced-motion: reduce) {
   .direct-workspace :deep(*),
   .side-dock {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-duration: 0.01ms !important;
   }
 }
