@@ -1854,9 +1854,10 @@ function selectionCenter(vertices=selectionVertices()): Vec3 {
 }
 function selectedFacePoints(): Vec3[] | null {
  const body=selectedBody.value
- if(!body||faceIndex.value<0)return null
- const {positions,indices}=body.mesh,t=faceIndex.value*3
- if(t+2>=indices.length)return null
+ // `faceIndex` counts topological faces; any triangle of a planar face carries its plane.
+ const triangle=selectedFace.value?.triangles[0]
+ if(!body||triangle===undefined)return null
+ const {positions,indices}=body.mesh,t=triangle*3
  return [0,1,2].map(k=>{const v=indices[t+k]*3;return [positions[v],positions[v+1],positions[v+2]] as Vec3})
 }
 /** Save the selection's pivot snapped to a vertex, its center or the origin; a selected face orients the Local frame. */

@@ -13,6 +13,7 @@ import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
+import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
 import { checkWorkbenchAndViewport } from './browserSmokeCheckWorkbenchAndViewport.mjs'
 import { checkSolidPersistenceAndFillet } from './browserSmokeCheckSolidPersistenceAndFillet.mjs'
@@ -375,6 +376,14 @@ try {
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       directory,
+      errors,
+    })
+  })
+
+  await step('a tilted gizmo arm from a picked face drags in whole grid steps', async () => {
+    budgets.tiltedGizmo = await dragTiltedGizmo({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
       errors,
     })
   })
