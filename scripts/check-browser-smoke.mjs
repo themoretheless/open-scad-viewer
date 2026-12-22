@@ -13,6 +13,7 @@ import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
+import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { dragTiltedGizmo } from './browserSmokeTiltedGizmo.mjs'
 import { runSolidEditScenario } from './browserSmokeRunSolidEditScenario.mjs'
 import { checkWorkbenchAndViewport } from './browserSmokeCheckWorkbenchAndViewport.mjs'
@@ -376,6 +377,14 @@ try {
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
       directory,
+      errors,
+    })
+  })
+
+  await step('Enter and Escape inside dimension fields apply, refuse and cancel', async () => {
+    budgets.dimensionKeys = await dimensionFieldKeys({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
       errors,
     })
   })

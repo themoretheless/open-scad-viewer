@@ -5308,8 +5308,7 @@ it.each(['success', 'failure'] as const)(
     expect(ui.doc()).toEqual(before)
     current.resolve(applySolidBodyEdit(current.job.document, current.job.options))
     await flushClearance()
-    expect(ui.button('Apply · Enter').props.disabled).toBe(false)
-    await commandKey(ui, 'Enter')
+    // The Enter pressed during the computation applies its own result once.
     const after = ui.doc()
     expect(after.bodies).toHaveLength(2)
     await ui.click('↶')

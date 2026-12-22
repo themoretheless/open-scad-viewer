@@ -2135,6 +2135,7 @@ const commandHint = computed(() => {
 })
 /** Scene controls cancel tool work while keeping their native keyboard focus. */
 function cancelCommandState() {
+  applyQueued.value = false
   activeCommandCommit?.abort()
   activeCommandCommit=undefined
   cancelSurfaceDisplay()
@@ -2156,7 +2157,7 @@ function cancelCommandState() {
 }
 function cancelCommand(){cancelCommandState();tool.value='select';workspace.value?.focus()}
 
-function quantityValidity(key: string, valid: boolean) { if (valid) delete invalidQuantities.value[key]; else invalidQuantities.value[key] = true }
+function quantityValidity(key: string, valid: boolean) { applyQueued.value = false; if (valid) delete invalidQuantities.value[key]; else invalidQuantities.value[key] = true }
 // An identity instance transform would commit nothing; Apply waits for a changed value.
 const identityInstanceTransform = computed(() => advancedOp.value==='instance-transform' && !advanced.value.x && !advanced.value.y && !advanced.value.z && !advanced.value.angle && advanced.value.scale===1)
 const commandReady = computed(() => {
@@ -2190,10 +2191,19 @@ function sceneRowBadges(row: SceneRow): string[] {
   const { instance, brep, group } = row.item
   return [instance ? label('Экземпляр', 'Instance') : '', brep ? 'B-rep' : '', row.dot !== 'body' ? (group ?? '') : ''].filter(Boolean)
 }
+const commandPending = computed(() => nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || previewPending.value || bodyEditPending.value)
+/** Enter pressed while the preview of the typed value is still computed; applied once it is ready. */
+const applyQueued = ref(false)
+watch([commandReady, commandPending, commandActive], ([ready, pending, active]) => {
+  if (!applyQueued.value) return
+  if (active && !ready && pending) return
+  applyQueued.value = false
+  if (active && ready) applyCommand()
+})
 /** Why Apply is disabled, mirroring `commandReady`; shown next to the disabled button. */
 const commandBlockedReason = computed(() => {
   if (commandReady.value) return ''
-  if (nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || previewPending.value || bodyEditPending.value) return label('Дождитесь предпросмотра.', 'Wait for the preview.')
+  if (commandPending.value) return label('Дождитесь предпросмотра.', 'Wait for the preview.')
   if (Object.keys(invalidQuantities.value).length) return label('Исправьте числовой ввод.', 'Correct the numeric input.')
   if (identityInstanceTransform.value) return label('Задайте смещение, поворот или масштаб.', 'Set an offset, rotation or scale.')
   if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'rounded-rim-g2-preview') return label('Выберите дугу существующего обода. Esc закрывает просмотр.', 'Select a contact arc of the rounded rim. Esc closes the preview.')
@@ -2638,6 +2648,8 @@ function solidDockAction(name:string, args:unknown[]) {
 defineExpose({ solidCommands, executeSolidCommand })
 
 function keydown(e: KeyboardEvent) {
+  // Any further key means the user goes on editing.
+  applyQueued.value = false
   if (restoringDraft.value) { if(e.key==='Escape'){e.preventDefault();cancelDraftRecovery()} return }
   if (paletteOpen.value) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); paletteOpen.value = true; return }
@@ -2648,7 +2660,7 @@ function keydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && commandActive.value) {
     // Native controls retain Enter, including Cancel, operand selection and the File menu.
     if ((e.target as HTMLElement).closest?.('button, summary, a[href], select')) return
-    e.preventDefault(); applyCommand(); return
+    e.preventDefault(); if (commandReady.value) applyCommand(); else applyQueued.value = commandPending.value; return
   }
   if ((e.target as HTMLElement).matches('input,textarea,select')) return
   if (e.key === '\\' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); dockOpen.value = !dockOpen.value; return }
