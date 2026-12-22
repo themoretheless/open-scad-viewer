@@ -57,6 +57,26 @@ const priority: Record<SnapKind, number> = {
   origin: 0,
   'bounds-center': 0,
 }
+const dot3 = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!
+
+/** Where a straight segment meets the line through `origin` along the unit `direction`. */
+function segmentOnLine(segment: SnapSegment, origin: Vec3, direction: Vec3): Vec3 | undefined {
+  const along = segment.b.map((v, i) => v - segment.a[i]!),
+    offset = segment.a.map((v, i) => v - origin[i]!)
+  const length2 = dot3(along, along),
+    cosine = dot3(along, direction),
+    across = length2 - cosine * cosine
+  if (across <= 1e-12 * length2) return
+  const t = (cosine * dot3(offset, direction) - dot3(offset, along)) / across
+  if (t < -1e-9 || t > 1 + 1e-9) return
+  const hit = lerp(segment.a, segment.b, Math.max(0, Math.min(1, t)))
+  const s = dot3(
+    hit.map((v, i) => v - origin[i]!),
+    direction,
+  )
+  const foot = origin.map((v, i) => v + direction[i]! * s) as Vec3
+  return distance2(hit, foot) <= 1e-12 ? foot : undefined
+}
 /** All hit distances are measured after projection, in CSS pixels. */
 export function resolveModelingSnap(
   point: Vec3,
@@ -70,6 +90,8 @@ export function resolveModelingSnap(
     anchor?: Vec3
     constrain?: (p: Vec3) => Vec3
     gridAxes?: number[]
+    /** Unit direction of a move from `anchor` along a tilted axis; the grid counts steps from the anchor. */
+    line?: Vec3
     keypoints?: boolean
     relations?: boolean
   },
@@ -77,12 +99,23 @@ export function resolveModelingSnap(
   const radius = options.radius ?? 10,
     screen = options.project(point)
   let best: { result: SnapResult; distance: number; priority: number } | undefined
+  const line = options.anchor && options.line ? { origin: options.anchor, direction: options.line } : undefined
+  const onLine = (p: Vec3, step = 0): Vec3 => {
+    const { origin, direction } = line!
+    const s = dot3(
+      p.map((v, i) => v - origin[i]!),
+      direction,
+    )
+    const distance = step > 0 ? Math.round(s / step) * step : s
+    return origin.map((v, i) => v + direction[i]! * distance) as Vec3
+  }
+  const constrain = line ? (p: Vec3) => onLine(p) : options.constrain
   const offer = (target: Vec3, kind: SnapKind, guide?: [Vec3, Vec3]) => {
     if (!Number.isFinite(target[0]) || !Number.isFinite(target[1]) || !Number.isFinite(target[2])) return
     if (options.keypoints === false && ['center', 'bounds-center', 'midpoint', 'quadrant', 'origin'].includes(kind))
       return
     if (options.relations === false && ['tangent', 'perpendicular', 'intersection'].includes(kind)) return
-    const constrained = options.constrain?.(target) ?? target
+    const constrained = constrain?.(target) ?? target
     // A snap must actually reach its feature, not just look aligned in projection.
     if (distance2(target, constrained) > 1e-12) return
     // Squared CSS-pixel distance: monotonic with distance, so nearest-choice
@@ -97,6 +130,10 @@ export function resolveModelingSnap(
     for (const candidate of geometry.points) offer(candidate.point, candidate.kind)
     const nearby: SnapSegment[] = []
     for (const segment of geometry.segments) {
+      if (line && !segment.nurbs && !segment.arc) {
+        const hit = segmentOnLine(segment, line.origin, line.direction)
+        if (hit) offer(hit, 'edge')
+      }
       const a = options.project(segment.a),
         b = options.project(segment.b),
         dx = b[0] - a[0],
@@ -235,6 +272,11 @@ export function resolveModelingSnap(
           if (onArc(a, hit) && onArc(b, hit)) offer(hit, 'intersection')
         }
       }
+  }
+  if (line) {
+    if (best) return best.result
+    const step = Number.isFinite(options.grid) && options.grid > 0 ? options.grid : 0
+    return { point: onLine(point, step), kind: step ? 'grid' : null }
   }
   if (options.guides && options.anchor) {
     for (const axis of options.gridAxes ?? [0, 1, 2]) {

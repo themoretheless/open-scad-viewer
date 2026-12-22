@@ -2371,12 +2371,12 @@ function requireSketchSnaps(e:PointerEvent,source:DirectDocument=snapDocument.va
 }
 function requireLocalGestureSnaps(e:PointerEvent){return !(curveDrag||gesture&&!gesture.pan&&(gesture.pane==='2d'||gesture.sketch))||requireSketchSnaps(e,curveDrag?.before??gesture?.document)}
 function gestureSnapSource(){return vertexDrag?.before??cvDrag?.before??(manipulatorDrag?.kind==='move'?manipulatorDrag.before:undefined)??(gesture?.pane==='3d'&&!gesture.pan?gesture.document:undefined)}
-function snapped3(p: Vec3, e: PointerEvent, source: DirectDocument, excluded: string[], anchor?: Vec3, axis?: number, xyOnly=false): Vec3 {
+function snapped3(p: Vec3, e: PointerEvent, source: DirectDocument, excluded: string[], anchor?: Vec3, axis?: number | Vec3, xyOnly=false): Vec3 {
   if (!snap.value || e.altKey) { snapMarker.value=null; snapGuide.value=null; return p }
   const result=resolveModelingSnap(p,solidSnapGeometry(source,excluded),{
     project:snapProjection(canvasOf(e),'3d'), grid:gridSnap.value?grid.value:0, geometry:geometrySnap.value,keypoints:keypointSnap.value,relations:relationSnap.value,radius:snapRadius.value,
-    guides:guideSnap.value, anchor, gridAxes:axis!==undefined?[axis]:xyOnly?[0,1]:[0,1,2],
-    constrain:axis!==undefined&&anchor?target=>anchor.map((v,i)=>i===axis?target[i]:v) as Vec3:xyOnly?target=>[target[0],target[1],p[2]]:undefined,
+    guides:guideSnap.value, anchor, line:typeof axis==='object'?axis:undefined, gridAxes:typeof axis==='number'?[axis]:xyOnly?[0,1]:[0,1,2],
+    constrain:typeof axis==='number'&&anchor?target=>anchor.map((v,i)=>i===axis?target[i]:v) as Vec3:xyOnly?target=>[target[0],target[1],p[2]]:undefined,
   });showSnap(result,'3d');return result.point
 }
 watch([isolatedBodyIds,hiddenIds], () => { snapSceneCache = undefined })
@@ -2474,9 +2474,10 @@ function move(e: PointerEvent) {
     if(!x&&!y&&!gizmoBase)return
     let distance=l>.001?(x*g.direction[0]+y*g.direction[1])/l:-y
     if(g.kind!=='move')distance=snapDistance(distance,e)
-    // Snapping runs along world axes; a tilted CPlane/Local arm moves freely along its own direction.
+    // A world axis snaps to the absolute grid; a tilted CPlane/Local arm counts grid steps along its own direction.
     const worldAxis=g.vector.findIndex(v=>Math.abs(v)>1-1e-9)
     if(g.kind==='move'&&gizmoCenter.value&&worldAxis>=0){const anchor=gizmoCenter.value,sign=Math.sign(g.vector[worldAxis]),target=anchor.map((v,i)=>v+(i===worldAxis?distance*sign:0)) as Vec3;distance=(snapped3(target,e,g.before,selectedIds.value,anchor,worldAxis)[worldAxis]-anchor[worldAxis])*sign}
+    else if(g.kind==='move'&&gizmoCenter.value){const anchor=gizmoCenter.value,target=snapped3(anchor.map((v,i)=>v+g.vector[i]*distance) as Vec3,e,g.before,selectedIds.value,anchor,g.vector);distance=target.reduce((sum,v,i)=>sum+(v-anchor[i])*g.vector[i],0)}
     if(g.kind==='push'||g.kind==='split'){advanced.value.distance=Math.round((distance+(g.kind==='split'?g.initial:0))*100)/100;return}
     const p=position(e),rotation=(Math.atan2(p[1]-g.center[1],p[0]-g.center[0])-Math.atan2(g.startPoint[1]-g.center[1],g.startPoint[0]-g.center[0]))*180/Math.PI*(projectDirectPoint(g.vector,camera.value)[2]>=0?-1:1)
     if(g.kind==='move'){

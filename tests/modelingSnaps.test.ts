@@ -27,6 +27,28 @@ describe('modeling snap targets', () => {
       kind: null,
     })
   })
+  it('snaps a move along a tilted axis to features on its line and to grid steps from the anchor', () => {
+    const line: Vec3 = [Math.SQRT1_2, 0, Math.SQRT1_2]
+    const project = (p: Vec3): [number, number] => [p[0] * 10, p[2] * 10]
+    const move = { project, geometry: true, grid: 5, anchor: [1, 2, 3] as Vec3, line, guides: true }
+    const at = (d: number) => [1 + line[0] * d, 2, 3 + line[2] * d] as Vec3
+    const near = (actual: Vec3, expected: Vec3) => actual.forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 9))
+    const vertex: SnapGeometry = { points: [{ point: at(7), kind: 'vertex' }], segments: [] }
+    const hit = resolveModelingSnap(at(7.5), vertex, move)
+    expect(hit.kind).toBe('vertex')
+    near(hit.point, at(7))
+    // The same screen position behind the line is not reached by the move.
+    const behind: SnapGeometry = { points: [{ point: [at(7)[0], 9, at(7)[2]], kind: 'vertex' }], segments: [] }
+    const grid = resolveModelingSnap(at(7.6), behind, move)
+    expect(grid.kind).toBe('grid')
+    near(grid.point, at(10))
+    const [x, , z] = at(12)
+    const edge: SnapGeometry = { points: [], segments: [{ a: [x, -5, z + 4], b: [x, 9, z - 4] }] }
+    const crossing = resolveModelingSnap(at(12.6), edge, move)
+    expect(crossing.kind).toBe('edge')
+    near(crossing.point, at(12))
+    near(resolveModelingSnap(at(12.6), empty, { ...move, grid: 0 }).point, at(12.6))
+  })
   it('finds segment midpoints, edge projections and intersections', () => {
     const g = sketchSnapGeometry([
       {
