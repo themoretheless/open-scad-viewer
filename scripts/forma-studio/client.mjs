@@ -1,3 +1,5 @@
+/* global SESSION_TOKEN, mountWindow */
+/* eslint-disable-next-line @typescript-eslint/no-unused-vars -- referenced by window.mjs when serve.mjs concatenates window.mjs + client.mjs */
 import { setCatalog, sceneFor } from 'virtual:solid-preview'
 async function request(body) {
   const response = await fetch('/__solid_files', {

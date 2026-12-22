@@ -183,8 +183,7 @@ export function createTransformAnimationEntries(
   const scaleTo = normalizeScale(spec.scaleTo)
   const durationMs = Math.max(1, Number.isFinite(spec.durationMs) ? spec.durationMs! : 1_000)
   const delayMs = Math.max(0, Number.isFinite(spec.delayMs) ? spec.delayMs! : 0)
-  const easing: TransformEasing =
-    spec.easing === 'linear' || spec.easing === 'easeOut' ? spec.easing : 'easeInOut'
+  const easing: TransformEasing = spec.easing === 'linear' || spec.easing === 'easeOut' ? spec.easing : 'easeInOut'
   return indices.map(i => {
     const mesh = meshes[i]!
     const pivot: readonly [number, number, number] =
@@ -261,21 +260,13 @@ export function summarizeTransformAnimation(spec: MeshTransformAnimationSpec): s
   }
   const tFrom: readonly [number, number, number] = spec.translateFrom ?? [0, 0, 0]
   const tTo: readonly [number, number, number] = spec.translateTo ?? [0, 0, 0]
-  if (
-    Math.abs(tTo[0] - tFrom[0]) > 1e-4 ||
-    Math.abs(tTo[1] - tFrom[1]) > 1e-4 ||
-    Math.abs(tTo[2] - tFrom[2]) > 1e-4
-  ) {
+  if (Math.abs(tTo[0] - tFrom[0]) > 1e-4 || Math.abs(tTo[1] - tFrom[1]) > 1e-4 || Math.abs(tTo[2] - tFrom[2]) > 1e-4) {
     const delta: readonly [number, number, number] = [tTo[0] - tFrom[0], tTo[1] - tFrom[1], tTo[2] - tFrom[2]]
     parts.push(`move Δ[${delta.map(fmtNum).join(',')}]`)
   }
   const sFrom = normalizeScale(spec.scaleFrom)
   const sTo = normalizeScale(spec.scaleTo)
-  if (
-    Math.abs(sTo[0] - sFrom[0]) > 1e-4 ||
-    Math.abs(sTo[1] - sFrom[1]) > 1e-4 ||
-    Math.abs(sTo[2] - sFrom[2]) > 1e-4
-  ) {
+  if (Math.abs(sTo[0] - sFrom[0]) > 1e-4 || Math.abs(sTo[1] - sFrom[1]) > 1e-4 || Math.abs(sTo[2] - sFrom[2]) > 1e-4) {
     parts.push(`scale ${fmtVec(sFrom)}→${fmtVec(sTo)}`)
   }
   const durationSec = Math.max(0.001, (Number.isFinite(spec.durationMs) ? spec.durationMs! : 1_000) / 1000)

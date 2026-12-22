@@ -1,3 +1,4 @@
+/* global STUDIO_ORIGIN */
 // Executed only in the embedded web preview. Outlines do not affect layout.
 const focusStyle = document.createElement('style')
 document.head.append(focusStyle)

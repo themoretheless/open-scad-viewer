@@ -1,3 +1,4 @@
+/* global SESSION_TOKEN, WEB_PREVIEW_URL, sceneFor */
 // Keep Studio's editable artboard alive when the composited window is selected.
 export function mountWindow() {
   const canvas = document.querySelector('#canvas')
