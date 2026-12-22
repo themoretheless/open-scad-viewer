@@ -192,7 +192,7 @@ jobs:
 
   geometry-kernel:
     runs-on: ubuntu-latest
-    # Cold Linux builds may need all bounded wasm-opt passes before the 20 MiB
+    # Cold Linux builds may need all bounded wasm-opt passes before the 24 MiB
     # packaging threshold is reached; individual test budgets are unchanged.
     timeout-minutes: 45
     steps:
@@ -446,7 +446,7 @@ jobs:
     # Windows previously exhausted 90 minutes before the last workspace packages.
     # Fresh native geometry matrices alone took 733 + 717 seconds on the audit host.
     # Preserve every test, individual deadline and mathematical work budget.
-    timeout-minutes: 150
+    timeout-minutes: ${{ matrix.minutes }}
     env:
       # Test symbols otherwise exhaust the hosted Windows disk during linking.
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -456,7 +456,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Hosted Windows needs over three hours for one job, most of it in brep-core.
+        # Its two parts together run exactly the tests of the single macOS part.
+        include:
+          - { os: macos-latest, part: all, packages: '--workspace', minutes: 150 }
+          - { os: windows-latest, part: brep-core, packages: '--package brep-core', minutes: 240 }
+          - { os: windows-latest, part: other-crates, packages: '--workspace --exclude brep-core', minutes: 150 }
     steps:
       # Generated artifacts and frozen source digests compare repository bytes.
       # Git for Windows must not rewrite Rust/WGSL sources during checkout.
@@ -482,7 +487,7 @@ jobs:
           path: |
             ~/.cargo/registry
             crates/target
-          key: rust-wasm-immutable-v2-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
+          key: rust-wasm-immutable-v2-${{ runner.os }}-${{ matrix.part }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
       - run: npm run test:wasm-optimize
       - name: Use the generated application modules
@@ -499,16 +504,18 @@ jobs:
       # unavailable Vulkan adapter exercises the existing optional-GPU skip;
       # COMPUTE_REQUIRE_GPU keeps required GPU runs fail-closed.
       - name: Verify complete native test partition
+        if: matrix.part != 'brep-core'
         run: node scripts/verify-native-test-partition.mjs
       # Partition by the same name substring: every test runs in exactly one step.
       # Recognition keeps its original wall budget and runs without competing tests.
       - name: Test recognition serially
-        run: cargo test --locked --manifest-path crates/Cargo.toml --workspace aag -- --test-threads=1
+        run: cargo test --locked --manifest-path crates/Cargo.toml ${{ matrix.packages }} aag -- --test-threads=1
       - name: Test remaining native workspace cases
-        run: cargo test --locked --manifest-path crates/Cargo.toml --workspace -- --skip aag
+        run: cargo test --locked --manifest-path crates/Cargo.toml ${{ matrix.packages }} -- --skip aag
         env:
           WGPU_BACKEND: ${{ runner.os == 'Windows' && 'vulkan' || 'metal' }}
       - run: node node_modules/vitest/vitest.mjs run tests/duckdbModelStore.test.ts tests/mcpCli.test.ts
+        if: matrix.part != 'brep-core'
 
       # Cache compression is optional and must not consume the job budget
       # after native tests have passed (cold Windows targets can be very large).
