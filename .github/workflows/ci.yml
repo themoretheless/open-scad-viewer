@@ -113,8 +113,8 @@ jobs:
       # suites the base lacks are reported as new and not gated.
       # thorough is 100 x 10 ms observations; the regression budget is 15%.
       # Hosted machines are shared, so one run per revision can move an unchanged
-      # kernel by more than the budget. Alternate the revisions and compare the
-      # fastest round of each.
+      # kernel by more than the budget. Compare the revisions within each round;
+      # a regression must exceed the budget in every round.
       - name: Measure base and current manifold kernels in alternating rounds
         working-directory: tools/manifold-bench
         run: |

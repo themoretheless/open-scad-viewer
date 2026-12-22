@@ -111,33 +111,9 @@ function mergeRuns(runs) {
   }
 }
 
-/**
- * Combine repeated runs of one revision. Another tenant of a hosted machine can
- * only slow a round down, so each case keeps its fastest round. Every round must
- * measure the same cases under the same contracts.
- */
-function measureRounds(runs, label) {
-  if (runs.length === 0) throw new Error(`${label}: no rbench rounds`)
-  const [first, ...rest] = runs.map((run, index) => measureRun(run, runs.length > 1 ? `${label} round ${index + 1}` : label))
-  const measurements = new Map(first.measurements)
-  for (const round of rest) {
-    if (round.environment.arch !== first.environment.arch || round.environment.os !== first.environment.os) {
-      throw new Error(`${label}: rounds ran in different environments`)
-    }
-    if (round.contracts.size !== first.contracts.size) throw new Error(`${label}: rounds measured different cases`)
-    for (const [id, contract] of first.contracts) {
-      if (JSON.stringify(round.contracts.get(id)) !== JSON.stringify(contract)) throw new Error(`${label}/${id}: rounds differ in cases or contracts`)
-      measurements.set(id, Math.min(measurements.get(id), round.measurements.get(id)))
-    }
-  }
-  return { ...first, measurements }
-}
-
-/** Each side is one run or an array of repeated rounds. */
-function compareRuns(baselineRun, currentRun, maxRegression = DEFAULT_MAX_REGRESSION) {
-  if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
-  const baseline = measureRounds([baselineRun].flat(), 'baseline')
-  const current = measureRounds([currentRun].flat(), 'current')
+function compareRound(baselineRun, currentRun, label) {
+  const baseline = measureRun(baselineRun, `baseline${label}`)
+  const current = measureRun(currentRun, `current${label}`)
   if (baseline.environment.arch !== current.environment.arch || baseline.environment.os !== current.environment.os) {
     throw new Error(`Environment mismatch: baseline=${baseline.environment.os}/${baseline.environment.arch}, current=${current.environment.os}/${current.environment.arch}`)
   }
@@ -151,14 +127,41 @@ function compareRuns(baselineRun, currentRun, maxRegression = DEFAULT_MAX_REGRES
     const baselineNs = baseline.measurements.get(id)
     const currentNs = current.measurements.get(id)
     if (!(baselineNs > 0) || !(currentNs >= 0)) throw new Error(`${id}: invalid normalized median`)
-    const regression = currentNs / baselineNs - 1
-    return { id, baselineNs, currentNs, regression, ok: regression <= maxRegression }
+    return { id, baselineNs, currentNs, regression: currentNs / baselineNs - 1 }
   })
   // Cases added since the baseline are reported but cannot regress yet;
   // re-record the baseline to start gating them.
   const added = [...current.contracts.keys()].filter(id => !baseline.contracts.has(id)).sort()
     .map(id => ({ id, baselineNs: null, currentNs: current.measurements.get(id), regression: null, ok: true, added: true }))
-  return { schema: 1, ok: cases.every(testCase => testCase.ok), maxRegression, environment: current.environment, cases: [...cases, ...added] }
+  return { environment: current.environment, cases, added }
+}
+
+/**
+ * Compare one run with one run, or arrays of rounds measured back to back.
+ *
+ * A hosted machine can change speed by half within minutes, so only the two runs
+ * of the same round are comparable. A case regresses when it exceeds the budget
+ * in every round, and its report shows the round with the smallest change.
+ */
+function compareRuns(baselineRuns, currentRuns, maxRegression = DEFAULT_MAX_REGRESSION) {
+  if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
+  const baselines = [baselineRuns].flat()
+  const currents = [currentRuns].flat()
+  if (baselines.length === 0 || baselines.length !== currents.length) throw new Error('Provide one current run for each baseline round')
+  const rounds = baselines.map((run, index) => compareRound(run, currents[index], baselines.length > 1 ? ` round ${index + 1}` : ''))
+  const [first, ...rest] = rounds
+  const ids = round => JSON.stringify([...round.cases, ...round.added].map(testCase => testCase.id))
+  for (const round of rest) {
+    if (ids(round) !== ids(first)) throw new Error('Rounds measured different cases')
+    if (JSON.stringify([round.environment.os, round.environment.arch]) !== JSON.stringify([first.environment.os, first.environment.arch])) {
+      throw new Error('Rounds ran in different environments')
+    }
+  }
+  const cases = first.cases.map((_, index) => {
+    const best = rounds.map(round => round.cases[index]).reduce((a, b) => (b.regression < a.regression ? b : a))
+    return { ...best, ok: best.regression <= maxRegression }
+  })
+  return { schema: 1, ok: cases.every(testCase => testCase.ok), maxRegression, environment: first.environment, cases: [...cases, ...first.added] }
 }
 
 async function readJson(file) {
@@ -202,7 +205,7 @@ const USAGE = `Usage:
   node rbench-regression.mjs check   [--baseline FILE] [--record-missing FILE] [--max-regression 0.15] [--report FILE] [--profile thorough]
   node rbench-regression.mjs measure --out RUN.json [--root CHECKOUT] [--profile thorough]
   node rbench-regression.mjs compare --baseline RUN.json... --current RUN.json... [--max-regression 0.15] [--report FILE]
-Repeat --baseline and --current to compare the fastest of several rounds.
+Repeat both options to compare several rounds; a case fails when it exceeds the budget in all of them.
 The default baseline is rbench-baseline.<os>-<arch>.json for the current host.`
 
 async function main() {
@@ -266,7 +269,7 @@ async function main() {
   if (!report.ok) throw new Error(`Performance regression exceeds ${(maxRegression * 100).toFixed(2)}%`)
 }
 
-export { compareRuns, hostEnvironment, measureRounds, measureRun, median, mergeRuns, platformBaselinePath }
+export { compareRuns, hostEnvironment, measureRun, median, mergeRuns, platformBaselinePath }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await main().catch(error => {
     console.error(error instanceof Error ? error.message : error)
