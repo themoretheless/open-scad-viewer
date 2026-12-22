@@ -70,7 +70,7 @@ fn compose_step_occurrences(models: &[Model], capability: &str) -> Result<Model>
         ));
     }
     if models.len() > MAX_OCCURRENCES {
-        return Err(refuse("STEP /7 composed occurrence count exceeds 256"));
+        return Err(refuse("STEP /7 composed occurrence count exceeds 1200"));
     }
     let mut aggregate = Model::empty(1e-7)?;
     let mut ignored = Vec::new();

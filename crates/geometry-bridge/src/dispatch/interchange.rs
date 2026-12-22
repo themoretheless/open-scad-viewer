@@ -378,8 +378,8 @@ fn step_occurrences(v: Value) -> Result<Value> {
                 .ok_or_else(|| input("STEP assembly requires an occurrence array"))?;
             let models = v["definitions"].as_array()
                 .ok_or_else(|| input("STEP assembly requires a definition array"))?;
-            if rows.is_empty() || rows.len() > 256 || models.is_empty() || models.len() > rows.len() {
-                return Err(input("STEP assembly requires 1 to 256 occurrences referencing local solids"));
+            if rows.is_empty() || rows.len() > cad_step::MAX_STEP_OCCURRENCES || models.is_empty() || models.len() > rows.len() {
+                return Err(input("STEP assembly requires 1 to 1200 occurrences referencing local solids"));
             }
             let occurrences = rows.iter().map(|row| Ok(cad_step::StepAssemblyOccurrence {
                 definition: field(row, "definition")?,

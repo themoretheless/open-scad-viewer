@@ -65,7 +65,10 @@ pub const STEP_INTERCHANGE_V7_CAPABILITY: &str = "step-interchange/7";
 pub const STEP_INTERCHANGE_V8_CAPABILITY: &str = "step-interchange/8";
 pub const STEP_INTERCHANGE_V9_CAPABILITY: &str = "step-interchange/9";
 pub const STEP_INTERCHANGE_V10_CAPABILITY: &str = "step-interchange/10";
-const MAX_OCCURRENCES: usize = 256;
+/// A Solid document holds up to 1000 linked instances and 200 independent bodies.
+pub const MAX_OCCURRENCES: usize = 1200;
+/// Material operations run one Boolean per selected occurrence.
+const MAX_COMBINED_OCCURRENCES: usize = 256;
 pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 // A missing uncertainty context retains the historical kernel default. Present
 // contexts instead use their tightest valid measure, converted to millimetres.

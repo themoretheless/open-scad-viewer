@@ -122,7 +122,7 @@ impl StepSharedAssembly {
     /// Fuse the selected occurrences in assembly coordinates, retaining disjoint material.
     /// Repeated indices select the same material once.
     pub fn fuse_occurrences(&self, selection: &[usize]) -> Result<Model> {
-        if selection.is_empty() || selection.len() > super::super::MAX_OCCURRENCES
+        if selection.is_empty() || selection.len() > super::super::MAX_COMBINED_OCCURRENCES
             || selection.iter().any(|&index| index >= self.occurrences.len()) {
             return Err(refuse("STEP fusion requires 1 to 256 valid occurrence indices"));
         }
@@ -149,7 +149,7 @@ impl StepSharedAssembly {
     /// Cut a placed stock solid with the selected occurrences, in assembly coordinates.
     /// Duplicate cutters are applied once. The shared source assembly stays editable.
     pub fn cut_stock(&self, stock: usize, cutters: &[usize]) -> Result<Model> {
-        if cutters.len() > super::super::MAX_OCCURRENCES || cutters.iter().any(|&i| i >= self.occurrences.len()) {
+        if cutters.len() > super::super::MAX_COMBINED_OCCURRENCES || cutters.iter().any(|&i| i >= self.occurrences.len()) {
             return Err(refuse("STEP stock cutting requires at most 256 valid cutter occurrences"));
         }
         let mut remaining = self.materialize(stock)?;

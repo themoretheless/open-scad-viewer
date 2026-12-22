@@ -113,6 +113,22 @@ fn shared_part_and_rotation_do_not_scale_with_translation() {
             .unwrap();
     }
 }
+/// A live array of a Solid document: every copy is one placement of the same part.
+#[test]
+fn a_thousand_placements_share_one_part_and_return() {
+    const COPIES: usize = 1000;
+    let a = StepSharedAssembly::from_placed_solids(
+        vec![solid()],
+        (0..COPIES).map(|i| occurrence(i as f64 * 60.)).collect(),
+    )
+    .unwrap();
+    let text = export_step_shared_assembly_in_units(&a, UNITS[0]).unwrap();
+    assert_eq!(text.matches("=MANIFOLD_SOLID_BREP(").count(), 1);
+    assert!(text.len() < 1_000_000, "{} bytes", text.len());
+    let b = import_step_shared_assembly(&text).unwrap();
+    assert_eq!((b.definitions().len(), b.occurrences().len()), (1, COPIES));
+    assert!((b.occurrences()[COPIES - 1].transform[0][3] - 59_940.).abs() < 1e-9);
+}
 fn rewrite_form(text: &str, expected: usize, form: usize) -> String {
     let mut n = 0;
     let mut out = String::new();

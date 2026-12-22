@@ -6,7 +6,7 @@ impl StepSharedAssembly {
         if occurrences.is_empty() || occurrences.len() > super::super::MAX_OCCURRENCES
             || definitions.is_empty() || definitions.len() > occurrences.len()
         {
-            return Err(refuse("STEP assembly requires 1 to 256 placed solids"));
+            return Err(refuse("STEP assembly requires 1 to 1200 placed solids"));
         }
         let mut used = vec![false; definitions.len()];
         for occurrence in &occurrences {
@@ -190,7 +190,7 @@ impl StepSharedAssembly {
     /// while retaining the definition sharing within the appended assembly.
     pub fn append_assembly(&mut self, source: Self, placement: [[f64; 4]; 4]) -> Result<()> {
         if self.occurrences.len() + source.occurrences.len() > super::super::MAX_OCCURRENCES {
-            return Err(refuse("STEP assembly exceeds the limit of 256 occurrences"));
+            return Err(refuse("STEP assembly exceeds the limit of 1200 occurrences"));
         }
         if !super::super::is_proper_rigid_placement(placement) {
             return Err(refuse("STEP assembly placement must be a finite proper rigid transform"));
@@ -265,7 +265,7 @@ impl StepSharedAssembly {
 
     fn check_new_placement(&self, transform: [[f64; 4]; 4]) -> Result<()> {
         if self.occurrences.len() >= super::super::MAX_OCCURRENCES {
-            return Err(refuse("STEP assembly exceeds the limit of 256 occurrences"));
+            return Err(refuse("STEP assembly exceeds the limit of 1200 occurrences"));
         }
         if !super::super::is_proper_rigid_placement(transform) {
             return Err(refuse("STEP assembly placement must be a finite proper rigid transform"));

@@ -3715,11 +3715,11 @@ fn shared_step_add_occurrence_reuses_definition_with_bounded_count() {
     assert_eq!(back.occurrences()[2].transform, placement);
     assert_eq!(back.materialize(2).unwrap().validate().unwrap().boundary_edge_count, 0);
 
-    for index in 3..256 {
+    for index in 3..MAX_OCCURRENCES {
         assert_eq!(assembly.add_occurrence(0, placement).unwrap(), index);
     }
     assert!(assembly.add_occurrence(0, placement).is_err());
-    assert_eq!(assembly.occurrences().len(), 256);
+    assert_eq!(assembly.occurrences().len(), MAX_OCCURRENCES);
     assert_eq!(assembly.definitions().len(), 1);
 }
 
@@ -3968,7 +3968,7 @@ fn authored_shared_solids_reject_missing_definitions_and_split_local_edits() {
         [0., -1., 0., 8.], [1., 0., 0., 2.], [0., 0., 1., 0.], [0., 0., 0., 1.],
     ] };
     let build = crate::StepSharedAssembly::from_placed_solids;
-    assert!(build(vec![solid.clone()], vec![placed; 257]).is_err());
+    assert!(build(vec![solid.clone()], vec![placed; MAX_OCCURRENCES + 1]).is_err());
     assert!(build(vec![solid.clone()], vec![crate::StepAssemblyOccurrence { definition: 1, ..placed }]).is_err());
     assert!(build(vec![solid.clone(), solid.clone()], vec![placed; 2]).is_err());
     assert!(build(vec![solid.clone()], vec![crate::StepAssemblyOccurrence { transform: [[0.; 4]; 4], ..placed }]).is_err());
@@ -3998,7 +3998,7 @@ fn placed_stock_cut_uses_two_shared_cutters_and_preserves_material_volume() {
     assert!(scene.cut_stock(0, &[0]).unwrap().bodies.is_empty());
     assert!(scene.cut_stock(0, &[0, 3]).is_err());
     assert!(scene.cut_stock(3, &[]).is_err());
-    assert!(scene.cut_stock(0, &[1; 257]).is_err());
+    assert!(scene.cut_stock(0, &[1; MAX_COMBINED_OCCURRENCES + 1]).is_err());
 }
 
 #[test]
@@ -4016,7 +4016,7 @@ fn fusion_counts_overlapping_and_coincident_occurrences_once() {
     assert!((volume - 20.).abs() < 1e-8);
     assert!(scene.fuse_occurrences(&[]).is_err());
     assert!(scene.fuse_occurrences(&[1, 4]).is_err());
-    assert!(scene.fuse_occurrences(&[0; 257]).is_err());
+    assert!(scene.fuse_occurrences(&[0; MAX_COMBINED_OCCURRENCES + 1]).is_err());
 }
 
 #[test]
@@ -4305,7 +4305,7 @@ fn copied_subassembly_keeps_original_definition_links_and_selection_order() {
     let motion = placed(10.).transform;
     assert!(scene.copy_occurrences(&[1, 1], motion).is_err());
     assert!(scene.copy_occurrences(&[0, 2], motion).is_err());
-    assert!(scene.copy_occurrences(&[0; 255], motion).is_err());
+    assert!(scene.copy_occurrences(&[0; MAX_OCCURRENCES - 1], motion).is_err());
     assert_eq!(scene.copy_occurrences(&[1, 0], motion).unwrap(), 2..4);
     let back = crate::import_step_shared_assembly(&crate::export_step_shared_assembly(&scene).unwrap()).unwrap();
     assert_eq!(back.definitions().len(), 1);

@@ -418,7 +418,7 @@ fn walk(
         .collect::<Vec<_>>();
     if !bodies.is_empty() {
         if out.len() >= MAX_OCCURRENCES {
-            return Err(refuse("Assembly occurrence count exceeds 256"));
+            return Err(refuse("Assembly occurrence count exceeds 1200"));
         }
         out.push(RepresentationOccurrence {
             representation: rep,

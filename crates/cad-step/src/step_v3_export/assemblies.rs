@@ -20,8 +20,8 @@ pub fn export_planetary_gear_set_step(
     ring: &Model,
     planets: &brep_core::gear::PlanetGearOccurrences,
 ) -> Result<String> {
-    if planets.placements().len() > 254 {
-        return Err(refuse("Planetary assembly exceeds the STEP limit of 256 occurrences"));
+    if planets.placements().len() > crate::step_interchange_v3::MAX_OCCURRENCES - 2 {
+        return Err(refuse("Planetary assembly exceeds the STEP limit of 1200 occurrences"));
     }
     let identity = [
         [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
@@ -124,8 +124,8 @@ fn export_grouped_with_styles(
 fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: Option<(&[&str], &[Option<usize>])>, colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit) -> Result<String> {
     let definitions = assembly.definitions();
     let occurrences = assembly.occurrences();
-    if definitions.is_empty() || occurrences.is_empty() || occurrences.len() > 256 {
-        return Err(refuse("STEP shared assembly requires 1 to 256 occurrences"));
+    if definitions.is_empty() || occurrences.is_empty() || occurrences.len() > crate::step_interchange_v3::MAX_OCCURRENCES {
+        return Err(refuse("STEP shared assembly requires 1 to 1200 occurrences"));
     }
     if definitions.iter().any(|model| {
         model.bodies.len() != 1 || model.shells.iter().any(|shell| !shell.closed)
