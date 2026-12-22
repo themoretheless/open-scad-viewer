@@ -36,6 +36,11 @@ jobs:
           key: clippy-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
       - run: npm run audit:architecture
+      - name: Keep the NURBS catalog and its API map consistent with the crates
+        if: always()
+        run: |
+          node scripts/audit-nurbs-catalog.mjs
+          node scripts/map-nurbs-api.mjs --check
       - name: Block new clippy warnings (per-crate pins in architecture-baseline.json)
         if: always()
         run: node scripts/audit-clippy.mjs
