@@ -4,14 +4,17 @@ import {reproducibleCargo} from './reproducible-cargo.mjs'
 // compiler panic locations helps preserve the bounded delivery size without changing
 // operations, source-language spans or native profiles. The pinned nightly
 // toolchain supports this flag; keep all inherited build flags and path remaps.
-export function geometryKernelCargo(root, env = process.env, {candidate = false} = {}) {
+//
+// Without aborting on panic directly and outlining repeated IR, current sources
+// exceed the 20 MiB browser limit after every wasm-opt pass. A panic traps either
+// way: the kernel installs no panic hook and never unwinds.
+const SIZE_FLAGS = ['-Zunstable-options', '-Cpanic=immediate-abort', '-Cllvm-args=-ir-outliner']
+
+export function geometryKernelCargo(root, env = process.env) {
   const inherited = env.CARGO_ENCODED_RUSTFLAGS
     ? env.CARGO_ENCODED_RUSTFLAGS.split('\x1f')
     : env.RUSTFLAGS ? env.RUSTFLAGS.split(/\s+/u).filter(Boolean) : []
-  // Keep the archived delivery profile stable. The unpublished browser
-  // candidate uses the pinned nightly to outline more IR and trim aborts.
-  const extra = candidate ? ['-Zunstable-options','-Cpanic=immediate-abort','-Cllvm-args=-ir-outliner']
-    .filter(flag => !inherited.includes(flag)) : []
+  const extra = SIZE_FLAGS.filter(flag => !inherited.includes(flag))
   return reproducibleCargo(root, {...env,
     CARGO_ENCODED_RUSTFLAGS: [...inherited, ...extra, '-Zlocation-detail=none'].join('\x1f'),
   })
