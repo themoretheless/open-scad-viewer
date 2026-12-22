@@ -37,6 +37,27 @@ export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors })
       await ui.ready()
       await page.waitForFunction(next => document.documentElement.dataset.theme === next, colorScheme)
       await page.addScriptTag({ url: axeRoute })
+      // F6 walks the regions forwards, Shift+F6 back; the last one leaves the key to the browser.
+      const region = () =>
+        page.evaluate(
+          () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim(),
+        )
+      const walk = async (key, count) => {
+        const names = []
+        for (let i = 0; i < count; i++) {
+          await page.keyboard.press(key)
+          names.push(await region())
+        }
+        return names
+      }
+      const forward = await walk('F6', 5)
+      assert.deepEqual(
+        forward.slice(2),
+        ['Холст эскизов 2D', 'Холст тел 3D', 'Сцена'],
+        'F6 reaches both canvases and the panel',
+      )
+      assert.deepEqual(await walk('Shift+F6', 4), forward.slice(0, 4).reverse(), 'Shift+F6 walks back')
+
       const audit = async name => {
         // Colours are measured after transitions, on fonts that have arrived.
         await page.evaluate(async () => {

@@ -68,6 +68,44 @@ export function closeMenusOutside(event: Event) {
   closeMenus()
 }
 
+/** Regions F6 walks through, in reading order; hidden and inert ones are skipped. */
+const REGION_SELECTOR = [
+  '.topbar',
+  '.direct-workspace .workspace-bar',
+  '.direct-workspace .pane',
+  '.direct-workspace .side-dock',
+  '.mesh-workspace',
+  '.main .editor-panel',
+  '.main .canvas-panel',
+].join(',')
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable=true], [tabindex="0"]'
+
+/**
+ * F6 and Shift+F6 move the focus to the next and previous region. Past the last one the key is
+ * left to the browser, which moves on to its own toolbars.
+ */
+export function moveBetweenRegions(event: KeyboardEvent) {
+  if (event.key !== 'F6' || event.ctrlKey || event.metaKey || event.altKey) return
+  const active = document.activeElement
+  if (active?.closest('dialog[open], [aria-modal="true"]')) return
+  const stops = [...document.querySelectorAll<HTMLElement>(REGION_SELECTOR)].flatMap(region => {
+    if (region.closest('[inert]')) return []
+    const inside = [...region.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+      element => element.tabIndex >= 0 && element.checkVisibility(),
+    )
+    // A drawing pane is entered at its canvas, any other region at its first control.
+    const target = inside.find(element => element instanceof SVGElement || element.tagName === 'CANVAS') ?? inside[0]
+    return target ? [{ region, target }] : []
+  })
+  const current = stops.findIndex(({ region }) => region.contains(active))
+  const next = stops[event.shiftKey ? (current < 0 ? stops.length : current) - 1 : current + 1]
+  if (!next) return
+  event.preventDefault()
+  event.stopPropagation()
+  next.target.focus()
+}
+
 /** Rate limit for the storage-write-failure notice. */
 export const STORAGE_NOTICE_THROTTLE_MS = 10_000
 
