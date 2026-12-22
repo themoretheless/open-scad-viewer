@@ -42,11 +42,11 @@ export async function prepareSolidStepImport(
 }
 
 /** Export the saved original, never imply that later Solid edits update its assembly graph. */
-export async function exportSolidStepOriginal() {
+export async function exportSolidStepOriginal(units?: DocumentLengthUnit) {
   await warmGeometryKernel()
   const stored = await loadProjectStepModel()
   if (!stored) throw Error('No saved AP242 original. Import a retained STEP model first.')
-  return exportRetainedStepForWorkbench(stored.model, stored.document).text
+  return exportRetainedStepForWorkbench(stored.model, stored.document, units).text
 }
 
 /** Export the selected body's current B-rep, independent of the retained source file. */

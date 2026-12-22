@@ -164,10 +164,11 @@ export function useSolidStepTools(context: StepToolsOptions) {
   }
   function exportStepOriginal() {
     if (restoringDraft.value) return
+    const units = document.value.units
     return runExport('retained-model.step', async signal => {
       const { exportSolidStepOriginal } = await import('../../kernel/solidStepExchange')
       signal.throwIfAborted()
-      return exportSolidStepOriginal()
+      return exportSolidStepOriginal(units)
     })
   }
   return {

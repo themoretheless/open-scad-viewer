@@ -15,6 +15,7 @@ import { uncheckedStepConformance, type StepSemanticConformance } from './cadSte
 import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
 import { inspectNurbsBrep } from './geometry/brep'
 import type { DirectBody } from '../app/directModeling'
+import type { DocumentLengthUnit } from '../app/documentUnits'
 import { storageGet, storageRemove, storageSet } from '../core/safeStorage'
 import type { CachedStepLod0Import } from '../exchange/stepLod0Cache'
 import { importProtocolGeometry, retainedName, retainedRoute, type RetainedRoute } from './stepProtocolGeometry'
@@ -313,8 +314,13 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
   }
 }
 
-export function exportRetainedStepForWorkbench(model: NurbsBrep, document?: DirectStepV10Document) {
-  return document ? exportDirectStepV10(document) : exportDirectStepV9(model)
+/** A retained source document keeps its authored units; a bare model is written in `units`. */
+export function exportRetainedStepForWorkbench(
+  model: NurbsBrep,
+  document?: DirectStepV10Document,
+  units?: DocumentLengthUnit,
+) {
+  return document ? exportDirectStepV10(document) : exportDirectStepV9(model, units)
 }
 
 const sameArrayValues = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
@@ -342,7 +348,12 @@ export const retainedStepSession = {
     }
     inspectNurbsBrep(model)
     const preview = tessellateNurbsBrep(model, 8)
-    const retainedDocument = document ?? retainedRecord?.document
+    // The export writes the source document, not the model, so an edited model must drop it.
+    const retainedDocument =
+      document ??
+      (retainedRecord && JSON.stringify(retainedRecord.model) === JSON.stringify(model)
+        ? retainedRecord.document
+        : undefined)
     const record: RetainedStepRecord = {
       version: 2,
       model,

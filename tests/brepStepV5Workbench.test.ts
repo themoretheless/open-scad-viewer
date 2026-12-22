@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createBrepBox } from '../src/kernel/geometry/brep'
-import { exportDirectStepV5, importDirectStepV5 } from '../src/kernel/cadNurbsStep'
+import {
+  exportDirectStepV5,
+  exportDirectStepV9,
+  importDirectStepV10,
+  importDirectStepV5,
+  importDirectStepV9,
+} from '../src/kernel/cadNurbsStep'
 import {
   exportRetainedStepForWorkbench,
   importStepForWorkbench,
@@ -73,6 +79,27 @@ describe('STEP /5 retained workbench route', () => {
     retainedStepSession.set(edited.brep)
     const saved = exportRetainedStepForWorkbench(retainedStepSession.reload()!)
     expect(importDirectStepV5(saved.text).model.bodies).toHaveLength(1)
+  })
+
+  it('drops the source document of another model and keeps it for the same one', () => {
+    const boxes = [createBrepBox([0, 0, 0], [2, 3, 4]), createBrepBox([0, 0, 0], [5, 3, 4])]
+    const document = importDirectStepV10(exportDirectStepV9(boxes[0]!).text).document
+    retainedStepSession.set(boxes[0], undefined, document)
+    retainedStepSession.set(structuredClone(boxes[0]))
+    expect(retainedStepSession.document()).toEqual(document)
+    retainedStepSession.set(boxes[1])
+    expect(retainedStepSession.document()).toBeUndefined()
+    const saved = exportRetainedStepForWorkbench(retainedStepSession.get()!, retainedStepSession.document())
+    const xs = importDirectStepV9(saved.text).model.vertices.map(v => v.point[0])
+    expect(Math.max(...xs)).toBeCloseTo(5, 9)
+    retainedStepSession.clear()
+  })
+
+  it('writes a bare retained model in the document units', () => {
+    const { text } = exportRetainedStepForWorkbench(createBrepBox([0, 0, 0], [25.4, 50.8, 4]), undefined, 'in')
+    expect(text).toMatch(/INCH/i)
+    const xs = importDirectStepV9(text).model.vertices.map(v => v.point[0])
+    expect(Math.max(...xs)).toBeCloseTo(25.4, 9)
   })
 
   it('keeps faceted routing explicit and refuses malformed private graphs', () => {
