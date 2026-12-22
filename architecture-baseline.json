@@ -23,7 +23,6 @@
     "crates/nurbs-geometry/src/practical_queries.rs": 1328,
     "crates/nurbs-numerics/src/practical_algorithms.rs": 1009,
     "crates/sdf-core/src/lib.rs": 1439,
-    "crates/value-codec/src/lib.rs": 934,
     "scripts/check-sweep-miter-matrix-browser-source-matrix.mjs": 804,
     "scripts/export-sweep-step-oracle-source-matrix.mts": 1051,
     "scripts/g1-github-actions.mjs": 730,

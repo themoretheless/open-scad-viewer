@@ -153,26 +153,12 @@ fn emit(
     Ok(result)
 }
 
-/// Certified finite tessellation. Shared-edge registry incidence supplies
-/// no-crack/orientation proof; curved deviation is selected from closed-form
-/// sphere/cone/torus/cylinder bounds, or for general NURBS faces (variable
-/// weights, lofts, curved sweeps) from per-cell bounds on the emitted mesh.
-pub fn certified_nurbs(
+/// Smallest subdivision count (at most 32) whose certified two-sided deviation
+/// is within the tolerance, with that deviation and the certifying capability.
+fn minimal_certified_subdivisions(
     model: &brep_core::Model,
     chord_tolerance_mm: f64,
-    max_triangles: usize,
-) -> Result<CertifiedTessellation> {
-    use brep_core::predicate_evidence::{compose_predicate_evidence, PredicateEvidence};
-    if !(chord_tolerance_mm.is_finite() && chord_tolerance_mm > 0.)
-        || !(12..=20_000).contains(&max_triangles)
-    {
-        return Err(nurbs_core::Error::new(
-            "BREP_TESSELLATION_OPTIONS_INVALID",
-            "Chord tolerance must be positive and triangle budget 12..20000",
-        ));
-    }
-    model.validate()?;
-    let audit = brep_core::solid_audit::audit_solid(model)?;
+) -> Result<(usize, f64, &'static str)> {
     // A bound on the coarse regular grid suggests a subdivision count.
     // A refusal on one grid is local: a C0 knot may land exactly on a finer
     // grid line. Keep the first typed error only when all counts refuse.
@@ -293,18 +279,38 @@ pub fn certified_nurbs(
         }
     }
     let first_error = errors.into_iter().next().map(|(_, error)| error);
-    let segments = match (chosen, certified_any, first_error) {
-        (Some((segments, _, _)), _, _) => segments,
-        (None, false, Some(error)) => return Err(error),
-        _ => return Err(nurbs_core::Error::new(
+    match (chosen, certified_any, first_error) {
+        (Some(chosen), _, _) => Ok(chosen),
+        (None, false, Some(error)) => Err(error),
+        _ => Err(nurbs_core::Error::new(
             "BREP_TESSELLATION_BUDGET_EXHAUSTED",
             "Requested two-sided deviation needs more than 32 subdivisions per patch, or a shell is outside the certified finite matrix",
         )),
-    };
-    let (deviation, capability) = match chosen {
-        Some((_, deviation, capability)) => (deviation, capability),
-        None => certified_deviation(model, segments)?,
-    };
+    }
+}
+
+/// Certified finite tessellation. Shared-edge registry incidence supplies
+/// no-crack/orientation proof; curved deviation is selected from closed-form
+/// sphere/cone/torus/cylinder bounds, or for general NURBS faces (variable
+/// weights, lofts, curved sweeps) from per-cell bounds on the emitted mesh.
+pub fn certified_nurbs(
+    model: &brep_core::Model,
+    chord_tolerance_mm: f64,
+    max_triangles: usize,
+) -> Result<CertifiedTessellation> {
+    use brep_core::predicate_evidence::{compose_predicate_evidence, PredicateEvidence};
+    if !(chord_tolerance_mm.is_finite() && chord_tolerance_mm > 0.)
+        || !(12..=20_000).contains(&max_triangles)
+    {
+        return Err(nurbs_core::Error::new(
+            "BREP_TESSELLATION_OPTIONS_INVALID",
+            "Chord tolerance must be positive and triangle budget 12..20000",
+        ));
+    }
+    model.validate()?;
+    let audit = brep_core::solid_audit::audit_solid(model)?;
+    let (segments, deviation, capability) =
+        minimal_certified_subdivisions(model, chord_tolerance_mm)?;
     let tessellation =
         nurbs_with_schedule(model, segments, FreeformTessNote::SampledUncertified, false)?;
     if tessellation.built.mesh.indices.len() / 3 > max_triangles {

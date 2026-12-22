@@ -78,73 +78,18 @@ pub(super) fn write_representation(
         "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
     ));
     if let Some(assembly) = assembly {
-        let assembly_product = w.emit(format!(
-            "PRODUCT('planet-set',{},'',(#{product_context}))",
-            quote(assembly.names.map_or("Planet gear set", |(name, _)| name))
-        ));
-        let assembly_formation = w.emit(format!(
-            "PRODUCT_DEFINITION_FORMATION('1','',#{assembly_product})"
-        ));
-        let assembly_definition = w.emit(format!(
-            "PRODUCT_DEFINITION('design','',#{assembly_formation},#{definition_context})"
-        ));
-        let assembly_shape = w.emit(format!(
-            "PRODUCT_DEFINITION_SHAPE('','',#{assembly_definition})"
-        ));
-        let origin = w.point(&[0., 0., 0.]);
-        let frame = w.emit(format!("AXIS2_PLACEMENT_3D('',#{origin},$,$)"));
-        let assembly_rep = w.emit(format!("SHAPE_REPRESENTATION('',(#{frame}),#{context})"));
-        w.emit(format!(
-            "SHAPE_DEFINITION_REPRESENTATION(#{assembly_shape},#{assembly_rep})"
-        ));
-        let mut definitions = vec![(representation, definition)];
-        for (index, &body) in body_entities.iter().enumerate().skip(1) {
-            let product = w.emit(format!(
-                "PRODUCT('gear-{index}',{},'',(#{product_context}))",
-                assembly.names.map_or_else(
-                    || quote(&format!("Gear {index}")),
-                    |(_, names)| quote(names[index])
-                )
-            ));
-            let formation = w.emit(format!("PRODUCT_DEFINITION_FORMATION('1','',#{product})"));
-            let definition = w.emit(format!(
-                "PRODUCT_DEFINITION('design','',#{formation},#{definition_context})"
-            ));
-            let context = context_for(
-                w,
-                &mut contexts,
-                unit,
-                assembly.definition_tolerances[index],
-            );
-            let representation = w.emit(format!(
-                "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{body}),#{context})"
-            ));
-            let shape = w.emit(format!("PRODUCT_DEFINITION_SHAPE('','',#{definition})"));
-            w.emit(format!(
-                "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
-            ));
-            definitions.push((representation, definition));
-        }
-        let root = AssemblyFrame {
-            definition: assembly_definition,
-            representation: assembly_rep,
-            frame,
-            context,
-        };
-        let group_nodes = write_groups(
+        write_assembly(
             w,
-            assembly.groups.map_or(&[][..], |(names, _)| names),
-            product_context,
-            definition_context,
-            &root,
-        );
-        write_placements(
-            w,
+            &mut contexts,
             &assembly,
-            &definitions,
-            &group_nodes,
-            root,
-            body_entities,
+            AssemblyParts {
+                unit,
+                context,
+                product_context,
+                definition_context,
+                first: (representation, definition),
+                bodies: body_entities,
+            },
         )?;
     }
     if let Some(semantic) = semantic {
@@ -158,6 +103,100 @@ pub(super) fn write_representation(
         crate::step_interchange_v3::step_xde::emit(w, &semantic.xde, definition, context)?;
     }
     Ok(())
+}
+
+/// Entities already written for the first part, shared by the rest of the assembly.
+struct AssemblyParts<'a> {
+    unit: usize,
+    context: usize,
+    product_context: usize,
+    definition_context: usize,
+    first: (usize, usize),
+    bodies: &'a [usize],
+}
+
+fn write_assembly(
+    w: &mut Writer,
+    contexts: &mut BTreeMap<u64, usize>,
+    assembly: &AssemblyExport<'_>,
+    parts: AssemblyParts<'_>,
+) -> Result<()> {
+    let AssemblyParts {
+        unit,
+        context,
+        product_context,
+        definition_context,
+        first,
+        bodies: body_entities,
+    } = parts;
+    let assembly_product = w.emit(format!(
+        "PRODUCT('planet-set',{},'',(#{product_context}))",
+        quote(assembly.names.map_or("Planet gear set", |(name, _)| name))
+    ));
+    let assembly_formation = w.emit(format!(
+        "PRODUCT_DEFINITION_FORMATION('1','',#{assembly_product})"
+    ));
+    let assembly_definition = w.emit(format!(
+        "PRODUCT_DEFINITION('design','',#{assembly_formation},#{definition_context})"
+    ));
+    let assembly_shape = w.emit(format!(
+        "PRODUCT_DEFINITION_SHAPE('','',#{assembly_definition})"
+    ));
+    let origin = w.point(&[0., 0., 0.]);
+    let frame = w.emit(format!("AXIS2_PLACEMENT_3D('',#{origin},$,$)"));
+    let assembly_rep = w.emit(format!("SHAPE_REPRESENTATION('',(#{frame}),#{context})"));
+    w.emit(format!(
+        "SHAPE_DEFINITION_REPRESENTATION(#{assembly_shape},#{assembly_rep})"
+    ));
+    let mut definitions = vec![first];
+    for (index, &body) in body_entities.iter().enumerate().skip(1) {
+        let product = w.emit(format!(
+            "PRODUCT('gear-{index}',{},'',(#{product_context}))",
+            assembly.names.map_or_else(
+                || quote(&format!("Gear {index}")),
+                |(_, names)| quote(names[index])
+            )
+        ));
+        let formation = w.emit(format!("PRODUCT_DEFINITION_FORMATION('1','',#{product})"));
+        let definition = w.emit(format!(
+            "PRODUCT_DEFINITION('design','',#{formation},#{definition_context})"
+        ));
+        let context = context_for(
+            w,
+            contexts,
+            unit,
+            assembly.definition_tolerances[index],
+        );
+        let representation = w.emit(format!(
+            "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{body}),#{context})"
+        ));
+        let shape = w.emit(format!("PRODUCT_DEFINITION_SHAPE('','',#{definition})"));
+        w.emit(format!(
+            "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
+        ));
+        definitions.push((representation, definition));
+    }
+    let root = AssemblyFrame {
+        definition: assembly_definition,
+        representation: assembly_rep,
+        frame,
+        context,
+    };
+    let group_nodes = write_groups(
+        w,
+        assembly.groups.map_or(&[][..], |(names, _)| names),
+        product_context,
+        definition_context,
+        &root,
+    );
+    write_placements(
+        w,
+        assembly,
+        &definitions,
+        &group_nodes,
+        root,
+        body_entities,
+    )
 }
 
 fn context_for(

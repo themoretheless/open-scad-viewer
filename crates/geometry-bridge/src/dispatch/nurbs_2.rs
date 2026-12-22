@@ -43,22 +43,7 @@ pub(crate) fn route(v: Value) -> Routed {
 
 fn handle(mut v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
-        "brep_nurbs_axial_g2_body" => {
-            use brep_core::region_replacement::{CappedRunoutShell, ContactQualificationLimits, build_g2_end_runout};
-            use nurbs_core::surface_blend::{Options, Trace};
-            require_exact_fields(&v, &["op", "supports", "walls", "along", "at", "gains", "projection", "toleranceMm"], "axial G2 body")?;
-            let supports: [nurbs_core::surface::Surface; 2] = field(&v, "supports")?;
-            let at: [f64; 2] = field(&v, "at")?;
-            let along = field(&v, "along")?;
-            let tolerance = field(&v, "toleranceMm")?;
-            let strip = build_g2_end_runout(
-                supports.each_ref(), at.map(|at| Trace { at, along }),
-                Options { gains: field(&v, "gains")?, max_patches: 1, ..Default::default() },
-                field(&v, "projection")?, tolerance, 1e-8, ContactQualificationLimits::default(),
-            )?;
-            let shell = CappedRunoutShell::from_axial_walls(&strip, field(&v, "walls")?)?;
-            encode(shell.axial_body_model(tolerance)?)
-        }
+        "brep_nurbs_axial_g2_body" => axial_g2_body(&v),
         "brep_rounded_rim_g2_candidate" | "brep_rounded_rim_g2_body" => {
             require_exact_fields(&v, &["op", "model", "edge"], "rounded rim G2 preview")?;
             encode(brep_core::region_replacement::rounded_rim_g2_candidate(
@@ -191,6 +176,23 @@ fn handle(mut v: Value) -> Result<Value> {
         }
         _ => unreachable!("route admits only OPS"),
     }
+}
+
+fn axial_g2_body(v: &Value) -> Result<Value> {
+    use brep_core::region_replacement::{CappedRunoutShell, ContactQualificationLimits, build_g2_end_runout};
+    use nurbs_core::surface_blend::{Options, Trace};
+    require_exact_fields(v, &["op", "supports", "walls", "along", "at", "gains", "projection", "toleranceMm"], "axial G2 body")?;
+    let supports: [nurbs_core::surface::Surface; 2] = field(v, "supports")?;
+    let at: [f64; 2] = field(v, "at")?;
+    let along = field(v, "along")?;
+    let tolerance = field(v, "toleranceMm")?;
+    let strip = build_g2_end_runout(
+        supports.each_ref(), at.map(|at| Trace { at, along }),
+        Options { gains: field(v, "gains")?, max_patches: 1, ..Default::default() },
+        field(v, "projection")?, tolerance, 1e-8, ContactQualificationLimits::default(),
+    )?;
+    let shell = CappedRunoutShell::from_axial_walls(&strip, field(v, "walls")?)?;
+    encode(shell.axial_body_model(tolerance)?)
 }
 
 fn exact_prism_or_annular_fillet(v: &Value) -> Result<Value> {

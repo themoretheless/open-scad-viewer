@@ -133,6 +133,44 @@ pub(crate) enum Tok {
     Enum(String),
 }
 
+/// Offset just past the comment whose body starts at `i`.
+fn skip_comment(bytes: &[u8], mut i: usize) -> Result<usize> {
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+            return Ok(i + 2);
+        }
+        i += 1;
+    }
+    Err(refuse("Unterminated Part 21 comment"))
+}
+
+/// The string whose body starts at `i`, with doubled quotes folded, and the offset past it.
+fn string_literal(text: &str, mut i: usize) -> Result<(String, usize)> {
+    let bytes = text.as_bytes();
+    let mut value = String::new();
+    loop {
+        if i >= bytes.len() {
+            return Err(refuse("Unterminated Part 21 string"));
+        }
+        if bytes[i] == b'\'' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                value.push('\'');
+                i += 2;
+                continue;
+            }
+            i += 1;
+            break;
+        }
+        let ch = text[i..]
+            .chars()
+            .next()
+            .ok_or_else(|| refuse("Invalid UTF-8 string"))?;
+        value.push(ch);
+        i += ch.len_utf8();
+    }
+    Ok((value, i))
+}
+
 pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
     if text.len() > MAX_BYTES {
         return Err(refuse("STEP /3 payload exceeds 16 MiB"));
@@ -148,19 +186,7 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
             continue;
         }
         if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            let mut closed = false;
-            while i + 1 < bytes.len() {
-                if bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    i += 2;
-                    closed = true;
-                    break;
-                }
-                i += 1;
-            }
-            if !closed {
-                return Err(refuse("Unterminated Part 21 comment"));
-            }
+            i = skip_comment(bytes, i + 2)?;
             continue;
         }
         match bytes[i] {
@@ -181,28 +207,8 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>> {
                 ));
             }
             b'\'' => {
-                i += 1;
-                let mut value = String::new();
-                loop {
-                    if i >= bytes.len() {
-                        return Err(refuse("Unterminated Part 21 string"));
-                    }
-                    if bytes[i] == b'\'' {
-                        if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
-                            value.push('\'');
-                            i += 2;
-                            continue;
-                        }
-                        i += 1;
-                        break;
-                    }
-                    let ch = text[i..]
-                        .chars()
-                        .next()
-                        .ok_or_else(|| refuse("Invalid UTF-8 string"))?;
-                    value.push(ch);
-                    i += ch.len_utf8();
-                }
+                let (value, end) = string_literal(text, i + 1)?;
+                i = end;
                 out.push(Tok::String(value));
             }
             b'.' if i + 1 < bytes.len() && bytes[i + 1].is_ascii_alphabetic() => {
