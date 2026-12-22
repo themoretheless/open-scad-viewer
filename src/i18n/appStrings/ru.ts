@@ -315,6 +315,8 @@ export const ru = {
   'kernelError.curvesDistinct': 'Одна кривая выбрана несколько раз.',
   'kernelError.curveMissing': 'Входная кривая больше не существует.',
   'kernelError.patternSource': 'Источник массива должен быть независимым телом, а не экземпляром.',
+  'kernelError.pushConsumes': 'Грань сдвинута дальше, чем позволяет тело: материала не остаётся.',
+  'kernelError.splitMisses': 'Плоскость разреза не пересекает тело.',
   'kernelError.patternMember': 'Эта копия принадлежит живому массиву и строится по его параметрам.',
   'kernelError.patternArray':
     'Массив экземпляров требует от 2 до 256 копий, конечный шаг или путь, уникальные идентификаторы и не более 1000 связанных экземпляров.',
@@ -425,6 +427,8 @@ export const ru = {
   'kernelStep.fixCurve': 'Проверьте узлы, веса и контрольные точки кривой.',
   'kernelStep.chooseDistinct': 'Выберите разные кривые в каждом поле.',
   'kernelStep.reselectInputs': 'Выберите входные кривые заново.',
+  'kernelStep.shortenPush': 'Уменьшите расстояние.',
+  'kernelStep.moveSplit': 'Измените положение плоскости, чтобы она прошла через тело.',
   'kernelStep.releaseCopy': 'Измените параметры массива или нажмите «Сделать независимым».',
   'kernelStep.selectSource': 'Выберите исходное тело, а не экземпляр.',
   'kernelStep.patternCount': 'Измените число копий или шаг.',

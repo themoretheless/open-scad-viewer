@@ -57,6 +57,7 @@ import { applySolidBoolean } from './solidBoolean'
 import { applySolidSceneEdit } from './solidSceneEdit'
 import { matchSolidCurve } from './solidCurveMatching'
 import { editSolidSurfaces, loadSolidActions } from '../forma/solidActions.mjs'
+import { DirectInputError, errorCode } from '../i18n/kernelErrors'
 import { installSolidGeometryHost, withKernelRefusals } from '../forma/solidGeometryHost.mjs'
 import { buildSolidSurface } from './solidSurfaceConstruction'
 import { refitSolidNurbs } from './solidCurveReduction'
@@ -104,6 +105,14 @@ installSolidGeometryHost(requestJson => {
   const { op, ...args } = JSON.parse(requestJson) as { op: string } & Record<string, unknown>
   return stringifyMeshJson(callGeometryRust(op, args)) ?? 'null'
 })
+/** The kernel reports an empty result by one code; which edit emptied the body tells the user what to change. */
+function bodyEditRefusal(error: unknown, operation: string): unknown {
+  if (errorCode(error) !== 'BREP_OPERATION_FAILED') return error
+  const message = error instanceof Error ? error.message : String(error)
+  if (operation === 'push') return new DirectInputError('DIRECT_PUSH_CONSUMES', message, 'distance')
+  if (operation === 'split') return new DirectInputError('DIRECT_SPLIT_MISSES', message, 'distance')
+  return error
+}
 const validatedDocumentResult = <T extends { document: DirectDocument }>(result: T): T => ({
   ...result,
   document: parseDirectDocument(serializeDirectDocument(result.document), instanceCache),
@@ -339,9 +348,14 @@ async function execute(
       if (job.options.operation === 'shell' && job.options.shellDirection !== undefined)
         return (await import('./solidBodyEdit')).applySolidBodyEdit(job.document, job.options)
       const kernel = await loadSolidActions()
-      const result = withKernelRefusals(() =>
-        kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options)),
-      )
+      let result: string
+      try {
+        result = withKernelRefusals(() =>
+          kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options)),
+        )
+      } catch (error) {
+        throw bodyEditRefusal(error, job.options.operation)
+      }
       return parseDirectDocument(result, instanceCache)
     }
     case 'fullRound':

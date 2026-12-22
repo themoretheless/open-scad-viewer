@@ -1,6 +1,7 @@
 import { beforeAll, expect, it } from 'vitest'
 import { toWorkerErrorInfo, validWorkerErrorEdges } from '../src/core/workerHandlerRuntime'
 import { meshEdgesOf, refusedEdges } from '../src/features/directModeler/invalidSubshape'
+import { presentKernelError } from '../src/i18n/kernelErrors'
 import { emptyDirectDocument } from '../src/app/directModeling'
 import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { decodeNurbsResult, GeometryKernelError, warmGeometryKernel } from '../src/kernel/geometry/kernel'
@@ -82,4 +83,20 @@ it('keeps the kernel code of a refusal that passes through the Forma Solid modul
     ok: false,
     error: { name: 'GeometryKernelError', code: 'BREP_EXACT_CHAMFER_REFUSED' },
   })
+})
+
+it.each([
+  [{ operation: 'push', face: 0, distance: -5 }, 'DIRECT_PUSH_CONSUMES', 'материала не остаётся'],
+  [{ operation: 'split', axis: 'x', distance: 50 }, 'DIRECT_SPLIT_MISSES', 'не пересекает тело'],
+])('says what emptied the body: %o', async (edit, code, text) => {
+  const { createMainSolidWorkerHandler } = await import('../src/kernel/mainSolidWorkerRuntime')
+  const brep = createBrepBox([0, 0, 0], [20, 30, 2])
+  const { positions, indices } = tessellateNurbsBrep(brep, 2)
+  const document = { ...emptyDirectDocument(), bodies: [{ id: 'b', name: 'b', brep, mesh: { positions, indices } }] }
+  const answers: { ok?: boolean; error?: { code?: string; field?: string; message: string } }[] = []
+  const handle = createMainSolidWorkerHandler(message => answers.push(message as never))
+  const options = { id: 'b', edges: [], openings: [], radius: 1, segments: 8, filletMode: 'constant', ...edit }
+  await handle({ version: 1, id: 1, job: { kind: 'bodyEdit', document, options } })
+  expect(answers[0]!.error).toMatchObject({ code, field: 'distance' })
+  expect(presentKernelError(answers[0]!.error, 'ru').message).toContain(text)
 })
