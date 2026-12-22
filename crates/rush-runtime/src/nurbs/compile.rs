@@ -301,7 +301,8 @@ fn resolve(value: &J, params: &BTreeMap<&str, J>, path: &str, count: &mut usize)
     }
 }
 
-fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
+/// Constraints between fields that the node schema cannot express.
+fn check_operation_fields(node: &J, path: &str) -> Result<()> {
     let size = |k: &str| node[k].as_array().map(Vec::len);
     if s(node, "op") == "brep_tessellate"
         && node.get("edge_tolerance_mm").is_some_and(|v| v.as_f64().is_some_and(|t| t <= 0.))
@@ -381,6 +382,11 @@ fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
             }
         }
     }
+    Ok(())
+}
+
+fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
+    check_operation_fields(node, path)?;
     let mut refs: Vec<_> = node["input"].as_str().into_iter().collect();
     if let Some(inputs) = node["inputs"].as_array() {
         refs.extend(inputs.iter().filter_map(J::as_str));

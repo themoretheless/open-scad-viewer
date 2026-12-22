@@ -377,7 +377,6 @@
     "crates/rush-runtime/src/emit/mechanism_and_control_nodes.rs::emit_mechanism_or_control_node@1": 491,
     "crates/rush-runtime/src/eval_query.rs::query@1": 365,
     "crates/rush-runtime/src/eval/resolve.rs::resolve@1": 574,
-    "crates/rush-runtime/src/nurbs/compile_text.rs::compile_text@1": 370,
     "crates/rush-runtime/src/schema/expression.rs::expression@1": 221,
     "crates/rush-runtime/src/schema/node.rs::node@1": 204,
     "crates/rush-runtime/src/schema/validate.rs::rule@1": 299,

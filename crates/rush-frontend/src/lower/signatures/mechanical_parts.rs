@@ -1,4 +1,9 @@
 pub(super) fn signature(name: &str) -> Option<&'static [&'static str]> {
+    assembly_signature(name).or_else(|| solid_and_profile_signature(name))
+}
+
+/// Surface fillets, STEP assemblies, mass properties and bores.
+fn assembly_signature(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         "rolling_ball_fillet_surface" => &["target_geometry", "radius", "side_a", "side_b", "tolerance_mm", "max_march_steps", "max_sections"],
         "variable_radius_fillet_surface" => &["target_geometry", "radius_stations", "side_a", "side_b", "tolerance_mm", "max_march_steps", "max_sections"],
@@ -73,6 +78,13 @@ pub(super) fn signature(name: &str) -> Option<&'static [&'static str]> {
         "planet_occurrences_step" => &["module", "teeth", "sun_teeth", "height", "pressure_angle", "helix_angle", "herringbone", "clearance", "backlash", "orbit_angles", "index"],
         "planetary_gear_set_step" => &["module", "teeth", "sun_teeth", "height", "pressure_angle", "helix_angle", "herringbone", "clearance", "backlash", "orbit_angles", "index"],
         "verified_bevel_gear" => &["teeth", "module", "pitch_cone_angle", "pressure_angle", "face_width", "addendum", "dedendum", "backlash", "tolerance_mm"],
+        _ => return None,
+    })
+}
+
+/// B-rep solids and their edits, NURBS primitives and engineering profiles.
+fn solid_and_profile_signature(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
         "brep_gear" => &[
             "module",
             "teeth",

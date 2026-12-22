@@ -61,116 +61,7 @@ impl Compiler {
             return self.add(node);
         }
         if let Some(op) = name.strip_prefix("brep_ruled_") {
-            if matches!(op, "trim" | "punch") {
-                let budget = take_optional(&mut args, "max_work");
-                let boundary = if let Some(center) = take_optional(&mut args, "center") {
-                    let axes = ["axis_u", "axis_v"].map(|k| take_optional(&mut args, k));
-                    let [Some(u), Some(v)] = axes else {
-                        return Err(crate::error(
-                            "An ellipse requires center, axis_u and axis_v in native UV",
-                        ));
-                    };
-                    json!({"op":"brep_ruled_ellipse","center_uv":raw(center)?,"axis_u_uv":raw(u)?,"axis_v_uv":raw(v)?})
-                } else {
-                    let outer = take_optional(&mut args, "outer").ok_or_else(|| {
-                        crate::error("Give outer or center, axis_u and axis_v in native UV")
-                    })?;
-                    let mut trim = json!({"op":"brep_ruled_trim","outer":raw(outer)?});
-                    if let Some(v) = take_optional(&mut args, "holes") {
-                        trim["holes"] = raw(v)?;
-                    }
-                    trim
-                };
-                let inputs = self.collect_positional_geometry(
-                    input,
-                    args,
-                    "Give a solid, a reference surface, one UV boundary and optional max_work",
-                )?;
-                if inputs.len() != 2 {
-                    return Err(crate::error("A trim needs a solid and a reference surface"));
-                }
-                let part = if op == "trim" { "keep" } else { "remove" };
-                let mut node = boundary;
-                node["inputs"] = json!(inputs);
-                node["part"] = json!(part);
-                if let Some(v) = budget {
-                    node["max_work"] = raw(v)?;
-                }
-                return self.add(node);
-            }
-            if matches!(op, "between" | "between_above" | "between_below") {
-                let budget = take_optional(&mut args, "max_work");
-                let tolerance = take_optional(&mut args, "tolerance_mm");
-                let inputs = self.collect_positional_geometry(
-                    input,
-                    args,
-                    "Give two surfaces and optional tolerance_mm and max_work",
-                )?;
-                if inputs.len() != 2 {
-                    return Err(crate::error("A material region needs two surfaces"));
-                }
-                let side = op.strip_prefix("between_").unwrap_or("both");
-                let mut node = json!({"op":"brep_ruled_between","inputs":inputs,"side":side});
-                if let Some(v) = budget {
-                    node["max_work"] = raw(v)?;
-                }
-                if let Some(v) = tolerance {
-                    node["tolerance_mm"] = raw(v)?;
-                }
-                return self.add(node);
-            }
-            if matches!(op, "below" | "above" | "inside" | "outside") {
-                let budget = take_optional(&mut args, "max_work");
-                let inputs = self.collect_positional_geometry(
-                    input,
-                    args,
-                    "Give a solid followed by a cutting surface and optional max_work",
-                )?;
-                if inputs.len() != 2 {
-                    return Err(crate::error(
-                        "A freeform slice requires a solid and a cutter surface",
-                    ));
-                }
-                let mut node = json!({"op":"brep_ruled_slice","inputs":inputs,"part":op});
-                if let Some(v) = budget {
-                    node["max_work"] = raw(v)?;
-                }
-                return self.add(node);
-            }
-            let budget = take_optional(&mut args, "max_cells");
-            let tolerance = if op == "solid" {
-                take_optional(&mut args, "tolerance_mm")
-            } else {
-                None
-            };
-            let inputs = self.collect_positional_geometry(
-                input,
-                args,
-                "Give the ruled inputs positionally and the budget by name",
-            )?;
-            let mut node = if op == "solid" {
-                if inputs.len() != 2 {
-                    return Err(crate::error("A ruled solid requires two surfaces"));
-                }
-                json!({"op":"brep_ruled_solid","inputs":inputs})
-            } else {
-                if !(2..=16).contains(&inputs.len()) {
-                    return Err(crate::error("Ruled Boolean requires 2..16 solids"));
-                }
-                let operation = match op {
-                    "subtract" => "difference",
-                    "intersection" | "union" | "xor" => op,
-                    _ => return Err(crate::error("Unknown ruled Boolean")),
-                };
-                json!({"op":"brep_ruled_boolean","inputs":inputs,"operation":operation})
-            };
-            if let Some(v) = budget {
-                node["max_cells"] = raw(v)?;
-            }
-            if let Some(v) = tolerance {
-                node["tolerance_mm"] = raw(v)?;
-            }
-            return self.add(node);
+            return self.ruled_operation(op, input, args);
         }
         let smooth = name == "sdf_smooth_union";
         let radius = if smooth {
@@ -224,6 +115,124 @@ impl Compiler {
         };
         if let Some(v) = radius {
             node["radius"] = raw(v)?;
+        }
+        self.add(node)
+    }
+    /// Exact Booleans, slices and trims bounded by ruled surfaces; `op` is the name after `brep_ruled_`.
+    fn ruled_operation(
+        &mut self,
+        op: &str,
+        input: Option<String>,
+        mut args: Vec<(Option<String>, V)>,
+    ) -> R<V> {
+        if matches!(op, "trim" | "punch") {
+            let budget = take_optional(&mut args, "max_work");
+            let boundary = if let Some(center) = take_optional(&mut args, "center") {
+                let axes = ["axis_u", "axis_v"].map(|k| take_optional(&mut args, k));
+                let [Some(u), Some(v)] = axes else {
+                    return Err(crate::error(
+                        "An ellipse requires center, axis_u and axis_v in native UV",
+                    ));
+                };
+                json!({"op":"brep_ruled_ellipse","center_uv":raw(center)?,"axis_u_uv":raw(u)?,"axis_v_uv":raw(v)?})
+            } else {
+                let outer = take_optional(&mut args, "outer").ok_or_else(|| {
+                    crate::error("Give outer or center, axis_u and axis_v in native UV")
+                })?;
+                let mut trim = json!({"op":"brep_ruled_trim","outer":raw(outer)?});
+                if let Some(v) = take_optional(&mut args, "holes") {
+                    trim["holes"] = raw(v)?;
+                }
+                trim
+            };
+            let inputs = self.collect_positional_geometry(
+                input,
+                args,
+                "Give a solid, a reference surface, one UV boundary and optional max_work",
+            )?;
+            if inputs.len() != 2 {
+                return Err(crate::error("A trim needs a solid and a reference surface"));
+            }
+            let part = if op == "trim" { "keep" } else { "remove" };
+            let mut node = boundary;
+            node["inputs"] = json!(inputs);
+            node["part"] = json!(part);
+            if let Some(v) = budget {
+                node["max_work"] = raw(v)?;
+            }
+            return self.add(node);
+        }
+        if matches!(op, "between" | "between_above" | "between_below") {
+            let budget = take_optional(&mut args, "max_work");
+            let tolerance = take_optional(&mut args, "tolerance_mm");
+            let inputs = self.collect_positional_geometry(
+                input,
+                args,
+                "Give two surfaces and optional tolerance_mm and max_work",
+            )?;
+            if inputs.len() != 2 {
+                return Err(crate::error("A material region needs two surfaces"));
+            }
+            let side = op.strip_prefix("between_").unwrap_or("both");
+            let mut node = json!({"op":"brep_ruled_between","inputs":inputs,"side":side});
+            if let Some(v) = budget {
+                node["max_work"] = raw(v)?;
+            }
+            if let Some(v) = tolerance {
+                node["tolerance_mm"] = raw(v)?;
+            }
+            return self.add(node);
+        }
+        if matches!(op, "below" | "above" | "inside" | "outside") {
+            let budget = take_optional(&mut args, "max_work");
+            let inputs = self.collect_positional_geometry(
+                input,
+                args,
+                "Give a solid followed by a cutting surface and optional max_work",
+            )?;
+            if inputs.len() != 2 {
+                return Err(crate::error(
+                    "A freeform slice requires a solid and a cutter surface",
+                ));
+            }
+            let mut node = json!({"op":"brep_ruled_slice","inputs":inputs,"part":op});
+            if let Some(v) = budget {
+                node["max_work"] = raw(v)?;
+            }
+            return self.add(node);
+        }
+        let budget = take_optional(&mut args, "max_cells");
+        let tolerance = if op == "solid" {
+            take_optional(&mut args, "tolerance_mm")
+        } else {
+            None
+        };
+        let inputs = self.collect_positional_geometry(
+            input,
+            args,
+            "Give the ruled inputs positionally and the budget by name",
+        )?;
+        let mut node = if op == "solid" {
+            if inputs.len() != 2 {
+                return Err(crate::error("A ruled solid requires two surfaces"));
+            }
+            json!({"op":"brep_ruled_solid","inputs":inputs})
+        } else {
+            if !(2..=16).contains(&inputs.len()) {
+                return Err(crate::error("Ruled Boolean requires 2..16 solids"));
+            }
+            let operation = match op {
+                "subtract" => "difference",
+                "intersection" | "union" | "xor" => op,
+                _ => return Err(crate::error("Unknown ruled Boolean")),
+            };
+            json!({"op":"brep_ruled_boolean","inputs":inputs,"operation":operation})
+        };
+        if let Some(v) = budget {
+            node["max_cells"] = raw(v)?;
+        }
+        if let Some(v) = tolerance {
+            node["tolerance_mm"] = raw(v)?;
         }
         self.add(node)
     }
