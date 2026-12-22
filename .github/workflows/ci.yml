@@ -586,7 +586,7 @@ jobs:
       - run: npm run test:official
 
   official-openscad-mcp:
-    needs: geometry-kernel
+    needs: app-modules
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -607,10 +607,11 @@ jobs:
             crates/target
           key: rust-wasm-immutable-v2-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
       - run: npm ci
-      - name: Use the single hosted geometry artifact
+      # test:official packs the archived runtime kernel itself.
+      - name: Use the generated application modules
         uses: actions/download-artifact@v4
         with:
-          name: geometry-kernels-hosted
+          name: app-modules
           path: .
       - run: npm run setup:openscad
       - run: npm run test:official
