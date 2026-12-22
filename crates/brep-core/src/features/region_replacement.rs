@@ -49,26 +49,20 @@ pub struct QualifiedCandidate {
     pub cells: usize,
     pub exact_work: u64,
 }
-/// Admit an authored transition with arbitrary original face-local pcurves.
-/// Every boundary edge must have one surviving original support use, with fresh
-/// whole-curve position/G2 proof. The complete candidate chart also needs an
-/// injectivity certificate. Geometry construction and radius laws are separate.
-pub fn replace_g2_candidate(
+/// Bounded inputs and an interior C2 basis, checked before any proof work is spent.
+fn check_transition_inputs(
     source: &Model,
     selected: &[usize],
     surface: &Surface,
     loops: &[Vec<Coedge>],
-    reversed: bool,
-    qualification: G2Qualification,
-) -> Result<QualifiedCandidate> {
+    qualification: &G2Qualification,
+) -> Result<()> {
     let G2Qualification {
-        tolerance_uv,
         tolerances,
         max_cells,
         max_exact,
-    } = qualification;
-    source.validate()?;
-    surface.validate()?;
+        ..
+    } = *qualification;
     if !(4..=100000).contains(&max_cells)
         || max_exact > 1000000
         || tolerances.iter().any(|x| !x.is_finite() || *x < 0.)
@@ -109,6 +103,30 @@ pub fn replace_g2_candidate(
             return Err(refused("Transition interior C2 basis remains unproven"));
         }
     }
+    Ok(())
+}
+
+/// Admit an authored transition with arbitrary original face-local pcurves.
+/// Every boundary edge must have one surviving original support use, with fresh
+/// whole-curve position/G2 proof. The complete candidate chart also needs an
+/// injectivity certificate. Geometry construction and radius laws are separate.
+pub fn replace_g2_candidate(
+    source: &Model,
+    selected: &[usize],
+    surface: &Surface,
+    loops: &[Vec<Coedge>],
+    reversed: bool,
+    qualification: G2Qualification,
+) -> Result<QualifiedCandidate> {
+    let G2Qualification {
+        tolerance_uv,
+        tolerances,
+        max_cells,
+        max_exact,
+    } = qualification;
+    source.validate()?;
+    surface.validate()?;
+    check_transition_inputs(source, selected, surface, loops, &qualification)?;
     let interior =
         nurbs_core::surface_linear_monotonicity::inspect_candidate(surface, max_cells / 4)?;
     if !interior.certified {

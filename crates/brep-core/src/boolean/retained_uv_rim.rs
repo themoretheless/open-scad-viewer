@@ -15,27 +15,13 @@ struct Piece {
     unit: [f64; 2],
 }
 
-pub(crate) fn subdivide_and_sew_linear_rims(
-    model: &mut Model,
+/// New vertices inside each straight source edge, as edge fractions.
+fn interior_cuts(
+    model: &Model,
     source_edge_count: usize,
-    new_edge_range: std::ops::Range<usize>,
     new_vertex_start: usize,
-) -> Result<()> {
-    // A new vertex that coincides with a retained vertex is that vertex:
-    // without the alias, a rim edge from a retained corner never matches the
-    // retained edge it replaces.
-    let mut alias = (0..model.vertices.len()).collect::<Vec<_>>();
-    for vertex in new_vertex_start..model.vertices.len() {
-        let p = model.vertices[vertex].point;
-        if let Some(old) = (0..new_vertex_start)
-            .find(|&old| distance(model.vertices[old].point, p) <= model.tolerance_mm)
-        {
-            alias[vertex] = old;
-        }
-    }
-    for edge in new_edge_range.clone() {
-        model.edges[edge].vertices = model.edges[edge].vertices.map(|v| alias[v]);
-    }
+    alias: &[usize],
+) -> BTreeMap<usize, Vec<(f64, usize)>> {
     let mut cuts = BTreeMap::<usize, Vec<(f64, usize)>>::new();
     for old in 0..source_edge_count {
         let edge = &model.edges[old];
@@ -64,6 +50,31 @@ pub(crate) fn subdivide_and_sew_linear_rims(
             }
         }
     }
+    cuts
+}
+
+pub(crate) fn subdivide_and_sew_linear_rims(
+    model: &mut Model,
+    source_edge_count: usize,
+    new_edge_range: std::ops::Range<usize>,
+    new_vertex_start: usize,
+) -> Result<()> {
+    // A new vertex that coincides with a retained vertex is that vertex:
+    // without the alias, a rim edge from a retained corner never matches the
+    // retained edge it replaces.
+    let mut alias = (0..model.vertices.len()).collect::<Vec<_>>();
+    for vertex in new_vertex_start..model.vertices.len() {
+        let p = model.vertices[vertex].point;
+        if let Some(old) = (0..new_vertex_start)
+            .find(|&old| distance(model.vertices[old].point, p) <= model.tolerance_mm)
+        {
+            alias[vertex] = old;
+        }
+    }
+    for edge in new_edge_range.clone() {
+        model.edges[edge].vertices = model.edges[edge].vertices.map(|v| alias[v]);
+    }
+    let cuts = interior_cuts(model, source_edge_count, new_vertex_start, &alias);
     let mut pieces = BTreeMap::<usize, Vec<Piece>>::new();
     for (old, mut cuts) in cuts {
         cuts.sort_by(|a, b| a.0.total_cmp(&b.0));

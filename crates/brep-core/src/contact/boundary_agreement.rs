@@ -217,6 +217,64 @@ impl ExactReport {
         })
     }
 }
+/// Exact agreement of one edge use with its face within the work left of `max_work`.
+fn exact_use_decision(
+    model: &Model,
+    face: usize,
+    coedge: &crate::Coedge,
+    work: &mut u64,
+    max_work: u64,
+) -> Result<Option<cad_predicates::BezierIdentityDecision>> {
+    let decision = if let Some(trim) = coedge.trim() {
+        trim_nodes(model, &model.faces[face], coedge)?;
+        let curve = &model.edges[coedge.edge].curve;
+        let surface = &model.faces[face].surface;
+        if trim.periodic_lift != [[0; 2]; 2]
+            && trim.curve_parameter == curve.domain()
+            && trim.pcurve_parameter == coedge.pcurve.domain()
+        {
+            curve_surface_agreement::verify_exact(
+                curve,
+                &coedge.pcurve,
+                surface,
+                coedge.reversed,
+                max_work - *work,
+            )?
+        } else {
+            let proof = curve_surface_agreement::verify_exact_trimmed(
+                curve,
+                &coedge.pcurve,
+                surface,
+                coedge.reversed,
+                trim.curve_parameter,
+                trim.pcurve_parameter,
+                max_work - *work,
+            )?;
+            if proof.is_none() && trim.curve_parameter == curve.domain() {
+                restricted_periodic_lift(
+                    curve,
+                    coedge,
+                    surface,
+                    trim.pcurve_parameter,
+                    work,
+                    max_work,
+                )?
+            } else {
+                proof
+            }
+        }
+    } else {
+        curve_surface_agreement::verify_exact(
+            &model.edges[coedge.edge].curve,
+            &coedge.pcurve,
+            &model.faces[face].surface,
+            coedge.reversed,
+            max_work - *work,
+        )?
+    };
+    Ok(decision)
+}
+
 /// Exact edge/lift identity on each requested use (explicit trims cover only
 /// their declared intervals). Distinct from tolerance agreement. This alone is
 /// not a certificate of valid trim regions, embedding or solid volume.
@@ -297,53 +355,7 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
     });
     for (index, face, coedge) in jobs {
         let decision = if report.work < max_work {
-            if let Some(trim) = coedge.trim() {
-                trim_nodes(model, &model.faces[face], coedge)?;
-                let curve = &model.edges[coedge.edge].curve;
-                let surface = &model.faces[face].surface;
-                if trim.periodic_lift != [[0; 2]; 2]
-                    && trim.curve_parameter == curve.domain()
-                    && trim.pcurve_parameter == coedge.pcurve.domain()
-                {
-                    curve_surface_agreement::verify_exact(
-                        curve,
-                        &coedge.pcurve,
-                        surface,
-                        coedge.reversed,
-                        max_work - report.work,
-                    )?
-                } else {
-                    let proof = curve_surface_agreement::verify_exact_trimmed(
-                        curve,
-                        &coedge.pcurve,
-                        surface,
-                        coedge.reversed,
-                        trim.curve_parameter,
-                        trim.pcurve_parameter,
-                        max_work - report.work,
-                    )?;
-                    if proof.is_none() && trim.curve_parameter == curve.domain() {
-                        restricted_periodic_lift(
-                            curve,
-                            coedge,
-                            surface,
-                            trim.pcurve_parameter,
-                            &mut report.work,
-                            max_work,
-                        )?
-                    } else {
-                        proof
-                    }
-                }
-            } else {
-                curve_surface_agreement::verify_exact(
-                    &model.edges[coedge.edge].curve,
-                    &coedge.pcurve,
-                    &model.faces[face].surface,
-                    coedge.reversed,
-                    max_work - report.work,
-                )?
-            }
+            exact_use_decision(model, face, coedge, &mut report.work, max_work)?
         } else {
             None
         };

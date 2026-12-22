@@ -8,6 +8,31 @@ use crate::intersections::{recognize_cone, recognize_cylinder, recognize_torus};
 
 pub const MITER_SHELL_CAPABILITY: &str = "miter-shell/1";
 
+/// Faces of the two annular ends of a tube, bottom first.
+fn annular_caps(
+    source: &Model,
+    origin: [f64; 3],
+    axis: [f64; 3],
+    h: f64,
+) -> Result<[Option<usize>; 2]> {
+    let mut caps = [None; 2];
+    for (i, f) in source.faces.iter().enumerate() {
+        if f.holes.len() != 1 {
+            continue;
+        }
+        let p = &f.surface.control_points[0][0];
+        let z = dot3(sub3([p[0], p[1], p[2]], origin), axis);
+        let k = usize::from(z > h / 2.);
+        if (z - h * k as f64).abs() > source.tolerance_mm || caps[k].replace(i).is_some() {
+            return Err(refuse(SHELL_REFUSED, "Ambiguous tube end planes"));
+        }
+    }
+    if caps.contains(&None) {
+        return Err(refuse(SHELL_REFUSED, "Missing annular end plane"));
+    }
+    Ok(caps)
+}
+
 /// A signed support offset. Selected cap planes stay at the original level.
 /// For orthogonal bodies closed offsets are erosion or dilation by a cube,
 /// giving sharp mitered corners even at concave notches. For bodies of
@@ -72,21 +97,7 @@ pub fn miter_shell(
             "normal_conical_offset_and_cap_rims",
         )
     } else if let Some((ro, ri, h, origin, axis, frame)) = recognize_analytic_tube(source) {
-        let mut caps = [None; 2];
-        for (i, f) in source.faces.iter().enumerate() {
-            if f.holes.len() != 1 {
-                continue;
-            }
-            let p = &f.surface.control_points[0][0];
-            let z = dot3(sub3([p[0], p[1], p[2]], origin), axis);
-            let k = usize::from(z > h / 2.);
-            if (z - h * k as f64).abs() > source.tolerance_mm || caps[k].replace(i).is_some() {
-                return Err(refuse(SHELL_REFUSED, "Ambiguous tube end planes"));
-            }
-        }
-        if caps.contains(&None) {
-            return Err(refuse(SHELL_REFUSED, "Missing annular end plane"));
-        }
+        let caps = annular_caps(source, origin, axis, h)?;
         let meridian = Meridian {
             r: [ro; 2],
             bore: Some(ri),

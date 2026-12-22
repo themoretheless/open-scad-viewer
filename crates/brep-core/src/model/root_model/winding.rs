@@ -113,6 +113,17 @@ pub(crate) fn face_periods(surface: &Surface) -> [Q; 2] {
 fn sample(b: Box2) -> [f64; 2] {
     b.map(|d| (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1]))
 }
+/// Signed crossing of the ray from `point` by the segment `a`..`b`.
+fn crossing(a: [f64; 2], b: [f64; 2], point: [f64; 2]) -> i32 {
+    let s = sign(a, b, point);
+    if a[1] <= point[1] && point[1] < b[1] && s > Q::zero() {
+        1
+    } else if b[1] <= point[1] && point[1] < a[1] && s < Q::zero() {
+        -1
+    } else {
+        0
+    }
+}
 fn sign(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> Q {
     let q = |v| Q::from_float(v).unwrap();
     (q(b[0]) - q(a[0])) * (q(p[1]) - q(a[1])) - (q(b[1]) - q(a[1])) * (q(p[0]) - q(a[0]))
@@ -343,15 +354,7 @@ impl QualifiedRootLoopWinding {
                     pending.push((c0, x, start, mid, left.0, left.1));
                     continue;
                 }
-                let a = sample(start);
-                let b = sample(end);
-                let s = sign(a, b, point);
-                if a[1] <= point[1] && point[1] < b[1] && s > Q::zero() {
-                    winding += 1;
-                }
-                if b[1] <= point[1] && point[1] < a[1] && s < Q::zero() {
-                    winding -= 1;
-                }
+                winding += crossing(sample(start), sample(end), point);
             }
         }
         Ok(Self {

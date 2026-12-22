@@ -19,6 +19,37 @@ pub struct OpenRimFrame {
     pub end_faces: [usize; 2],
 }
 
+/// The face closing each end of the rim: the only one that holds both of its end edges.
+fn rim_end_faces(
+    model: &Model,
+    supports: &[RimSupport; 2],
+    ends: &[Vec<usize>; 2],
+) -> Result<[usize; 2]> {
+    let mut end_faces = [0; 2];
+    for (i, pair) in ends.iter().enumerate() {
+        if pair.len() != 2 || pair[0] == pair[1] {
+            return Err(refused("Ambiguous rim end"));
+        }
+        let mut faces = model.faces.iter().enumerate().filter(|(f, face)| {
+            !supports.iter().any(|s| s.face == *f)
+                && pair
+                    .iter()
+                    .all(|e| model.loops[face.outer].coedges.iter().any(|c| c.edge == *e))
+        });
+        end_faces[i] = faces
+            .next()
+            .ok_or_else(|| refused("Missing common end face"))?
+            .0;
+        if faces.next().is_some() {
+            return Err(refused("Ambiguous end face"));
+        }
+    }
+    if end_faces[0] == end_faces[1] {
+        return Err(refused("Expected distinct end faces"));
+    }
+    Ok(end_faces)
+}
+
 pub fn open_rim_frame(model: &Model, rim: usize, setback: f64) -> Result<OpenRimFrame> {
     model.validate()?;
     let edge = model
@@ -131,28 +162,7 @@ pub fn open_rim_frame(model: &Model, rim: usize, setback: f64) -> Result<OpenRim
         return Err(refused("Expected two incident supports"));
     };
     let supports = [first, second];
-    let mut end_faces = [0; 2];
-    for (i, pair) in ends.iter().enumerate() {
-        if pair.len() != 2 || pair[0] == pair[1] {
-            return Err(refused("Ambiguous rim end"));
-        }
-        let mut faces = model.faces.iter().enumerate().filter(|(f, face)| {
-            !supports.iter().any(|s| s.face == *f)
-                && pair
-                    .iter()
-                    .all(|e| model.loops[face.outer].coedges.iter().any(|c| c.edge == *e))
-        });
-        end_faces[i] = faces
-            .next()
-            .ok_or_else(|| refused("Missing common end face"))?
-            .0;
-        if faces.next().is_some() {
-            return Err(refused("Ambiguous end face"));
-        }
-    }
-    if end_faces[0] == end_faces[1] {
-        return Err(refused("Expected distinct end faces"));
-    }
+    let end_faces = rim_end_faces(model, &supports, &ends)?;
     let shell = owner.ok_or_else(|| refused("Missing rim shell"))?;
     for end in end_faces {
         let mut owners = model.shells.iter().enumerate().flat_map(|(index, shell)| {

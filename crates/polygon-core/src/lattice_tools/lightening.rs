@@ -20,14 +20,8 @@ pub struct LighteningOptions {
     pub keep_core: bool,
     pub diagonals: bool,
 }
-pub fn lighten(source_mesh: Mesh, options: LighteningOptions) -> Result<Mesh> {
-    use crate::solid::{
-        boolean::{Operation, Options, boolean},
-        modeling::{Profile, extrude},
-    };
+fn check_options(options: &LighteningOptions) -> Result<()> {
     let LighteningOptions {
-        pattern,
-        axis,
         cell,
         rib,
         rim,
@@ -37,13 +31,8 @@ pub fn lighten(source_mesh: Mesh, options: LighteningOptions) -> Result<Mesh> {
         jitter,
         line_width,
         perimeters,
-        skin,
-        step,
-        wall_depth,
-        open_top,
-        keep_core,
-        diagonals,
-    } = options;
+        ..
+    } = *options;
     if ![
         cell, rib, rim, bottom, top, seed0, jitter, line_width, perimeters,
     ]
@@ -66,6 +55,34 @@ pub fn lighten(source_mesh: Mesh, options: LighteningOptions) -> Result<Mesh> {
             "Check cell size, rib width, borders, seed and print settings. Rib must be smaller than half a cell.",
         ));
     }
+    Ok(())
+}
+
+pub fn lighten(source_mesh: Mesh, options: LighteningOptions) -> Result<Mesh> {
+    use crate::solid::{
+        boolean::{Operation, Options, boolean},
+        modeling::{Profile, extrude},
+    };
+    check_options(&options)?;
+    let LighteningOptions {
+        pattern,
+        axis,
+        cell,
+        rib,
+        rim,
+        bottom,
+        top,
+        seed: seed0,
+        jitter,
+        line_width,
+        perimeters,
+        skin,
+        step,
+        wall_depth,
+        open_top,
+        keep_core,
+        diagonals,
+    } = options;
     if rib + 1e-6 < line_width * perimeters {
         return Err(input(
             "Rib is thinner than the requested number of extrusion lines. Increase rib width or change the print settings.",

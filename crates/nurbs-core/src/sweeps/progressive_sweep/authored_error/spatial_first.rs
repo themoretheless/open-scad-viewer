@@ -9,6 +9,16 @@ pub(super) struct RetainedStations<'a> {
     pub sections: &'a [Curve],
 }
 
+/// Source first derivative minus the slope of the retained chord between two stations.
+fn slope_defect(first: &[I; 3], ends: [&[f64]; 2], width: I) -> Result<[I; 3]> {
+    let mut defect = [I::point(0.); 3];
+    for k in 0..3 {
+        let slope = I::point(ends[1][k]).sub(I::point(ends[0][k]))?.div(width)?;
+        defect[k] = first[k].sub(slope)?;
+    }
+    Ok(defect)
+}
+
 /// Original position and unit tangent are continuous by the transport's exact
 /// premises. On each regular source span Bishop's ODE supplies the derivative.
 /// A first-defect integral remains valid across source speed/curvature jumps;
@@ -35,17 +45,17 @@ pub(super) fn section_interpolation(
         let q = I::point(i as f64).div(I::point((count - 1) as f64))?;
         Ok([q.lo.max(0.), q.hi.min(1.)])
     };
+    let mut images_at = |interval: [f64; 2], budget: usize| match shared_pose.as_deref_mut() {
+        Some(pose) => pose.rmf_first_images(interval, qs, |basis| {
+            owner.query(transport, basis, interval, budget)
+        }),
+        None => owner.query(transport, qs, interval, budget),
+    };
     let mut displacements = vec![vec![0.; qs.len()]; count];
     let mut endpoint = 0_f64;
     for i in 0..count {
         let at = station(i)?;
-        let image = if let Some(pose) = shared_pose.as_deref_mut() {
-            pose.rmf_first_images(at, qs, |basis| {
-                owner.query(transport, basis, at, max_cells - out.cells)
-            })?
-        } else {
-            owner.query(transport, qs, at, max_cells - out.cells)?
-        };
+        let image = images_at(at, max_cells - out.cells)?;
         out.cells += image.cells;
         let Some(images) = image.images else {
             out.reason = Some("spatial-rmf-joint-endpoint-unproved");
@@ -66,13 +76,7 @@ pub(super) fn section_interpolation(
     let mut refinable = vec![false; count - 1];
     for i in 0..count - 1 {
         let interval = [station(i)?[0], station(i + 1)?[1]];
-        let image = if let Some(pose) = shared_pose.as_deref_mut() {
-            pose.rmf_first_images(interval, qs, |basis| {
-                owner.query(transport, basis, interval, max_cells - out.cells)
-            })?
-        } else {
-            owner.query(transport, qs, interval, max_cells - out.cells)?
-        };
+        let image = images_at(interval, max_cells - out.cells)?;
         out.cells += image.cells;
         let Some(images) = image.images else {
             out.reason = Some("spatial-rmf-joint-first-image-unproved");
@@ -127,26 +131,15 @@ pub(super) fn section_interpolation(
             let a = at(part)?;
             let b = at(part + 1)?;
             let interval = [a.lo.max(0.), b.hi.min(1.)];
-            let image = if let Some(pose) = shared_pose.as_deref_mut() {
-                pose.rmf_first_images(interval, qs, |basis| {
-                    owner.query(transport, basis, interval, max_cells - out.cells)
-                })?
-            } else {
-                owner.query(transport, qs, interval, max_cells - out.cells)?
-            };
+            let image = images_at(interval, max_cells - out.cells)?;
             out.cells += image.cells;
             let Some(images) = image.images.filter(|_| image.continuous_laws) else {
                 complete = false;
                 break;
             };
             for (j, image) in images.into_iter().enumerate() {
-                let mut defect = [I::point(0.); 3];
-                for k in 0..3 {
-                    let slope = I::point(sections[i + 1].control_points[j][k])
-                        .sub(I::point(sections[i].control_points[j][k]))?
-                        .div(width)?;
-                    defect[k] = image.first[k].sub(slope)?;
-                }
+                let ends = [&sections[i], &sections[i + 1]].map(|c| &c.control_points[j][..]);
+                let defect = slope_defect(&image.first, ends, width)?;
                 integral[j] = integral[j].add(
                     crate::numerics::interval_vec3::norm(defect)?.mul(width.div(I::point(subdivisions as f64))?)?,
                 )?;
@@ -170,9 +163,8 @@ pub(super) fn section_interpolation(
         if !complete {break;}
         }
     }
-    let error = segment_bounds.into_iter().fold(endpoint, f64::max);
     out.status = Status::Certified;
-    out.error_upper = Some(error);
+    out.error_upper = Some(segment_bounds.into_iter().fold(endpoint, f64::max));
     out.endpoint_displacement_upper = Some(endpoint);
     out.cap_endpoint_displacement_upper = Some([
         displacements[0].iter().copied().fold(0., f64::max),

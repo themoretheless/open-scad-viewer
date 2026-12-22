@@ -17,18 +17,14 @@ pub struct CandidateCertificate {
     pub cells: usize,
 }
 
-/// Bound `candidate(u,v) - source(u,v) - distance * unit_normal(source)`
-/// everywhere on the original domain. Positive, identical rational bases are
-/// required; pole-subtraction roundoff is included using interval arithmetic.
-/// Every cell is charged, including failed normal enclosures. A finite work
-/// limit never turns an unresolved normal or tolerance into acceptance.
-pub fn certify_candidate(
+/// Both surfaces must share one positive rational basis for the difference to be a surface.
+fn check_candidate_inputs(
     source: &Surface,
     candidate: &Surface,
     distance: f64,
     tolerance: f64,
     max_cells: usize,
-) -> Result<CandidateCertificate> {
+) -> Result<()> {
     source.validate()?;
     candidate.validate()?;
     check(
@@ -64,6 +60,22 @@ pub fn certify_candidate(
         source.weights.iter().flatten().all(|w| *w > 0.),
         "Offset certificate requires positive weights",
     )?;
+    Ok(())
+}
+
+/// Bound `candidate(u,v) - source(u,v) - distance * unit_normal(source)`
+/// everywhere on the original domain. Positive, identical rational bases are
+/// required; pole-subtraction roundoff is included using interval arithmetic.
+/// Every cell is charged, including failed normal enclosures. A finite work
+/// limit never turns an unresolved normal or tolerance into acceptance.
+pub fn certify_candidate(
+    source: &Surface,
+    candidate: &Surface,
+    distance: f64,
+    tolerance: f64,
+    max_cells: usize,
+) -> Result<CandidateCertificate> {
+    check_candidate_inputs(source, candidate, distance, tolerance, max_cells)?;
     let mut delta = source.clone();
     let mut rounding = [0_f64; 3];
     for (i, row) in delta.control_points.iter_mut().enumerate() {

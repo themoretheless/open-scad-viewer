@@ -386,7 +386,6 @@
     "crates/sdf-core/src/lib.rs::polygonize_tile@1": 208,
     "crates/sdf-core/src/serialization/from_value.rs::from_value@1": 543,
     "crates/sdf-core/src/serialization/to_value.rs::to_value@1": 323,
-    "crates/sketch-core/src/dr.rs::plan_dr@1": 220,
     "crates/sketch-core/src/geometry_ops.rs::suggest_constraints@1": 240,
     "crates/sketch-core/src/residuals.rs::jacobian_into@1": 200,
     "crates/sketch-core/src/serialization.rs::from_value@2": 474,

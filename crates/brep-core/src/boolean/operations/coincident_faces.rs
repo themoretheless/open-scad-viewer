@@ -431,6 +431,23 @@ pub struct CoplanarMergeReport {
     pub removed_vertices: usize,
 }
 
+/// Closed vertex chains of the directed boundary edges `next`.
+fn trace_boundary_chains(mut next: BTreeMap<usize, usize>) -> Result<Vec<Vec<usize>>> {
+    let mut chains = vec![];
+    while let Some((&start, _)) = next.iter().next() {
+        let mut chain = vec![start];
+        let mut at = next.remove(&start).unwrap();
+        while at != start {
+            chain.push(at);
+            at = next
+                .remove(&at)
+                .ok_or_else(|| unsupported("Merged coplanar boundary is not closed"))?;
+        }
+        chains.push(chain);
+    }
+    Ok(chains)
+}
+
 /// Merge edge-adjacent coplanar faces of an all-planar polygonal model,
 /// remove their shared (redundant) edges and vertices left collinear between
 /// two edges, and rebuild a valid model. Persistent identities are inherited
@@ -537,18 +554,7 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
             }
             continue;
         }
-        let mut chains = vec![];
-        while let Some((&start, _)) = next.iter().next() {
-            let mut chain = vec![start];
-            let mut at = next.remove(&start).unwrap();
-            while at != start {
-                chain.push(at);
-                at = next
-                    .remove(&at)
-                    .ok_or_else(|| unsupported("Merged coplanar boundary is not closed"))?;
-            }
-            chains.push(chain);
-        }
+        let chains = trace_boundary_chains(next)?;
         let normal = planes[faces[0]].0;
         let (outers, holes): (Vec<_>, Vec<_>) = chains
             .into_iter()

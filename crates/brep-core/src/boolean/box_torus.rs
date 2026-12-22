@@ -36,6 +36,54 @@ struct Cut {
 }
 
 impl Cut {
+    /// Box-edge fractions of the torus vertices where two box planes meet.
+    fn box_edge_splits(
+        b: &CanonicalBox<'_>,
+        t: &Model,
+        at: &[Vec<usize>],
+        band: f64,
+    ) -> Option<Vec<(usize, usize, f64)>> {
+        let mut splits = Vec::new();
+        for (v, faces) in at.iter().enumerate() {
+            if faces.is_empty() {
+                continue;
+            }
+            if faces.len() != 2 {
+                return None;
+            }
+            if faces[0] == faces[1] {
+                continue;
+            }
+            let mut edges = b
+                .edge_faces
+                .iter()
+                .enumerate()
+                .filter(|(_, pair)| pair.contains(&faces[0]) && pair.contains(&faces[1]));
+            let edge = edges.next()?.0;
+            if edges.next().is_some() {
+                return None;
+            }
+            let curve = &b.model.edges[edge].curve;
+            if curve.degree != 1
+                || curve.control_points.len() != 2
+                || curve.weights[0] != curve.weights[1]
+            {
+                return None;
+            }
+            let a = xyz(&curve.control_points[0]);
+            let dir = sub(xyz(&curve.control_points[1]), a);
+            let rel = sub(t.vertices[v].point, a);
+            let fraction = dot(rel, dir) / dot(dir, dir);
+            if !(1e-7..1. - 1e-7).contains(&fraction)
+                || norm(sub(rel, dir.map(|x| x * fraction))) > band
+            {
+                return None;
+            }
+            let [u0, u1] = curve.domain();
+            splits.push((v, edge, u0 + (u1 - u0) * fraction));
+        }
+        Some(splits)
+    }
     fn discover(b: &CanonicalBox<'_>, t: &Model, ring: &CanonicalTorus) -> Option<Self> {
         let scale = b
             .faces
@@ -150,45 +198,7 @@ impl Cut {
         if active.iter().any(|&i| arcs[i].is_empty()) {
             return None;
         }
-        let mut splits = Vec::new();
-        for (v, faces) in at.iter().enumerate() {
-            if faces.is_empty() {
-                continue;
-            }
-            if faces.len() != 2 {
-                return None;
-            }
-            if faces[0] == faces[1] {
-                continue;
-            }
-            let mut edges = b
-                .edge_faces
-                .iter()
-                .enumerate()
-                .filter(|(_, pair)| pair.contains(&faces[0]) && pair.contains(&faces[1]));
-            let edge = edges.next()?.0;
-            if edges.next().is_some() {
-                return None;
-            }
-            let curve = &b.model.edges[edge].curve;
-            if curve.degree != 1
-                || curve.control_points.len() != 2
-                || curve.weights[0] != curve.weights[1]
-            {
-                return None;
-            }
-            let a = xyz(&curve.control_points[0]);
-            let dir = sub(xyz(&curve.control_points[1]), a);
-            let rel = sub(t.vertices[v].point, a);
-            let fraction = dot(rel, dir) / dot(dir, dir);
-            if !(1e-7..1. - 1e-7).contains(&fraction)
-                || norm(sub(rel, dir.map(|x| x * fraction))) > band
-            {
-                return None;
-            }
-            let [u0, u1] = curve.domain();
-            splits.push((v, edge, u0 + (u1 - u0) * fraction));
-        }
+        let splits = Self::box_edge_splits(b, t, &at, band)?;
         Some(Self {
             inside,
             arcs,

@@ -188,6 +188,134 @@ fn constraint_primitives(sketch: &Sketch, constraint: &Constraint) -> Vec<usize>
     primitives
 }
 
+/// Columns that receive a pivot when the row-major `m` by `n` matrix is eliminated.
+fn pivot_columns(mut elimination: Vec<f64>, local_m: usize, local_n: usize) -> Vec<bool> {
+    let mut pivot_columns = vec![false; local_n];
+    let mut elimination_row = 0;
+    for col in 0..local_n {
+        if elimination_row >= local_m {
+            break;
+        }
+        let Some(pivot) = (elimination_row..local_m).max_by(|&a, &b| {
+            elimination[a * local_n + col]
+                .abs()
+                .total_cmp(&elimination[b * local_n + col].abs())
+        }) else {
+            break;
+        };
+        if elimination[pivot * local_n + col].abs() < 1e-7 {
+            continue;
+        }
+        if elimination_row != pivot {
+            for column in col..local_n {
+                elimination.swap(elimination_row * local_n + column, pivot * local_n + column);
+            }
+        }
+        pivot_columns[col] = true;
+        let inverse = 1.0 / elimination[elimination_row * local_n + col];
+        for row in elimination_row + 1..local_m {
+            let factor = elimination[row * local_n + col] * inverse;
+            if factor != 0.0 {
+                for column in col..local_n {
+                    elimination[row * local_n + column] -=
+                        factor * elimination[elimination_row * local_n + column];
+                }
+            }
+        }
+        elimination_row += 1;
+    }
+    pivot_columns
+}
+
+/// Constraints with an equation that depends on the equations before it.
+fn dependent_constraints(
+    sketch: &Sketch,
+    constraints: &[usize],
+    local_jacobian: &[f64],
+    local_n: usize,
+) -> Vec<usize> {
+    // Ordered row reduction attributes each dependent equation to its constraint.
+    let mut basis: Vec<(usize, Vec<f64>)> = Vec::with_capacity(local_n);
+    let mut overconstrained_constraints = Vec::new();
+    let mut row = 0;
+    for &ci in constraints {
+        let len = Sketch::constraint_residual_len(&sketch.constraints[ci]);
+        let mut dependent = false;
+        for equation in 0..len {
+            let mut candidate = local_jacobian
+                [(row + equation) * local_n..(row + equation + 1) * local_n]
+                .to_vec();
+            for &(pivot, ref basis_row) in &basis {
+                let factor = candidate[pivot];
+                if factor != 0.0 {
+                    for col in 0..local_n {
+                        candidate[col] -= factor * basis_row[col];
+                    }
+                }
+            }
+            if let Some((pivot, &value)) = candidate
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+            {
+                if value.abs() >= 1e-7 {
+                    for entry in &mut candidate {
+                        *entry /= value;
+                    }
+                    basis.push((pivot, candidate));
+                } else {
+                    dependent = true;
+                }
+            }
+        }
+        if dependent {
+            overconstrained_constraints.push(ci);
+        }
+        row += len;
+    }
+    overconstrained_constraints
+}
+
+/// Row-major Jacobian of all constraints, divided by the characteristic sketch scale.
+struct ScaledJacobian {
+    row_offsets: Vec<usize>,
+    values: Vec<f64>,
+    columns: usize,
+    scale: f64,
+}
+
+fn scaled_jacobian(sketch: &Sketch) -> Result<ScaledJacobian> {
+    let mut x: Vec<_> = sketch
+        .points
+        .iter()
+        .flatten()
+        .copied()
+        .chain(sketch.circles.iter().map(|c| c.radius))
+        .collect();
+    let n = x.len();
+    let mut row_offsets = Vec::with_capacity(sketch.constraints.len());
+    let mut m = 0;
+    for constraint in &sketch.constraints {
+        row_offsets.push(m);
+        m += Sketch::constraint_residual_len(constraint);
+    }
+    let mut global_jacobian = vec![0.0; m * n];
+    jacobian_into(sketch, &row_offsets, &mut x, &mut global_jacobian, n);
+    let scale = sketch.characteristic_scale();
+    if scale <= 0.0 || !scale.is_finite() || global_jacobian.iter().any(|v| !v.is_finite()) {
+        return Err(crate::numerical_error("Non-finite DR Jacobian"));
+    }
+    for value in &mut global_jacobian {
+        *value /= scale;
+    }
+    Ok(ScaledJacobian {
+        row_offsets,
+        values: global_jacobian,
+        columns: n,
+        scale,
+    })
+}
+
 /// Builds the DR plan used before nonlinear iteration.
 pub fn plan_dr(sketch: &Sketch, tolerance: f64) -> Result<DrPlan> {
     sketch.validate()?;
@@ -217,29 +345,12 @@ pub fn plan_dr(sketch: &Sketch, tolerance: f64) -> Result<DrPlan> {
         }
     }
 
-    let mut x: Vec<_> = sketch
-        .points
-        .iter()
-        .flatten()
-        .copied()
-        .chain(sketch.circles.iter().map(|c| c.radius))
-        .collect();
-    let n = x.len();
-    let mut row_offsets = Vec::with_capacity(sketch.constraints.len());
-    let mut m = 0;
-    for constraint in &sketch.constraints {
-        row_offsets.push(m);
-        m += Sketch::constraint_residual_len(constraint);
-    }
-    let mut global_jacobian = vec![0.0; m * n];
-    jacobian_into(sketch, &row_offsets, &mut x, &mut global_jacobian, n);
-    let scale = sketch.characteristic_scale();
-    if scale <= 0.0 || !scale.is_finite() || global_jacobian.iter().any(|v| !v.is_finite()) {
-        return Err(crate::numerical_error("Non-finite DR Jacobian"));
-    }
-    for value in &mut global_jacobian {
-        *value /= scale;
-    }
+    let ScaledJacobian {
+        row_offsets,
+        values: global_jacobian,
+        columns: n,
+        scale,
+    } = scaled_jacobian(sketch)?;
 
     let mut clusters = Vec::with_capacity(roots.len());
     for (cluster_index, &root) in roots.iter().enumerate() {
@@ -280,41 +391,7 @@ pub fn plan_dr(sketch: &Sketch, tolerance: f64) -> Result<DrPlan> {
         let mut rank_buffer = local_jacobian.clone();
         let rank = rank_flat(&mut rank_buffer, local_m, local_n);
         let redundant_equations = local_m.saturating_sub(rank);
-        let mut pivot_columns = vec![false; local_n];
-        let mut elimination = local_jacobian.clone();
-        let mut elimination_row = 0;
-        for col in 0..local_n {
-            if elimination_row >= local_m {
-                break;
-            }
-            let Some(pivot) = (elimination_row..local_m).max_by(|&a, &b| {
-                elimination[a * local_n + col]
-                    .abs()
-                    .total_cmp(&elimination[b * local_n + col].abs())
-            }) else {
-                break;
-            };
-            if elimination[pivot * local_n + col].abs() < 1e-7 {
-                continue;
-            }
-            if elimination_row != pivot {
-                for column in col..local_n {
-                    elimination.swap(elimination_row * local_n + column, pivot * local_n + column);
-                }
-            }
-            pivot_columns[col] = true;
-            let inverse = 1.0 / elimination[elimination_row * local_n + col];
-            for row in elimination_row + 1..local_m {
-                let factor = elimination[row * local_n + col] * inverse;
-                if factor != 0.0 {
-                    for column in col..local_n {
-                        elimination[row * local_n + column] -=
-                            factor * elimination[elimination_row * local_n + column];
-                    }
-                }
-            }
-            elimination_row += 1;
-        }
+        let pivot_columns = pivot_columns(local_jacobian.clone(), local_m, local_n);
         let underconstrained_points = points
             .iter()
             .enumerate()
@@ -323,45 +400,8 @@ pub fn plan_dr(sketch: &Sketch, tolerance: f64) -> Result<DrPlan> {
             })
             .collect();
 
-        // Ordered row reduction attributes each dependent equation to its constraint.
-        let mut basis: Vec<(usize, Vec<f64>)> = Vec::with_capacity(local_n);
-        let mut overconstrained_constraints = Vec::new();
-        let mut row = 0;
-        for &ci in &constraints {
-            let len = Sketch::constraint_residual_len(&sketch.constraints[ci]);
-            let mut dependent = false;
-            for equation in 0..len {
-                let mut candidate = local_jacobian
-                    [(row + equation) * local_n..(row + equation + 1) * local_n]
-                    .to_vec();
-                for &(pivot, ref basis_row) in &basis {
-                    let factor = candidate[pivot];
-                    if factor != 0.0 {
-                        for col in 0..local_n {
-                            candidate[col] -= factor * basis_row[col];
-                        }
-                    }
-                }
-                if let Some((pivot, &value)) = candidate
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
-                {
-                    if value.abs() >= 1e-7 {
-                        for entry in &mut candidate {
-                            *entry /= value;
-                        }
-                        basis.push((pivot, candidate));
-                    } else {
-                        dependent = true;
-                    }
-                }
-            }
-            if dependent {
-                overconstrained_constraints.push(ci);
-            }
-            row += len;
-        }
+        let overconstrained_constraints =
+            dependent_constraints(sketch, &constraints, &local_jacobian, local_n);
         let degrees_of_freedom = local_n.saturating_sub(rank);
         let rigid = degrees_of_freedom == 0
             || (degrees_of_freedom <= 3
