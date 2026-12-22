@@ -728,6 +728,12 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     paletteOpen.value = false
     const target = meshCommands.value.find(command => command.id === id)
     if (target && target.enabled !== false) run(target.run)
+    // The palette gives the focus back to the header button, where mesh keys are dead.
+    void nextTick(() => nextTick()).then(() => {
+      const focused = globalThis.document?.activeElement
+      if (!focused || focused === globalThis.document.body || focused.closest?.('.topbar'))
+        workspace.value?.focus({ preventScroll: true })
+    })
   }
 
   function onWorkspaceKey(event: KeyboardEvent) {

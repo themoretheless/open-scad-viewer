@@ -1171,7 +1171,7 @@
     <footer v-if="tool==='slot' || (tool === 'polyline' && draft.length)" class="context-bar">
       <span v-if="tool==='slot'">{{ label('Потяните от центра одного торца к другому. Esc — отмена.','Drag between the two end-cap centers. Esc cancels.') }}</span><template v-if="tool === 'polyline' && draft.length"><button @click="undoDraftPoint">{{ label('Убрать точку · Backspace','Undo point · Backspace') }}</button><span>{{ draft.length }} {{ label('точек', 'points') }}</span><button :disabled="draft.length < 3" @click="finish(true)">{{ label('Замкнуть контур', 'Close contour') }}</button><button :disabled="draft.length < 2" @click="finish(false)">{{ label('Завершить линию', 'Finish line') }}</button><button @click="cancelGesture">Esc</button></template>
     </footer>
-    <CommandPalette v-if="paletteOpen" :open="paletteOpen" :commands="solidCommands" @close="paletteOpen = false" @execute="executeSolidCommand" />
+    <CommandPalette v-if="paletteOpen" :open="paletteOpen" :commands="solidCommands" @close="paletteOpen = false" @execute="runPaletteCommand" />
     <Teleport to="#solid-status-hint-slot" :disabled="!open || !hasStatusHintSlot">
       <span :class="{ 'input-hint': !open || !hasStatusHintSlot }" role="status">{{ focusedInputHint }}</span>
     </Teleport>

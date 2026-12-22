@@ -14,6 +14,7 @@ import { twoTabConflict } from './browserSmokeTwoTabs.mjs'
 import { viewerCommandEffects } from './browserSmokeViewerCommands.mjs'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
 import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.mjs'
+import { solidCommandMatrix } from './browserSmokeCommandMatrix.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency } from './browserSmokeLatency.mjs'
@@ -407,6 +408,14 @@ try {
       errors,
     })
     console.log('latency, ms', JSON.stringify(budgets.latencyMs))
+  })
+
+  await step('every enabled Solid palette command runs and Escape leads back', async () => {
+    budgets.commandMatrix = await solidCommandMatrix({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      selections: process.env.SMOKE_FULL_MATRIX ? ['sketch', 'body', 'both'] : ['both'],
+    })
   })
 
   await step('viewer palette commands change the camera and the renderer', async () => {

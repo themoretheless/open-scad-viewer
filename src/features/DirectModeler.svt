@@ -2227,6 +2227,13 @@ function applyCommand() {
   if (document.value !== before) record()
   else if (settled instanceof Promise) void settled.then(applied => { if (applied) record() })
 }
+/** A palette opened from the header gives the focus back to its button, where Escape and tool keys are dead. */
+async function runPaletteCommand(id: string) {
+  executeSolidCommand(id)
+  await nextTick();await nextTick()
+  const focused = globalThis.document?.activeElement
+  if (props.open && (!focused || focused === globalThis.document.body || focused.closest?.('.topbar'))) workspace.value?.focus({preventScroll:true})
+}
 watch(()=>advancedOp.value??operation.value,async command=>{
   if(!command)return
   // Palette unmount also restores focus on nextTick; the command owns focus after that.
