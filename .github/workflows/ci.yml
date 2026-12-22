@@ -351,6 +351,14 @@ jobs:
           if-no-files-found: error
       - name: Qualify current WASM graph caps and pole queries
         run: node --import tsx scripts/qualify-global-geometry.mts docs/qualification/global-geometry-2026-10-14/nonplanar-fixtures.json.gz global-geometry-wasm.json
+      # The steps above check the kernel built from this commit. The app itself
+      # admits only the qualified kernel, so the rest runs on the one that ships.
+      - name: Return to the qualified kernel modules
+        uses: actions/download-artifact@v4
+        with:
+          name: app-modules
+          path: .
+      - run: git checkout -- public/wasm/geometry-kernel.wasm
       - run: node --import tsx benchmarks/provider-readiness.mts > provider-readiness.json
       - run: node --import tsx benchmarks/provider-readiness.mts > provider-readiness-concurrent.json
         env:
@@ -446,7 +454,8 @@ jobs:
           if-no-files-found: warn
 
   native-smoke:
-    needs: [geometry-kernel, app-modules]
+    # The app and its tests admit only the committed, qualified kernel from app-modules.
+    needs: app-modules
     runs-on: ${{ matrix.os }}
     # Windows previously exhausted 90 minutes before the last workspace packages.
     # Fresh native geometry matrices alone took 733 + 717 seconds on the audit host.
@@ -500,11 +509,6 @@ jobs:
         with:
           name: app-modules
           path: .
-      - name: Use the single hosted geometry artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: geometry-kernels-hosted
-          path: .
       # Hosted Windows smoke does not qualify the software DX12 adapter. An
       # unavailable Vulkan adapter exercises the existing optional-GPU skip;
       # COMPUTE_REQUIRE_GPU keeps required GPU runs fail-closed.
@@ -540,7 +544,8 @@ jobs:
   # child processes and the official runtime differ there. The Linux-only
   # allocator memory probe stays in `check`.
   node-check:
-    needs: [geometry-kernel, app-modules]
+    # The app and its tests admit only the committed, qualified kernel from app-modules.
+    needs: app-modules
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -578,11 +583,6 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: app-modules
-          path: .
-      - name: Use the single hosted geometry artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: geometry-kernels-hosted
           path: .
       - run: node node_modules/typescript/bin/tsc --noEmit
       - run: node node_modules/typescript/bin/tsc --noEmit -p tsconfig.mcp.json
