@@ -33,8 +33,8 @@ export interface PrinterMachine {
 
 /**
  * Reads the `key = value` profiles that `gcode-core` embeds and validates; the app takes the
- * numbers from the same files. The start and end commands of a machine are left out on purpose:
- * the job writes its start template before homing and heating, where they would be unsafe.
+ * numbers from the same files. The kernel adds the start and end commands of the machine itself,
+ * by profile id, after homing and heating.
  */
 export function parsePrinterMachine(source: string): PrinterMachine {
   const values = new Map<string, string>()

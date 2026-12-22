@@ -3565,7 +3565,7 @@ it('resolves plane/torus axial sections analytically through packed WASM', () =>
   expect(round.components[0].kind).toBe('circle')
 })
 
-it('keeps plane/torus tangencies, Cassini and oblique refusals explicit through WASM', () => {
+it('keeps plane/torus tangencies explicit and traces Cassini and oblique sections through WASM', () => {
   const torus = createBrepTorus(3, 1)
   const at = (z: number) => createPlanePatch([-5, -5, z], [10, 0, 0], [0, 10, 0])
   // Exact tangency h=r: (rho-3)^2=0 is a double root, so one double circle of radius
@@ -3618,17 +3618,41 @@ it('keeps plane/torus tangencies, Cassini and oblique refusals explicit through 
   expect(miss.coverage).toBe('numerically_resolved')
   expect(miss.components).toHaveLength(0)
   expect(miss.unresolved).toHaveLength(0)
-  // Axis-parallel plane at distance 0.5: a Cassini oval, unsupported.
+  // Two traced loops whose points satisfy both implicit equations.
+  const expectTracedLoops = (report: ReturnType<typeof intersectPlaneTorus>, height: (p: number[]) => number) => {
+    expect(report.coverage).toBe('numerically_resolved')
+    expect(report.unresolved).toHaveLength(0)
+    expect(report.components).toHaveLength(2)
+    for (const loop of report.components) {
+      if (loop.kind !== 'traced') throw Error('Expected a traced loop')
+      expect(loop.complete).toBe(true)
+      expect(loop.distanceBound).toBeLessThan(1e-4)
+      for (const piece of loop.pieces) {
+        const [t0, t1] = [piece.knots[piece.degree]!, piece.knots.at(-1 - piece.degree)!]
+        for (let k = 0; k <= 8; k++) {
+          const p = evaluateNurbsCurve(piece, t0 + ((t1 - t0) * k) / 8).point
+          const onTorus = Math.hypot(Math.hypot(p[0]!, p[1]!) - 3, p[2]!) - 1
+          expect(Math.max(Math.abs(height(p)), Math.abs(onTorus))).toBeLessThanOrEqual(loop.distanceBound + 1e-9)
+        }
+      }
+      // The pieces join into one closed loop.
+      const ends = loop.pieces.map(piece => [piece.controlPoints[0]!, piece.controlPoints.at(-1)!] as const)
+      ends.forEach(([, end], k) => {
+        const next = ends[(k + 1) % ends.length]![0]
+        expect(Math.hypot(...end.map((x, axis) => x - next[axis]!))).toBeLessThan(1e-6)
+      })
+    }
+  }
+  // Axis-parallel plane at distance 0.5: two Cassini ovals.
   const cassini = intersectPlaneTorus(createPlanePatch([-5, 0.5, -5], [10, 0, 0], [0, 0, 10]), torus)
-  expect(cassini.components).toHaveLength(0)
-  expect(cassini.unresolved.map(u => u.reason)).toEqual(['unsupported_surface'])
+  expectTracedLoops(cassini, p => p[1]! - 0.5)
   // Within the recognition-scale offset band: near_coincidence, never snapped.
   const nearAxis = intersectPlaneTorus(createPlanePatch([-5, 1e-12, -5], [10, 0, 0], [0, 0, 10]), torus)
   expect(nearAxis.unresolved.map(u => u.reason)).toEqual(['near_coincidence'])
-  // Oblique plane (quartic with Villarceau degeneracies): unsupported.
+  // Oblique plane through the centre: two quartic loops.
   const c = Math.SQRT1_2
   const oblique = intersectPlaneTorus(createPlanePatch([-5, -5 * c, -5 * c], [10, 0, 0], [0, 10 * c, 10 * c]), torus)
-  expect(oblique.unresolved.map(u => u.reason)).toEqual(['unsupported_surface'])
+  expectTracedLoops(oblique, p => (p[1]! - p[2]!) * c)
   // Recognition-scale tilt off perpendicular: near_coincidence, never forced.
   const a = 1e-6
   const tilted = intersectPlaneTorus(
@@ -3649,7 +3673,8 @@ it('keeps plane/torus tangencies, Cassini and oblique refusals explicit through 
     expect(refused.unresolved.map(u => u.reason)).toEqual(['unsupported_surface'])
   }
   // JSON roundtrip preserves the regions.
-  const round = JSON.parse(JSON.stringify(cassini)) as typeof cassini
+  const foreign = intersectPlaneTorus(at(0.4), createBrepSphere(2))
+  const round = JSON.parse(JSON.stringify(foreign)) as typeof foreign
   expect(round.unresolved.map(u => u.reason)).toEqual(['unsupported_surface'])
 })
 

@@ -498,7 +498,7 @@ it('fills the settings from a chosen machine, centers the part and refuses one t
   await choose('voron-2.4-350')
   expect(ui.input('Nozzle, °C').value).toBe(240)
   expect(ui.input('Travel speed, mm/s').value).toBe(300)
-  expect(ui.text()).toContain('are not written to the file')
+  expect(ui.text()).toContain('run in the print job after homing and heating')
   service.run.mockResolvedValueOnce(jobResult())
   await ui.click('Generate print job')
   const [job] = service.run.mock.lastCall!
@@ -506,7 +506,7 @@ it('fills the settings from a chosen machine, centers the part and refuses one t
     kind: 'job',
     zMin: 0,
     zMax: 2,
-    settings: { flavor: 'klipper', bedTempC: 100, startTemplate: '' },
+    settings: { flavor: 'klipper', bedTempC: 100, startTemplate: '', printer: 'voron-2.4-350' },
   })
   expect([job.mesh.transform[3], job.mesh.transform[7], job.mesh.transform[11]]).toEqual([172.5, 172.5, 0])
 
@@ -525,4 +525,5 @@ it('fills the settings from a chosen machine, centers the part and refuses one t
   expect(ui.text()).not.toContain('exceeds the machine')
   await ui.click('Generate print job')
   expect(service.run.mock.lastCall![0]).toMatchObject({ zMin: 12, zMax: 400 })
+  expect(service.run.mock.lastCall![0].settings).not.toHaveProperty('printer')
 })

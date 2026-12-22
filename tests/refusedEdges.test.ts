@@ -26,7 +26,7 @@ it('carries the edges of a kernel refusal to the editor', () => {
     code: 'BREP_EXACT_FILLET_REFUSED',
     edges: [3, 5],
   })
-  // The shipped kernel names none: the key is left out and the whole selection is marked.
+  // A refusal without edges: the key is left out and the whole selection is marked.
   expect(toWorkerErrorInfo(refusal())).not.toHaveProperty('edges')
   expect(refusedEdges(refusal(), [1, 3, 7])).toEqual([1, 3, 7])
   expect(refusedEdges(refusal([3, 5]), [1, 3, 7])).toEqual([3])
@@ -81,7 +81,7 @@ it('keeps the kernel code of a refusal that passes through the Forma Solid modul
   expect(answers).toHaveLength(1)
   expect(answers[0]).toMatchObject({
     ok: false,
-    error: { name: 'GeometryKernelError', code: 'BREP_EXACT_CHAMFER_REFUSED' },
+    error: { name: 'GeometryKernelError', code: 'BREP_EXACT_CHAMFER_REFUSED', edges: [0] },
   })
 })
 

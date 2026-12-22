@@ -107,6 +107,11 @@ function checkJobSettings(settings: JobSettingsInput): JobSettingsInput {
       if (typeof value !== 'boolean') throw new Error(`${name} must be a boolean.`)
       continue
     }
+    if (name === 'printer') {
+      if (typeof value !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(value))
+        throw new Error('Invalid printer profile id.')
+      continue
+    }
     if (name === 'flavor') {
       if (typeof value !== 'string' || !(GCODE_FLAVORS as readonly string[]).includes(value))
         throw new Error(`flavor must be one of ${GCODE_FLAVORS.join(', ')}.`)

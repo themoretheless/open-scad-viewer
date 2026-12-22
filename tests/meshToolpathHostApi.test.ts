@@ -232,12 +232,7 @@ describe('mesh section / G-code host API', () => {
     const args = { mesh: boxMesh(), zMin: 0, zMax: 1, layerHeightMm: 0.5 }
     expect(emitPolygonMeshGcode(args.mesh, 0, 1, { layerHeightMm: 0.5 })).toEqual(callGeometryRust('mesh_gcode', args))
     expect(emitPolygonMeshGcodeJob(args.mesh, 0, 1, { layerHeightMm: 0.5 })).toEqual(
-      callGeometryRust('mesh_gcode_job', {
-        ...args,
-        mesh: { ...args.mesh, positions: Array.from(args.mesh.positions, (v, i) => (i % 3 === 2 ? v + 0.25 : v)) },
-        zMin: 0.5,
-        zMax: 1.25,
-      }),
+      callGeometryRust('mesh_gcode_job', { ...args, beadLayers: true }),
     )
     for (const op of ['gcode_preview', 'gcode_parse', 'mesh_gcode', 'mesh_gcode_job'])
       expect(() => callGeometryRust(op, { packedMoves: 'true' })).toThrow('packedMoves must be boolean')

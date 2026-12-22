@@ -209,3 +209,21 @@ it('labels native scale variants using their occurrences in a nested assembly', 
   expect(text.match(/=PRESENTATION_STYLE_BY_CONTEXT\(/g)).toHaveLength(2)
   expect(importDirectStepV9(text).model.bodies).toHaveLength(2)
 })
+
+it('writes one definition for a thousand linked copies', async () => {
+  const { exportSharedStepAssembly } = await import('../src/kernel/cadNurbsStep')
+  const source = scene().bodies[0]
+  const occurrences = Array.from({ length: 1000 }, (_, i) => ({
+    definition: 0,
+    transform: [
+      [1, 0, 0, i * 50],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ],
+  }))
+  const text = exportSharedStepAssembly([source.brep!], occurrences)
+  expect(text.match(/=MANIFOLD_SOLID_BREP\(/g)).toHaveLength(1)
+  expect(text.length).toBeLessThan(1_000_000)
+  expect(text.match(/=NEXT_ASSEMBLY_USAGE_OCCURRENCE\(/g)).toHaveLength(1000)
+})

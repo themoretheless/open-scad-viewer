@@ -210,6 +210,8 @@ export interface JobSettingsInput extends ToolpathSettingsInput {
   fanSpeed?: number | undefined
   homeAxes?: boolean | undefined
   flavor?: GcodeFlavor | undefined
+  /** `gcode-core` profile whose own start and end commands go into the job. */
+  printer?: string | undefined
   simplifyToleranceMm?: number | undefined
   max2optSwaps?: number | undefined
 }
@@ -244,6 +246,7 @@ function jobArguments(settings: JobSettingsInput): JobSettingsInput {
     fanSpeed: settings.fanSpeed,
     homeAxes: settings.homeAxes,
     flavor: settings.flavor,
+    ...(settings.printer ? { printer: settings.printer } : {}),
     simplifyToleranceMm: settings.simplifyToleranceMm,
     max2optSwaps: settings.max2optSwaps,
   }
@@ -273,15 +276,9 @@ export function emitPolygonMeshGcode(
   })
   return { ...result, preview: unpackGcodePreview(result.preview) }
 }
-/** `slicer-core`'s default, needed here to place the layers of a machine job. */
-const DEFAULT_LAYER_HEIGHT_MM = 0.2
 /**
- * Machine job + thick `.gcode.3mf` after slicer → optimize → emit_job.
- *
- * The native operation cuts and prints a layer at one height, zMin + i * h, which would press the
- * first bead of a part standing at zMin into the bed. A bead fills the slab below the nozzle, so
- * the job prints at zMin + (i + 1) * h the section through the middle of that slab: the mesh moves
- * up by half a layer and the range by a whole one.
+ * Machine job + thick `.gcode.3mf` after slicer → optimize → emit_job. A bead fills the slab below
+ * the nozzle (`beadLayers`), so a part standing at zMin is printed from one layer height above it.
  */
 export function emitPolygonMeshGcodeJob(
   mesh: PolygonMesh,
@@ -289,16 +286,9 @@ export function emitPolygonMeshGcodeJob(
   zMax: number,
   settings: JobSettingsInput = {},
 ): GcodeJobExportResult {
-  const height = settings.layerHeightMm ?? DEFAULT_LAYER_HEIGHT_MM
   const result = callGeometryRust<Omit<GcodeJobExportResult, 'preview'> & { preview: PackedGcodePreview }>(
     'mesh_gcode_job',
-    {
-      mesh: { ...mesh, positions: Array.from(mesh.positions, (v, i) => (i % 3 === 2 ? v + height / 2 : v)) },
-      zMin: zMin + height,
-      zMax: zMax + height / 2,
-      ...jobArguments(settings),
-      packedMoves: true,
-    },
+    { mesh, zMin, zMax, ...jobArguments(settings), beadLayers: true, packedMoves: true },
   )
   return { ...result, preview: unpackGcodePreview(result.preview) }
 }

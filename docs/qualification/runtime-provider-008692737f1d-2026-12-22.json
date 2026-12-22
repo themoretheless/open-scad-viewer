@@ -1,0 +1,31 @@
+{
+  "schema": "runtime-provider-qualification/1",
+  "state": "complete",
+  "qualified": true,
+  "recordId": "docs/qualification/runtime-provider-008692737f1d-2026-12-22.json",
+  "scope": "Finite exact-artifact direct API baseline: 115 Node tests and 40 Chromium main/40 independent-worker embedded checks. No complete frontend, application worker protocol, global geometry, Linux or hosted CI qualification.",
+  "artifact": {
+    "wasmSha256": "008692737f1de45f0625f1f2ed04aeea2bb0c385a407a28e610f8e9fd3fd986a",
+    "noticesSha256": "f022e129c97f585a1dc8ec9a64f01dc487581beff8a7011f5128d06a37c66b48",
+    "lockfileSha256": "5ec2184363daf18800f0bd0eb9ee1bf5997fabbb7b72fbf052799f144a9edf08",
+    "rustLockfileSha256": "01af00b9191b8b81db404dd7c3ebf341b95ab8c6cd503e355fc4ce9e8c812337",
+    "recordId": "docs/qualification/runtime-provider-008692737f1d-2026-12-22.json",
+    "corpusVersion": "runtime-direct-api-008692737f1d-2026-12-22"
+  },
+  "qualificationDirectory": "docs/qualification/runtime-direct-api-008692-2026-12-22",
+  "qualificationSha256": "b131c3312e5d6fad4a23c741153602bc845c0787335303ce4d9a131b5c805a12",
+  "verificationReceipt": "docs/qualification/runtime-direct-api-008692-2026-12-22/runtime-api-baseline.json",
+  "deliveryState": "local-direct-api-qualified",
+  "claimBoundary": {
+    "G0G1QualificationClaim": "none",
+    "completedCleanWorkUnits": 0,
+    "plannedCleanWorkUnits": 4740,
+    "universalCadCoverage": false,
+    "fullFrontendQualification": false,
+    "applicationWorkerProtocolQualification": false,
+    "productionPackagingQualification": false,
+    "linuxQualification": false,
+    "hostedCiQualification": false,
+    "mainPushed": false
+  }
+}

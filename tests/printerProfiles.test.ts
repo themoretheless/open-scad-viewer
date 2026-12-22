@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { outsideBed, parsePrinterMachine, placeOnBed, PRINTER_MACHINES } from '../src/fabrication/printerProfiles'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
-import { emitPolygonMeshGcodeJob } from '../src/kernel/geometry/polygon'
+import { emitPolygonMeshGcodeJob, inspectGcode } from '../src/kernel/geometry/polygon'
 
 beforeAll(() => warmGeometryKernel())
 
@@ -37,6 +37,7 @@ describe.each(PRINTER_MACHINES)('$name', machine => {
       ...machine.toolpath,
       ...machine.job,
       homeAxes: true,
+      printer: machine.id,
     })
     const { min, max } = job.preview.bounds!
     for (const axis of [0, 1]) {
@@ -46,6 +47,15 @@ describe.each(PRINTER_MACHINES)('$name', machine => {
     }
     expect(min[2]).toBeCloseTo(machine.toolpath.layerHeightMm, 3)
     expect(job.flavor).toBe(machine.job.flavor)
+    // The commands of the machine follow homing and heating and precede the first layer.
+    const at = (text: string) => job.gcode.split('\n').findIndex(line => line.startsWith(text))
+    expect(at('G28')).toBeGreaterThan(0)
+    expect(at(';START_GCODE')).toBeGreaterThan(at('G28'))
+    expect(at(';LAYER:0')).toBeGreaterThan(at(';START_GCODE'))
+    expect(at(';END_GCODE')).toBeGreaterThan(at(';LAYER:0'))
+    // It opens again as a file of this app.
+    const { moves } = inspectGcode(job.gcode).preview
+    expect(new Set(moves.filter(move => move.extruded).map(move => move.z)).size).toBe(job.layerCount)
     for (const target of [machine.job.nozzleTempC, machine.job.bedTempC])
       expect(job.gcode).toMatch(new RegExp(`(S|TARGET=|MINIMUM=)${target}\\b`))
   })

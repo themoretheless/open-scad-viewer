@@ -34,13 +34,17 @@ export async function printJobForMachine({ browser, origin, errors }) {
         .click(),
     ])
     const gcode = await readFile(await download.path(), 'utf8')
-    const moves = [...gcode.matchAll(/^G[01] .*$/gm)].map(match => match[0])
+    // The machine lifts the nozzle in its own commands around the layers.
+    const layers = gcode.slice(gcode.indexOf(';LAYER:0'), gcode.indexOf(';END_GCODE'))
+    const moves = [...layers.matchAll(/^G[01] .*$/gm)].map(match => match[0])
     const axis = name => moves.flatMap(move => move.match(new RegExp(`${name}(-?[\\d.]+)`))?.[1] ?? []).map(Number)
     const middle = values => (Math.min(...values) + Math.max(...values)) / 2
     assert.ok(Math.abs(Math.min(...axis('Z')) - 0.2) < 1e-6, `the first layer is at ${Math.min(...axis('Z'))} mm`)
     assert.ok(Math.abs(Math.max(...axis('Z')) - 2) < 1e-6, `the last layer is at ${Math.max(...axis('Z'))} mm`)
     assert.ok(Math.abs(middle(axis('X')) - 175) < 0.5 && Math.abs(middle(axis('Y')) - 175) < 0.5, 'centered on the bed')
     assert.match(gcode, /TARGET=240/)
+    const at = text => gcode.indexOf(text)
+    assert.ok(at('G28') < at('QUAD_GANTRY_LEVEL') && at('QUAD_GANTRY_LEVEL') < at(';LAYER:0'), 'leveling after homing')
     return { moves: moves.length }
   } finally {
     await context.close()

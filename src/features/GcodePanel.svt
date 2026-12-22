@@ -156,7 +156,7 @@ async function generate(kind: 'slice' | 'job') {
       : { transform: source.transform, zMin: zMin.value, zMax: zMax.value }
     const mesh = { vertices: source.vertices, indices: source.indices, transform: placement.transform }
     const range = { zMin: placement.zMin, zMax: placement.zMax }
-    const jobSettingsPayload: JobSettingsInput = { ...settings, ...jobSettings }
+    const jobSettingsPayload: JobSettingsInput = { ...settings, ...jobSettings, ...(machine.value ? { printer: machine.value.id } : {}) }
     const document = await worker.run(kind === 'job'
       ? { kind: 'job', mesh, ...range, settings: jobSettingsPayload }
       : { kind: 'slice', mesh, ...range, settings: { ...settings } })
@@ -284,7 +284,7 @@ const number = (value: number, digits = 2) => value.toLocaleString(props.locale 
     <template v-if="machine">
       <label><input v-model="centerOnBed" type="checkbox" :aria-label="label('Поставить в центр стола', 'Center on the bed')">{{ label('Поставить в центр стола', 'Center on the bed') }}</label>
       <p v-if="bedProblem" role="alert">{{ bedProblem }}</p>
-      <p class="gcode-note">{{ label('Скорости, температуры, ретракт и прошивка взяты из профиля. Калибровка стола и другие собственные команды станка в файл не записываются.', 'Speeds, temperatures, retraction and firmware come from the profile. Bed leveling and other commands specific to the machine are not written to the file.') }}</p>
+      <p class="gcode-note">{{ label('Скорости, температуры, ретракт и прошивка взяты из профиля. Команды станка (например, калибровка стола) выполняются в print job после парковки и нагрева.', 'Speeds, temperatures, retraction and firmware come from the profile. Commands of the machine, such as bed leveling, run in the print job after homing and heating.') }}</p>
     </template>
     <div class="gcode-fields">
       <label>Z min, mm<input v-model.number="zMin" aria-label="Z min, mm" type="number" step="0.1"></label>
