@@ -140,6 +140,28 @@ function tryStartStepEntity(
   }
 }
 
+function chargeStepModel(
+  budgets: ParserInputBudgets,
+  bytes: number,
+  entities: readonly ScannedStepEntity[],
+  depth: number,
+): ParserPreflightStats {
+  charge('step', budgets, 'entities', entities.length)
+  charge('step', budgets, 'depth', depth)
+  let faces = 0,
+    controlPoints = 0
+  for (let i = 0; i < entities.length; i++) {
+    const entity = entities[i]!
+    if (STEP_FACE_TYPES.has(entity.type)) faces++
+    if (entity.type.startsWith('B_SPLINE_CURVE') || entity.type.startsWith('B_SPLINE_SURFACE')) {
+      if (entity.references.length > 1) controlPoints += entity.references.length - 1
+    }
+  }
+  charge('step', budgets, 'faces', faces)
+  charge('step', budgets, 'controlPoints', controlPoints)
+  return stats('step', { bytes, entities: entities.length, depth, faces, controlPoints })
+}
+
 /**
  * Linear O(N) Part-21 scanner: tracks lexical parenthesis depth (ignoring strings and
  * block comments) and extracts `#id = TYPE(args);` records + `#ref` lists in a single pass
@@ -284,24 +306,7 @@ export function scanStepPart21(
       }
     }
   }
-  charge('step', budgets, 'entities', entities.length)
-  charge('step', budgets, 'depth', maxDepth)
-  let faces = 0,
-    controlPoints = 0
-  for (let i = 0; i < entities.length; i++) {
-    const entity = entities[i]!
-    if (STEP_FACE_TYPES.has(entity.type)) faces++
-    if (entity.type.startsWith('B_SPLINE_CURVE') || entity.type.startsWith('B_SPLINE_SURFACE')) {
-      if (entity.references.length > 1) controlPoints += entity.references.length - 1
-    }
-  }
-  charge('step', budgets, 'faces', faces)
-  charge('step', budgets, 'controlPoints', controlPoints)
-  return {
-    stats: stats('step', { bytes, entities: entities.length, depth: maxDepth, faces, controlPoints }),
-    entities,
-    schemas,
-  }
+  return { stats: chargeStepModel(budgets, bytes, entities, maxDepth), entities, schemas }
 }
 
 export function preflightStepInput(

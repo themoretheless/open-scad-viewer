@@ -92,6 +92,33 @@ function source(s: DirectStock) {
 const vertex = (v: unknown) => typeof v === 'string' && /^v:[a-f0-9]{32}$/.test(v)
 const edgeId = (v: unknown) => typeof v === 'string' && /^e:[0-9a-f]{32}$/.test(v)
 const sizes = (v: unknown) => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(positive)
+function replacement(t: Extract<DirectOperation<string>, { kind: 'replace' }>['target']) {
+  switch (t.kind) {
+    case 'cap':
+      return exact(t, 'kind', 'pointMm') && vector(t.pointMm)
+    case 'frustum':
+      return exact(t, 'kind', 'radiiMm') && vector(t.radiiMm, 2) && t.radiiMm.every(x => x >= 0)
+    case 'sphere':
+      return exact(t, 'kind', 'radiusMm') && positive(t.radiusMm)
+    case 'tube':
+      return (
+        exact(t, 'kind', 'outerMm', 'innerMm') && positive(t.innerMm) && positive(t.outerMm) && t.outerMm > t.innerMm
+      )
+    case 'torus':
+      return (
+        exact(t, 'kind', 'majorMm', 'minorMm') && positive(t.minorMm) && positive(t.majorMm) && t.majorMm > t.minorMm
+      )
+    case 'surface':
+      return (
+        exact(t, 'kind', 'surface') &&
+        !!t.surface &&
+        Array.isArray(t.surface.controlPoints) &&
+        t.surface.controlPoints.length > 0
+      )
+    default:
+      return false
+  }
+}
 function edit(e: DirectOperation<string>) {
   if (!e || typeof e !== 'object') return false
   if ('face' in e && !face(e.face)) return false
@@ -219,41 +246,8 @@ function edit(e: DirectOperation<string>) {
         [e.holes, e.pockets, e.fillets, e.dryRun].every(x => typeof x === 'boolean') &&
         (e.holes || e.pockets || e.fillets)
       )
-    case 'replace': {
-      if (!fields('face', 'target') || !e.target) return false
-      const t = e.target
-      switch (t.kind) {
-        case 'cap':
-          return exact(t, 'kind', 'pointMm') && vector(t.pointMm)
-        case 'frustum':
-          return exact(t, 'kind', 'radiiMm') && vector(t.radiiMm, 2) && t.radiiMm.every(x => x >= 0)
-        case 'sphere':
-          return exact(t, 'kind', 'radiusMm') && positive(t.radiusMm)
-        case 'tube':
-          return (
-            exact(t, 'kind', 'outerMm', 'innerMm') &&
-            positive(t.innerMm) &&
-            positive(t.outerMm) &&
-            t.outerMm > t.innerMm
-          )
-        case 'torus':
-          return (
-            exact(t, 'kind', 'majorMm', 'minorMm') &&
-            positive(t.minorMm) &&
-            positive(t.majorMm) &&
-            t.majorMm > t.minorMm
-          )
-        case 'surface':
-          return (
-            exact(t, 'kind', 'surface') &&
-            !!t.surface &&
-            Array.isArray(t.surface.controlPoints) &&
-            t.surface.controlPoints.length > 0
-          )
-        default:
-          return false
-      }
-    }
+    case 'replace':
+      return fields('face', 'target') && !!e.target && replacement(e.target)
     default:
       return false
   }

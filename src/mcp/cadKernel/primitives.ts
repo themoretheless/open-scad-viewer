@@ -17,3 +17,11 @@ export const model = z.union([rawModel, brepSourceInputSchema])
 export const maxCells = z.number().int().min(1).max(1000000).default(100000)
 export const index = z.number().int().nonnegative()
 export const data = z.record(z.string(), z.unknown())
+
+const row = z.tuple([scalar, scalar, scalar, scalar])
+/** Rigid placement of one exchange part. */
+export const placement = z.strictObject({
+  definition: z.number().int().min(0).max(255),
+  transform: z.tuple([row, row, row, row]),
+})
+export const quantityKind = z.enum(['length', 'angle', 'scalar'])

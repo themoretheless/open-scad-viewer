@@ -1,5 +1,6 @@
 import type { NurbsCurve } from './nurbsCurve'
 import type { NurbsSurface } from './nurbsSurface'
+import { UNDECIDED_REASONS, box, integer, interval } from './originalReportGuards.ts'
 import type { ParameterBox3 } from './surfaceIsoTargetProtocol'
 export const MAX_PATCH_EXACT_WORK = 1_000_000
 export interface OriginalPatchContactsQuery {
@@ -56,16 +57,50 @@ export interface OriginalPatchContactsReport {
   trimAdmission: false
   bodyAdmission: false
 }
-const integer = (x: unknown, lo: number, hi: number): x is number =>
-  typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi
-const interval = (x: unknown): x is [number, number] =>
-  Array.isArray(x) &&
-  x.length === 2 &&
-  [x[0], x[1]].every(v => typeof v === 'number' && Number.isFinite(v)) &&
-  x[0] <= x[1]
-const box = (x: unknown): x is ParameterBox3 =>
-  Array.isArray(x) && x.length === 3 && [0, 1, 2].every(i => interval(x[i]))
-const reasons = ['PrecisionExhausted', 'ResourceLimit', 'Cancelled', 'DeadlineExceeded', 'MissingProof']
+type Contact = OriginalPatchContactsReport['contacts'][number]
+type ScalarProof = OriginalPatchContactsReport['scalarProofs'][number]
+/** Methods that rely on a proven injective target UV map. */
+const INJECTIVE_UV_METHODS: readonly string[] = [
+  'injective-bilinear-krawczyk',
+  'positive-bilinear-global-inverse',
+  'exact-boundary-projective',
+  'original-affine-coordinate-bounds',
+  'original-polynomial-common-root',
+  'original-polynomial-coordinate-sign',
+]
+function validContact(c: Contact, r: OriginalPatchContactsReport, proofs: ReadonlyMap<number, ScalarProof>): boolean {
+  if (
+    !c ||
+    c.method !== 'original-patch-plane-polynomial' ||
+    Object.hasOwn(c, 'crossingSign') ||
+    !box(c.parameterBox) ||
+    !box(c.positionBounds) ||
+    !Array.isArray(c.sourceSpans) ||
+    c.sourceSpans.length < 1 ||
+    c.sourceSpans.length > 256 ||
+    !Array.isArray(c.multiplicities) ||
+    c.multiplicities.length !== c.sourceSpans.length ||
+    new Set(c.sourceSpans).size !== c.sourceSpans.length
+  )
+    return false
+  const injective = INJECTIVE_UV_METHODS.includes(c.uvMethod ?? '')
+  if (c.uvMethod !== undefined && c.uvMethod !== 'separable-projective' && !injective) return false
+  if (injective && r.targetUvInjectivityProven !== true) return false
+  if (c.uvMethod === 'injective-bilinear-krawczyk' && r.targetWeightsSeparable !== false) return false
+  if (r.targetWeightsSeparable === false && !injective) return false
+  for (let i = 0; i < c.sourceSpans.length; i++) {
+    const span = c.sourceSpans[i],
+      multiplicity = c.multiplicities[i]
+    if (!integer(span, 1, 255) || !integer(multiplicity, 1, 25)) return false
+    const proof = proofs.get(span)
+    if (
+      proof?.status !== 'roots' ||
+      !proof.normalizedOriginalSpanRoots.some(root => root.multiplicity === multiplicity)
+    )
+      return false
+  }
+  return true
+}
 /** Structural evidence validation, not a portable exact-predicate certificate. */
 export function isOriginalPatchContactsReport(value: unknown): value is OriginalPatchContactsReport {
   if (!value || typeof value !== 'object') return false
@@ -112,7 +147,7 @@ export function isOriginalPatchContactsReport(value: unknown): value is Original
     )
       return false
   }
-  const proofs = new Map<number, OriginalPatchContactsReport['scalarProofs'][number]>()
+  const proofs = new Map<number, ScalarProof>()
   let work = 0
   for (const p of r.scalarProofs) {
     if (
@@ -128,7 +163,7 @@ export function isOriginalPatchContactsReport(value: unknown): value is Original
     if (p.status === 'indeterminate') {
       if (
         typeof p.reason !== 'string' ||
-        !reasons.includes(p.reason) ||
+        !UNDECIDED_REASONS.includes(p.reason) ||
         p.normalizedOriginalSpanRoots.length !== 0 ||
         !r.unresolvedSpans.includes(p.span)
       )
@@ -152,72 +187,5 @@ export function isOriginalPatchContactsReport(value: unknown): value is Original
     work += p.workUsed
   }
   if (work !== r.exactWork) return false
-  for (const c of r.contacts) {
-    if (
-      !c ||
-      c.method !== 'original-patch-plane-polynomial' ||
-      Object.hasOwn(c, 'crossingSign') ||
-      !box(c.parameterBox) ||
-      !box(c.positionBounds) ||
-      !Array.isArray(c.sourceSpans) ||
-      c.sourceSpans.length < 1 ||
-      c.sourceSpans.length > 256 ||
-      !Array.isArray(c.multiplicities) ||
-      c.multiplicities.length !== c.sourceSpans.length ||
-      new Set(c.sourceSpans).size !== c.sourceSpans.length
-    )
-      return false
-    if (
-      c.uvMethod !== undefined &&
-      ![
-        'separable-projective',
-        'injective-bilinear-krawczyk',
-        'positive-bilinear-global-inverse',
-        'exact-boundary-projective',
-        'original-affine-coordinate-bounds',
-        'original-polynomial-common-root',
-        'original-polynomial-coordinate-sign',
-      ].includes(c.uvMethod)
-    )
-      return false
-    if (
-      c.uvMethod === 'injective-bilinear-krawczyk' &&
-      (r.targetWeightsSeparable !== false || r.targetUvInjectivityProven !== true)
-    )
-      return false
-    if (
-      (c.uvMethod === 'positive-bilinear-global-inverse' ||
-        c.uvMethod === 'exact-boundary-projective' ||
-        c.uvMethod === 'original-affine-coordinate-bounds' ||
-        c.uvMethod === 'original-polynomial-common-root' ||
-        c.uvMethod === 'original-polynomial-coordinate-sign') &&
-      r.targetUvInjectivityProven !== true
-    )
-      return false
-    if (
-      r.targetWeightsSeparable === false &&
-      ![
-        'injective-bilinear-krawczyk',
-        'positive-bilinear-global-inverse',
-        'exact-boundary-projective',
-        'original-affine-coordinate-bounds',
-        'original-polynomial-common-root',
-        'original-polynomial-coordinate-sign',
-      ].includes(c.uvMethod ?? '')
-    )
-      return false
-    if (c.uvMethod === 'separable-projective' && r.targetWeightsSeparable === false) return false
-    for (let i = 0; i < c.sourceSpans.length; i++) {
-      const span = c.sourceSpans[i],
-        multiplicity = c.multiplicities[i]
-      if (!integer(span, 1, 255) || !integer(multiplicity, 1, 25)) return false
-      const proof = proofs.get(span)
-      if (
-        proof?.status !== 'roots' ||
-        !proof.normalizedOriginalSpanRoots.some(root => root.multiplicity === multiplicity)
-      )
-        return false
-    }
-  }
-  return true
+  return Array.from(r.contacts).every(c => validContact(c, r, proofs))
 }

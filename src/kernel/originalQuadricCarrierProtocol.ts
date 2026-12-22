@@ -1,4 +1,5 @@
 import type { NurbsCurve } from './nurbsCurve'
+import { UNDECIDED_REASONS, box, integer, interval } from './originalReportGuards.ts'
 import type { ParameterBox3 } from './surfaceIsoTargetProtocol'
 export const MAX_QUADRIC_EXACT_WORK = 1_000_000
 export type QuadricMatrix = [
@@ -53,16 +54,6 @@ export interface OriginalQuadricCarrierReport {
   trimAdmission: false
   bodyAdmission: false
 }
-const integer = (x: unknown, lo: number, hi: number): x is number =>
-  typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi
-const interval = (x: unknown): x is [number, number] =>
-  Array.isArray(x) &&
-  x.length === 2 &&
-  [x[0], x[1]].every(v => typeof v === 'number' && Number.isFinite(v)) &&
-  x[0] <= x[1]
-const box = (x: unknown): x is ParameterBox3 =>
-  Array.isArray(x) && x.length === 3 && [0, 1, 2].every(i => interval(x[i]))
-const reasons = ['PrecisionExhausted', 'ResourceLimit', 'Cancelled', 'DeadlineExceeded', 'MissingProof']
 /** Structural validation of native evidence; this is not a portable proof certificate. */
 export function isOriginalQuadricCarrierReport(value: unknown): value is OriginalQuadricCarrierReport {
   if (!value || typeof value !== 'object') return false
@@ -114,7 +105,7 @@ export function isOriginalQuadricCarrierReport(value: unknown): value is Origina
     if (p.status === 'indeterminate') {
       if (
         typeof p.reason !== 'string' ||
-        !reasons.includes(p.reason) ||
+        !UNDECIDED_REASONS.includes(p.reason) ||
         p.normalizedOriginalSpanRoots.length !== 0 ||
         !r.unresolvedSpans.includes(p.span)
       )

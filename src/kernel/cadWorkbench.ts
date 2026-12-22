@@ -64,6 +64,19 @@ export function pathPoints(path: number[][], fractions: number[]): number[][] {
 export function pathPoint(path: number[][], fraction: number): number[] {
   return pathPoints(path, [fraction])[0]!
 }
+/** Cut a hole or a thread into one body. */
+function machinedBody(body: DirectBody, o: CadOptions): DirectBody {
+  const { axis, origin, width, depth, mode } = o
+  if (o.action === 'thread')
+    return typedBody(
+      callGeometryRust<DirectBody>('cad_thread_body', { body, axis, origin, width, depth, pitch: o.pitch, mode }),
+    )
+  if (mode === 'countersink') refuseExactCountersink(body)
+  const { height, secondary } = o
+  return typedBody(
+    callGeometryRust<DirectBody>('cad_hole_body', { body, axis, origin, width, depth, height, secondary, mode }),
+  )
+}
 export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocument {
   const d = structuredClone(input)
   const indexById = new Map<string, number>()
@@ -73,18 +86,9 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
     const idx = indexById.get(id)
     if (idx !== undefined) selected.push(d.bodies[idx]!)
   }
-  if (!(
-    Number.isFinite(o.origin[0]) &&
-    Number.isFinite(o.origin[1]) &&
-    Number.isFinite(o.origin[2]) &&
-    Number.isFinite(o.amount) &&
-    Number.isFinite(o.width) &&
-    Number.isFinite(o.height) &&
-    Number.isFinite(o.depth) &&
-    Number.isFinite(o.pitch) &&
-    Number.isFinite(o.secondary)
-  ))
-    throw Error('Enter finite parameters.')
+  const [x, y, z] = o.origin
+  const numbers = [x, y, z, o.amount, o.width, o.height, o.depth, o.pitch, o.secondary]
+  if (!numbers.every(Number.isFinite)) throw Error('Enter finite parameters.')
   const replace = (b: DirectBody) => {
     const idx = indexById.get(b.id)
     if (idx !== undefined) d.bodies[idx] = b
@@ -152,23 +156,9 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
     d.bodies = d.bodies.flatMap(body => (body.id === first ? result : selectedIdSet.has(body.id) ? [] : [body]))
     return d
   }
-  if (o.action === 'hole') {
+  if (o.action === 'hole' || o.action === 'thread') {
     if (!selected.length) throw Error('Select bodies.')
-    if (o.mode === 'countersink') refuseExactCountersink(selected[0]!)
-    replace(
-      typedBody(
-        callGeometryRust<DirectBody>('cad_hole_body', {
-          body: selected[0],
-          axis: o.axis,
-          origin: o.origin,
-          width: o.width,
-          depth: o.depth,
-          height: o.height,
-          secondary: o.secondary,
-          mode: o.mode,
-        }),
-      ),
-    )
+    replace(machinedBody(selected[0]!, o))
     return d
   }
   if (o.action === 'draft') {
@@ -192,23 +182,6 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
       }),
     )
     d.bodies.push({ id: crypto.randomUUID(), name: o.action === 'loft' ? 'Loft' : 'Sweep', mesh })
-    return d
-  }
-  if (o.action === 'thread') {
-    if (!selected.length) throw Error('Select bodies.')
-    replace(
-      typedBody(
-        callGeometryRust<DirectBody>('cad_thread_body', {
-          body: selected[0],
-          axis: o.axis,
-          origin: o.origin,
-          width: o.width,
-          depth: o.depth,
-          pitch: o.pitch,
-          mode: o.mode,
-        }),
-      ),
-    )
     return d
   }
   if (!selected.length) throw Error('Select bodies.')

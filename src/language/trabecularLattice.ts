@@ -779,8 +779,7 @@ export function survivesClipOut(
     for (const [n, d] of halfSpaces) {
       const piece = sanitizeAndCCW(clipPolygon(poly, n, d))
       if (piece.length < 3) continue
-      const bb = bboxOfPoly(piece)
-      if (bb.width >= rib * 1.1 && bb.height >= rib * 1.1 && Math.abs(signedArea(piece)) >= rib * rib * 0.75) {
+      if (!isSliver(piece, rib)) {
         survivesRect = true
         break
       }
@@ -1278,43 +1277,39 @@ function polygonCentroid(poly: readonly Pt[]): Pt {
 }
 
 /** Generate 2D Voronoi floor cells whose perimeter openings and ribs meet all 4 walls continuously. */
-export function emitCoupledVoronoiFloor(
-  o: Pick<
-    TrabecularCellsOptions,
-    'min' | 'max' | 'cell' | 'rib' | 'seed' | 'jitter' | 'gradient' | 'radius' | 'keepOut'
-  >,
-  spec: CoupleWallsSpec,
-  customWallRibS?: readonly number[],
-  customWallOpenings?: ReadonlyArray<readonly [number, number]>,
-): Pt[][] {
-  if (o.max[0] - o.min[0] <= o.rib * 1.5 || o.max[1] - o.min[1] <= o.rib * 1.5 || spec.perimeter <= 0) return []
-  const wallOpenings = customWallOpenings
-    ? normalizeWallOpenings(customWallOpenings, spec.perimeter)
-    : !customWallRibS
-      ? computeTrabecularWallOpenings(spec, o.gradient, o.radius)
-      : undefined
-  const derivedRibSFromOpenings =
-    wallOpenings && wallOpenings.length >= 3 && !customWallRibS
-      ? wallOpenings.map(([, s1], k) => {
-          const nextS0 = k === wallOpenings.length - 1 ? spec.perimeter + wallOpenings[0]![0] : wallOpenings[k + 1]![0]
-          return 0.5 * (s1 + nextS0)
-        })
-      : undefined
-  const sRibsRaw = customWallRibS
-    ? customWallRibS.map(s => wrapMod(s, spec.perimeter)).sort((a, b) => a - b)
-    : derivedRibSFromOpenings
-      ? derivedRibSFromOpenings.map(s => wrapMod(s, spec.perimeter)).sort((a, b) => a - b)
-      : computeTrabecularWallRibS(spec)
-  const sRibs: number[] = []
-  for (const s of sRibsRaw) {
-    const prev = sRibs[sRibs.length - 1]
-    if (prev !== undefined && s - prev < 1e-3) continue
-    sRibs.push(s)
-  }
-  if (sRibs.length >= 2 && sRibs[0]! + spec.perimeter - sRibs[sRibs.length - 1]! < 1e-3) sRibs.pop()
-  const nPerim = sRibs.length
-  if (nPerim < 3) return []
+type CoupledFloorOptions = Pick<
+  TrabecularCellsOptions,
+  'min' | 'max' | 'cell' | 'rib' | 'seed' | 'jitter' | 'gradient' | 'radius' | 'keepOut'
+>
 
+/** Voronoi cell of site `i`, clipped to the start polygon. */
+function voronoiCellOf(sites: readonly Pt[], i: number, start: Pt[]): Pt[] {
+  const a = sites[i]!
+  let poly = start
+  for (let j = 0; j < sites.length && poly.length >= 3; j++) {
+    if (i === j) continue
+    const b = sites[j]!
+    const n: [number, number] = [b[0] - a[0], b[1] - a[1]]
+    const d = 0.5 * (b[0] * b[0] + b[1] * b[1] - a[0] * a[0] - a[1] * a[1])
+    poly = clipPolygon(poly, n, d)
+  }
+  return poly
+}
+
+/** Too narrow or too small to print between ribs of this width. */
+function isSliver(poly: readonly Pt[], rib: number): boolean {
+  const bb = bboxOfPoly(poly)
+  return bb.width < rib * 1.1 || bb.height < rib * 1.1 || Math.abs(signedArea(poly)) < rib * rib * 0.75
+}
+
+/** Move the perimeter sites until the cell borders meet the wall ribs. */
+function relaxPerimeterSites(
+  sRibs: readonly number[],
+  o: CoupledFloorOptions,
+  spec: CoupleWallsSpec,
+  openingsGiven: boolean,
+): number[] {
+  const nPerim = sRibs.length
   let sSites = sRibs.map((currWall, m) => {
     const prevWall = m === 0 ? sRibs[nPerim - 1]! - spec.perimeter : sRibs[m - 1]!
     return 0.5 * (prevWall + currWall)
@@ -1334,13 +1329,17 @@ export function emitCoupledVoronoiFloor(
       const prevWall = m === 0 ? sRibs[nPerim - 1]! - spec.perimeter : sRibs[m - 1]!
       const currWall = sRibs[m]!
       const span = Math.max(1e-3, currWall - prevWall)
-      const minGap = customWallOpenings ? 0.36 * span : Math.min(spec.wallRib * 0.6, 0.25 * span)
+      const minGap = openingsGiven ? 0.36 * span : Math.min(spec.wallRib * 0.6, 0.25 * span)
       next[m] = Math.max(prevWall + minGap, Math.min(currWall - minGap, sSites[m]! - 0.35 * (errL + errR)))
     }
     sSites = next
   }
+  return sSites
+}
 
-  const perimSites: Pt[] = sSites.map(s => gammaOnInnerCavity(s, o.min, o.max, spec))
+/** Fill the floor inside the perimeter sites with a jittered, relaxed grid. */
+function fillFloorSites(perimSites: readonly Pt[], o: CoupledFloorOptions, spec: CoupleWallsSpec): Pt[] {
+  const nPerim = perimSites.length
   const sites: Pt[] = [...perimSites]
   const w = o.max[0] - o.min[0]
   const h = o.max[1] - o.min[1]
@@ -1383,15 +1382,7 @@ export function emitCoupledVoronoiFloor(
       const next = sites.map(([sx, sy]): Pt => [sx, sy])
       for (let i = nPerim; i < sites.length; i++) {
         const a = sites[i]!
-        let poly: Pt[] = lloydBox
-        for (let j = 0; j < sites.length && poly.length >= 3; j++) {
-          if (i === j) continue
-          const b = sites[j]!
-          const n: [number, number] = [b[0] - a[0], b[1] - a[1]]
-          const d = 0.5 * (b[0] * b[0] + b[1] * b[1] - a[0] * a[0] - a[1] * a[1])
-          poly = clipPolygon(poly, n, d)
-        }
-        poly = clipToInnerCavity(poly, o.min, o.max, spec.innerR)
+        const poly = clipToInnerCavity(voronoiCellOf(sites, i, lloydBox), o.min, o.max, spec.innerR)
         if (poly.length < 3) continue
         const [cx, cy] = polygonCentroid(poly)
         const nx = a[0] + lloydAlpha * (cx - a[0])
@@ -1406,6 +1397,50 @@ export function emitCoupledVoronoiFloor(
       for (let i = nPerim; i < sites.length; i++) sites[i] = next[i]!
     }
   }
+  return sites
+}
+
+export function emitCoupledVoronoiFloor(
+  o: CoupledFloorOptions,
+  spec: CoupleWallsSpec,
+  customWallRibS?: readonly number[],
+  customWallOpenings?: ReadonlyArray<readonly [number, number]>,
+): Pt[][] {
+  if (o.max[0] - o.min[0] <= o.rib * 1.5 || o.max[1] - o.min[1] <= o.rib * 1.5 || spec.perimeter <= 0) return []
+  const wallOpenings = customWallOpenings
+    ? normalizeWallOpenings(customWallOpenings, spec.perimeter)
+    : !customWallRibS
+      ? computeTrabecularWallOpenings(spec, o.gradient, o.radius)
+      : undefined
+  const derivedRibSFromOpenings =
+    wallOpenings && wallOpenings.length >= 3 && !customWallRibS
+      ? wallOpenings.map(([, s1], k) => {
+          const nextS0 = k === wallOpenings.length - 1 ? spec.perimeter + wallOpenings[0]![0] : wallOpenings[k + 1]![0]
+          return 0.5 * (s1 + nextS0)
+        })
+      : undefined
+  const sRibsRaw = customWallRibS
+    ? customWallRibS.map(s => wrapMod(s, spec.perimeter)).sort((a, b) => a - b)
+    : derivedRibSFromOpenings
+      ? derivedRibSFromOpenings.map(s => wrapMod(s, spec.perimeter)).sort((a, b) => a - b)
+      : computeTrabecularWallRibS(spec)
+  const sRibs: number[] = []
+  for (const s of sRibsRaw) {
+    const prev = sRibs[sRibs.length - 1]
+    if (prev !== undefined && s - prev < 1e-3) continue
+    sRibs.push(s)
+  }
+  if (sRibs.length >= 2 && sRibs[0]! + spec.perimeter - sRibs[sRibs.length - 1]! < 1e-3) sRibs.pop()
+  const nPerim = sRibs.length
+  if (nPerim < 3) return []
+
+  const sSites = relaxPerimeterSites(sRibs, o, spec, customWallOpenings !== undefined)
+  const perimSites: Pt[] = sSites.map(s => gammaOnInnerCavity(s, o.min, o.max, spec))
+  const sites = fillFloorSites(perimSites, o, spec)
+  const w = o.max[0] - o.min[0]
+  const h = o.max[1] - o.min[1]
+  const ox = 0.5 * (o.min[0] + o.max[0])
+  const oy = 0.5 * (o.min[1] + o.max[1])
 
   const pad = 12
   const bBox: Pt[] = [
@@ -1421,17 +1456,11 @@ export function emitCoupledVoronoiFloor(
   const interiorMin: [number, number] = [o.min[0] + o.rib, o.min[1] + o.rib]
   const interiorMax: [number, number] = [o.max[0] - o.rib, o.max[1] - o.rib]
   const interiorR = Math.max(0, spec.innerR - o.rib)
+  const hasInterior = interiorMax[0] - interiorMin[0] > o.rib * 1.1 && interiorMax[1] - interiorMin[1] > o.rib * 1.1
   const keptCells: Array<{ inset: Pt[]; fallback: Pt[]; perimIdx: number }> = []
   for (let i = 0; i < sites.length; i++) {
     const a = sites[i]!
-    let poly: Pt[] = bBox
-    for (let j = 0; j < sites.length && poly.length >= 3; j++) {
-      if (i === j) continue
-      const b = sites[j]!
-      const n: [number, number] = [b[0] - a[0], b[1] - a[1]]
-      const d = 0.5 * (b[0] * b[0] + b[1] * b[1] - a[0] * a[0] - a[1] * a[1])
-      poly = clipPolygon(poly, n, d)
-    }
+    const poly = voronoiCellOf(sites, i, bBox)
     if (poly.length < 3) continue
     const cx = Math.max(o.min[0], Math.min(o.max[0], a[0]))
     const cy = Math.max(o.min[1], Math.min(o.max[1], a[1]))
@@ -1441,46 +1470,13 @@ export function emitCoupledVoronoiFloor(
     const inset = insetPolygon(poly, localRib * 0.5)
     if (inset.length < 3) continue
     const isPerim = i < nPerim
-    if (isPerim) {
-      const innerPiece = clipToInnerCavity(inset, o.min, o.max, spec.innerR)
-      if (innerPiece.length < 3) continue
-      const bbInner = bboxOfPoly(innerPiece)
-      if (
-        bbInner.width < o.rib * 1.1 ||
-        bbInner.height < o.rib * 1.1 ||
-        Math.abs(signedArea(innerPiece)) < o.rib * o.rib * 0.75
-      ) {
-        continue
-      }
-      if (!o.keepOut.some(rect => overlapsKeepOut(innerPiece, rect))) {
-        keptCells.push({
-          inset,
-          fallback: flareOut > 0 ? clipToInnerCavity(inset, clipMin, clipMax, clipR) : innerPiece,
-          perimIdx: i,
-        })
-      }
-    } else {
-      if (interiorMax[0] - interiorMin[0] <= o.rib * 1.1 || interiorMax[1] - interiorMin[1] <= o.rib * 1.1) {
-        continue
-      }
-      const interiorPiece = clipToInnerCavity(inset, interiorMin, interiorMax, interiorR)
-      if (interiorPiece.length < 3) continue
-      const bbInt = bboxOfPoly(interiorPiece)
-      if (
-        bbInt.width < o.rib * 1.1 ||
-        bbInt.height < o.rib * 1.1 ||
-        Math.abs(signedArea(interiorPiece)) < o.rib * o.rib * 0.75
-      ) {
-        continue
-      }
-      if (!o.keepOut.some(rect => overlapsKeepOut(interiorPiece, rect))) {
-        keptCells.push({
-          inset,
-          fallback: interiorPiece,
-          perimIdx: -1,
-        })
-      }
-    }
+    if (!isPerim && !hasInterior) continue
+    const piece = isPerim
+      ? clipToInnerCavity(inset, o.min, o.max, spec.innerR)
+      : clipToInnerCavity(inset, interiorMin, interiorMax, interiorR)
+    if (piece.length < 3 || isSliver(piece, o.rib) || o.keepOut.some(rect => overlapsKeepOut(piece, rect))) continue
+    const fallback = isPerim && flareOut > 0 ? clipToInnerCavity(inset, clipMin, clipMax, clipR) : piece
+    keptCells.push({ inset, fallback, perimIdx: isPerim ? i : -1 })
   }
 
   const findOpening = (perimIdx: number): readonly [number, number] | null => {

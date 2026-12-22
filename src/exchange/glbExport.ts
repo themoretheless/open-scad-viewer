@@ -43,6 +43,74 @@ export const GLB_ROOT_MATRIX: readonly number[] = Object.freeze([
   0.001, 0, 0, 0, 0, 0, -0.001, 0, 0, 0.001, 0, 0, 0, 0, 0, 1,
 ])
 
+/** Split the interleaved display vertices into glTF streams with their exact bounds. */
+function meshGeometry(mesh: GlbMesh, meshIndex: number, vertexCount: number, triangleCount: number) {
+  const positions = new Float32Array(vertexCount * 3)
+  const normals = new Float32Array(vertexCount * 3)
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  for (let v = 0; v < vertexCount; v++) {
+    for (let k = 0; k < 3; k++) {
+      const value = mesh.vertices[v * VERTEX_STRIDE + k]!
+      positions[v * 3 + k] = value
+      // Bounds of the stored float32 values, as validators compare them exactly.
+      const stored = positions[v * 3 + k]!
+      if (stored < min[k]!) min[k] = stored
+      if (stored > max[k]!) max[k] = stored
+    }
+    const nx = mesh.vertices[v * VERTEX_STRIDE + 3]!,
+      ny = mesh.vertices[v * VERTEX_STRIDE + 4]!,
+      nz = mesh.vertices[v * VERTEX_STRIDE + 5]!
+    const length = Math.hypot(nx, ny, nz)
+    if (length > 1e-12 && Number.isFinite(length)) {
+      normals[v * 3] = nx / length
+      normals[v * 3 + 1] = ny / length
+      normals[v * 3 + 2] = nz / length
+    } else normals[v * 3 + 2] = 1
+  }
+  const indices = new Uint32Array(triangleCount * 3)
+  for (let i = 0; i < indices.length; i++) {
+    const index = mesh.indices[i]!
+    if (index >= vertexCount) throw new RangeError(`GLB export: mesh ${meshIndex} index ${index} out of range`)
+    indices[i] = index
+  }
+  let maxIndex = 0,
+    minIndex = Infinity
+  for (const index of indices) {
+    if (index > maxIndex) maxIndex = index
+    if (index < minIndex) minIndex = index
+  }
+  return { positions, normals, indices, min, max, minIndex, maxIndex }
+}
+
+/** Assemble the header, the JSON chunk and the optional BIN chunk. */
+function packGlb(json: Record<string, unknown>, parts: readonly Uint8Array[], byteLength: number): Uint8Array {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(json))
+  const jsonLength = pad4(jsonBytes.byteLength)
+  const binLength = byteLength ? pad4(byteLength) : 0
+  const total = 12 + 8 + jsonLength + (binLength ? 8 + binLength : 0)
+  const out = new Uint8Array(total)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, GLB_MAGIC, true)
+  view.setUint32(4, GLB_VERSION, true)
+  view.setUint32(8, total, true)
+  view.setUint32(12, jsonLength, true)
+  view.setUint32(16, CHUNK_JSON, true)
+  out.set(jsonBytes, 20)
+  out.fill(0x20, 20 + jsonBytes.byteLength, 20 + jsonLength) // JSON pads with spaces.
+  if (binLength) {
+    const binStart = 20 + jsonLength
+    view.setUint32(binStart, binLength, true)
+    view.setUint32(binStart + 4, CHUNK_BIN, true)
+    let at = binStart + 8
+    for (const part of parts) {
+      out.set(part, at)
+      at += part.byteLength
+    }
+  }
+  return out
+}
+
 /** Encode the given meshes (already filtered to the visible ones) as a single binary glTF. */
 export function encodeGlb(meshes: readonly GlbMesh[], options: GlbExportOptions = {}): Uint8Array {
   const bufferViews: Array<Record<string, unknown>> = []
@@ -96,41 +164,12 @@ export function encodeGlb(meshes: readonly GlbMesh[], options: GlbExportOptions 
     const vertexCount = Math.floor(mesh.vertices.length / VERTEX_STRIDE)
     const triangleCount = Math.floor(mesh.indices.length / 3)
     if (!vertexCount || !triangleCount) return
-    const positions = new Float32Array(vertexCount * 3)
-    const normals = new Float32Array(vertexCount * 3)
-    const min = [Infinity, Infinity, Infinity]
-    const max = [-Infinity, -Infinity, -Infinity]
-    for (let v = 0; v < vertexCount; v++) {
-      for (let k = 0; k < 3; k++) {
-        const value = mesh.vertices[v * VERTEX_STRIDE + k]!
-        positions[v * 3 + k] = value
-        // Bounds of the stored float32 values, as validators compare them exactly.
-        const stored = positions[v * 3 + k]!
-        if (stored < min[k]!) min[k] = stored
-        if (stored > max[k]!) max[k] = stored
-      }
-      const nx = mesh.vertices[v * VERTEX_STRIDE + 3]!,
-        ny = mesh.vertices[v * VERTEX_STRIDE + 4]!,
-        nz = mesh.vertices[v * VERTEX_STRIDE + 5]!
-      const length = Math.hypot(nx, ny, nz)
-      if (length > 1e-12 && Number.isFinite(length)) {
-        normals[v * 3] = nx / length
-        normals[v * 3 + 1] = ny / length
-        normals[v * 3 + 2] = nz / length
-      } else normals[v * 3 + 2] = 1
-    }
-    const indices = new Uint32Array(triangleCount * 3)
-    for (let i = 0; i < indices.length; i++) {
-      const index = mesh.indices[i]!
-      if (index >= vertexCount) throw new RangeError(`GLB export: mesh ${meshIndex} index ${index} out of range`)
-      indices[i] = index
-    }
-    let maxIndex = 0,
-      minIndex = Infinity
-    for (const index of indices) {
-      if (index > maxIndex) maxIndex = index
-      if (index < minIndex) minIndex = index
-    }
+    const { positions, normals, indices, min, max, minIndex, maxIndex } = meshGeometry(
+      mesh,
+      meshIndex,
+      vertexCount,
+      triangleCount,
+    )
 
     const positionView = addView(new Uint8Array(positions.buffer), ARRAY_BUFFER)
     accessors.push({ bufferView: positionView, componentType: FLOAT, count: vertexCount, type: 'VEC3', min, max })
@@ -183,30 +222,7 @@ export function encodeGlb(meshes: readonly GlbMesh[], options: GlbExportOptions 
   }
   if (!(nodes[0]!.children as number[]).length) delete nodes[0]!.children
 
-  const jsonBytes = new TextEncoder().encode(JSON.stringify(json))
-  const jsonLength = pad4(jsonBytes.byteLength)
-  const binLength = byteLength ? pad4(byteLength) : 0
-  const total = 12 + 8 + jsonLength + (binLength ? 8 + binLength : 0)
-  const out = new Uint8Array(total)
-  const view = new DataView(out.buffer)
-  view.setUint32(0, GLB_MAGIC, true)
-  view.setUint32(4, GLB_VERSION, true)
-  view.setUint32(8, total, true)
-  view.setUint32(12, jsonLength, true)
-  view.setUint32(16, CHUNK_JSON, true)
-  out.set(jsonBytes, 20)
-  out.fill(0x20, 20 + jsonBytes.byteLength, 20 + jsonLength) // JSON pads with spaces.
-  if (binLength) {
-    const binStart = 20 + jsonLength
-    view.setUint32(binStart, binLength, true)
-    view.setUint32(binStart + 4, CHUNK_BIN, true)
-    let at = binStart + 8
-    for (const part of parts) {
-      out.set(part, at)
-      at += part.byteLength
-    }
-  }
-  return out
+  return packGlb(json, parts, byteLength)
 }
 
 export interface GlbValidation {

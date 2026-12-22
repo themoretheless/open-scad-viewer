@@ -5,6 +5,7 @@ import {
   type OriginalQuadricCarrierReport,
 } from './originalQuadricCarrierProtocol.ts'
 import type { NurbsSurface } from './nurbsSurface'
+import { UNDECIDED_REASONS, box, integer, interval } from './originalReportGuards.ts'
 import type { ParameterBox3 } from './surfaceIsoTargetProtocol'
 export interface OriginalQuadricGraphQuery extends OriginalQuadricCarrierQuery {
   patch: NurbsSurface
@@ -62,17 +63,94 @@ export interface OriginalQuadricGraphReport {
   trimAdmission: false
   bodyAdmission: false
 }
-const integer = (x: unknown, lo: number, hi: number): x is number =>
-  typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi
-const interval = (x: unknown): x is [number, number] =>
-  Array.isArray(x) &&
-  x.length === 2 &&
-  [x[0], x[1]].every(v => typeof v === 'number' && Number.isFinite(v)) &&
-  x[0] <= x[1]
-const box = (x: unknown): x is ParameterBox3 =>
-  Array.isArray(x) && x.length === 3 && [0, 1, 2].every(i => interval(x[i]))
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i])
-const reasons = ['PrecisionExhausted', 'ResourceLimit', 'Cancelled', 'DeadlineExceeded', 'MissingProof']
+type CarrierRoot = OriginalQuadricCarrierReport['roots'][number]
+const rootIdentity = (p: {
+  sourceSpans: number[]
+  multiplicities: number[]
+  normalizedOriginalSpanParameters?: [number, number][]
+}) => JSON.stringify([p.sourceSpans, p.multiplicities, p.normalizedOriginalSpanParameters])
+function validBoundaryProofs(r: OriginalQuadricGraphReport, carrier: OriginalQuadricCarrierReport): boolean {
+  const boundaryKeys = new Set<string>()
+  let work = 0
+  for (const p of r.boundaryProofs) {
+    if (
+      !p ||
+      !integer(p.span, 1, 255) ||
+      !integer(p.edge, 0, 3) ||
+      !interval(p.normalizedRoot) ||
+      p.normalizedRoot[0] < 0 ||
+      p.normalizedRoot[1] > 1 ||
+      !integer(p.workUsed, 0, r.boundaryExactWork)
+    )
+      return false
+    if (p.coordinateSign === null) {
+      if (typeof p.reason !== 'string' || !UNDECIDED_REASONS.includes(p.reason)) return false
+    } else if (!integer(p.coordinateSign, -1, 1) || p.reason !== null) return false
+    const scalar = carrier.scalarProofs.find(s => s.span === p.span)
+    if (
+      scalar?.status !== 'roots' ||
+      !scalar.normalizedOriginalSpanRoots.some(root => same(root.interval, p.normalizedRoot))
+    )
+      return false
+    const k = JSON.stringify([p.span, p.normalizedRoot, p.edge])
+    if (boundaryKeys.has(k)) return false
+    boundaryKeys.add(k)
+    work += p.workUsed
+  }
+  return work === r.boundaryExactWork
+}
+/** Checks one contact and claims its carrier root, so no root backs two contacts. */
+function validContact(
+  c: OriginalQuadricGraphReport['contacts'][number],
+  r: OriginalQuadricGraphReport,
+  rootMap: ReadonlyMap<string, CarrierRoot>,
+  claimedRoots: Set<string>,
+): boolean {
+  if (
+    !c ||
+    c.method !== 'original-quadric-graph' ||
+    !['exact-singleton', 'original-affine-control-bounds', 'quadric-coordinate-sign'].includes(c.uvMethod) ||
+    Object.hasOwn(c, 'crossingSign') ||
+    !box(c.parameterBox) ||
+    !box(c.positionBounds) ||
+    !Array.isArray(c.sourceSpans) ||
+    c.sourceSpans.length === 0 ||
+    c.sourceSpans.length > 256 ||
+    !Array.isArray(c.multiplicities) ||
+    c.multiplicities.length !== c.sourceSpans.length ||
+    !Array.isArray(c.normalizedOriginalSpanParameters) ||
+    c.normalizedOriginalSpanParameters.length !== c.sourceSpans.length ||
+    !Array.from(c.normalizedOriginalSpanParameters).every(interval)
+  )
+    return false
+  const rootKey = rootIdentity(c),
+    root = rootMap.get(rootKey)
+  if (claimedRoots.has(rootKey)) return false
+  claimedRoots.add(rootKey)
+  if (!root || root.parameter[0] > c.parameterBox[0][1] || c.parameterBox[0][0] > root.parameter[1]) return false
+  const normalized = root?.normalizedOriginalSpanParameters
+  if (!root || !normalized || normalized.length !== c.sourceSpans.length) return false
+  if (c.uvMethod === 'exact-singleton') {
+    if (normalized[0]![0] !== normalized[0]![1]) return false
+  } else if (normalized[0]![0] === normalized[0]![1]) return false
+  if (c.uvMethod === 'quadric-coordinate-sign') {
+    const relevant = r.boundaryProofs.filter(p => {
+      const i = c.sourceSpans.indexOf(p.span)
+      return i >= 0 && same(p.normalizedRoot, normalized[i]!)
+    })
+    if (
+      !relevant.some(p => p.coordinateSign !== null) ||
+      relevant.some(
+        p =>
+          p.coordinateSign !== null &&
+          ((p.edge % 2 === 0 && p.coordinateSign < 0) || (p.edge % 2 === 1 && p.coordinateSign > 0)),
+      )
+    )
+      return false
+  }
+  return true
+}
 /** Native evidence structure/provenance validation, not a portable geometry proof. */
 export function isOriginalQuadricGraphReport(value: unknown): value is OriginalQuadricGraphReport {
   if (!value || typeof value !== 'object') return false
@@ -129,7 +207,7 @@ export function isOriginalQuadricGraphReport(value: unknown): value is OriginalQ
   )
     return false
   if (t.status === 'indeterminate') {
-    if (typeof t.reason !== 'string' || !reasons.includes(t.reason)) return false
+    if (typeof t.reason !== 'string' || !UNDECIDED_REASONS.includes(t.reason)) return false
   } else if (t.reason !== null) return false
   if (!r.targetGraphProven) {
     return (
@@ -151,88 +229,12 @@ export function isOriginalQuadricGraphReport(value: unknown): value is OriginalQ
     r.curvePatchCoverageComplete !== (carrier.curveCarrierCoverageComplete && r.ambiguousParameters.length === 0)
   )
     return false
-  const key = (p: {
-    sourceSpans: number[]
-    multiplicities: number[]
-    normalizedOriginalSpanParameters?: [number, number][]
-  }) => JSON.stringify([p.sourceSpans, p.multiplicities, p.normalizedOriginalSpanParameters])
-  const rootMap = new Map<string, OriginalQuadricCarrierReport['roots'][number]>()
+  const rootMap = new Map<string, CarrierRoot>()
   for (const root of carrier.roots) {
-    if (!root.normalizedOriginalSpanParameters || rootMap.has(key(root))) return false
-    rootMap.set(key(root), root)
+    if (!root.normalizedOriginalSpanParameters || rootMap.has(rootIdentity(root))) return false
+    rootMap.set(rootIdentity(root), root)
   }
-  const boundaryKeys = new Set<string>()
-  let work = 0
-  for (const p of r.boundaryProofs) {
-    if (
-      !p ||
-      !integer(p.span, 1, 255) ||
-      !integer(p.edge, 0, 3) ||
-      !interval(p.normalizedRoot) ||
-      p.normalizedRoot[0] < 0 ||
-      p.normalizedRoot[1] > 1 ||
-      !integer(p.workUsed, 0, r.boundaryExactWork)
-    )
-      return false
-    if (p.coordinateSign === null) {
-      if (typeof p.reason !== 'string' || !reasons.includes(p.reason)) return false
-    } else if (!integer(p.coordinateSign, -1, 1) || p.reason !== null) return false
-    const scalar = carrier.scalarProofs.find(s => s.span === p.span)
-    if (
-      scalar?.status !== 'roots' ||
-      !scalar.normalizedOriginalSpanRoots.some(root => same(root.interval, p.normalizedRoot))
-    )
-      return false
-    const k = JSON.stringify([p.span, p.normalizedRoot, p.edge])
-    if (boundaryKeys.has(k)) return false
-    boundaryKeys.add(k)
-    work += p.workUsed
-  }
-  if (work !== r.boundaryExactWork) return false
+  if (!validBoundaryProofs(r, carrier)) return false
   const claimedRoots = new Set<string>()
-  for (const c of r.contacts) {
-    if (
-      !c ||
-      c.method !== 'original-quadric-graph' ||
-      !['exact-singleton', 'original-affine-control-bounds', 'quadric-coordinate-sign'].includes(c.uvMethod) ||
-      Object.hasOwn(c, 'crossingSign') ||
-      !box(c.parameterBox) ||
-      !box(c.positionBounds) ||
-      !Array.isArray(c.sourceSpans) ||
-      c.sourceSpans.length === 0 ||
-      c.sourceSpans.length > 256 ||
-      !Array.isArray(c.multiplicities) ||
-      c.multiplicities.length !== c.sourceSpans.length ||
-      !Array.isArray(c.normalizedOriginalSpanParameters) ||
-      c.normalizedOriginalSpanParameters.length !== c.sourceSpans.length ||
-      !Array.from(c.normalizedOriginalSpanParameters).every(interval)
-    )
-      return false
-    const rootKey = key(c),
-      root = rootMap.get(rootKey)
-    if (claimedRoots.has(rootKey)) return false
-    claimedRoots.add(rootKey)
-    if (!root || root.parameter[0] > c.parameterBox[0][1] || c.parameterBox[0][0] > root.parameter[1]) return false
-    const normalized = root?.normalizedOriginalSpanParameters
-    if (!root || !normalized || normalized.length !== c.sourceSpans.length) return false
-    if (c.uvMethod === 'exact-singleton') {
-      if (normalized[0]![0] !== normalized[0]![1]) return false
-    } else if (normalized[0]![0] === normalized[0]![1]) return false
-    if (c.uvMethod === 'quadric-coordinate-sign') {
-      const relevant = r.boundaryProofs.filter(p => {
-        const i = c.sourceSpans.indexOf(p.span)
-        return i >= 0 && same(p.normalizedRoot, normalized[i]!)
-      })
-      if (
-        !relevant.some(p => p.coordinateSign !== null) ||
-        relevant.some(
-          p =>
-            p.coordinateSign !== null &&
-            ((p.edge % 2 === 0 && p.coordinateSign < 0) || (p.edge % 2 === 1 && p.coordinateSign > 0)),
-        )
-      )
-        return false
-    }
-  }
-  return true
+  return Array.from(r.contacts).every(c => validContact(c, r, rootMap, claimedRoots))
 }

@@ -1,3 +1,4 @@
+import { box } from './originalReportGuards.ts'
 import type { NurbsSurface } from './nurbsSurface'
 export type ParameterBox3 = [[number, number], [number, number], [number, number]]
 export interface SurfaceIsoTargetReport {
@@ -26,13 +27,6 @@ export interface SurfaceIsoTargetReport {
   trimAdmission: false
   bodyAdmission: false
 }
-const interval = (x: unknown): x is [number, number] =>
-  Array.isArray(x) &&
-  x.length === 2 &&
-  [x[0], x[1]].every(v => typeof v === 'number' && Number.isFinite(v)) &&
-  x[0] <= x[1]
-const box = (x: unknown): x is ParameterBox3 =>
-  Array.isArray(x) && x.length === 3 && [0, 1, 2].every(i => interval(x[i]))
 const inside = (a: ParameterBox3, b: ParameterBox3) => a.every((r, i) => r[0] >= b[i]![0] && r[1] <= b[i]![1])
 /** Validate evidence and its ownership domain before a client consumes roots. */
 export function isSurfaceIsoTargetReport(value: unknown): value is SurfaceIsoTargetReport {

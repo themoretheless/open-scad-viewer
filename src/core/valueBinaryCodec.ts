@@ -78,16 +78,8 @@ export function encodeBinary(value: unknown, { denseArrays = false } = {}): Uint
   }
   const put = (v: unknown, depth: number, key = false) => {
     if (depth > 128 || ++nodes > 4_000_000) throw new Error('Binary nesting or item limit')
-    if (v === null) {
-      byte(0)
-      return
-    }
-    if (v === false) {
-      byte(1)
-      return
-    }
-    if (v === true) {
-      byte(2)
+    if (v === null || v === false || v === true) {
+      byte(v === null ? 0 : v ? 2 : 1)
       return
     }
     if (typeof v === 'number') {
@@ -267,27 +259,20 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
     }
     // Compact numeric arrays (writer tags 9/10): dense float/id payloads carry
     // no per-element tags, so one tight loop replaces the generic element walk.
-    if (tag === 9) {
+    if (tag === 9 || tag === 10) {
       const n = count()
-      need(n * 8)
+      const bytes = n * (tag === 9 ? 8 : 4)
+      need(bytes)
       if (n > 4_000_000 - nodes) throw new Error('Binary item limit')
       const out = new Array<number>(n)
-      for (let i = 0; i < n; i++) {
-        const value = view.getFloat64(offset + i * 8, true)
-        if (!Number.isFinite(value)) throw new Error('Invalid binary number')
-        out[i] = value
-      }
-      offset += n * 8
-      nodes += n
-      return out
-    }
-    if (tag === 10) {
-      const n = count()
-      need(n * 4)
-      if (n > 4_000_000 - nodes) throw new Error('Binary item limit')
-      const out = new Array<number>(n)
-      for (let i = 0; i < n; i++) out[i] = view.getUint32(offset + i * 4, true)
-      offset += n * 4
+      if (tag === 10) for (let i = 0; i < n; i++) out[i] = view.getUint32(offset + i * 4, true)
+      else
+        for (let i = 0; i < n; i++) {
+          const value = view.getFloat64(offset + i * 8, true)
+          if (!Number.isFinite(value)) throw new Error('Invalid binary number')
+          out[i] = value
+        }
+      offset += bytes
       nodes += n
       return out
     }
