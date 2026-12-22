@@ -181,7 +181,7 @@
         <button :disabled="!document.bodies.length || !canAppend" @click="appendBodies">{{ embedded ? label('Bake в код', 'Bake into code') : label('Bake в Code (append)', 'Bake into Code (append)') }}</button>
         <button :disabled="!document.bodies.length" @click="sendToMesh">{{ label('Открыть в Mesh', 'Open in Mesh') }}</button>
       </div></details>
-        <button @click="showHelp = !showHelp" title="Keyboard shortcuts">?</button>
+        <button type="button" :aria-expanded="showHelp" :aria-label="label('Горячие клавиши', 'Keyboard shortcuts')" :title="label('Горячие клавиши', 'Keyboard shortcuts')" @click="showHelp = !showHelp">?</button>
       </Teleport>
     </header>
     <div v-show="createOpen || canExtrudeSketch || choosingSketchFace" class="sketch-start-bar" :aria-label="label('От плоской фигуры к объёму', 'From a flat shape to a solid')">

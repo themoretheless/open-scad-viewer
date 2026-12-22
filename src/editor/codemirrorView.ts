@@ -11,7 +11,7 @@ import {
   type ViewUpdate,
   type DecorationSet,
 } from '@codemirror/view'
-import { defaultKeymap, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, historyKeymap, redo } from '@codemirror/commands'
 import {
   HighlightStyle,
   StreamLanguage,
@@ -271,6 +271,17 @@ export interface MountedCodeMirror extends CodeMirrorEngine {
   setAriaLabel(label: string): void
 }
 
+// The history keymap has no Ctrl+Shift+Z on Windows, and with Caps Lock the event
+// key is a lower-case z, which it takes for Undo. Match the physical key instead.
+const redoShortcut = EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (event.code !== 'KeyZ' || !event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return false
+    event.preventDefault()
+    redo(view)
+    return true
+  },
+})
+
 export function mountCodeMirror(options: MountCodeMirrorOptions): MountedCodeMirror {
   const compositionListeners = new Set<(phase: EditorCompositionPhase, data: string) => void>()
   const emit = (phase: EditorCompositionPhase, data: string) => compositionListeners.forEach(l => l(phase, data))
@@ -307,6 +318,7 @@ export function mountCodeMirror(options: MountCodeMirrorOptions): MountedCodeMir
       selectionMatches,
       highlightDecorations,
       // No Tab binding: the app's keydown handler owns Tab / Shift+Tab indentation.
+      redoShortcut,
       keymap.of([...historyKeymap, ...defaultKeymap]),
       maxLength === undefined
         ? []

@@ -199,3 +199,59 @@ fn a_disjoint_curved_pair_can_be_excluded_without_roundoff_sensitive_point_tests
     assert!(report.unresolved.is_empty(), "{report:?}");
     assert!(report.bernstein_excluded > 0);
 }
+
+#[test]
+fn a_patch_side_is_reported_as_coincident_without_a_root_search() {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let ring = |z: f64, r: f64| vec![vec![r, 0., z], vec![r, r, z], vec![0., r, z]];
+    let (low, high) = (ring(0., 1.), ring(4., 2.));
+    let cone = Surface {
+        degree_u: 2,
+        degree_v: 1,
+        knots_u: vec![0., 0., 0., 1., 1., 1.],
+        knots_v: vec![0., 0., 1., 1.],
+        control_points: (0..3).map(|i| vec![low[i].clone(), high[i].clone()]).collect(),
+        weights: vec![vec![1., 1.], vec![w, w], vec![1., 1.]],
+        periodic_u: false,
+        periodic_v: false,
+    };
+    let arc = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: high.clone(),
+        weights: vec![1., w, 1.],
+        periodic: false,
+    };
+    let mut back = arc.clone();
+    back.control_points.reverse();
+    let ruling = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![low[2].clone(), high[2].clone()],
+        weights: vec![1., 1.],
+        periodic: false,
+    };
+    for side in [&arc, &back, &ruling] {
+        let report = curve_surface(side, &cone, Options::default()).unwrap();
+        assert_eq!(report.boxes_visited, 1);
+        assert!(report.components.is_empty());
+        assert_eq!(report.coverage, Coverage::Incomplete);
+        assert_eq!(report.unresolved.len(), 1);
+        assert_eq!(report.unresolved[0].reason, UnresolvedReason::CoincidentTrim);
+    }
+    // One changed pole or weight is an ordinary curve again.
+    let mut bulged = arc.clone();
+    bulged.weights[1] = 0.8;
+    let mut moved = arc;
+    moved.control_points[1][2] = 4.5;
+    for other in [&bulged, &moved] {
+        let report = curve_surface(other, &cone, Options::default()).unwrap();
+        assert!(
+            report
+                .unresolved
+                .iter()
+                .all(|region| region.reason != UnresolvedReason::CoincidentTrim),
+            "{report:?}"
+        );
+    }
+}
