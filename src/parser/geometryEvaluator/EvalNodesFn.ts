@@ -50,24 +50,24 @@ export function requireStableProfile(ctx: EvalContext, node: CallNode): void {
 }
 
 export function stableModuleSemanticsContext(ctx: EvalContext): OpenScadStableModuleSemanticsContext {
-  return { warn: warning => warn(ctx, warning.message) }
+  return { warn: warning => warn(ctx, warning.message, warning.code) }
 }
 
 export function stableGeometrySemanticsContext(ctx: EvalContext): OpenScadStableGeometryContext {
-  return { warn: warning => warn(ctx, warning.message) }
+  return { warn: warning => warn(ctx, warning.message, warning.code) }
 }
 
 export function stablePrimitiveSemanticsContext(ctx: EvalContext): OpenScadStablePrimitiveContext {
   return {
     checkParameterRanges: true,
-    warn: warning => warn(ctx, warning.message),
+    warn: warning => warn(ctx, warning.message, warning.code),
   }
 }
 
 export function stableTransformSemanticsContext(ctx: EvalContext): OpenScadStableTransformContext {
   return {
     checkParameterRanges: true,
-    warn: warning => warn(ctx, warning.message),
+    warn: warning => warn(ctx, warning.message, warning.code),
   }
 }
 

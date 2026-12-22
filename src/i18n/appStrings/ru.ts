@@ -402,6 +402,7 @@ export const ru = {
   'openScadWarning.resize': 'resize() не применён к части осей. Задайте вектор размеров и ненулевой размер по оси.',
   'openScadWarning.deprecated': 'Использован устаревший параметр. Замените его актуальным.',
   'openScadWarning.ignoredArgument': 'Один из аргументов не действует. Уберите лишний аргумент.',
+  'openScadWarning.messagesTruncated': 'Показаны только первые сообщения. Уменьшите вывод echo().',
   'openScadWarning.dxfQuery':
     'Запрос к DXF не выполнен, использовано значение по умолчанию. Проверьте файл DXF, слой и имя.',
   'kernelStep.flipFace': 'Разверните одну из граней.',

@@ -45,6 +45,8 @@ export interface GeometryEvaluationResult {
   /** Absent when the evaluator does not record exact solids. */
   exactSolids?: ExactSolidPlan
   warnings: string[]
+  /** Code of each entry of `warnings`, or null for text without one; absent when none has a code. */
+  warningCodes?: (string | null)[]
   volume: number
   surfaceArea: number
   quality: GeometryQuality

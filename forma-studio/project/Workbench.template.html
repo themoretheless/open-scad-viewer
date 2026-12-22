@@ -220,7 +220,7 @@
           <details><summary>{{ lang === 'ru' ? 'Подробный отчёт' : 'Detailed report' }}</summary><pre>{{ measurement.report }}</pre></details>
         </details>
         <div v-if="warnings.length" class="message warning" role="status">
-          <div v-for="warning in warnings" :key="warning">⚠ {{ presentBuildWarning(warning, t) }}</div>
+          <div v-for="(warning,i) in warnings" :key="i">⚠ {{ presentBuildWarning(warning, t, warningCodes[i]) }}</div>
         </div>
 
         <FormaRegion :source="editorStatsUi" :locale="lang" :state="{ meshesLabel: t('meshes'), meshesValue: formatNumber(meshCount), trianglesLabel: t('triangles'), trianglesValue: formatNumber(triangleCount), hasMeshes: meshCount > 0, volumeLabel: t('volume'), volumeValue: formatNumber(volume, 2), areaLabel: t('area'), areaValue: formatNumber(surfaceArea, 2), statusClass: ['status', stale ? 'stale' : '', rendering ? 'busy' : '', error ? 'failed' : ''].filter(Boolean).join(' '), statusSummary: `${statusText} · ${formatNumber(renderDuration, 0)} ms` }" />

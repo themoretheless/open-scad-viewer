@@ -494,9 +494,12 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
     case 'color': {
       const colorValue = arg(node, 'c', 0, isStableProfile(ctx) ? undefined : [0.5, 0.5, 0.5], ctx)
       const alpha = arg(node, 'alpha', 1, undefined, ctx)
-      const color = isStableProfile(ctx)
-        ? ([...resolveOpenScadColor(colorValue, alpha, stableModuleSemanticsContext(ctx)).rgba] as RGBA)
-        : parseLegacyColor(colorValue, ctx, node.p)
+      const resolved = isStableProfile(ctx)
+        ? resolveOpenScadColor(colorValue, alpha, stableModuleSemanticsContext(ctx))
+        : null
+      // An unknown color is a warning, not an error: the children keep the color they had.
+      if (resolved && !resolved.valid) return await childShapes()
+      const color = resolved ? ([...resolved.rgba] as RGBA) : parseLegacyColor(colorValue, ctx, node.p)
       if (!isStableProfile(ctx) && alpha !== undefined) {
         color[3] = clamp01(finiteNumber(alpha, ctx, node.p, 'color alpha'))
       }
@@ -1080,6 +1083,7 @@ async function parseInternal(
   const exactRecorder =
     !traceOps && options.recordExactSolids === true ? createBrepRecordingKernelOps(kernelSession!.kernel) : null
   const warnings: string[] = []
+  const warningCodes = new Map<string, string>()
   const modules = new Map(bound.modules)
   const functions = new Map(bound.functions)
   const quality = options.quality ?? 'full'
@@ -1111,6 +1115,7 @@ async function parseInternal(
     functions,
     modules,
     warnings,
+    warningCodes,
     quality,
     exportQuality: options.exportQuality,
     traceHierarchyOnly: options.traceHierarchyOnly,
@@ -1244,7 +1249,8 @@ async function parseInternal(
         indices,
         bvh,
         edgeIndices: semanticEdges.indices,
-        color: [...shape.color],
+        // OpenSCAD accepts channels outside 0..1 with a warning; a mesh carries displayable ones.
+        color: shape.color.map(channel => (Number.isFinite(channel) ? clamp01(channel) : 0)) as RGBA,
         transform: identity(),
         faceIds: isExclusiveView(mesh.faceID, mesh.faceID.length) ? mesh.faceID : new Uint32Array(mesh.faceID),
         provenance,
@@ -1256,6 +1262,7 @@ async function parseInternal(
     return {
       meshes,
       warnings,
+      ...(warningCodes.size ? { warningCodes: warnings.map(text => warningCodes.get(text) ?? null) } : {}),
       volume,
       surfaceArea,
       quality,

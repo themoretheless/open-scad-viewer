@@ -147,7 +147,7 @@ function downloadMeasurementIges(iges:string,node:string) {
   downloadBlob(new Blob([iges],{type:'model/iges'}),node+'.igs')
 }
 const measurements = ref<import('./core/build').GeometryMeasurement[]>([])
-const warnings = ref<string[]>([])
+const warnings = ref<string[]>([]), warningCodes = ref<(string | null)[]>([])
 const meshCount = ref(0)
 const triangleCount = ref(0)
 const volume = ref(0)
@@ -345,7 +345,7 @@ const {
 const build = useBuildAndRendererLifecycle({
   canvasRef, code, project: () => projectFiles.project.value, projectKey: projectFiles.projectKey, renderedProjectKey, lang, autoRender, sourceViewportVisible, viewportController, sceneController, sceneMeshes, meshVisibility, selectedMesh, selectedHit, isolated,
   measurement, measureActive, displayMode, shadingModel, matcapId, envId, shadowsEnabled, renderThemeId, selectionMode, gridVisible, gridStep, error, editorDiagnostic,
-  measurements, warnings, meshCount, triangleCount, volume, surfaceArea, renderDuration, rendering, renderingQuality, renderedQuality, renderedSource, gpuOk, rendererInitializing,
+  measurements, warnings, warningCodes, meshCount, triangleCount, volume, surfaceArea, renderDuration, rendering, renderingQuality, renderedQuality, renderedSource, gpuOk, rendererInitializing,
   rendererUnavailableMessage, mainSelectedIndices, mainShiftSelection, sweepViewportProgress, defaultMaterialState, effectiveCanvasColor, applySection, syncSectionRange,
   syncSourceHighlightFromEditor, syncCameraState, isComponentActive: () => componentActive, showNotice, translate: t
 })

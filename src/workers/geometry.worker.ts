@@ -15,6 +15,7 @@ import { createSelectionSurfacePublisher } from '../app/selectionSurfacePublishe
 import { surfaceGroupsInKernel } from '../kernel/geometry/meshAnalysis'
 import { warmGeometryKernel } from '../kernel/geometry/kernel'
 import { latestKernelJobProgress } from '../kernel/geometry/kernelJobs'
+import { publishedWarnings } from '../kernel/geometryWorkerProtocol/publishedWarnings'
 import type { GeometryExecutionDescriptor } from '../core/geometryExecution'
 import {
   GEOMETRY_WORKER_PROTOCOL_VERSION,
@@ -51,7 +52,7 @@ const UNPUBLISHABLE_RESULT_ERROR = Object.freeze({
 
 /** Shared tessellation crosses the boundary once, as scene assets referenced by entities. */
 function withScene({ meshes, ...summary }: GeometryEvaluationResult) {
-  return { ...summary, scene: geometrySceneFromMeshes(meshes) }
+  return { ...summary, ...publishedWarnings(summary), scene: geometrySceneFromMeshes(meshes) }
 }
 
 function elapsed(job: ActiveJob) {

@@ -120,6 +120,7 @@ export interface GeometryBuildSuccess extends GeometryJobEnvelope {
   meshes: MeshData[]
   measurements?: import('../core/build').GeometryMeasurement[]
   warnings: string[]
+  warningCodes?: (string | null)[]
   volume: number
   surfaceArea: number
   /**

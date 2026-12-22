@@ -1,7 +1,8 @@
 /**
  * OpenSCAD evaluator warnings. Both the TypeScript evaluator and the native Rust evaluator
- * report them as plain English strings over the worker protocol, so the code is recovered
- * from the text: each pattern matches every message its code is emitted with.
+ * report plain English strings. The TypeScript evaluator sends the code of each one alongside
+ * (`warningCodes`); only for text without it, such as the native evaluator's, is the code
+ * recovered here: each pattern matches every message its code is emitted with.
  */
 export const OPENSCAD_WARNING_PATTERNS = [
   ['OPENSCAD_CHILDREN_BAD_INDEX', /^Non-numeric children index was ignored$/],
@@ -78,10 +79,13 @@ export const OPENSCAD_WARNING_REASONS = [
   'deprecated',
   'ignoredArgument',
   'dxfQuery',
+  'messagesTruncated',
 ] as const
 export type OpenScadWarningReason = (typeof OPENSCAD_WARNING_REASONS)[number]
 
-const OPENSCAD_WARNING_REASON: Record<OpenScadWarningCode, OpenScadWarningReason> = {
+const OPENSCAD_WARNING_REASON: Record<OpenScadWarningCode | 'OPENSCAD_MESSAGES_TRUNCATED', OpenScadWarningReason> = {
+  /** Added by the worker when it publishes only the first messages of a long list. */
+  OPENSCAD_MESSAGES_TRUNCATED: 'messagesTruncated',
   OPENSCAD_CHILDREN_BAD_INDEX: 'children',
   OPENSCAD_CHILDREN_BAD_SELECTION: 'children',
   OPENSCAD_CHILDREN_INDEX_OUT_OF_BOUNDS: 'children',
@@ -137,8 +141,9 @@ export function openScadWarningReason(code: string): OpenScadWarningReason | und
 }
 
 /** Localized warning line: reason and next step, the code, and the evaluator text as detail. */
-export function presentBuildWarning(warning: string, t: (key: string) => string): string {
-  const code = openScadWarningCode(warning)
-  if (!code) return warning
-  return `${t(`openScadWarning.${OPENSCAD_WARNING_REASON[code]}`)} (${code}) ${warning}`
+export function presentBuildWarning(warning: string, t: (key: string) => string, sentCode?: string | null): string {
+  const code = sentCode ?? openScadWarningCode(warning)
+  const reason = code && openScadWarningReason(code)
+  if (!reason) return warning
+  return `${t(`openScadWarning.${reason}`)} (${code}) ${warning}`
 }

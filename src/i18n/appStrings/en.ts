@@ -406,6 +406,7 @@ export const en = {
     'resize() was not applied on some axes. Pass a size vector and a nonzero extent on each axis.',
   'openScadWarning.deprecated': 'A legacy parameter was used. Replace it with the current one.',
   'openScadWarning.ignoredArgument': 'One of the arguments has no effect. Remove the extra argument.',
+  'openScadWarning.messagesTruncated': 'Only the first messages are shown. Print less with echo().',
   'openScadWarning.dxfQuery': 'A DXF query failed and a default value was used. Check the DXF file, layer and name.',
   'kernelStep.flipFace': 'Flip one of the faces.',
   'kernelStep.raiseTolerance': 'Raise the tolerance or move the edges closer.',

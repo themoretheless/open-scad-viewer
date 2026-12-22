@@ -338,6 +338,7 @@ export function createRendererOperations(context: RendererOperationsContext) {
       context.options.volume.value = response.volume
       context.options.surfaceArea.value = response.surfaceArea
       context.options.warnings.value = response.warnings
+      context.options.warningCodes.value = response.warningCodes ?? []
       if (context.options.measurements) context.options.measurements.value = response.measurements ?? []
       context.options.renderedProjectKey.value = projectKey
       context.options.renderedSource.value = source

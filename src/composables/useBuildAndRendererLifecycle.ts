@@ -73,6 +73,7 @@ export interface UseBuildAndRendererLifecycleOptions {
   editorDiagnostic: Ref<EditorDiagnostic | null>
   measurements?: Ref<import('../core/build').GeometryMeasurement[]>
   warnings: Ref<string[]>
+  warningCodes: Ref<(string | null)[]>
   meshCount: Ref<number>
   triangleCount: Ref<number>
   volume: Ref<number>
@@ -430,6 +431,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
     options.error.value = ''
     options.editorDiagnostic.value = null
     options.warnings.value = []
+    options.warningCodes.value = []
     if (options.measurements) options.measurements.value = []
   }
 

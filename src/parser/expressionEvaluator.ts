@@ -82,7 +82,8 @@ export function trackedSolid(geometry: CadKernelHandle, color: RGBA, node: CallN
   }
 }
 
-export function warn(ctx: EvalContext, message: string) {
+export function warn(ctx: EvalContext, message: string, code?: string) {
+  if (code !== undefined && !ctx.warningCodes?.has(message)) ctx.warningCodes?.set(message, code)
   if (!ctx.warnings.includes(message)) ctx.warnings.push(message)
 }
 
@@ -422,7 +423,7 @@ export function evalDxfQueryBuiltin(expr: Extract<Expr, { kind: 'call' }>, ctx: 
           name: compatibilityString(values.get('name')),
         })
       : queryPreparedOpenScadDxfCross(ctx.project, ctx.importAssets, sourcePath, specifier, common)
-  for (const diagnostic of result.diagnostics) warn(ctx, diagnostic.message)
+  for (const diagnostic of result.diagnostics) warn(ctx, diagnostic.message, diagnostic.code)
   if (result.value === undefined || typeof result.value === 'number') return result.value
   return [result.value[0], result.value[1]]
 }

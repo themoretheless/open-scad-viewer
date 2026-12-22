@@ -57,6 +57,17 @@ export function hasSafeSuccessPayload(
   )
     return false
 
+  if (value.warningCodes !== undefined) {
+    const count = value.warnings.length
+    if (!isDenseExactArray(value.warningCodes, count) || value.warningCodes.length !== count) return false
+    if (
+      !value.warningCodes.every(
+        code => code === null || (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)),
+      )
+    )
+      return false
+  }
+
   if (value.measurements !== undefined && !validMeasurements(value.measurements)) return false
   let nativeCharacters = 0
   let triangles = 0
@@ -285,7 +296,7 @@ export function isGeometryEvaluationResultPayload(value: unknown): value is Geom
     !hasExactKeys(
       value,
       ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'],
-      ['measurements'],
+      ['measurements', 'warningCodes'],
     ) ||
     !hasSafeSuccessPayload(value) ||
     !isDenseExactArray(value.meshes, GEOMETRY_WORKER_PAYLOAD_LIMITS.meshes) ||

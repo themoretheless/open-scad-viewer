@@ -145,6 +145,8 @@ export interface EvalContext {
   functions: Map<string, FunctionNode>
   modules: Map<string, ModuleNode>
   warnings: string[]
+  /** Stable code of a warning text, for the warnings that have one. */
+  warningCodes?: Map<string, string>
   quality: GeometryQuality
   exportQuality?: ExportMeshQuality | undefined
   sourceReferences: Map<number, MeshSourceReference>

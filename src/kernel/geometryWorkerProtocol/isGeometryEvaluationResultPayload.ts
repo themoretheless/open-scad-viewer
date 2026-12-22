@@ -318,7 +318,7 @@ export function isGeometryWorkerEvent(value: unknown): value is GeometryWorkerWi
               'timings',
               'durationMs',
             ],
-            ['measurements'],
+            ['measurements', 'warningCodes'],
           )
         )
           return false

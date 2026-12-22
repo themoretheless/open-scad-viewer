@@ -110,6 +110,7 @@ async function appPublication() {
     volume: ref(0),
     surfaceArea: ref(0),
     warnings: ref([]),
+    warningCodes: ref([]),
     renderedQuality: ref(null),
     autoRender: ref(false),
     syncSourceHighlightFromEditor: () => {},
