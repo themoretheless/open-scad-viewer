@@ -110,6 +110,8 @@ interface JobRecord {
 interface WorkerBinding {
   worker: WorkerLike
   generation: number
+  /** Whether this worker has sent any message. */
+  answered: boolean
   messageListener: EventListener
   errorListener: EventListener
   messageErrorListener: EventListener
@@ -156,6 +158,7 @@ export class BuildCoordinator {
   private workerSilenceToken = 0
   private nextJobId = 1
   private nextWorkerGeneration = 1
+  private scriptReloaded = false
   private latestRevision: DocumentRevision | null = null
   private latestSource: string | null = null
   private snapshot: BuildCoordinatorState = INITIAL_STATE
@@ -452,7 +455,7 @@ export class BuildCoordinator {
       worker.addEventListener('message', messageListener)
       worker.addEventListener('error', errorListener)
       worker.addEventListener('messageerror', messageErrorListener)
-      this.binding = { worker, generation, messageListener, errorListener, messageErrorListener }
+      this.binding = { worker, generation, answered: false, messageListener, errorListener, messageErrorListener }
       return this.binding
     } catch (error) {
       this.failForWorker(record, workerError('Could not create the geometry Worker', error))
@@ -497,6 +500,8 @@ export class BuildCoordinator {
 
   private handleWorkerMessage(data: unknown, generation: number) {
     if (!this.binding || generation !== this.binding.generation) return
+    this.binding.answered = true
+    this.scriptReloaded = false
     if (!isGeometryWorkerEvent(data)) {
       this.handleProtocolFailure(generation)
       return
@@ -740,7 +745,33 @@ export class BuildCoordinator {
       return
     }
     const candidate = event as ErrorEvent
+    if (!candidate.message && !candidate.error && !this.binding.answered && !this.scriptReloaded) {
+      this.reloadWorkerScript(generation)
+      return
+    }
+    this.scriptReloaded = false
     this.failForWorker(record, workerError(candidate.message || 'Geometry Worker failed', candidate.error))
+  }
+
+  /**
+   * A module worker reports a script it could not load as an event without a
+   * message, before any job runs. Chromium does this when two workers fetch the
+   * packed kernel at once and it does not fit the HTTP cache. No job has started,
+   * so repost the current ones to one new worker.
+   */
+  private reloadWorkerScript(generation: number) {
+    this.scriptReloaded = true
+    const lost = [...this.jobs.values()].filter(
+      record => record.workerGeneration === generation && record.lifecycle === 'posted',
+    )
+    this.destroyWorker()
+    for (const jobId of this.supersededWorkerJobs) this.jobs.delete(jobId)
+    this.supersededWorkerJobs.clear()
+    for (const record of lost) {
+      if (!this.jobs.has(record.request.jobId)) continue
+      record.lifecycle = 'queued'
+      this.postJob(record)
+    }
   }
 
   private handleProtocolFailure(generation: number) {
