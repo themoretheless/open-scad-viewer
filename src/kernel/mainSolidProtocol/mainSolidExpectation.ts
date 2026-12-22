@@ -45,110 +45,125 @@ export function distanceWitnessConsistent(points: number[][], bounds: number[][]
   })
 }
 
-export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
-  if (job.kind === 'directHistory') return { kind: job.kind, request: structuredClone(job.request) }
-  if (job.kind === 'retainedFeature')
-    return { kind: job.kind, history: structuredClone(job.request.history), targetId: job.request.target?.id ?? null }
-  if (job.kind === 'stepPmi') return { kind: job.kind, request: structuredClone(job.request) }
-  if (job.kind === 'surfaceBody') {
+type JobKind = MainSolidJob['kind']
+type JobOf<K extends JobKind> = MainSolidJob & { kind: K }
+type ExpectationOf<K extends JobKind> = MainSolidExpectation & { kind: K }
+type Builder<K extends JobKind> = (job: JobOf<K>) => ExpectationOf<K>
+/** Kinds whose expectation may be the kind alone; every other kind must have a builder. */
+type PlainKind = { [K in JobKind]: { kind: K } extends ExpectationOf<K> ? K : never }[JobKind]
+
+const BUILDERS: { [K in Exclude<JobKind, PlainKind>]: Builder<K> } & { [K in PlainKind]?: Builder<K> } = {
+  directHistory: job => ({ kind: job.kind, request: structuredClone(job.request) }),
+  retainedFeature: job => ({
+    kind: job.kind,
+    history: structuredClone(job.request.history),
+    targetId: job.request.target?.id ?? null,
+  }),
+  stepPmi: job => ({ kind: job.kind, request: structuredClone(job.request) }),
+  surfaceBody: job => {
     const r = job.request
     return r.action === 'thicken'
       ? { kind: job.kind, operation: r.thicknessMm > 0 ? 1 : -1, tolerance: r.normalToleranceMm }
       : { kind: job.kind, operation: r.action === 'capture' ? r.operation : r.snapshot.operation, tolerance: 0 }
-  }
-  if (job.kind === 'surfaceAudit') return { kind: job.kind, query: { ...job.query } }
-  if (job.kind === 'stepImportSplines') return { kind: job.kind, family: job.family }
-  if (job.kind === 'stepExport')
-    return { kind: job.kind, scope: job.request.scope === 'splines' ? job.request.geometry.kind : job.request.scope }
-  if (job.kind === 'fullRoundExchange') return { kind: job.kind, cursor: job.history.cursor }
-  if (job.kind === 'graphSnapshot')
-    return {
-      kind: job.kind,
-      operation: job.request.action === 'capture' ? job.request.operation : job.request.snapshot.operation,
-    }
-  if (job.kind === 'periodicBand') return { kind: job.kind, sourceKey: periodicBandSourceKey(job.request) }
-  if (job.kind === 'periodicStockIntersection')
-    return { kind: job.kind, sourceKey: periodicStockIntersectionSourceKey(job.request) }
-  if (job.kind === 'closedSsNetworkBoolean')
-    return { kind: job.kind, ...closedSsNetworkBooleanExpectation(job.request) }
-  if (job.kind === 'offsetDeviation')
-    return { kind: job.kind, options: { tolerance: job.options.tolerance, maxCells: job.options.maxCells } }
-  if (job.kind === 'minkowski3d')
-    return {
-      kind: job.kind,
-      createdId: job.options.createdId,
-      bodyIds: job.document.bodies.map(b => b.id),
-      sourceKinds: job.options.ids.map(id => (job.document.bodies.find(b => b.id === id)?.brep ? 'brep' : 'mesh')),
-      sourceSizes: job.options.ids.map(id => {
-        const m = job.document.bodies.find(b => b.id === id)?.mesh
-        return [m?.positions.length ?? 0, m?.indices.length ?? 0]
-      }),
-    }
-  if (job.kind === 'surfaceBuild')
-    return {
-      kind: job.kind,
-      ...(job.options.kind === 'nurbs-runout'
-        ? job.options.axialBody
-          ? { axialBodyId: job.options.id }
-          : { runoutId: job.options.id }
-        : {}),
-    }
-  if (job.kind === 'frozenGraphBodyDisplay')
-    return { kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options), segments: job.segments }
-  if (job.kind === 'frozenGraphBodyRestore')
-    return { kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options) }
-  if (job.kind === 'sourceGraphG2Preview')
-    return { kind: job.kind, options: { ...job.options, maxWork: job.options.maxWork ?? 1000000 } }
-  if (job.kind === 'g2RunoutSurface')
-    return {
-      kind: job.kind,
-      maxCells: job.options.maxCells ?? 100000,
-      maxExactWork: job.options.maxExactWork ?? 1000000,
-      maxPatches: job.options.maxPatches ?? 256,
-      tolerances: job.options.tolerances ?? [1e-7, 1e-5, 1e-4],
-    }
-
-  if (job.kind === 'sourceBodyRestore') return { kind: job.kind, ...sourceBodyExpectation(job.options) }
-  if (job.kind === 'profileBridgeChords') return { kind: job.kind, ...profileBridgeChordExpectation(job.options) }
-  if (job.kind === 'expressionShellInspect') return { kind: job.kind, ...expressionInspectionExpectation(job.options) }
-  if (job.kind === 'expressionShellRestore') return { kind: job.kind, ...expressionShellExpectation(job.options) }
-  if (job.kind === 'partialAnnularPreview')
-    return { kind: job.kind, id: job.body.id, bodyIdentity: job.body.brep?.topologyIds?.bodies[0] }
-  if (job.kind === 'profileIntersections')
-    return { kind: job.kind, loops: structuredClone(job.loops), options: { ...job.options } }
-  if (job.kind === 'profilePrepare')
-    return {
-      kind: job.kind,
-      chainSegments: job.ids.map(id => {
-        if (job.document.curves?.some(c => c.id === id)) return 1
-        const s = job.document.sketches.find(s => s.id === id)
-        return s?.analytic?.kind === 'arc'
-          ? Math.ceil(Math.abs(s.analytic.sweep) / 90)
-          : Math.max(0, (s?.points.length ?? 0) - 1)
-      }),
-    }
-  if (job.kind === 'trimmedCurveOffset')
-    return {
-      kind: job.kind,
-      createdId: job.options.createdId,
-      fillRule: job.options.fillRule,
-      toleranceMm: job.options.toleranceMm,
-      intersectionToleranceMm: job.options.intersectionToleranceMm,
-    }
-  if (job.kind === 'wholeWall') return { kind: job.kind, ...wholeWallExpectation(job.options) }
-  if (job.kind === 'materialWall') return { kind: job.kind, ...materialWallExpectation(job.options) }
-  if (job.kind === 'materialSegment' || job.kind === 'materialChord')
-    return { kind: job.kind, ...materialExpectation(job.options, job.kind === 'materialChord' ? 'chord' : 'segment') }
-  if (job.kind === 'solidDistance') return { kind: job.kind, ...solidDistanceExpectation(job.options) }
-  if (job.kind === 'selfIntersection')
-    return {
-      kind: job.kind,
-      ...selfIntersectionExpectation(job.model, job.toleranceUv, job.limits, job.maxSpans, job.boundaryAudit),
-    }
-  if (job.kind === 'faceContacts')
-    return { kind: job.kind, ...faceContactExpectation(job.model, job.toleranceUv, job.limits) }
-  if (job.kind === 'boundaryAgreement') return { kind: job.kind, ...boundaryExpectation(job.model, job.maxCells) }
-  if (job.kind === 'shellDistance') {
+  },
+  surfaceAudit: job => ({ kind: job.kind, query: { ...job.query } }),
+  stepImportSplines: job => ({ kind: job.kind, family: job.family }),
+  stepExport: job => ({
+    kind: job.kind,
+    scope: job.request.scope === 'splines' ? job.request.geometry.kind : job.request.scope,
+  }),
+  fullRoundExchange: job => ({ kind: job.kind, cursor: job.history.cursor }),
+  graphSnapshot: job => ({
+    kind: job.kind,
+    operation: job.request.action === 'capture' ? job.request.operation : job.request.snapshot.operation,
+  }),
+  periodicBand: job => ({ kind: job.kind, sourceKey: periodicBandSourceKey(job.request) }),
+  periodicStockIntersection: job => ({ kind: job.kind, sourceKey: periodicStockIntersectionSourceKey(job.request) }),
+  closedSsNetworkBoolean: job => ({ kind: job.kind, ...closedSsNetworkBooleanExpectation(job.request) }),
+  offsetDeviation: job => ({
+    kind: job.kind,
+    options: { tolerance: job.options.tolerance, maxCells: job.options.maxCells },
+  }),
+  minkowski3d: job => ({
+    kind: job.kind,
+    createdId: job.options.createdId,
+    bodyIds: job.document.bodies.map(b => b.id),
+    sourceKinds: job.options.ids.map(id => (job.document.bodies.find(b => b.id === id)?.brep ? 'brep' : 'mesh')),
+    sourceSizes: job.options.ids.map(id => {
+      const m = job.document.bodies.find(b => b.id === id)?.mesh
+      return [m?.positions.length ?? 0, m?.indices.length ?? 0]
+    }),
+  }),
+  surfaceBuild: job => ({
+    kind: job.kind,
+    ...(job.options.kind === 'nurbs-runout'
+      ? job.options.axialBody
+        ? { axialBodyId: job.options.id }
+        : { runoutId: job.options.id }
+      : {}),
+  }),
+  frozenGraphBodyDisplay: job => ({
+    kind: job.kind,
+    expected: frozenGraphExpectation(job.artifact, job.options),
+    segments: job.segments,
+  }),
+  frozenGraphBodyRestore: job => ({ kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options) }),
+  sourceGraphG2Preview: job => ({
+    kind: job.kind,
+    options: { ...job.options, maxWork: job.options.maxWork ?? 1000000 },
+  }),
+  g2RunoutSurface: job => ({
+    kind: job.kind,
+    maxCells: job.options.maxCells ?? 100000,
+    maxExactWork: job.options.maxExactWork ?? 1000000,
+    maxPatches: job.options.maxPatches ?? 256,
+    tolerances: job.options.tolerances ?? [1e-7, 1e-5, 1e-4],
+  }),
+  sourceBodyRestore: job => ({ kind: job.kind, ...sourceBodyExpectation(job.options) }),
+  profileBridgeChords: job => ({ kind: job.kind, ...profileBridgeChordExpectation(job.options) }),
+  expressionShellInspect: job => ({ kind: job.kind, ...expressionInspectionExpectation(job.options) }),
+  expressionShellRestore: job => ({ kind: job.kind, ...expressionShellExpectation(job.options) }),
+  partialAnnularPreview: job => ({
+    kind: job.kind,
+    id: job.body.id,
+    bodyIdentity: job.body.brep?.topologyIds?.bodies[0],
+  }),
+  profileIntersections: job => ({ kind: job.kind, loops: structuredClone(job.loops), options: { ...job.options } }),
+  profilePrepare: job => ({
+    kind: job.kind,
+    chainSegments: job.ids.map(id => {
+      if (job.document.curves?.some(c => c.id === id)) return 1
+      const s = job.document.sketches.find(s => s.id === id)
+      return s?.analytic?.kind === 'arc'
+        ? Math.ceil(Math.abs(s.analytic.sweep) / 90)
+        : Math.max(0, (s?.points.length ?? 0) - 1)
+    }),
+  }),
+  trimmedCurveOffset: job => ({
+    kind: job.kind,
+    createdId: job.options.createdId,
+    fillRule: job.options.fillRule,
+    toleranceMm: job.options.toleranceMm,
+    intersectionToleranceMm: job.options.intersectionToleranceMm,
+  }),
+  wholeWall: job => ({ kind: job.kind, ...wholeWallExpectation(job.options) }),
+  materialWall: job => ({ kind: job.kind, ...materialWallExpectation(job.options) }),
+  materialSegment: job => ({
+    kind: job.kind,
+    ...materialExpectation(job.options, 'segment'),
+  }),
+  materialChord: job => ({
+    kind: job.kind,
+    ...materialExpectation(job.options, 'chord'),
+  }),
+  solidDistance: job => ({ kind: job.kind, ...solidDistanceExpectation(job.options) }),
+  selfIntersection: job => ({
+    kind: job.kind,
+    ...selfIntersectionExpectation(job.model, job.toleranceUv, job.limits, job.maxSpans, job.boundaryAudit),
+  }),
+  faceContacts: job => ({ kind: job.kind, ...faceContactExpectation(job.model, job.toleranceUv, job.limits) }),
+  boundaryAgreement: job => ({ kind: job.kind, ...boundaryExpectation(job.model, job.maxCells) }),
+  shellDistance: job => {
     const o = job.options
     return {
       kind: job.kind,
@@ -163,8 +178,8 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       maxCells: o.maxCells,
       maxDomainCells: o.maxDomainCells,
     }
-  }
-  if (job.kind === 'faceDistance') {
+  },
+  faceDistance: job => {
     const o = job.options
     return {
       kind: job.kind,
@@ -181,24 +196,20 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       maxCells: o.maxCells,
       maxDomainCells: o.maxDomainCells,
     }
-  }
-  if (job.kind === 'offsetContactQualification')
-    return { kind: job.kind, ...contactQualificationExpectation(job.options) }
-  if (job.kind === 'offsetEnvelopeFit') return { kind: job.kind, ...envelopeFitExpectation(job.options) }
-  if (job.kind === 'offsetEnvelope') {
-    const tangent = mainSolidExpectation({ kind: 'offsetContactTangent', options: job.options })
-    if (tangent.kind !== 'offsetContactTangent') throw Error('Invalid envelope expectation')
+  },
+  offsetContactQualification: job => ({ kind: job.kind, ...contactQualificationExpectation(job.options) }),
+  offsetEnvelopeFit: job => ({ kind: job.kind, ...envelopeFitExpectation(job.options) }),
+  offsetEnvelope: job => {
+    const tangent = BUILDERS.offsetContactTangent({ kind: 'offsetContactTangent', options: job.options })
     return { kind: job.kind, tangent, radiusMm: Math.abs(job.options.distances[0]), maxCells: job.options.maxCells }
-  }
-  if (job.kind === 'offsetContactTangent') {
-    const band = mainSolidExpectation({ kind: 'offsetContactBand', options: job.options })
-    if (band.kind !== 'offsetContactBand') throw Error('Invalid tangent expectation')
+  },
+  offsetContactTangent: job => {
+    const band = BUILDERS.offsetContactBand({ kind: 'offsetContactBand', options: job.options })
     return { ...band, kind: job.kind }
-  }
-  if (job.kind === 'offsetSourceBoundary') {
+  },
+  offsetSourceBoundary: job => {
     const o = job.options,
-      trim = mainSolidExpectation({ kind: 'trimmedOffsetContactBand', options: o })
-    if (trim.kind !== 'trimmedOffsetContactBand') throw Error('Invalid boundary expectation')
+      trim = BUILDERS.trimmedOffsetContactBand({ kind: 'trimmedOffsetContactBand', options: o })
     return {
       kind: job.kind,
       trim,
@@ -209,11 +220,10 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       maxExactWork: o.maxExactWork,
       maxAgreementCells: o.maxAgreementCells,
     }
-  }
-  if (job.kind === 'trimmedOffsetContactBand') {
+  },
+  trimmedOffsetContactBand: job => {
     const o = job.options,
-      band = mainSolidExpectation({ kind: 'offsetContactBand', options: o })
-    if (band.kind !== 'offsetContactBand') throw Error('Invalid contact expectation')
+      band = BUILDERS.offsetContactBand({ kind: 'offsetContactBand', options: o })
     return {
       ...band,
       kind: job.kind,
@@ -222,8 +232,8 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       maxDomainCells: o.maxDomainCells,
       loopCounts: [o.firstLoops.length, o.secondLoops.length],
     }
-  }
-  if (job.kind === 'offsetContactBand') {
+  },
+  offsetContactBand: job => {
     const o = job.options,
       first: [[number, number], [number, number]] = [o.firstOther, o.firstOther]
     first[o.fixedAxis] = o.fixedInterval
@@ -232,26 +242,24 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       fixedAxis: o.fixedAxis,
       domains: [first.map(r => [r[0], r[1]]) as typeof first, o.secondDomain.map(r => [r[0], r[1]]) as typeof first],
     }
-  }
-  if (job.kind === 'surfaceDistance')
-    return {
-      kind: job.kind,
-      domains: [job.a, job.b].map(s => [
-        [s.knotsU[s.degreeU]!, s.knotsU[s.controlPoints.length]!],
-        [s.knotsV[s.degreeV]!, s.knotsV[s.controlPoints[0]?.length ?? 0]!],
-      ]),
-      toleranceMm: job.toleranceMm,
-      maxCells: job.maxCells,
-    }
-  if (job.kind === 'curveDistance')
-    return {
-      kind: job.kind,
-      dimension: job.a.controlPoints[0]?.length ?? 0,
-      domains: [job.a, job.b].map(c => [c.knots[c.degree]!, c.knots[c.controlPoints.length]!]),
-      toleranceMm: job.toleranceMm,
-      maxCells: job.maxCells,
-    }
-  if (job.kind === 'sketchSnaps') {
+  },
+  surfaceDistance: job => ({
+    kind: job.kind,
+    domains: [job.a, job.b].map(s => [
+      [s.knotsU[s.degreeU]!, s.knotsU[s.controlPoints.length]!],
+      [s.knotsV[s.degreeV]!, s.knotsV[s.controlPoints[0]?.length ?? 0]!],
+    ]),
+    toleranceMm: job.toleranceMm,
+    maxCells: job.maxCells,
+  }),
+  curveDistance: job => ({
+    kind: job.kind,
+    dimension: job.a.controlPoints[0]?.length ?? 0,
+    domains: [job.a, job.b].map(c => [c.knots[c.degree]!, c.knots[c.controlPoints.length]!]),
+    toleranceMm: job.toleranceMm,
+    maxCells: job.maxCells,
+  }),
+  sketchSnaps: job => {
     const s = job.sketch,
       n = s.retainedProfile ? s.retainedProfile.loops.reduce((sum, loop) => sum + loop.length, 0) : s.points.length
     return {
@@ -266,77 +274,78 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
           : n,
       maxCircles: !s.retainedProfile && s.analytic ? 1 : 0,
     }
-  }
-  if (job.kind === 'bodySnaps') {
+  },
+  bodySnaps: job => {
     const edges = job.body.brep?.edges.length ?? job.body.mesh.indices.length
     return { kind: job.kind, maxPoints: edges * 4 + job.body.mesh.indices.length / 3 + 1, maxSegments: edges * 16 }
-  }
-  if (job.kind === 'bodyEdges')
-    return {
-      kind: job.kind,
-      vertices: job.body.brep?.vertices.length ?? job.body.mesh.positions.length / 3,
-      edges: job.body.brep?.edges.length ?? job.body.mesh.indices.length,
-      exact: !!job.body.brep,
-    }
-  if (job.kind === 'topology')
-    return { kind: job.kind, vertices: job.mesh.positions.length / 3, triangles: job.mesh.indices.length / 3 }
-  if (job.kind === 'curveChainInspection')
-    return {
-      kind: job.kind,
-      maxPairs: job.maxPairs,
-      segments: job.ids.reduce(
-        (n, id) => n + (job.document.curves?.find(c => c.id === id)?.curve.controlPoints.length ?? 1) - 1,
-        0,
-      ),
-    }
-  if (job.kind === 'curveDisplay') return { kind: job.kind, dimension: job.curve.controlPoints[0]?.length ?? 0 }
-  if (job.kind === 'profileDisplay')
-    return {
-      kind: job.kind,
-      counts: job.profile.loops.map(loop => loop.reduce((n, c) => n + (c.degree === 1 ? 1 : 24), 0)),
-    }
-  if (job.kind === 'surfaceMesh') return { kind: job.kind, u: job.item.segmentsU, v: job.item.segmentsV }
-  if (job.kind === 'surfaceBoundary') return { kind: job.kind, samples: job.options.samples }
-  if (job.kind === 'displayMesh') return { kind: job.kind, triangles: job.mesh.indices.length / 3 }
-  if (job.kind === 'brepTool') return { kind: job.kind, id: job.options.id, operation: job.options.kind }
-  if (job.kind === 'meshContacts')
-    return {
-      kind: job.kind,
-      triangles: job.mesh.indices.length / 3,
-      maxWork: job.maxWork ?? 200_000,
-      maxContacts: job.maxContacts ?? 10_000,
-    }
-  if (job.kind === 'meshManifold')
-    return {
-      kind: job.kind,
-      objects: job.objects.map(object => ({
-        id: object.id,
-        vertices: object.mesh.positions.length / 3,
-        triangles: object.mesh.indices.length / 3,
-      })),
-    }
-  if (job.kind === 'meshRepair')
-    return { kind: job.kind, vertices: job.mesh.positions.length / 3, triangles: job.mesh.indices.length / 3 }
-  if (job.kind === 'meshBoolean')
-    return {
-      kind: job.kind,
-      operation: job.operation,
-      weldEpsilonMm: job.options?.weldEpsilonMm ?? MANIFOLD_BOOLEAN_DEFAULT_OPTIONS.weldEpsilonMm,
-      relativeTolerance: job.options?.relativeTolerance ?? MANIFOLD_BOOLEAN_DEFAULT_OPTIONS.relativeTolerance,
-      vertices: [job.a, job.b].map(mesh => mesh.positions.length / 3) as [number, number],
-      triangles: [job.a, job.b].map(mesh => mesh.indices.length / 3) as [number, number],
-    }
-  if (job.kind === 'meshImport')
-    return { kind: job.kind, repair: job.options.repair ?? (job.options.weld === false ? 'none' : 'conservative') }
-  if (job.kind === 'meshConvert')
-    return {
-      kind: job.kind,
-      fileName: job.fileName,
-      byteLength: job.input.byteLength,
-      target: job.target,
-      repair: job.options.repair ?? (job.options.weld === false ? 'none' : 'conservative'),
-    }
-  if (job.kind === 'meshExport') {
+  },
+  bodyEdges: job => ({
+    kind: job.kind,
+    vertices: job.body.brep?.vertices.length ?? job.body.mesh.positions.length / 3,
+    edges: job.body.brep?.edges.length ?? job.body.mesh.indices.length,
+    exact: !!job.body.brep,
+  }),
+  topology: job => ({
+    kind: job.kind,
+    vertices: job.mesh.positions.length / 3,
+    triangles: job.mesh.indices.length / 3,
+  }),
+  curveChainInspection: job => ({
+    kind: job.kind,
+    maxPairs: job.maxPairs,
+    segments: job.ids.reduce(
+      (n, id) => n + (job.document.curves?.find(c => c.id === id)?.curve.controlPoints.length ?? 1) - 1,
+      0,
+    ),
+  }),
+  curveDisplay: job => ({ kind: job.kind, dimension: job.curve.controlPoints[0]?.length ?? 0 }),
+  profileDisplay: job => ({
+    kind: job.kind,
+    counts: job.profile.loops.map(loop => loop.reduce((n, c) => n + (c.degree === 1 ? 1 : 24), 0)),
+  }),
+  surfaceMesh: job => ({ kind: job.kind, u: job.item.segmentsU, v: job.item.segmentsV }),
+  surfaceBoundary: job => ({ kind: job.kind, samples: job.options.samples }),
+  displayMesh: job => ({ kind: job.kind, triangles: job.mesh.indices.length / 3 }),
+  brepTool: job => ({ kind: job.kind, id: job.options.id, operation: job.options.kind }),
+  meshContacts: job => ({
+    kind: job.kind,
+    triangles: job.mesh.indices.length / 3,
+    maxWork: job.maxWork ?? 200_000,
+    maxContacts: job.maxContacts ?? 10_000,
+  }),
+  meshManifold: job => ({
+    kind: job.kind,
+    objects: job.objects.map(object => ({
+      id: object.id,
+      vertices: object.mesh.positions.length / 3,
+      triangles: object.mesh.indices.length / 3,
+    })),
+  }),
+  meshRepair: job => ({
+    kind: job.kind,
+    vertices: job.mesh.positions.length / 3,
+    triangles: job.mesh.indices.length / 3,
+  }),
+  meshBoolean: job => ({
+    kind: job.kind,
+    operation: job.operation,
+    weldEpsilonMm: job.options?.weldEpsilonMm ?? MANIFOLD_BOOLEAN_DEFAULT_OPTIONS.weldEpsilonMm,
+    relativeTolerance: job.options?.relativeTolerance ?? MANIFOLD_BOOLEAN_DEFAULT_OPTIONS.relativeTolerance,
+    vertices: [job.a, job.b].map(mesh => mesh.positions.length / 3) as [number, number],
+    triangles: [job.a, job.b].map(mesh => mesh.indices.length / 3) as [number, number],
+  }),
+  meshImport: job => ({
+    kind: job.kind,
+    repair: job.options.repair ?? (job.options.weld === false ? 'none' : 'conservative'),
+  }),
+  meshConvert: job => ({
+    kind: job.kind,
+    fileName: job.fileName,
+    byteLength: job.input.byteLength,
+    target: job.target,
+    repair: job.options.repair ?? (job.options.weld === false ? 'none' : 'conservative'),
+  }),
+  meshExport: job => {
     if (Array.isArray(job.mesh))
       return {
         kind: job.kind,
@@ -351,25 +360,25 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       vertices: mesh.positions.length / 3,
       triangles: mesh.indices.length / 3,
     }
-  }
-  if (job.kind === 'bondedSolid') {
+  },
+  bondedSolid: job => {
     const m = parseBondedSolidInput(job.inputJson)
     return { kind: job.kind, nodes: m.nodesMm.length, tets: m.tets.length, bonds: m.bonds.length }
-  }
-  if (job.kind === 'trussField') return { kind: job.kind, members: job.model.members.length }
-  if (job.kind === 'trussScreening')
-    return { kind: job.kind, members: job.model.members.length, responses: job.responses.length }
-  if (job.kind === 'printStrengthProfile') return { kind: job.kind, profile: { ...job.profile } }
-  if (job.kind === 'trussTopology')
-    return {
-      kind: job.kind,
-      nodes: job.model.nodesMm.length,
-      members: job.model.members.length,
-      cases: job.cases.length,
-    }
-  return job.kind === 'truss'
-    ? { kind: job.kind, nodes: job.model.nodesMm.length, members: job.model.members.length }
-    : job.kind === 'structuralSections'
-      ? { kind: job.kind, axis: job.axis, stations: [...job.stations] }
-      : { kind: job.kind }
+  },
+  trussField: job => ({ kind: job.kind, members: job.model.members.length }),
+  trussScreening: job => ({ kind: job.kind, members: job.model.members.length, responses: job.responses.length }),
+  printStrengthProfile: job => ({ kind: job.kind, profile: { ...job.profile } }),
+  trussTopology: job => ({
+    kind: job.kind,
+    nodes: job.model.nodesMm.length,
+    members: job.model.members.length,
+    cases: job.cases.length,
+  }),
+  truss: job => ({ kind: job.kind, nodes: job.model.nodesMm.length, members: job.model.members.length }),
+  structuralSections: job => ({ kind: job.kind, axis: job.axis, stations: [...job.stations] }),
+}
+
+export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
+  const build = BUILDERS[job.kind] as ((job: MainSolidJob) => MainSolidExpectation) | undefined
+  return build ? build(job) : ({ kind: job.kind } as MainSolidExpectation)
 }
