@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 
-export async function runSolidEditScenario({
-  step,
-  browser,
-  errors,
-  solidUi,
-  server,
-  directory,
-  budgets,
-}) {
+export async function runSolidEditScenario({ step, browser, errors, solidUi, server, directory, budgets }) {
   // C3 in the browser: the full 20-edit scenario (primitives, duplicate, union, guided
   // subtraction, groups, delete, sketches, extrusions) through the UI in a fresh context,
   // with analytic volume and area read from «Свойства B-rep», then Undo of all 20 edits,
@@ -172,8 +164,10 @@ export async function runSolidEditScenario({
 
       // Undo all 20 edits back to the empty scene, then Redo all of them.
       await p.keyboard.press('Escape')
-      const undo = p.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true })
-      const redo = p.locator('#solid-topbar-slot').getByRole('button', { name: '↷', exact: true })
+      const undo = p.locator('#solid-topbar-slot').getByRole('button', { name: 'Отменить · Ctrl/⌘ Z', exact: true })
+      const redo = p
+        .locator('#solid-topbar-slot')
+        .getByRole('button', { name: 'Повторить · Ctrl/⌘ Shift Z', exact: true })
       for (let i = 0; i < 20; i++) {
         await undo.click()
         await ui.ready()
@@ -195,7 +189,10 @@ export async function runSolidEditScenario({
       const stepFile = path.join(directory, 'scenario-assembly.step')
       await p.keyboard.press('Escape')
       await p.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
-      await p.locator('#solid-topbar-slot').locator('details.file-menu input[type=file][accept=".step,.stp"]').setInputFiles(stepFile)
+      await p
+        .locator('#solid-topbar-slot')
+        .locator('details.file-menu input[type=file][accept=".step,.stp"]')
+        .setInputFiles(stepFile)
       await ui.ready()
       await p.waitForFunction(count => document.querySelectorAll('li.object-row').length > count, final.length)
       if (await p.locator('#solid-topbar-slot').locator('details.file-menu[open]').count())

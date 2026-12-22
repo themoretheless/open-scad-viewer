@@ -126,7 +126,7 @@ try {
         }
       },
       async command(name) {
-        await target.getByRole('button', { name: 'Команды', exact: true }).click()
+        await target.getByRole('button', { name: 'Команды ⌘K', exact: true }).click()
         await palette.fill(name)
         await palette.press('Enter')
         await palette.waitFor({ state: 'detached' })
@@ -193,7 +193,7 @@ try {
   })
 
   await step('command palette opens, cancels and restores focus', async () => {
-    const trigger = page.getByRole('button', { name: 'Команды', exact: true })
+    const trigger = page.getByRole('button', { name: 'Команды ⌘K', exact: true })
     await trigger.focus()
     await page.keyboard.press('Enter')
     await expectFocus(search)
@@ -247,13 +247,16 @@ try {
 
   await step('undo and redo restore the extrude without new commits', async () => {
     const before = await operations()
-    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'Отменить · Ctrl/⌘ Z', exact: true }).click()
     await ready()
     await page.waitForFunction(
       count => document.querySelectorAll('[aria-label="Solid — CAD-лепка"] [data-body]').length < count,
       bodiesAfterExtrude,
     )
-    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↷', exact: true }).click()
+    await page
+      .locator('#solid-topbar-slot')
+      .getByRole('button', { name: 'Повторить · Ctrl/⌘ Shift Z', exact: true })
+      .click()
     await ready()
     await page.waitForFunction(
       count => document.querySelectorAll('[aria-label="Solid — CAD-лепка"] [data-body]').length === count,
