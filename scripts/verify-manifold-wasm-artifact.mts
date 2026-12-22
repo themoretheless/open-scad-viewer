@@ -11,7 +11,8 @@ import {
 
 const publicBytes = readFileSync('public/wasm/geometry-kernel.wasm')
 const generatedBytes = readFileSync('src/generated/geometry-kernels/kernel_bg.wasm')
-assert.deepEqual(generatedBytes, publicBytes, 'Generated and public manifold WASM differ')
+// deepEqual would spend hours formatting the difference of two 20 MiB buffers.
+assert(generatedBytes.equals(publicBytes), 'Generated and public manifold WASM differ')
 const artifact = {
   sha256: createHash('sha256').update(publicBytes).digest('hex'),
   byteLength: publicBytes.byteLength,
