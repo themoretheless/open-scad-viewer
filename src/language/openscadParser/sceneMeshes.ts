@@ -1,9 +1,9 @@
-import { geometryAssetId } from '../core/scene'
-import type { MeshData, MeshProvenanceRun } from '../core/mesh'
-import { identity } from '../kernel/geometry/math3d'
-import { AbortedError } from '../language/openscadErrors'
-import { createBrepRecordingKernelOps } from '../kernel/solid/brepRecorder'
-import { evaluationError } from '../language/openScadStableExpressionEval'
+import { geometryAssetId } from '../../core/scene'
+import type { MeshData, MeshProvenanceRun } from '../../core/mesh'
+import { identity } from '../../kernel/geometry/math3d'
+import { AbortedError } from '../openscadErrors'
+import { createBrepRecordingKernelOps } from '../../kernel/solid/brepRecorder'
+import { evaluationError } from '../openScadStableExpressionEval'
 import {
   CooperativeCheckpoint,
   isExclusiveView,
@@ -12,7 +12,7 @@ import {
   type ParseOptions,
   type ParseResult,
   type Shape3D,
-} from './types'
+} from '../../parser/types'
 
 type ExactRoot = NonNullable<ParseResult['exactSolids']>['roots'][number]
 

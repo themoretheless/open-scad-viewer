@@ -107,38 +107,49 @@ export function useWorkspacePersistenceLifecycle(
     return sharedImportPending
   }
 
-  function applySourceChange(value: string): boolean {
+  /** Apply an edit to the document; a rejected one keeps the last valid document and reports the failure. */
+  function applyDocumentChange(
+    change: Parameters<typeof updateWorkspaceDocument>[1],
+    setValid: (valid: boolean) => void,
+  ): boolean {
+    let valid = true
     try {
-      workspaceDocument.value = updateWorkspaceDocument(workspaceDocument.value, { source: value })
-      workspaceSourceValid = true
-      workspaceEditGeneration++
-      scheduleWorkspacePersistence()
-      return true
+      workspaceDocument.value = updateWorkspaceDocument(workspaceDocument.value, change)
     } catch {
-      workspaceSourceValid = false
-      workspaceEditGeneration++
+      valid = false
+    }
+    setValid(valid)
+    workspaceEditGeneration++
+    if (valid) {
+      scheduleWorkspacePersistence()
+    } else {
       workspacePersistenceStatus.value = 'error'
       updateBeforeUnloadGuard()
       reportStorageFailure()
-      return false
     }
+    return valid
+  }
+
+  function applySourceChange(value: string): boolean {
+    return applyDocumentChange({ source: value }, valid => (workspaceSourceValid = valid))
   }
 
   function applyFileNameChange(value: string): boolean {
-    try {
-      workspaceDocument.value = updateWorkspaceDocument(workspaceDocument.value, { fileName: value })
-      workspaceFileNameValid = true
-      workspaceEditGeneration++
-      scheduleWorkspacePersistence()
-      return true
-    } catch {
-      workspaceFileNameValid = false
-      workspaceEditGeneration++
-      workspacePersistenceStatus.value = 'error'
-      updateBeforeUnloadGuard()
-      reportStorageFailure()
-      return false
-    }
+    return applyDocumentChange({ fileName: value }, valid => (workspaceFileNameValid = valid))
+  }
+
+  function cancelScheduledPersistence() {
+    if (storageDebounce) clearTimeout(storageDebounce)
+    storageDebounce = null
+  }
+
+  function editorStillShows(snapshot: WorkspaceDocumentSnapshot, generation: number): boolean {
+    return (
+      generation === workspaceEditGeneration &&
+      workspaceDocumentsEqual(workspaceDocument.value, snapshot) &&
+      code.value === snapshot.source &&
+      fileName.value === snapshot.fileName
+    )
   }
 
   function markDocumentReplaced() {
@@ -174,12 +185,7 @@ export function useWorkspacePersistenceLifecycle(
         const result = await workspacePersistence.retry(snapshot)
         saved = result.saved
         if (result.restoredDocument) {
-          const editorUnchanged =
-            generation === workspaceEditGeneration &&
-            workspaceDocumentsEqual(workspaceDocument.value, snapshot) &&
-            code.value === snapshot.source &&
-            fileName.value === snapshot.fileName
-          if (editorUnchanged) await restoreWorkspaceDocument(result.restoredDocument)
+          if (editorStillShows(snapshot, generation)) await restoreWorkspaceDocument(result.restoredDocument)
           else saved = false
         }
       } else {
@@ -224,20 +230,14 @@ export function useWorkspacePersistenceLifecycle(
   }
 
   function retryWorkspacePersistence() {
-    if (storageDebounce) {
-      clearTimeout(storageDebounce)
-      storageDebounce = null
-    }
+    cancelScheduledPersistence()
     void persistWorkspaceNow(true)
   }
 
   async function saveBrowserDraft() {
     if (savingBrowser.value) return
     savingBrowser.value = true
-    if (storageDebounce) {
-      clearTimeout(storageDebounce)
-      storageDebounce = null
-    }
+    cancelScheduledPersistence()
     try {
       if (!workspaceSourceValid || !workspaceFileNameValid) {
         showNotice(translate('failedBrowser'))
@@ -270,11 +270,7 @@ export function useWorkspacePersistenceLifecycle(
       result = { saved: false }
     }
     workspaceConflict.value = workspacePersistence.hasConflict
-    const editorUnchanged =
-      generation === workspaceEditGeneration &&
-      workspaceDocumentsEqual(workspaceDocument.value, snapshot) &&
-      code.value === snapshot.source &&
-      fileName.value === snapshot.fileName
+    const editorUnchanged = editorStillShows(snapshot, generation)
     if (result.restoredDocument && editorUnchanged) {
       if (!workspaceDocumentsEqual(result.restoredDocument, snapshot)) {
         await restoreWorkspaceDocument(result.restoredDocument)

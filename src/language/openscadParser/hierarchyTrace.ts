@@ -1,5 +1,5 @@
-import type { CadKernelHandle, CadKernelOps } from '../kernel/cadKernelOps'
-import { type ExportScenePartTrace, type Shape3D } from './types'
+import type { CadKernelHandle, CadKernelOps } from '../../kernel/cadKernelOps'
+import { type ExportScenePartTrace, type Shape3D } from '../../parser/types'
 
 type TraceStubHandle = CadKernelHandle & { readonly empty: boolean }
 

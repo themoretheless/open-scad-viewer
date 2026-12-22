@@ -1,11 +1,17 @@
-import { clamp01 } from '../kernel/geometry/math3d'
-import { type CallNode } from '../language/openscadCompiler'
-import { resolveOpenScadColor, resolveOpenScadOffset } from '../language/semantic/openScadStableModuleSemantics'
-import { evaluationError, isStableProfile } from '../language/openScadStableExpressionEval'
-import { type RGBA } from '../language/openscadColors'
-import { type EvalContext, type Shape, type Shape3D } from './types'
-import { finiteNumber, vectorValue } from './astDiscovery'
-import { arg, currentEntityId, evalExpression, evaluateStableBuiltinModuleArguments, warn } from './expressionEvaluator'
+import { clamp01 } from '../../kernel/geometry/math3d'
+import { type CallNode } from '../openscadCompiler'
+import { resolveOpenScadColor, resolveOpenScadOffset } from '../semantic/openScadStableModuleSemantics'
+import { evaluationError, isStableProfile } from '../openScadStableExpressionEval'
+import { type RGBA } from '../openscadColors'
+import { type EvalContext, type Shape, type Shape3D } from '../../parser/types'
+import { finiteNumber, vectorValue } from '../../parser/astDiscovery'
+import {
+  arg,
+  currentEntityId,
+  evalExpression,
+  evaluateStableBuiltinModuleArguments,
+  warn,
+} from '../../parser/expressionEvaluator'
 import {
   parseLegacyColor,
   requireStableProfile,
@@ -15,8 +21,8 @@ import {
   stableModuleSemanticsContext,
   transformByMatrix,
   transformStableChildren,
-} from './geometryEvaluator'
-import type { EvalNodesFn } from './geometryEvaluator'
+} from '../../parser/geometryEvaluator'
+import type { EvalNodesFn } from '../../parser/geometryEvaluator'
 
 async function offsetShapes(node: CallNode, ctx: EvalContext, childShapes: () => Promise<Shape[]>): Promise<Shape[]> {
   if (isStableProfile(ctx)) {

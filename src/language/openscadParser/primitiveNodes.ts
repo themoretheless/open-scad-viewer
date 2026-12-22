@@ -1,10 +1,10 @@
-import { brepGearFaceCount, gearDisplaySegments } from '../kernel/geometry/brep'
-import { type CallNode } from '../language/openscadCompiler'
-import { evaluationError, isStableProfile } from '../language/openScadStableExpressionEval'
-import { nextColor } from '../language/openscadColors'
-import { type EvalContext, type Shape, type Vec2, type Vec3 } from './types'
-import { finiteNumber, vectorValue } from './astDiscovery'
-import { arg, currentEntityId, kernelCall, trackedSolid, warn } from './expressionEvaluator'
+import { brepGearFaceCount, gearDisplaySegments } from '../../kernel/geometry/brep'
+import { type CallNode } from '../openscadCompiler'
+import { evaluationError, isStableProfile } from '../openScadStableExpressionEval'
+import { nextColor } from '../openscadColors'
+import { type EvalContext, type Shape, type Vec2, type Vec3 } from '../../parser/types'
+import { finiteNumber, vectorValue } from '../../parser/astDiscovery'
+import { arg, currentEntityId, kernelCall, trackedSolid, warn } from '../../parser/expressionEvaluator'
 import {
   makeCylinder,
   makeImport,
@@ -21,7 +21,7 @@ import {
   makeText,
   requireStableProfile,
   segments,
-} from './geometryEvaluator'
+} from '../../parser/geometryEvaluator'
 
 export function compatibilityDeprecation(node: CallNode, ctx: EvalContext, replacement: string): void {
   const message =

@@ -1,15 +1,9 @@
+import { buildPerformanceRows, performanceMs } from './useBuildAndRendererLifecycle/performanceRows'
+import { createParameterGestures } from './useBuildAndRendererLifecycle/parameterGestures'
 import type { RendererOperationsContext } from './useBuildAndRendererLifecycle/rendererOperationsContext'
 import type { GeometryProjectSources } from '../kernel/geometryBuildEngine'
 import { createRendererOperations } from './useBuildAndRendererLifecycle/rendererOperations'
-import {
-  computed,
-  nextTick,
-  shallowRef,
-  type ComputedRef,
-  type Ref,
-  type ShallowRef,
-  type WritableComputedRef,
-} from 'svet'
+import { computed, shallowRef, type ComputedRef, type Ref, type ShallowRef, type WritableComputedRef } from 'svet'
 import type { GeometryQuality } from '../core/build'
 import { type MeshData } from '../core/mesh'
 import { AutoBuildScheduler } from '../app/autoBuildScheduler'
@@ -106,6 +100,43 @@ export interface RendererRecoveryNavigationSnapshot {
   history: ReturnType<WebGPURenderer['getCameraHistorySnapshot']>
 }
 
+type SweepPreview = Parameters<NonNullable<ConstructorParameters<typeof BuildCoordinator>[0]['onSweepPreview']>>[0]
+
+function sweepProgress(preview: SweepPreview) {
+  return {
+    sections: preview.sections,
+    deviation: preview.sampledControlDeviation,
+    budget: preview.budget,
+    profileRegularityCertified: preview.profileRegularityCertified,
+    wallRegularityCertified: preview.wallRegularityCertified,
+    certifiedErrorUpper: preview.certifiedErrorUpper,
+    continuousErrorUpper: preview.continuousErrorUpper,
+    phaseResolved: preview.phaseResolved,
+    frameTransportCertified: preview.frameTransportCertified,
+  }
+}
+
+function unbindRendererCallbacks(renderer: WebGPURenderer) {
+  renderer.onSelectionChange = null
+  renderer.onHoverChange = null
+  renderer.onMeasurementChange = null
+  renderer.onCameraHistoryChange = null
+  renderer.onCameraChange = null
+  renderer.onStatusChange = null
+  renderer.onFrameSubmitted = null
+}
+
+const NO_BUILDS = { builds: 0, superseded: 0, workerStarts: 0, hardRestarts: 0 }
+
+function addBuildCounters(a: typeof NO_BUILDS, b: typeof NO_BUILDS): typeof NO_BUILDS {
+  return {
+    builds: a.builds + b.builds,
+    superseded: a.superseded + b.superseded,
+    workerStarts: a.workerStarts + b.workerStarts,
+    hardRestarts: a.hardRestarts + b.hardRestarts,
+  }
+}
+
 export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecycleOptions) {
   let buildSnapshot: RendererOperationsContext['buildSnapshot'] = null
   const { initializeViewportRenderer, recoverRenderer, handleGeometryResponse } = createRendererOperations({
@@ -192,66 +223,17 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
   let sweepViewportActive = false
   let mainEditSelection: { source: string; index: number } | null = null
   let nextPerformanceFrameToken = 1
-  let previousBuildCounters = { builds: 0, superseded: 0, workerStarts: 0, hardRestarts: 0 }
+  let previousBuildCounters = NO_BUILDS
   let pendingPerformanceFrame: { frameToken: number; historyToken: number } | null = null
   let rendererErrorMessage = ''
 
   const rendererRecoveryGate = new RendererRecoveryGate()
   const performanceHistory = new BuildPerformanceHistory()
   const performanceSamples: ShallowRef<BuildPerformanceSample[]> = shallowRef([])
-  const buildCounters = shallowRef({ builds: 0, superseded: 0, workerStarts: 0, hardRestarts: 0 })
+  const buildCounters = shallowRef(NO_BUILDS)
 
   const performanceLast = computed(() => performanceSamples.value.at(-1))
-  const performanceMs = (value: number | null | undefined) => (value == null ? '—' : `${value.toFixed(1)} ms`)
-  const performanceRows = computed(() => {
-    const sample = performanceSamples.value.at(-1)
-    if (!sample) return []
-    return [
-      [options.lang.value === 'ru' ? 'Разбор исходника' : 'Parse', performanceMs(sample.phases.parseMs)],
-      [
-        options.lang.value === 'ru' ? 'Инициализация ядра' : 'Kernel initialization',
-        performanceMs(sample.phases.initializeMs),
-      ],
-      [
-        options.lang.value === 'ru' ? 'Вычисление геометрии' : 'Geometry evaluation',
-        performanceMs(sample.phases.evaluateMs),
-      ],
-      [options.lang.value === 'ru' ? 'Анализ геометрии' : 'Geometry analysis', performanceMs(sample.phases.analyzeMs)],
-      [options.lang.value === 'ru' ? 'Вся работа в Worker' : 'Worker total', performanceMs(sample.workerMs)],
-      [
-        options.lang.value === 'ru' ? 'Запрос → проверенный результат' : 'Request → validated result',
-        performanceMs(sample.hostMs),
-      ],
-      [
-        options.lang.value === 'ru' ? 'Публикация сцены (CPU)' : 'Scene publication (CPU)',
-        performanceMs(sample.publicationMs),
-      ],
-      [
-        options.lang.value === 'ru' ? 'Публикация → отправка кадра' : 'Publication → frame submission',
-        performanceMs(sample.publicationToSubmitMs),
-      ],
-      [
-        options.lang.value === 'ru' ? 'Правка → отправка кадра' : 'Edit → frame submission',
-        performanceMs(sample.editToSubmitMs),
-      ],
-      [
-        options.lang.value === 'ru' ? 'Переданные буферы' : 'Transferred buffers',
-        `${(sample.transferBytes / 1024).toFixed(1)} KiB`,
-      ],
-      [
-        options.lang.value === 'ru' ? 'Загрузка вершин и индексов на GPU' : 'Vertex/index GPU upload',
-        sample.upload ? `${(sample.upload.geometryUploadBytes / 1024).toFixed(1)} KiB` : '—',
-      ],
-      [
-        options.lang.value === 'ru' ? 'Новые буферы вершин и индексов' : 'New vertex/index buffers',
-        sample.upload?.geometryBuffersCreated ?? '—',
-      ],
-      [
-        options.lang.value === 'ru' ? 'Объекты с повторно использованной геометрией' : 'Entities reusing geometry',
-        sample.upload?.reusedEntities ?? '—',
-      ],
-    ]
-  })
+  const performanceRows = computed(() => buildPerformanceRows(performanceSamples.value.at(-1), options.lang.value))
 
   const autoBuildScheduler = new AutoBuildScheduler({
     build: quality => {
@@ -321,23 +303,11 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
     autoBuildScheduler.cancel()
   }
 
-  function beginParameterGesture(event: PointerEvent) {
-    if (options.autoRender.value && event.target instanceof HTMLInputElement && event.target.type === 'range') {
-      autoBuildScheduler.beginGesture()
-    }
-  }
-
-  async function endParameterGesture() {
-    // Vue source watchers must advance the revision before submitting the final value.
-    await nextTick()
-    if (options.isComponentActive() && options.autoRender.value) autoBuildScheduler.endGesture()
-  }
-
-  async function commitParameterControl(event: Event) {
-    if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'range') return
-    await nextTick()
-    if (options.isComponentActive() && options.autoRender.value) autoBuildScheduler.flush()
-  }
+  const { beginParameterGesture, endParameterGesture, commitParameterControl } = createParameterGestures(
+    autoBuildScheduler,
+    options.autoRender,
+    options.isComponentActive,
+  )
 
   function handleRendererStatus(instance: WebGPURenderer, event: RendererLifecycleEvent) {
     if (renderer !== instance) return
@@ -365,15 +335,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
     autoBuildScheduler.cancel()
     buildCoordinator?.dispose()
     buildCoordinator = null
-    if (renderer) {
-      renderer.onSelectionChange = null
-      renderer.onHoverChange = null
-      renderer.onMeasurementChange = null
-      renderer.onCameraHistoryChange = null
-      renderer.onCameraChange = null
-      renderer.onStatusChange = null
-      renderer.onFrameSubmitted = null
-    }
+    if (renderer) unbindRendererCallbacks(renderer)
     renderer?.destroy()
     renderer = null
   }
@@ -397,17 +359,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
         if (mainPreviewActive && !sweepViewportActive) return
         previewMainGeometry(preview.meshes)
         sweepViewportActive = true
-        options.sweepViewportProgress.value = {
-          sections: preview.sections,
-          deviation: preview.sampledControlDeviation,
-          budget: preview.budget,
-          profileRegularityCertified: preview.profileRegularityCertified,
-          wallRegularityCertified: preview.wallRegularityCertified,
-          certifiedErrorUpper: preview.certifiedErrorUpper,
-          continuousErrorUpper: preview.continuousErrorUpper,
-          phaseResolved: preview.phaseResolved,
-          frameTransportCertified: preview.frameTransportCertified,
-        }
+        options.sweepViewportProgress.value = sweepProgress(preview)
       },
       workerSilenceTimeoutMs: 30_000,
       onWorkerRestart: () => options.showNotice(options.translate('workerRestarted')),
@@ -435,15 +387,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
 
   function handleBuildState(state: BuildCoordinatorState) {
     if (state.status !== 'building') clearSweepViewportPreview()
-    if (buildCoordinator) {
-      const current = buildCoordinator.diagnostics
-      buildCounters.value = {
-        builds: previousBuildCounters.builds + current.builds,
-        superseded: previousBuildCounters.superseded + current.superseded,
-        workerStarts: previousBuildCounters.workerStarts + current.workerStarts,
-        hardRestarts: previousBuildCounters.hardRestarts + current.hardRestarts,
-      }
-    }
+    if (buildCoordinator) buildCounters.value = addBuildCounters(previousBuildCounters, buildCoordinator.diagnostics)
     options.rendering.value = state.status === 'building'
     autoBuildScheduler.setBuilding(options.rendering.value)
     if (state.requestedQuality) options.renderingQuality.value = state.requestedQuality
