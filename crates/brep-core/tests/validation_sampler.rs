@@ -66,7 +66,7 @@ fn pole_and_closed_analytic_faces_remain_valid() {
 }
 
 #[test]
-fn independent_uv_trim_clocks_preserve_loop_and_keep_unproved_continuous_checks_closed() {
+fn independent_uv_trim_clocks_are_proved_and_a_wrong_interior_clock_is_rejected() {
     let mut model = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
     let domains = model
         .edges
@@ -100,13 +100,38 @@ fn independent_uv_trim_clocks_preserve_loop_and_keep_unproved_continuous_checks_
     }
     let before = model.clone();
     assert_eq!(model.validate().unwrap().boundary_edge_count, 0);
-    // The generic interval verifier cannot certify this independently clocked
-    // representation yet. Sampled success must not turn that into admission.
+    // The proof follows each authored trim interval over the complete edge.
     assert_eq!(
-        model.validate_continuous(10000).unwrap_err().code,
-        "BREP_GEOMETRY_UNRESOLVED"
+        model.validate_continuous(10000).unwrap().geometry_agreement,
+        "continuous_with_tolerance"
     );
     assert_eq!(model, before);
+    // The same segment and trim endpoints with a different speed in between do
+    // not describe the same edge parameterization.
+    let mut wrong = model.clone();
+    let c = &mut wrong.loops[0].coedges[0];
+    let mut trim = c.trim().unwrap();
+    let [first, last] = [&c.pcurve.control_points[0], &c.pcurve.control_points[1]];
+    let at = |t: f64| -> Vec<f64> {
+        first
+            .iter()
+            .zip(last)
+            .map(|(p, q)| p + t * (q - p))
+            .collect()
+    };
+    let mut p = c.pcurve.clone();
+    p.degree = 2;
+    p.control_points = vec![at(0.25), at(0.3125), at(0.5)];
+    p.weights = vec![1.; 3];
+    p.knots = vec![2., 2., 2., 6., 6., 6.];
+    trim.pcurve_parameter = [2., 6.];
+    *c = brep_core::Coedge::new(c.edge, c.reversed, p)
+        .with_trim(trim)
+        .unwrap();
+    assert_eq!(
+        wrong.validate_continuous(10000).unwrap_err().code,
+        "BREP_GEOMETRY_MISMATCH"
+    );
     let c = &mut model.loops[0].coedges[0];
     let mut trim = c.trim().unwrap();
     trim.pcurve_parameter[0] = 1.;
