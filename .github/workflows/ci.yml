@@ -112,23 +112,43 @@ jobs:
       # kernel suite present in a checkout (manifold-core and manifold-ops);
       # suites the base lacks are reported as new and not gated.
       # thorough is 100 x 10 ms observations; the regression budget is 15%.
-      # Hosted machines are shared, so one run per revision can move an unchanged
-      # kernel by more than the budget. Compare the revisions within each round;
-      # a regression must exceed the budget in every round.
+      - name: Check whether the measured code changed
+        id: measured
+        run: |
+          if diff -rq baseline/crates crates && diff -q baseline/rust-toolchain.toml rust-toolchain.toml; then
+            echo "Both revisions build the same kernels; there is nothing to compare."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Hosted machines are shared and slow down under sustained load, so one run
+      # per revision can move an unchanged kernel by more than the budget. Compare
+      # the revisions within each round and swap their order between rounds; a
+      # regression must exceed the budget in every round.
       - name: Measure base and current manifold kernels in alternating rounds
+        if: steps.measured.outputs.changed == 'true'
         working-directory: tools/manifold-bench
         run: |
           set -euo pipefail
-          for round in 1 2 3; do
-            node rbench-regression.mjs measure --root "$GITHUB_WORKSPACE/baseline" --out "$RUNNER_TEMP/manifold-rbench-base-$round.json" --profile thorough
-            node rbench-regression.mjs measure --out "$RUNNER_TEMP/manifold-rbench-current-$round.json" --profile thorough
-          done
+          measure() {
+            local root="$GITHUB_WORKSPACE"
+            if [ "$1" = base ]; then root="$GITHUB_WORKSPACE/baseline"; fi
+            node rbench-regression.mjs measure --root "$root" --out "$RUNNER_TEMP/manifold-rbench-$1-$2.json" --profile thorough
+          }
+          # Build both revisions before timing either of them.
+          node rbench-regression.mjs measure --root "$GITHUB_WORKSPACE/baseline" --out "$RUNNER_TEMP/warmup-base.json" --profile quick
+          node rbench-regression.mjs measure --out "$RUNNER_TEMP/warmup-current.json" --profile quick
+          measure base 1; measure current 1
+          measure current 2; measure base 2
+          measure base 3; measure current 3
+          measure current 4; measure base 4
       - name: Block manifold performance regressions over 15 percent
+        if: steps.measured.outputs.changed == 'true'
         working-directory: tools/manifold-bench
         run: |
           set -euo pipefail
           runs=()
-          for round in 1 2 3; do
+          for round in 1 2 3 4; do
             runs+=(--baseline "$RUNNER_TEMP/manifold-rbench-base-$round.json" --current "$RUNNER_TEMP/manifold-rbench-current-$round.json")
           done
           node rbench-regression.mjs compare "${runs[@]}" --max-regression 0.15 --report "$RUNNER_TEMP/manifold-rbench-comparison.json"
