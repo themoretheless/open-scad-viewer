@@ -267,7 +267,8 @@ const measurement = computed(() => sceneState.value.measurement)
 const measureActive = computed(() => sceneState.value.measureActive)
 const initialDockTab = storageGet('scad-dock-tab')
 const dockTab = ref<DockTab>(dockTabs.includes(initialDockTab as DockTab) ? (initialDockTab as DockTab) : 'scene')
-const dockOpen = ref(storageGet('scad-dock-open') !== 'false')
+// On a phone the open dock would cover the model, so it starts closed until the user opens it once.
+const dockOpen = ref((storageGet('scad-dock-open') ?? String(!window.matchMedia('(max-width: 640px)').matches)) !== 'false')
 watch(dockTab, tab => storageSet('scad-dock-tab', tab))
 watch(dockOpen, open => storageSet('scad-dock-open', String(open)))
 const viewport = useViewportDisplayControls({

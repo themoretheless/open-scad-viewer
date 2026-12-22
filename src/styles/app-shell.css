@@ -1546,9 +1546,7 @@ summary:focus-visible,
     min-width: 0;
     padding-inline: 8px;
   }
-}
-
-@media (max-width: 800px) {
+  /* The file menu, history and mode switch no longer fit one row beside the actions. */
   .topbar {
     grid-template-columns: 1fr auto;
     row-gap: 0;
@@ -1563,6 +1561,9 @@ summary:focus-visible,
   .mode-switch button {
     flex: 1;
   }
+}
+
+@media (max-width: 800px) {
   .main {
     flex-direction: column;
     overflow: auto;
@@ -1638,6 +1639,14 @@ summary:focus-visible,
 }
 
 @media (max-width: 480px) {
+  .topbar-right > .generators-button {
+    display: block;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .file-chip {
     max-width: 160px;
   }
