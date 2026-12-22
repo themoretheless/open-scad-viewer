@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { parse, compileScript, compileStyle } from '@vue/compiler-sfc'
 import { transformWithEsbuild } from 'vite'
 
-const SVET_RUNTIME_PATH = fileURLToPath(new URL('../src/forma/svet-runtime.ts', import.meta.url))
+// Written into import statements, where a Windows backslash would start an escape.
+const SVET_RUNTIME_PATH = fileURLToPath(new URL('../src/forma/svet-runtime.ts', import.meta.url)).replaceAll('\\', '/')
 const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
 function normalizeFsPath(filename) {

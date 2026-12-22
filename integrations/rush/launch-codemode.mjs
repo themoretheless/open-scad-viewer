@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve, isAbsolute } from 'node:path'
@@ -19,7 +20,8 @@ const child = spawn(
     '--import',
     'tsx',
     '--import',
-    resolve(root, 'src/mcp/registerRawSourceImports.mjs'),
+    // `--import` takes a module specifier; an absolute Windows path is not one.
+    pathToFileURL(resolve(root, 'src/mcp/registerRawSourceImports.mjs')).href,
     resolve(root, 'src/mcp/codeModeServer.ts'),
     ...process.argv.slice(2),
   ],

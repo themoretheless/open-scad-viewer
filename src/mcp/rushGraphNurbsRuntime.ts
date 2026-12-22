@@ -36,7 +36,8 @@ export async function runOwnNurbs(
           '--import',
           'tsx',
           '--import',
-          fileURLToPath(new URL('./registerRawSourceImports.mjs', import.meta.url)),
+          // `--import` takes a module specifier; an absolute Windows path is not one.
+          new URL('./registerRawSourceImports.mjs', import.meta.url).href,
           entry,
         ],
         {

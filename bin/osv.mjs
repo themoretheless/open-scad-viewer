@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const root = process.env.RUSH_GRAPH_PROJECT_ROOT
@@ -10,7 +10,8 @@ const root = process.env.RUSH_GRAPH_PROJECT_ROOT
   : resolve(scriptDir, '..')
 
 const entryPath = resolve(root, 'src/mcp/openCli/entry.ts')
-const rawLoaderPath = resolve(root, 'src/mcp/registerRawSourceImports.mjs')
+// `--import` takes a module specifier; an absolute Windows path is not one.
+const rawLoader = pathToFileURL(resolve(root, 'src/mcp/registerRawSourceImports.mjs')).href
 
 if (!existsSync(entryPath) || !existsSync(resolve(root, 'node_modules/tsx/package.json'))) {
   console.error(
@@ -19,11 +20,12 @@ if (!existsSync(entryPath) || !existsSync(resolve(root, 'node_modules/tsx/packag
   process.exit(1)
 }
 
-const child = spawn(
-  process.execPath,
-  ['--import', 'tsx', '--import', rawLoaderPath, entryPath, ...process.argv.slice(2)],
-  { cwd: process.cwd(), env: process.env, stdio: 'inherit', shell: false },
-)
+const child = spawn(process.execPath, ['--import', 'tsx', '--import', rawLoader, entryPath, ...process.argv.slice(2)], {
+  cwd: process.cwd(),
+  env: process.env,
+  stdio: 'inherit',
+  shell: false,
+})
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => child.kill(sig))
