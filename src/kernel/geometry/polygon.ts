@@ -273,16 +273,32 @@ export function emitPolygonMeshGcode(
   })
   return { ...result, preview: unpackGcodePreview(result.preview) }
 }
-/** Machine job + thick `.gcode.3mf` after slicer → optimize → emit_job. */
+/** `slicer-core`'s default, needed here to place the layers of a machine job. */
+const DEFAULT_LAYER_HEIGHT_MM = 0.2
+/**
+ * Machine job + thick `.gcode.3mf` after slicer → optimize → emit_job.
+ *
+ * The native operation cuts and prints a layer at one height, zMin + i * h, which would press the
+ * first bead of a part standing at zMin into the bed. A bead fills the slab below the nozzle, so
+ * the job prints at zMin + (i + 1) * h the section through the middle of that slab: the mesh moves
+ * up by half a layer and the range by a whole one.
+ */
 export function emitPolygonMeshGcodeJob(
   mesh: PolygonMesh,
   zMin: number,
   zMax: number,
   settings: JobSettingsInput = {},
 ): GcodeJobExportResult {
+  const height = settings.layerHeightMm ?? DEFAULT_LAYER_HEIGHT_MM
   const result = callGeometryRust<Omit<GcodeJobExportResult, 'preview'> & { preview: PackedGcodePreview }>(
     'mesh_gcode_job',
-    { mesh, zMin, zMax, ...jobArguments(settings), packedMoves: true },
+    {
+      mesh: { ...mesh, positions: Array.from(mesh.positions, (v, i) => (i % 3 === 2 ? v + height / 2 : v)) },
+      zMin: zMin + height,
+      zMax: zMax + height / 2,
+      ...jobArguments(settings),
+      packedMoves: true,
+    },
   )
   return { ...result, preview: unpackGcodePreview(result.preview) }
 }

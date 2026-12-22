@@ -104,6 +104,18 @@ describe('mesh section / G-code host API', () => {
     }
   })
 
+  it('prints a machine job above the bed, one layer height per bead', () => {
+    const heights = (zMin: number, zMax: number) => {
+      const job = emitPolygonMeshGcodeJob(boxMesh(), zMin, zMax, { layerHeightMm: 0.2 })
+      expect(job.preview.layers).toBe(job.layerCount)
+      return [...new Set(job.preview.moves.filter(move => move.extruded).map(move => move.z))]
+    }
+    // The first bead lies on the bed and the last one ends at the top of the part.
+    expect(heights(0, 1)).toEqual([0.2, 0.4, 0.6, 0.8, 1])
+    expect(heights(0.2, 0.6)).toEqual([0.4, 0.6])
+    expect(() => emitPolygonMeshGcodeJob(boxMesh(), 1, 1)).toThrow()
+  })
+
   it('emits firmware-specific print jobs that round-trip through the strict job parser', () => {
     const marlin = emitPolygonMeshGcodeJob(boxMesh(), 0, 1, { layerHeightMm: 0.5 })
     expect(marlin.flavor).toBe('marlin')
@@ -220,7 +232,12 @@ describe('mesh section / G-code host API', () => {
     const args = { mesh: boxMesh(), zMin: 0, zMax: 1, layerHeightMm: 0.5 }
     expect(emitPolygonMeshGcode(args.mesh, 0, 1, { layerHeightMm: 0.5 })).toEqual(callGeometryRust('mesh_gcode', args))
     expect(emitPolygonMeshGcodeJob(args.mesh, 0, 1, { layerHeightMm: 0.5 })).toEqual(
-      callGeometryRust('mesh_gcode_job', args),
+      callGeometryRust('mesh_gcode_job', {
+        ...args,
+        mesh: { ...args.mesh, positions: Array.from(args.mesh.positions, (v, i) => (i % 3 === 2 ? v + 0.25 : v)) },
+        zMin: 0.5,
+        zMax: 1.25,
+      }),
     )
     for (const op of ['gcode_preview', 'gcode_parse', 'mesh_gcode', 'mesh_gcode_job'])
       expect(() => callGeometryRust(op, { packedMoves: 'true' })).toThrow('packedMoves must be boolean')
