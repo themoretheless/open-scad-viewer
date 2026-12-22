@@ -2,6 +2,12 @@
 use super::*;
 pub fn certify_step_v8_topology(model: &Model) -> Result<StepV8Certificate> {
     model.validate()?;
+    certify_step_v8_topology_validated(model)
+}
+
+/// Certification for callers that have just validated the unchanged model
+/// (the import routes validate inside `build_direct`).
+pub(crate) fn certify_step_v8_topology_validated(model: &Model) -> Result<StepV8Certificate> {
     // Bind pole coverage to this exact chart. Other spherical bodies, even
     // those with identical parameter domains, cannot supply its missing arcs.
     let mut seen = BTreeMap::<u64, Vec<(usize, usize)>>::new();

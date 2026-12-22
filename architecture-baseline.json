@@ -280,7 +280,6 @@
     "crates/mechanics-core/src/truss/nonlinear.rs::solve_nonlinear@1": 204,
     "crates/mesh-io/src/import.rs::ply@1": 167,
     "crates/mesh-section/src/lib.rs::svg_contours@1": 166,
-    "crates/nurbs-core/src/analysis/curve_pullback.rs::project@1": 164,
     "crates/nurbs-core/src/analysis/curve_surface_agreement/boundary_coefficients.rs::inspect@1": 161,
     "crates/nurbs-core/src/analysis/curve_surface_agreement/owned_boundary.rs::verify@1": 203,
     "crates/nurbs-core/src/analysis/curve_surface_agreement/partial_boundary.rs::verify@1": 166,
@@ -464,6 +463,7 @@
     "brep-core": 903,
     "brep-topology": 1,
     "bridge-analysis": 4,
+    "bridge-cad": 0,
     "bridge-svg": 1,
     "cad-predicates": 167,
     "cad-step": 23,
@@ -497,10 +497,10 @@
     "kernel -> workers"
   ],
   "clippyUnwrap": {
-    "brep-core": 1382,
+    "brep-core": 1374,
     "cad-predicates": 120,
-    "geometry-bridge": 50,
-    "nurbs-core": 1073,
+    "geometry-bridge": 46,
+    "nurbs-core": 1072,
     "nurbs-foundation": 75
   },
   "eslint": {

@@ -4,7 +4,7 @@ use bridge_codec::{
 };
 use cad_step::{StepLengthUnit, StepSplineSet as Set, export_step_splines, import_step_splines};
 
-fn report(set: &Set, scale: f64, uncertainty: Option<f64>) -> Value {
+fn report(set: &Set, scale: f64, uncertainty: Option<f64>, protocol: &str) -> Value {
     let (kind, count, poles) = match set {
         Set::Curves(c) => (
             "curves",
@@ -19,7 +19,7 @@ fn report(set: &Set, scale: f64, uncertainty: Option<f64>) -> Value {
                 .sum::<usize>(),
         ),
     };
-    json!({"protocol":"AP242","kind":kind,"count":count,"controlPoints":poles,"mmPerUnit":scale,"uncertaintyMm":uncertainty,"solid":false})
+    json!({"protocol":protocol,"kind":kind,"count":count,"controlPoints":poles,"mmPerUnit":scale,"uncertaintyMm":uncertainty,"solid":false})
 }
 
 fn read(mut v: Value) -> Result<Set> {
@@ -66,7 +66,7 @@ pub(super) fn export(mut v: Value) -> Result<Value> {
         StepLengthUnit::Centimetre => 10.,
         StepLengthUnit::Inch => 25.4,
     };
-    Ok(json!({"text":text,"report":report(&set,scale,Some(tolerance))}))
+    Ok(json!({"text":text,"report":report(&set,scale,Some(tolerance),"AP242")}))
 }
 pub(super) fn import(v: &Value) -> Result<Value> {
     require_exact_fields(v, &["op", "text"], "STEP spline import")?;
@@ -75,6 +75,7 @@ pub(super) fn import(v: &Value) -> Result<Value> {
         &data.geometry,
         data.millimetres_per_unit,
         data.uncertainty_mm,
+        data.protocol,
     );
     let geometry = match data.geometry {
         Set::Curves(curves) => json!({"kind":"curves","curves":encode(curves)?}),

@@ -2708,7 +2708,7 @@ fn v10_ap242_direct_line_pullback_moves_closed_seam_seed() {
         1.,
     )
     .unwrap();
-    let pcurve = direct_edge_pcurve(&c3, &surface, false).unwrap();
+    let pcurve = direct_edge_pcurve(&c3, &surface, false, 1e-5).unwrap();
     let midpoint = c3.evaluate(0.5).unwrap().point;
     let uv = pcurve.evaluate(0.5).unwrap().point;
     let lifted = surface.evaluate(uv[0], uv[1]).unwrap().point;

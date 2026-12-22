@@ -450,6 +450,7 @@ fn step_occurrences(v: Value) -> Result<Value> {
                     "productHierarchy":document.product_hierarchy,
                     "operatorIdentities":document.operator_identities,
                     "metadataLoss":document.metadata_loss,
+                    "ignoredEntities":document.ignored_entities,
                     "trimRepairs":bridge_cad::trim_repairs(&document.trim_repairs),
                 }
             }))
@@ -463,6 +464,7 @@ fn step_occurrences(v: Value) -> Result<Value> {
                 product_hierarchy: Vec::new(),
                 operator_identities: Vec::new(),
                 metadata_loss: Vec::new(),
+                ignored_entities: Vec::new(),
                 trim_repairs: Vec::new(),
             };
             encode(json!({"text":cad_step::export_step_v10(&document)?,

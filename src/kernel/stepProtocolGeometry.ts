@@ -4,6 +4,7 @@ import { cadCandidateActive } from './cadCandidate'
 import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
 import type { RoutedStepImport, StepRoute } from './cadStepRouting'
 import { uncheckedStepConformance } from './cadStepConformance'
+import { splitSharedStepBodies } from './stepSharedOccurrences'
 
 export type RetainedRoute = 'retained-ap203-brep' | 'retained-ap214-brep' | 'retained-ap242-brep'
 type GeometryRoute = Exclude<RetainedRoute, 'retained-ap242-brep'>
@@ -30,6 +31,7 @@ interface ImportedGeometry {
     occurrenceIdentities: string[]
     productHierarchy: string[]
     metadataLoss: string[]
+    ignoredEntities: string[]
     externalReferences: string[]
   }
 }
@@ -45,10 +47,24 @@ export function importProtocolGeometry(text: string, route: GeometryRoute): Rout
   })
   if (report.protocol !== protocol(route)) throw Error('STEP geometry protocol differs from the header.')
   if (report.externalReferences.length) throw Error('STEP geometry contains unresolved external references.')
-  const { positions, indices } = tessellateNurbsBrep(model, 8)
+  const name = retainedName(route)
+  const shared = splitSharedStepBodies(model, report, name)
+  const bodies =
+    shared ??
+    (() => {
+      const { positions, indices, topologyFaceIds } = tessellateNurbsBrep(model, 8)
+      return [
+        {
+          id: crypto.randomUUID(),
+          name,
+          brep: model,
+          mesh: { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) },
+        },
+      ]
+    })()
   return {
     retainedModel: model,
-    bodies: [{ id: crypto.randomUUID(), name: retainedName(route), brep: model, mesh: { positions, indices } }],
+    bodies,
     report: {
       route,
       retained: true,
@@ -60,6 +76,7 @@ export function importProtocolGeometry(text: string, route: GeometryRoute): Rout
       ],
       identityLoss: report.identity.preserved ? [] : ['STEP topology assigned local identifiers'],
       metadataLoss: report.metadataLoss,
+      ignoredEntities: report.ignoredEntities ?? [],
       definitionIdentities: report.definitionIdentities,
       occurrenceIdentities: report.occurrenceIdentities,
       productHierarchy: report.productHierarchy,

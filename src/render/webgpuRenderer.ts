@@ -124,6 +124,14 @@ import {
 } from './meshBufferManager'
 import { findHitCandidatesForRay } from './pickingController'
 import { advanceSceneGeometryAnimation, encodeAndSubmitFrame } from './framePassEncoder'
+import { fillObjectUniform } from './uniformFill'
+import {
+  createTransformAnimationEntries,
+  sampleTransformAnimation,
+  type ActiveMeshTransformAnimation,
+  type MeshTransformAnimationSpec,
+} from './meshTransformAnimation'
+export type { MeshTransformAnimationSpec } from './meshTransformAnimation'
 
 function clampDistanceValue(distance: number) {
   return clampGestureDistance(distance)
@@ -226,6 +234,7 @@ export class WebGPURenderer {
   private readonly nativePicking = new NativePickingCache()
   private geometryFade: { started: number; progress: number } | null = null
   private geometryGhosts: Array<{ meshes: GMesh[]; started: number; alphas: number[] }> = []
+  private transformAnimations: ActiveMeshTransformAnimation[] = []
   private sceneAabbIndex: SceneAabbIndex = buildSceneAabbIndex([])
   private sceneAabbIndexDirty = false
   /** Z axis as a line list; gridQuadVB covers the viewport in clip space. */
@@ -707,6 +716,7 @@ export class WebGPURenderer {
     geometryCache.publish(next.flatMap(mesh => mesh.assetId ?? []))
     this.destroyMeshes(previous, retainedGeometryBuffers)
     this.geometryFade = null
+    this.transformAnimations = []
     if (this.displayMode === 'edges') for (const mesh of next) this.ensureEdgeBuffer(mesh)
     // Pre-build the remaining edge buffers off the critical path so the first
     // hover highlight does not pay a synchronous multi-megabyte upload.
@@ -737,6 +747,46 @@ export class WebGPURenderer {
 
   fitView() {
     if (this.bounds) this.fitBounds(this.bounds)
+  }
+
+  animateMeshes(spec: MeshTransformAnimationSpec): number {
+    if (!this.dev || !this.initialized || this.dead || this.lost || !this.meshes.length) return 0
+    const entries = createTransformAnimationEntries(this.meshes, spec, performance.now())
+    if (!entries.length) return 0
+    const targetMeshes = new Set(entries.map(entry => entry.mesh))
+    this.transformAnimations = this.transformAnimations
+      .filter(existing => !targetMeshes.has(existing.mesh))
+      .concat(entries)
+    this.requestRender(false)
+    return entries.length
+  }
+
+  private advanceTransformAnimations(now: number): boolean {
+    if (!this.transformAnimations.length || !this.dev) return false
+    const remaining: ActiveMeshTransformAnimation[] = []
+    for (const anim of this.transformAnimations) {
+      const sample = sampleTransformAnimation(anim, now)
+      anim.mesh.transform = sample.transform
+      anim.mesh.inverseTransform = sample.inverseTransform
+      const uniform = this.objectUniformScratch
+      fillObjectUniform(
+        uniform,
+        anim.mesh.transform,
+        anim.mesh.inverseTransform,
+        anim.mesh.color,
+        anim.mesh.styleAlpha,
+        anim.mesh.styleEdge,
+        anim.mesh.material,
+        this.defaultMaterial,
+      )
+      uniform[37] = anim.mesh.styleSelected
+      uniform[39] = anim.mesh.styleHovered
+      this.dev.queue.writeBuffer(anim.mesh.ub, 0, uniform)
+      if (!sample.done) remaining.push(anim)
+    }
+    this.transformAnimations = remaining
+    this.invalidateShadowMap()
+    return remaining.length > 0
   }
 
   private fitBounds(bounds: Bounds) {
@@ -1694,10 +1744,12 @@ export class WebGPURenderer {
     const frame = ++this.frameSequence
     let rendered = false
     try {
-      const animating = this.advanceGeometryAnimation(performance.now())
+      const now = performance.now()
+      const animating = this.advanceGeometryAnimation(now)
+      const transformAnimating = this.advanceTransformAnimations(now)
       this.render()
       rendered = true
-      if (animating) this.requestRender(false)
+      if (animating || transformAnimating) this.requestRender(false)
       this.frameRetryCount = 0
       if (!scoped) this.clearFrameError()
     } catch (error) {
@@ -2374,6 +2426,7 @@ export class WebGPURenderer {
     this.lastSceneUniformsValid = false
     this.morphDummyVB?.destroy()
     this.morphDummyVB = null
+    this.transformAnimations = []
     this.textures.teardown()
     this.resetShadowMapCache()
     try {

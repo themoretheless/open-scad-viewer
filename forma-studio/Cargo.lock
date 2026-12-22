@@ -588,12 +588,14 @@ dependencies = [
  "brep-intersect",
  "bridge-codec",
  "cad-step",
+ "math-core",
  "mesh-query",
  "mesh-topology",
  "num-rational",
  "num-traits",
  "nurbs-core",
  "nurbs-intersect",
+ "polygon-core",
  "sha2",
  "value-codec",
 ]
@@ -716,6 +718,8 @@ dependencies = [
  "base64",
  "brep-core",
  "brep-topology",
+ "num-rational",
+ "num-traits",
  "nurbs-core",
  "sha2",
  "value-codec",
@@ -1286,6 +1290,7 @@ dependencies = [
  "softbuffer",
  "svet-graph",
  "themoretheless-tokenizer-forma",
+ "themoretheless-tokenizer-markdown",
  "unicode-segmentation",
  "wasm-bindgen",
  "winit",
@@ -2347,6 +2352,8 @@ version = "0.1.0"
 dependencies = [
  "cad-predicates",
  "math-core",
+ "num-bigint",
+ "num-integer",
  "num-rational",
  "num-traits",
  "nurbs-core",
@@ -3749,6 +3756,10 @@ dependencies = [
 [[package]]
 name = "themoretheless-tokenizer-core"
 version = "0.8.0"
+
+[[package]]
+name = "themoretheless-tokenizer-core"
+version = "0.8.0"
 source = "git+https://github.com/themoretheless/tokenizer.git?branch=release#83dcb746030876170d76134881af43bd48f132de"
 
 [[package]]
@@ -3764,7 +3775,14 @@ name = "themoretheless-tokenizer-json"
 version = "0.8.0"
 source = "git+https://github.com/themoretheless/tokenizer.git?branch=release#83dcb746030876170d76134881af43bd48f132de"
 dependencies = [
- "themoretheless-tokenizer-core",
+ "themoretheless-tokenizer-core 0.8.0 (git+https://github.com/themoretheless/tokenizer.git?branch=release)",
+]
+
+[[package]]
+name = "themoretheless-tokenizer-markdown"
+version = "0.8.0"
+dependencies = [
+ "themoretheless-tokenizer-core 0.8.0",
 ]
 
 [[package]]
@@ -3775,7 +3793,7 @@ dependencies = [
  "libc",
  "self_cell",
  "serde",
- "themoretheless-tokenizer-core",
+ "themoretheless-tokenizer-core 0.8.0 (git+https://github.com/themoretheless/tokenizer.git?branch=release)",
  "themoretheless-tokenizer-json",
 ]
 

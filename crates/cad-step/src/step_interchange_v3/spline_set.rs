@@ -2,6 +2,7 @@
 //! The exchange carries parameter domains, not sampled display triangles.
 use super::*;
 mod validation;
+mod wire_assembly;
 use nurbs_core::surface::Axis;
 pub(super) use validation::{check_seam, check_seams};
 use validation::{preflight, validate_representation};
@@ -26,6 +27,7 @@ pub struct StepSplineExchange {
     pub basis_windows: Vec<[f64; 4]>,
     pub millimetres_per_unit: f64,
     pub uncertainty_mm: Option<f64>,
+    pub protocol: &'static str,
 }
 
 // Closed geometry can also be stored clamped, without wrapped controls or
@@ -95,15 +97,51 @@ pub fn import_step_splines(text: &str) -> Result<StepSplineExchange> {
     if text.len() > crate::step_part21::MAX_BYTES {
         return Err(refuse("STEP spline set exceeds 16 MiB"));
     }
-    let g = crate::step_part21::parse_data(validate_exchange_structure(text)?)?;
-    let mut roots = g.iter().filter_map(|(&id, e)| match &e.value {
-        Value::Call(ty, args) if ty == WIRE || ty == SURFACE => Some((id, ty, args)),
-        _ => None,
-    });
-    let (id, kind, args) = roots
+    // AP242 is the strict route for one bounded set. AP203/AP214 wireframe
+    // assemblies carry the same geometric curves behind product occurrences;
+    // those go through the separate assembly reader below.
+    let roots = |g: &BTreeMap<usize, Entity>| -> Vec<(usize, bool)> {
+        g.iter()
+            .filter_map(|(&id, e)| match &e.value {
+                Value::Call(ty, _) if ty == WIRE => Some((id, true)),
+                Value::Call(ty, _) if ty == SURFACE => Some((id, false)),
+                _ => None,
+            })
+            .collect()
+    };
+    let (g, root_list, protocol) = match validate_exchange_structure(text) {
+        Ok(payload) => {
+            let g = crate::step_part21::parse_data(payload)?;
+            let list = roots(&g);
+            (g, list, "AP242")
+        }
+        Err(strict_error) => {
+            let (protocol, payload) = match super::exchange_structure::retained_payload(text, false) {
+                Ok(value) => value,
+                Err(_) => return Err(strict_error),
+            };
+            let g = crate::step_part21::parse_data(payload)?;
+            let list = roots(&g);
+            // A single AP214/AP203 curve set stays on the strict AP242 route;
+            // only product wireframe assemblies add curve occurrences.
+            if list.len() < 2 || list.iter().any(|(_, wire)| !*wire) {
+                return Err(strict_error);
+            }
+            return wire_assembly::import(g, list.iter().map(|(id, _)| *id).collect(), protocol);
+        }
+    };
+    if root_list.len() > 1 {
+        if root_list.iter().any(|(_, wire)| !*wire) {
+            return Err(refuse("Mixed wireframe and surface spline representations"));
+        }
+        return wire_assembly::import(g, root_list.iter().map(|(id, _)| *id).collect(), protocol);
+    }
+    let (id, _) = root_list
+        .into_iter()
         .next()
         .ok_or_else(|| refuse("Missing bounded STEP geometry representation"))?;
-    if roots.next().is_some() || args.len() != 3 {
+    let (kind, args) = call(&g, id)?;
+    if args.len() != 3 {
         return Err(refuse("Expected one bounded spline representation"));
     }
     validate_representation(&g, id, args)?;
@@ -190,6 +228,7 @@ pub fn import_step_splines(text: &str) -> Result<StepSplineExchange> {
         basis_windows,
         millimetres_per_unit: scale,
         uncertainty_mm: tol,
+        protocol,
     })
 }
 

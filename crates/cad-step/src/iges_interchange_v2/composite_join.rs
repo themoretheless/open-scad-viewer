@@ -147,7 +147,28 @@ impl CurveDispatcher<'_> {
                     ),
                 ));
             }
-            if forward > 1 || backward > 0 {
+            // A full circle or other closed segment meets the chain at one
+            // point, so both of its endpoints match current_end. Keep its
+            // authored traversal direction and continue the chain.
+            let closed_segment = forward == 2
+                && !constant_curve(&segment.curve)
+                && Self::distance(&segment_start, &segment_end)? <= tolerance_mm;
+            if closed_segment {
+                directions[index] = false;
+                current_end = segment_end;
+                previous = segment.de;
+                continue;
+            }
+            let closes_loop = forward == 1
+                && backward == 1
+                && end_start <= tolerance_mm
+                && start_end <= tolerance_mm
+                && end_end > tolerance_mm
+                && start_start > tolerance_mm;
+            // Once a closed segment has made the chain start and end coincide,
+            // touching current_start is not a distinct orientation choice.
+            let chain_closed = Self::distance(&current_start, &current_end)? <= tolerance_mm;
+            if forward > 1 || (backward > 0 && !closes_loop && !chain_closed) {
                 return Err(composite_error(
                     "BREP_IGES_V2_COMPOSITE_AMBIGUOUS",
                     format!(

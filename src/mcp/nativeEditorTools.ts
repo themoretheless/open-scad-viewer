@@ -12,7 +12,7 @@ interface Action {
   type?: string | [string, ...string[]]
 }
 const actions: Record<string, Action> = JSON.parse(
-  readFileSync(new URL('../../forma-studio/src/actions.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../forma-studio/project/commands/actions.json', import.meta.url), 'utf8'),
 )
 
 async function invoke(action: string, args: unknown[], signal: AbortSignal) {

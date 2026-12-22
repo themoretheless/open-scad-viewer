@@ -174,15 +174,18 @@ fn protocol(schema: &str) -> Result<&'static str> {
         }
         let s = s.to_ascii_uppercase();
         let name = s.split('{').next().unwrap_or_default().trim();
-        let (key, number) = match name {
-            "CONFIG_CONTROL_DESIGN"
-            | "CONFIG_CONTROL_DESIGN_MIM_LF"
-            | "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => {
-                ("AP203", "203")
+        // The AP203 long-form MIM_LF identifier carries 403 in its object
+        // identifier, not 203: NIST's AP203 corpus declares
+        // `AP203_..._MIM_LF { 1 0 10303 403 2 1 2 }`.  The short schema name
+        // still carries 203, so both are accepted for the long form only.
+        let (key, number, alternate) = match name {
+            "CONFIG_CONTROL_DESIGN" | "CONFIG_CONTROL_DESIGN_MIM_LF" => ("AP203", "203", None),
+            "AP203_CONFIGURATION_CONTROLLED_3D_DESIGN_OF_MECHANICAL_PARTS_AND_ASSEMBLIES_MIM_LF" => {
+                ("AP203", "403", Some("203"))
             }
-            "AUTOMOTIVE_DESIGN" | "AUTOMOTIVE_DESIGN_CC2" => ("AP214", "214"),
+            "AUTOMOTIVE_DESIGN" | "AUTOMOTIVE_DESIGN_CC2" => ("AP214", "214", None),
             "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING"
-            | "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" => ("AP242", "442"),
+            | "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" => ("AP242", "442", Some("242")),
             _ => return Err(refuse("Unknown STEP retained geometry protocol")),
         };
         if let Some((_, suffix)) = s.split_once('{') {
@@ -197,7 +200,7 @@ fn protocol(schema: &str) -> Result<&'static str> {
                     .iter()
                     .any(|v| !v.bytes().all(|b| b.is_ascii_digit()) || v.parse::<u64>().is_err())
                 || parts[2] != "10303"
-                || (parts[3] != number && !(key == "AP242" && parts[3] == "242"))
+                || (parts[3] != number && Some(parts[3]) != alternate)
             {
                 return Err(refuse(
                     "STEP schema and application protocol number disagree",

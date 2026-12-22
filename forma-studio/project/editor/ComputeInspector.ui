@@ -1,0 +1,52 @@
+component ComputeInspector {
+  tokens {
+    gap: "10px";
+  }
+  Column {
+    class: "compute-inspector";
+    gap: tokens.gap;
+    padding: 12;
+    Strong {
+      text: state.panelTitle;
+    }
+    Paragraph {
+      text: state.description;
+    }
+    PrimaryButton {
+      text: state.computeButtonLabel;
+      disabled: !state.canRunCompute;
+      clicked -> actions.runGeometryAnalysis();
+    }
+    if state.computeBusy {
+      Button {
+        text: state.cancelLabel;
+        clicked -> actions.cancelGeometryAnalysis();
+      }
+    }
+    if state.hasResult {
+      Text {
+        text: state.areaPrefix + state.areaValue;
+      }
+      Text {
+        text: state.backendSummary;
+      }
+      Text {
+        text: state.timingSummary;
+      }
+    }
+    if state.showFallback {
+      Paragraph {
+        text: state.fallbackNote;
+      }
+    }
+    Paragraph {
+      text: state.verificationNote;
+    }
+    if state.computeError {
+      Paragraph {
+        role: "alert";
+        text: state.computeError;
+      }
+    }
+  }
+}

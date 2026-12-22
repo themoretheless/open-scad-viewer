@@ -1,0 +1,448 @@
+//! AP242 direct edge curves and their certified surface pullbacks.
+//! Direct EDGE_CURVE geometry carries no authored UV curve; the spatial curve
+//! is bounded by its vertices and pulled back within the declared tolerance.
+use super::*;
+
+fn direct_circle_arc(
+    origin: &[f64],
+    x: &[f64],
+    y: &[f64],
+    radius: f64,
+    start: f64,
+    mut end: f64,
+) -> Result<Curve> {
+    if !radius.is_finite() || radius <= 0. {
+        return Err(refuse("AP242 direct CIRCLE radius must be positive"));
+    }
+    while end <= start {
+        end += std::f64::consts::TAU;
+    }
+    if end - start > std::f64::consts::TAU + 1e-10 {
+        return Err(refuse("AP242 direct CIRCLE sweep exceeds one revolution"));
+    }
+    let pieces = ((end - start) / std::f64::consts::FRAC_PI_2).ceil().max(1.) as usize;
+    let mut control_points = Vec::new();
+    let mut weights = Vec::new();
+    let mut knots = vec![0., 0., 0.];
+    for piece in 0..pieces {
+        let a = start + (end - start) * piece as f64 / pieces as f64;
+        let b = start + (end - start) * (piece + 1) as f64 / pieces as f64;
+        let middle = (a + b) / 2.;
+        let weight = ((b - a) / 2.).cos();
+        let point = |angle: f64, factor: f64| {
+            (0..3)
+                .map(|axis| {
+                    origin[axis] + factor * radius * (x[axis] * angle.cos() + y[axis] * angle.sin())
+                })
+                .collect::<Vec<_>>()
+        };
+        if piece == 0 {
+            control_points.push(point(a, 1.));
+            weights.push(1.);
+        }
+        control_points.push(point(middle, 1. / weight));
+        weights.push(weight);
+        control_points.push(point(b, 1.));
+        weights.push(1.);
+        if piece + 1 < pieces {
+            knots.extend([(piece + 1) as f64; 2]);
+        }
+    }
+    knots.extend([pieces as f64; 3]);
+    let curve = Curve {
+        degree: 2,
+        knots,
+        control_points,
+        weights,
+        periodic: false,
+    };
+    curve.validate()?;
+    Ok(curve)
+}
+
+/// Bound an AP242 direct LINE/CIRCLE/B-spline exclusively by its authored edge
+/// vertices. The unbounded basis is never retained as an edge, and no
+/// length-based trim is invented. Point inversion and branch selection are
+/// unique per curve kind.
+pub(crate) fn direct_bounded_curve(
+    entities: &BTreeMap<usize, Entity>,
+    geometry: usize,
+    start: &[f64],
+    end: &[f64],
+    closed: bool,
+    same_sense: bool,
+    scale: f64,
+) -> Result<Curve> {
+    let parts = components(entities, geometry)?;
+    let mut direct_types = parts.iter().filter_map(|(kind, _)| {
+        matches!(*kind, "LINE" | "CIRCLE" | "B_SPLINE_CURVE_WITH_KNOTS").then_some(*kind)
+    });
+    let kind = direct_types
+        .next()
+        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE geometry must be LINE, CIRCLE or B-spline"))?;
+    if direct_types.next().is_some() {
+        return Err(refuse(
+            "AP242 direct EDGE_CURVE has ambiguous curve components",
+        ));
+    }
+    match kind {
+        "LINE" => direct_line_curve(entities, &parts, start, end, same_sense, scale),
+        "CIRCLE" => direct_circle_curve(
+            entities, &parts, geometry, start, end, closed, same_sense, scale,
+        ),
+        _ => direct_bspline_curve(entities, geometry, start, end, same_sense, scale),
+    }
+}
+
+fn direct_line_curve(
+    entities: &BTreeMap<usize, Entity>,
+    parts: &[(&str, &[Value])],
+    start: &[f64],
+    end: &[f64],
+    same_sense: bool,
+    scale: f64,
+) -> Result<Curve> {
+    let args = component(parts, "LINE").unwrap();
+    if args.len() != 3 {
+        return Err(refuse("LINE argument count mismatch"));
+    }
+    let origin = point(entities, one_ref(&args[1], "LINE point")?, 3, scale)?;
+    let axis = vector(entities, one_ref(&args[2], "LINE vector")?, 3, scale)?;
+    let length = axis[0].hypot(axis[1]).hypot(axis[2]);
+    let direction = axis.iter().map(|x| x / length).collect::<Vec<_>>();
+    let station = |p: &[f64]| -> Result<f64> {
+        let t: f64 = (0..3).map(|i| (p[i] - origin[i]) * direction[i]).sum();
+        let residual: f64 = (0..3)
+            .map(|i| (p[i] - origin[i] - t * direction[i]).powi(2))
+            .sum();
+        if !t.is_finite() || !residual.is_finite() || residual > 1e-14 {
+            return Err(refuse(
+                "AP242 direct EDGE_CURVE vertex is not uniquely on LINE: outside its support",
+            ));
+        }
+        Ok(t)
+    };
+    let a = station(start)?;
+    let b = station(end)?;
+    if a == b || (b > a) != same_sense {
+        return Err(refuse(
+            "AP242 direct EDGE_CURVE vertex is not uniquely on LINE in the declared orientation: empty or reversed interval",
+        ));
+    }
+    Curve::from_polyline(vec![start.to_vec(), end.to_vec()])
+}
+
+/// A general direct B-spline is authored in edge orientation when same_sense is
+/// true; its clamped endpoints must be the edge vertices. Missing UV curves are
+/// reconstructed by certified pullback later.
+fn direct_bspline_curve(
+    entities: &BTreeMap<usize, Entity>,
+    geometry: usize,
+    start: &[f64],
+    end: &[f64],
+    same_sense: bool,
+    scale: f64,
+) -> Result<Curve> {
+    let basis = curve_v5(entities, geometry, 3, scale, true)?;
+    let [a, b] = basis.domain();
+    let first = basis.evaluate(a)?.point;
+    let last = basis.evaluate(b)?.point;
+    let error = |p: &[f64], q: &[f64]| -> f64 {
+        p.iter().zip(q).map(|(x, y)| (x - y) * (x - y)).sum::<f64>().sqrt()
+    };
+    let scale_ref = start
+        .iter()
+        .chain(end)
+        .chain(&first)
+        .chain(&last)
+        .fold(1.0_f64, |acc, value| acc.max(value.abs()));
+    let limit = 1e-9 * scale_ref;
+    if same_sense && error(&first, start) <= limit && error(&last, end) <= limit {
+        return Ok(basis);
+    }
+    if !same_sense && error(&first, end) <= limit && error(&last, start) <= limit {
+        return basis.reverse();
+    }
+    Err(refuse(
+        "AP242 direct EDGE_CURVE vertex is not at the B-spline endpoints in the declared orientation",
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn direct_circle_curve(
+    entities: &BTreeMap<usize, Entity>,
+    parts: &[(&str, &[Value])],
+    geometry: usize,
+    start: &[f64],
+    end: &[f64],
+    closed: bool,
+    same_sense: bool,
+    scale: f64,
+) -> Result<Curve> {
+    // The bounded circle is rebuilt analytically below; still validate the
+    // authored basis first so malformed basis entities fail before trimming.
+    let _ = curve_v5(entities, geometry, 3, scale, true)?;
+    if closed {
+        // A closed circle must still start at the edge's start vertex: the
+        // authored frame is not necessarily that vertex. Rebuilding the conic
+        // around the vertex direction keeps the same analytic circle with an
+        // exact seam.
+        let args = component(parts, "CIRCLE")
+            .ok_or_else(|| refuse("AP242 direct CIRCLE component is missing"))?;
+        let (origin, x, y) = axis2(
+            entities,
+            one_ref(&args[1], "closed CIRCLE placement")?,
+            3,
+            scale,
+        )?;
+        let radius = number(&args[2], "closed CIRCLE radius")? * scale;
+        let axis = [
+            x[1] * y[2] - x[2] * y[1],
+            x[2] * y[0] - x[0] * y[2],
+            x[0] * y[1] - x[1] * y[0],
+        ];
+        let rel = [
+            start[0] - origin[0],
+            start[1] - origin[1],
+            start[2] - origin[2],
+        ];
+        let axial: f64 = rel.iter().zip(&axis).map(|(left, right)| left * right).sum();
+        let radial = [
+            rel[0] - axial * axis[0],
+            rel[1] - axial * axis[1],
+            rel[2] - axial * axis[2],
+        ];
+        let length = radial[0].hypot(radial[1]).hypot(radial[2]);
+        let tolerance = 1e-7 * radius.max(1.);
+        if !length.is_finite() || length == 0. || (length - radius).abs() > tolerance {
+            return Err(refuse(
+                "AP242 direct closed CIRCLE start vertex is not on its support",
+            ));
+        }
+        let unit = [radial[0] / length, radial[1] / length, radial[2] / length];
+        let normal = [
+            axis[1] * unit[2] - axis[2] * unit[1],
+            axis[2] * unit[0] - axis[0] * unit[2],
+            axis[0] * unit[1] - axis[1] * unit[0],
+        ];
+        let mut rebuilt = conic_curve(&origin, &unit, &normal, radius, radius)?;
+        if !same_sense {
+            rebuilt = rebuilt.reverse()?;
+        }
+        return Ok(rebuilt);
+    }
+    let args = component(parts, "CIRCLE")
+        .ok_or_else(|| refuse("AP242 direct CIRCLE component is missing"))?;
+    let (origin, x, y) = axis2(
+        entities,
+        one_ref(&args[1], "direct CIRCLE placement")?,
+        3,
+        scale,
+    )?;
+    let radius = number(&args[2], "direct CIRCLE radius")? * scale;
+    if !radius.is_finite() || radius <= 0. {
+        return Err(refuse("AP242 direct CIRCLE radius must be positive"));
+    }
+    let z = [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+    ];
+    let parameter = |target: &[f64]| -> Result<f64> {
+        let relative = std::array::from_fn::<_, 3, _>(|axis| target[axis] - origin[axis]);
+        let dot = |axis: &[f64]| relative.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>();
+        let u = dot(&x);
+        let v = dot(&y);
+        let residual = (u * u + v * v).sqrt() - radius;
+        if !residual.is_finite() || residual.abs() > 1e-7 || dot(&z).abs() > 1e-7 {
+            return Err(refuse(
+                "AP242 direct CIRCLE vertex is not on the authored circle",
+            ));
+        }
+        let mut angle = v.atan2(u);
+        if !same_sense {
+            angle = -angle;
+        }
+        if angle < 0. {
+            angle += std::f64::consts::TAU;
+        }
+        Ok(angle)
+    };
+    let start_parameter = parameter(start)?;
+    let end_parameter = parameter(end)?;
+    let mut y = y;
+    if !same_sense {
+        y.iter_mut().for_each(|value| *value = -*value);
+    }
+    direct_circle_arc(&origin, &x, &y, radius, start_parameter, end_parameter)
+}
+
+fn direct_project(c3: &Curve, surface: &Surface, tolerance_mm: f64) -> Result<nurbs_core::curve_pullback::Report> {
+    let report = nurbs_core::curve_pullback::project(
+        c3,
+        surface,
+        nurbs_core::curve_pullback::Limits {
+            tolerance: tolerance_mm.clamp(1e-10, 1e-2),
+            max_segments: 256,
+            max_iterations: 32,
+            agreement_cells: 100_000,
+        },
+    )
+    .map_err(|error| {
+        refuse(format!(
+            "AP242 direct EDGE_CURVE surface pullback failed: {}",
+            error.message
+        ))
+    })?;
+    Ok(report)
+}
+
+/// Seed a direct ruling from each authored quarter-turn chart. The trimmed
+/// chart only proposes UV coordinates in the original parameter system; the
+/// complete original-surface correspondence check below remains authoritative.
+fn direct_quarter_seed_chart(surface: &Surface, piece: usize) -> Option<Surface> {
+    if piece >= 4
+        || surface.degree_u != 2
+        || surface.control_points.len() != 9
+        || surface.knots_u.len() != 12
+        || surface.control_points[0] != surface.control_points[8]
+        || surface.weights[0] != surface.weights[8]
+    {
+        return None;
+    }
+    let start = surface.knots_u[2];
+    let end = surface.knots_u[9];
+    let span = (end - start) / 4.;
+    if !span.is_finite()
+        || span <= 0.
+        || (0..4).any(|piece| surface.knots_u[2 + piece * 2] != start + piece as f64 * span)
+    {
+        return None;
+    }
+    surface
+        .trim([
+            start + piece as f64 * span,
+            start + (piece + 1) as f64 * span,
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.knots_v.len() - surface.degree_v - 1],
+        ])
+        .ok()
+}
+
+/// Shift a direct-edge pcurve by whole closed-chart periods so its control
+/// hull lies in the authored chart. This preserves every lifted point while
+/// letting downstream solid analysis evaluate the raw surface without
+/// periodic wrapping.
+fn fold_periodic_pcurve(pcurve: &mut Curve, surface: &Surface) -> (bool, bool) {
+    let mut shifted = false;
+    let mut did_snap = false;
+    let axes = [
+        (
+            surface.periodic_u || surface.closed_u(),
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ),
+        (
+            surface.periodic_v || surface.closed_v(),
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ),
+    ];
+    for (axis, (enabled, lo, hi)) in axes.into_iter().enumerate() {
+        if !enabled {
+            continue;
+        }
+        let period = hi - lo;
+        if !(period > 0. && period.is_finite()) {
+            continue;
+        }
+        let min = pcurve.control_points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
+        let max = pcurve.control_points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
+        if min >= lo - 1e-9 && max <= hi + 1e-9 {
+            continue;
+        }
+        let mut best = 0_f64;
+        let mut best_overflow = f64::INFINITY;
+        for step in -4_i32..=4 {
+            let shift = f64::from(step) * period;
+            let overflow = (lo - (min + shift)).max(0.).max((max + shift) - hi);
+            if overflow < best_overflow - 1e-12 {
+                best_overflow = overflow;
+                best = shift;
+            }
+        }
+        if best != 0. {
+            shifted = true;
+            for point in &mut pcurve.control_points {
+                point[axis] += best;
+            }
+        }
+        for point in &mut pcurve.control_points {
+            let value = point[axis];
+            let target = if (value - lo).abs() <= 1e-9 {
+                lo
+            } else if (value - hi).abs() <= 1e-9 {
+                hi
+            } else if value > lo - 1e-9 && value < lo {
+                lo
+            } else if value > hi && value < hi + 1e-9 {
+                hi
+            } else {
+                value
+            };
+            if target != value {
+                point[axis] = target;
+                did_snap = true;
+            }
+        }
+    }
+    (shifted, did_snap)
+}
+
+pub fn direct_edge_pcurve(c3: &Curve, surface: &Surface, reversed: bool, tolerance_mm: f64) -> Result<Curve> {
+    let mut projection = direct_project(c3, surface, tolerance_mm)?;
+    let mut used_chart = false;
+    for piece in 0..4 {
+        if projection.within_tolerance {
+            break;
+        }
+        let Some(chart) = direct_quarter_seed_chart(surface, piece) else {
+            break;
+        };
+        let alternative = direct_project(c3, &chart, tolerance_mm)?;
+        if alternative.within_tolerance {
+            projection = alternative;
+            used_chart = true;
+        }
+    }
+    if !projection.within_tolerance {
+        return Err(refuse(
+            "AP242 direct EDGE_CURVE surface pullback was not certified",
+        ));
+    }
+    let mut pcurve = projection
+        .pcurve
+        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE certified pullback has no pcurve"))?;
+    if reversed {
+        pcurve = pcurve.reverse()?;
+    }
+    let (_shifted, snapped) = fold_periodic_pcurve(&mut pcurve, surface);
+    // The pullback admission already proved full-domain correspondence of
+    // these exact control points. A whole-period shift inside a closed chart
+    // denotes the same surface image; only a chart-seeded proposal, an
+    // orientation change or a snapped pole alters what was proven.
+    if used_chart || reversed || snapped {
+        verify_correspondence_within(
+            c3,
+            &pcurve,
+            surface,
+            reversed,
+            false,
+            false,
+            tolerance_mm.clamp(1e-10, 1e-2),
+        )?;
+    } else {
+        super::correspondence::validated_trim(c3, &pcurve, surface, reversed, false, false)?;
+    }
+    Ok(pcurve)
+}

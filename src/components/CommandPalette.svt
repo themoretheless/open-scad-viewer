@@ -2,8 +2,8 @@
 import { computed, nextTick, ref, useId, watch } from 'svet'
 import Modal from './Modal.svt'
 import FormaRegion from './FormaRegion.svt'
-import paletteSurface from '../../forma-studio/project/PaletteSurface.ui?raw'
-import commandList from '../../forma-studio/project/CommandList.ui?raw'
+import paletteSurface from '../../forma-studio/project/commands/PaletteSurface.ui?raw'
+import commandList from '../../forma-studio/project/commands/CommandList.ui?raw'
 import {
   isPaletteCommandEnabled,
   nextEnabledCommandIndex,

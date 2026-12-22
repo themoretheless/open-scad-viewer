@@ -172,8 +172,12 @@ fn solve_plane(
     s.validate()?;
     let options = options.validate()?;
     p.normalized()?;
-    let n = p.normal.map(|x| q(x).expect("validated plane"));
-    let offset = q(p.offset).expect("validated plane");
+    let n = [
+        q(p.normal[0]).ok_or_else(|| invalid("Invalid plane normal"))?,
+        q(p.normal[1]).ok_or_else(|| invalid("Invalid plane normal"))?,
+        q(p.normal[2]).ok_or_else(|| invalid("Invalid plane normal"))?,
+    ];
+    let offset = q(p.offset).ok_or_else(|| invalid("Invalid plane offset"))?;
     if !eligible(s) {
         return atlas::plane(s, n, offset, options, ruled_first);
     }

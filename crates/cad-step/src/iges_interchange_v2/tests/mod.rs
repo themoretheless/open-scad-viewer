@@ -821,15 +821,24 @@ fn self_and_multi_node_402_cycles_are_bounded_typed_refusals() {
 }
 
 #[test]
-fn back_pointer_402_forms_are_explicitly_unsupported() {
+fn back_pointer_402_forms_accept_member_lists_and_reject_missing_members() {
     for form in [1, 14] {
-        let (text, de) = append_entity(&base_text(), 402, form, "00000000", |_| {
-            vec!["402".into(), "0".into()]
+        let base = base_text();
+        let surface = directory_entity(&base, 128, 0);
+        let (text, group) = append_entity(&base, 402, form, "00000000", |_| {
+            vec!["402".into(), "1".into(), surface.to_string()]
+        });
+        let (_, _, report) = import_iges_v2(&text).unwrap();
+        assert_eq!(report.entity_count, parse(&text).unwrap().0.len());
+        let _ = group;
+
+        let (text, group) = append_entity(&base, 402, form, "00000000", |_| {
+            vec!["402".into(), "1".into(), "999999".into()]
         });
         let error = import_iges_v2(&text).unwrap_err();
         assert_eq!(error.code, "BREP_IGES_V2_REFUSED");
-        assert!(error.message.contains(&format!("DE {de}")));
-        assert!(error.message.contains("back-pointer"));
+        assert!(error.message.contains(&format!("DE {group}")));
+        assert!(error.message.contains("DE 999999"));
     }
 }
 
@@ -995,6 +1004,7 @@ fn trimmed_joint_within_tolerance_snaps_xyz_and_uv_to_midpoint() {
         shell_de: vec![],
         body_de: vec![],
         trim_repairs: vec![],
+        pending_pcurves: BTreeMap::new(),
     };
     let mut coedges = vec![
         Coedge::new(0, false, crate::line(vec![0., 0.], vec![1., 0.])),

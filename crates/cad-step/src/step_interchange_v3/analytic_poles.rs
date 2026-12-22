@@ -155,6 +155,11 @@ impl DirectBuilder<'_> {
         s: &mut Surface,
         carrier: &str,
     ) -> Result<()> {
+        if matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") && self.allow_degenerate {
+            let ring = &mut self.loops[wire].coedges;
+            normalize_u_ranges(ring, s)?;
+            align_generators(ring, s)?;
+        }
         let ring = &self.loops[wire].coedges;
         let mut gaps = Vec::new();
         if matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") && self.allow_degenerate {
@@ -225,6 +230,110 @@ impl DirectBuilder<'_> {
         }
         Ok(())
     }
+}
+
+/// Bring every loop pcurve into the natural U chart range when it is merely
+/// a whole-period lift of the same interval. A cone trim can be authored on
+/// [2π,3π] while its generator lies at π; folding each edge to the same
+/// fundamental sheet lets pole insertion stay inside the closed chart.
+fn normalize_u_ranges(ring: &mut [Coedge], s: &Surface) -> Result<bool> {
+    let nu = s.control_points.len();
+    let lo = s.knots_u[s.degree_u];
+    let hi = s.knots_u[nu];
+    let period = hi - lo;
+    if !(period > 0. && period.is_finite()) {
+        return Ok(false);
+    }
+    let mut changed = false;
+    for c in ring.iter_mut() {
+        let min = c.pcurve.control_points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        let max = c.pcurve.control_points.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+        if !min.is_finite() || !max.is_finite() || min >= lo - 1e-9 && max <= hi + 1e-9 {
+            continue;
+        }
+        let mid = (min + max) * 0.5;
+        let k = ((mid - (lo + hi) * 0.5) / period).round();
+        if k == 0. {
+            continue;
+        }
+        let shift = -k * period;
+        for p in &mut c.pcurve.control_points {
+            p[0] += shift;
+        }
+        changed = true;
+    }
+    // Projection roundoff can leave a boundary vertex a few ulps outside the
+    // natural chart. Pole authority compares endpoints exactly, so snap values
+    // within numerical noise onto the authored chart shores.
+    for c in ring.iter_mut() {
+        for p in &mut c.pcurve.control_points {
+            if (p[0] - lo).abs() <= 1e-9 {
+                p[0] = lo;
+            } else if (p[0] - hi).abs() <= 1e-9 {
+                p[0] = hi;
+            } else if p[0] > lo - 1e-9 && p[0] < lo {
+                p[0] = lo;
+            } else if p[0] > hi && p[0] < hi + 1e-9 {
+                p[0] = hi;
+            }
+        }
+    }
+    Ok(changed)
+}
+
+/// Shift a constant-u generator or seam edge to the adjacent trimming
+/// arc's endpoint representative when they coincide modulo the closed U
+/// period. Without this, a pole edge inserted across the gap can take the
+/// opposite semicircle and turn the signed UV loop inside out.
+fn align_generators(ring: &mut [Coedge], s: &Surface) -> Result<bool> {
+    let nu = s.control_points.len();
+    let du = [s.knots_u[s.degree_u], s.knots_u[nu]];
+    let period = du[1] - du[0];
+    if !(period > 0. && period.is_finite()) {
+        return Ok(false);
+    }
+    let n = ring.len();
+    let mut shifts = Vec::new();
+    for i in 0..n {
+        let cp = &ring[i].pcurve.control_points;
+        let a = cp[0][0];
+        if cp.iter().any(|p| p[0] != a) {
+            continue;
+        }
+        let constant = |j: usize| {
+            let other = &ring[j].pcurve.control_points;
+            other.iter().all(|p| p[0] == other[0][0])
+        };
+        let mut target: Option<f64> = None;
+        let mut conflict = false;
+        for (j, end) in [((i + n - 1) % n, true), ((i + 1) % n, false)] {
+            if constant(j) {
+                continue;
+            }
+            let b = uv(&ring[j], end)?[0];
+            let diff = b - a;
+            if (diff - period * (diff / period).round()).abs() <= 1e-9 {
+                match target {
+                    Some(previous) if (previous - b).abs() > 1e-9 => conflict = true,
+                    _ => target = Some(b),
+                }
+            }
+        }
+        if conflict {
+            return Err(refuse("Conflicting STEP generator shores at pole"));
+        }
+        if let Some(t) = target
+            && t != a
+        {
+            shifts.push((i, t));
+        }
+    }
+    for (i, t) in &shifts {
+        for p in &mut ring[*i].pcurve.control_points {
+            p[0] = *t;
+        }
+    }
+    Ok(!shifts.is_empty())
 }
 
 /// An open sector on a reversed cone can use 0 for the generator

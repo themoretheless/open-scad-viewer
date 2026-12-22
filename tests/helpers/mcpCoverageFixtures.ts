@@ -126,7 +126,7 @@ const TYPED_ARGUMENTS: Record<string, unknown> = {
 
 function buildNativeEditorFixtures(): Record<string, ToolMatrixFixture> {
   const actions = JSON.parse(
-    readFileSync(new URL('../../forma-studio/src/actions.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../forma-studio/project/commands/actions.json', import.meta.url), 'utf8'),
   ) as Record<string, { parameter?: string; type?: string | string[] }>
   const out: Record<string, ToolMatrixFixture> = {}
   for (const [action, spec] of Object.entries(actions)) {

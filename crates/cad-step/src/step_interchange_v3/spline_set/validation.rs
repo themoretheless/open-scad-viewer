@@ -73,6 +73,43 @@ pub(super) fn preflight(
     Ok(())
 }
 
+pub(super) fn preflight_wire_curve(
+    g: &BTreeMap<usize, Entity>,
+    id: usize,
+    wire: bool,
+    remaining: &mut usize,
+) -> Result<()> {
+    let entity = g.get(&id).ok_or_else(|| refuse("Missing wireframe curve entity"))?;
+    let (kind, args) = match &entity.value {
+        Value::Call(kind, args) => (kind.as_str(), args.as_slice()),
+        Value::List(_) => return preflight(g, id, wire, remaining),
+        _ => return Err(refuse("Wireframe curve member is not an entity call")),
+    };
+    match kind {
+        "TRIMMED_CURVE" => {
+            if args.len() != 6 {
+                return Err(refuse("TRIMMED_CURVE argument count mismatch"));
+            }
+            preflight_wire_curve(g, one_ref(&args[1], "TRIMMED_CURVE basis")?, true, remaining)
+        }
+        "CIRCLE" | "ELLIPSE" | "LINE" => {
+            let expected = match kind {
+                "CIRCLE" => 3,
+                "ELLIPSE" => 4,
+                _ => 3,
+            };
+            if args.len() != expected {
+                return Err(refuse(format!("{kind} argument count mismatch")));
+            }
+            *remaining = remaining
+                .checked_sub(1)
+                .ok_or_else(|| refuse("Exceeded spline set control budget"))?;
+            Ok(())
+        }
+        _ => preflight(g, id, true, remaining),
+    }
+}
+
 fn check_composition(parts: &[(&str, &[Value])], wire: bool) -> Result<()> {
     if parts.len() == 1 {
         string_value(

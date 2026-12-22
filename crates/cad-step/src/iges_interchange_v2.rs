@@ -569,7 +569,14 @@ fn entity_references(de: usize, entity: &Entity) -> Result<Vec<EntityReference>>
         Ok(())
     };
     match entity.directory.ty {
-        100 | 502 | 110 | 124 | 126 | 128 | 314 => {}
+        100 | 502 | 110 | 124 | 126 | 128 | 314 | 108 | 116 | 123 => {}
+        120 | 190 | 192 | 196 => {
+            refs.extend(
+                analytic_surfaces::references(v, entity.directory.ty, de)?
+                    .into_iter()
+                    .map(|(target, role)| EntityReference { target, role }),
+            );
+        }
         141 => {
             let boundary = bounded_surface::parse(de, entity)?;
             refs.push(EntityReference{target:boundary.surface,role:"141 surface"});
@@ -636,13 +643,11 @@ fn entity_references(de: usize, entity: &Entity) -> Result<Vec<EntityReference>>
             }
         }
         508 => {
-            let n = u(v, 1, "loop member count")?;
-            exact_count(2, n, 7, "loop")?;
-            for i in 0..n {
-                let at = 2 + 7 * i;
-                push(at + 1, "loop edge list")?;
-                push(at + 6, "loop pcurve")?;
-            }
+            refs.extend(
+                loop_records::loop_reference_targets(v, de)?
+                    .into_iter()
+                    .map(|(target, role)| EntityReference { target, role }),
+            );
         }
         510 => {
             let n = u(v, 2, "face loop count")?;
@@ -668,13 +673,10 @@ fn entity_references(de: usize, entity: &Entity) -> Result<Vec<EntityReference>>
             }
         }
         402 => match entity.directory.form {
-            1 | 14 => {
-                return Err(refuse(format!(
-                    "Unsupported IGES DE {de} associativity form {}: back-pointer parameters are not safely separable",
-                    entity.directory.form
-                )));
-            }
-            7 | 15 => {
+            // Forms 1/14 carry optional back pointers in member entities; the
+            // group itself owns a positive ordered member list, the same
+            // ownership graph needed for discard and cycle checks.
+            1 | 7 | 14 | 15 => {
                 let n = u(v, 1, "associativity member count")?;
                 exact_count(2, n, 1, "associativity group")?;
                 for i in 0..n {
@@ -929,7 +931,14 @@ enum CompositeVisit {
     Exit(usize, usize, usize),
 }
 
+mod analytic_surfaces;
 mod circular_arc;
+mod sphere_loops;
+mod identity;
+mod loop_records;
+use identity::{constant_curve, restore_identity, verify_correspondence};
+#[cfg(test)]
+use identity::topology_digest;
 mod placement;
 mod natural_boundary;
 mod affine_boundary;
@@ -1175,114 +1184,7 @@ impl<'a> CurveDispatcher<'a> {
 }
 
 fn surface128(entities: &BTreeMap<usize, Entity>, de: usize, scale: f64) -> Result<Surface> {
-    let surface_entity = entity(entities, de, 128)?;
-    let v = &surface_entity.values;
-    let placement = (surface_entity.directory.transform != 0)
-        .then(|| placement::read(entities, surface_entity.directory.transform))
-        .transpose()?;
-    let ku = u(v, 1, "surface U upper index")?;
-    let kv = u(v, 2, "surface V upper index")?;
-    let du = u(v, 3, "surface U degree")?;
-    let dv = u(v, 4, "surface V degree")?;
-    if ku >= 16384 || kv >= 16384 || du > ku || dv > kv {
-        return Err(refuse("Malformed IGES rational B-spline surface dimensions"));
-    }
-    let nu = ku + 1;
-    let nv = kv + 1;
-    let n = nu
-        .checked_mul(nv)
-        .ok_or_else(|| refuse("Surface size overflow"))?;
-    if n == 0 || n > 16384 {
-        return Err(refuse("IGES surface control net exceeds 16384"));
-    }
-    let ku_count = nu + du + 1;
-    let kv_count = nv + dv + 1;
-    let mut at = 10;
-    let knots_u = (0..ku_count)
-        .map(|i| f(v, at + i, "surface U knot"))
-        .collect::<Result<Vec<_>>>()?;
-    at += ku_count;
-    let knots_v = (0..kv_count)
-        .map(|i| f(v, at + i, "surface V knot"))
-        .collect::<Result<Vec<_>>>()?;
-    at += kv_count;
-    let flat_w = (0..n)
-        .map(|i| f(v, at + i, "surface weight"))
-        .collect::<Result<Vec<_>>>()?;
-    at += n;
-    let mut flat_p = Vec::with_capacity(n);
-    for i in 0..n {
-        let point = vec![
-            f(v, at + 3 * i, "surface X")? * scale,
-            f(v, at + 3 * i + 1, "surface Y")? * scale,
-            f(v, at + 3 * i + 2, "surface Z")? * scale,
-        ];
-        flat_p.push(match &placement {
-            Some(matrix) => placement::apply(matrix, &point, scale, 3)?,
-            None => point,
-        });
-    }
-    let index = |u: usize, v: usize| if surface_entity.legacy_surface_order { u * nv + v } else { v * nu + u };
-    let control_points = (0..nu).map(|u| (0..nv).map(|v| flat_p[index(u,v)].clone()).collect()).collect();
-    let weights = (0..nu).map(|u| (0..nv).map(|v| flat_w[index(u,v)]).collect()).collect();
-    let mut s = Surface {
-        degree_u: du,
-        degree_v: dv,
-        knots_u,
-        knots_v,
-        control_points,
-        weights,
-        periodic_u: u(v, if surface_entity.legacy_surface_flags { 7 } else { 8 }, "surface U periodic flag")? != 0,
-        periodic_v: u(v, if surface_entity.legacy_surface_flags { 8 } else { 9 }, "surface V periodic flag")? != 0,
-    };
-    s.validate()?;
-    let at = at + 3 * n;
-    let ranges = [
-        (Axis::U, [s.knots_u[du], s.knots_u[nu]], [f(v, at, "surface U start")?, f(v, at + 1, "surface U end")?]),
-        (Axis::V, [s.knots_v[dv], s.knots_v[nv]], [f(v, at + 2, "surface V start")?, f(v, at + 3, "surface V end")?]),
-    ];
-    for (axis, domain, [start, end]) in ranges {
-        if [start, end] != domain {
-            s = s.edit_axis(axis, |curve| curve.trim(start, end))?;
-        }
-    }
-    Ok(s)
-}
-
-fn topology_digest(entity: &Entity) -> String {
-    let mut h = 0xcbf29ce484222325u64;
-    for b in entity.canonical.bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    format!("{h:016x}")
-}
-fn constant_curve(curve: &Curve) -> bool {
-    curve.control_points.iter().all(|point| point == &curve.control_points[0])
-}
-
-fn verify_correspondence(
-    edge: &Edge,
-    pcurve: &Curve,
-    surface: &Surface,
-    reversed: bool,
-    work: &mut usize,
-) -> Result<()> {
-    use nurbs_core::curve_surface_agreement::{Status, verify};
-    let report = verify(
-        &edge.curve,
-        pcurve,
-        surface,
-        reversed,
-        IMPORT_TOLERANCE_MM,
-        MAX_GRAPH_WORK.saturating_sub(*work).min(100_000),
-    )?;
-    graph_work(work, report.cells + 1)?;
-    match report.status {
-        Status::WithinTolerance => Ok(()),
-        Status::Mismatch => Err(refuse("Independent IGES curve-pcurve correspondence failed")),
-        _ => Err(refuse("Continuous IGES curve-pcurve correspondence could not be proved")),
-    }
+    analytic_surfaces::read(entities, de, scale)
 }
 
 struct Builder<'a> {
@@ -1302,6 +1204,7 @@ struct Builder<'a> {
     shell_de: Vec<usize>,
     body_de: Vec<usize>,
     trim_repairs: Vec<TrimRepair>,
+    pending_pcurves: BTreeMap<(usize, usize), Vec<Curve>>,
 }
 impl<'a> Builder<'a> {
     fn curve(&self, de: usize, dim: usize) -> Result<Curve> {
@@ -1429,10 +1332,47 @@ impl<'a> Builder<'a> {
             .map(|(a, b)| (a - b) * (a - b))
             .sum::<f64>()
             .sqrt();
-        let a = surface
-            .evaluate(previous_uv[1][0], previous_uv[1][1])?
-            .point;
-        let b = surface.evaluate(current_uv[0][0], current_uv[0][1])?.point;
+        // Authored composite UV loops often end a few ulps outside the chart
+        // after floating joins. Clamp within the declared merge tolerance so a
+        // valid corner does not become a hard chart-domain failure.
+        let clamp = |uv: &[f64]| -> Result<[f64; 2]> {
+            if uv.len() != 2 {
+                return Err(trimmed_error(
+                    "BREP_IGES_V2_TRIMMED_DANGLING",
+                    format!("IGES boundary DE {boundary_de} UV corner is not two-dimensional"),
+                ));
+            }
+            let bounds = [
+                [surface.knots_u[surface.degree_u], surface.knots_u[surface.control_points.len()]],
+                [surface.knots_v[surface.degree_v], surface.knots_v[surface.control_points[0].len()]],
+            ];
+            let mut out = [uv[0], uv[1]];
+            for axis in 0..2 {
+                let [low, high] = bounds[axis];
+                if out[axis] < low {
+                    if low - out[axis] > self.merge_tolerance_mm {
+                        return Err(trimmed_error(
+                            "BREP_IGES_V2_TRIMMED_DANGLING",
+                            format!("IGES boundary DE {boundary_de} UV corner is outside the chart domain"),
+                        ));
+                    }
+                    out[axis] = low;
+                } else if out[axis] > high {
+                    if out[axis] - high > self.merge_tolerance_mm {
+                        return Err(trimmed_error(
+                            "BREP_IGES_V2_TRIMMED_DANGLING",
+                            format!("IGES boundary DE {boundary_de} UV corner is outside the chart domain"),
+                        ));
+                    }
+                    out[axis] = high;
+                }
+            }
+            Ok(out)
+        };
+        let previous_eval = clamp(&previous_uv[1])?;
+        let current_eval = clamp(&current_uv[0])?;
+        let a = surface.evaluate(previous_eval[0], previous_eval[1])?.point;
+        let b = surface.evaluate(current_eval[0], current_eval[1])?.point;
         let parameter_gap = (0..3)
             .map(|axis| (a[axis] - b[axis]) * (a[axis] - b[axis]))
             .sum::<f64>()
@@ -1448,6 +1388,18 @@ impl<'a> Builder<'a> {
             ));
         }
         if gap <= 1e-12 {
+            if previous_eval[..] != previous_uv[1][..] {
+                if let Some(point) = coedges[previous].pcurve.control_points.last_mut() {
+                    *point = previous_eval.to_vec();
+                    coedges[previous].pcurve.validate()?;
+                }
+            }
+            if current_eval[..] != current_uv[0][..] {
+                if let Some(point) = coedges[current].pcurve.control_points.first_mut() {
+                    *point = current_eval.to_vec();
+                    coedges[current].pcurve.validate()?;
+                }
+            }
             return Ok(());
         }
         if !owned_edges.contains(&coedges[previous].edge)
@@ -1526,6 +1478,38 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// Join a composite 2D pcurve across a periodic chart seam. Returns None
+    /// when the composite has no periodic jump and the normal reader applies.
+    fn periodic_pcurve_composite(&mut self, de: usize, surface: &Surface) -> Result<Option<Curve>> {
+        let entity = self
+            .e
+            .get(&de)
+            .ok_or_else(|| refuse(format!("Missing IGES pcurve DE {de}")))?;
+        if entity.directory.ty != 102 {
+            return Ok(None);
+        }
+        let n = u(&entity.values, 1, "composite segment count")?;
+        if n < 2 || n > 64 {
+            return Ok(None);
+        }
+        let ids = (0..n)
+            .map(|i| u(&entity.values, 2 + i, "composite segment"))
+            .collect::<Result<Vec<_>>>()?;
+        let periods = crate::periodic_import::closed_periods(surface)?;
+        if periods.u.is_none() && periods.v.is_none() {
+            return Ok(None);
+        }
+        let mut joined = self.curve(ids[0], 2)?;
+        for &id in &ids[1..] {
+            let next = self.curve(id, 2)?;
+            let Some(periodic) = crate::periodic_import::join(&joined, &next, periods)? else {
+                return Ok(None);
+            };
+            joined = periodic;
+        }
+        Ok(Some(joined))
+    }
+
     fn trimmed_loop(
         &mut self,
         de: usize,
@@ -1550,6 +1534,16 @@ impl<'a> Builder<'a> {
             ));
         }
         let surface = surface128(self.e, expected_surface, self.scale)?;
+        if entity.directory.ty == 142 {
+            if let Some(index) = self.periodic_sphere_sheet_loop(
+                de,
+                entity,
+                &surface,
+                self.merge_tolerance_mm,
+            )? {
+                return Ok(index);
+            }
+        }
         let mut coedges = Vec::with_capacity(segments.len());
         for segment in segments {
             if entity.directory.ty == 142 && segment.0 == 0 && segment.1 != 0 {
@@ -1566,7 +1560,44 @@ impl<'a> Builder<'a> {
                 }
             } else if entity.directory.ty == 142 && segment.0 != 0 && segment.1 == 0 {
                 let curve = self.curve(segment.0, 3)?;
-                let uv = affine_boundary::recover(de, &surface, &curve, work)?;
+                // Exact affine recovery is preferred. Real exchange coordinates
+                // often carry decimal denominators, so fall back to the same
+                // certified pullback used for missing 508 UV curves.
+                let uv = match affine_boundary::recover(de, &surface, &curve, work) {
+                    Ok(uv) => uv,
+                    Err(_) => {
+                        let report = nurbs_core::curve_pullback::project(
+                            &curve,
+                            &surface,
+                            nurbs_core::curve_pullback::Limits {
+                                tolerance: self.merge_tolerance_mm.max(IMPORT_TOLERANCE_MM),
+                                max_segments: 256,
+                                max_iterations: 32,
+                                agreement_cells: 100_000,
+                            },
+                        )
+                        .map_err(|error| {
+                            trimmed_unsupported(
+                                de,
+                                &format!("model-only boundary pullback failed: {}", error.message),
+                            )
+                        })?;
+                        let spent = report.agreement_cells.saturating_add(1);
+                        graph_work(work, spent.min(MAX_GRAPH_WORK.saturating_sub(*work)))?;
+                        if !report.within_tolerance {
+                            return Err(trimmed_unsupported(
+                                de,
+                                "model-only boundary has no certified UV image",
+                            ));
+                        }
+                        report.pcurve.ok_or_else(|| {
+                            trimmed_unsupported(
+                                de,
+                                "model-only boundary certified pullback has no pcurve",
+                            )
+                        })?
+                    }
+                };
                 let (edge, reversed) = if let Some(index) = curve_edges.get(&segment.0) {
                     (*index, false)
                 } else {
@@ -1574,8 +1605,26 @@ impl<'a> Builder<'a> {
                 };
                 coedges.push(Coedge::new(edge, reversed, uv));
             } else {
-                coedges.push(self.trimmed_boundary_coedge(de, segment, curve_edges, owned_edges)?);
+                let pcurve_override = if entity.directory.ty == 142 {
+                    self.periodic_pcurve_composite(segment.1, &surface)?
+                } else {
+                    None
+                };
+                coedges.push(self.trimmed_boundary_coedge(
+                    de,
+                    segment,
+                    curve_edges,
+                    owned_edges,
+                    pcurve_override,
+                )?);
             }
+        }
+        for coedge in &mut coedges {
+            analytic_surfaces::clamp_curve_to_chart(
+                &mut coedge.pcurve,
+                &surface,
+                self.merge_tolerance_mm,
+            )?;
         }
         for index in 1..coedges.len() {
             self.chain_trimmed_segment(de, index, &mut coedges)?;
@@ -1602,6 +1651,7 @@ impl<'a> Builder<'a> {
         (curve_de, pcurve_de, sense): BoundarySegment,
         curve_edges: &BTreeMap<usize, usize>,
         owned_edges: &mut BTreeSet<usize>,
+        periodic_pcurve: Option<Curve>,
     ) -> Result<Coedge> {
         if curve_de == 0 || pcurve_de == 0 {
             return Err(trimmed_unsupported(
@@ -1613,7 +1663,10 @@ impl<'a> Builder<'a> {
             return Err(trimmed_unsupported(de, "boundary sense must be 1 or 2"));
         }
         let curve = self.curve(curve_de, 3)?;
-        let pcurve = self.curve(pcurve_de, 2)?;
+        let pcurve = match periodic_pcurve {
+            Some(pcurve) => pcurve,
+            None => self.curve(pcurve_de, 2)?,
+        };
         let edge = if let Some(edge) = curve_edges.get(&curve_de) {
             *edge
         } else {
@@ -1676,7 +1729,7 @@ impl<'a> Builder<'a> {
     fn build(mut self) -> Result<(Model, TopologyMapping, Vec<TrimRepair>)> {
         let vertex_lists = self.collect_vertex_lists()?;
         let (edge_lists, curve_edges) = self.build_edge_lists(&vertex_lists)?;
-        let loop_map = self.build_edge_loops(&edge_lists)?;
+        let loop_map = self.build_edge_loops(&edge_lists, &vertex_lists)?;
         let mut face_map = self.build_loop_faces(&loop_map)?;
         self.build_trimmed_faces(&curve_edges, &mut face_map)?;
         let shell_map = self.build_shells(&face_map)?;
@@ -1741,75 +1794,6 @@ impl<'a> Builder<'a> {
         Ok((edge_lists, curve_edges))
     }
 
-    fn build_edge_loops(
-        &mut self,
-        edge_lists: &BTreeMap<(usize, usize), usize>,
-    ) -> Result<BTreeMap<usize, usize>> {
-        let mut loop_map = BTreeMap::new();
-        for (de, e) in self.entities_of_type(508) {
-            let v = &e.values;
-            let n = u(v, 1, "loop member count")?;
-            let mut at = 2;
-            let mut coedges = Vec::new();
-            for _ in 0..n {
-                coedges.push(self.edge_loop_member(v, at, edge_lists)?);
-                at += LOOP_MEMBER_WIDTH;
-            }
-            if at != v.len() {
-                return Err(refuse("Trailing IGES loop parameters"));
-            }
-            let index = self.loops.len();
-            self.loops.push(Loop { coedges });
-            self.loop_de.push(de);
-            loop_map.insert(de, index);
-        }
-        Ok(loop_map)
-    }
-
-    fn edge_loop_member(
-        &self,
-        v: &[String],
-        at: usize,
-        edge_lists: &BTreeMap<(usize, usize), usize>,
-    ) -> Result<Coedge> {
-        if u(v, at, "loop member type")? != 0 {
-            return Err(refuse("Vertex-only IGES loop member is unsupported"));
-        }
-        let el = u(v, at + 1, "loop edge list")?;
-        let ei = u(v, at + 2, "loop edge index")?;
-        let reversed = u(v, at + 3, "loop orientation")? == 0;
-        let pcount = u(v, at + 4, "loop pcurve count")?;
-        if pcount != 1 {
-            return Err(refuse("Each IGES loop edge requires exactly one pcurve"));
-        }
-        let iso = u(v, at + 5, "loop pcurve isoparametric")?;
-        if iso > 1 {
-            return Err(refuse("Invalid IGES isoparametric flag"));
-        }
-        let pcurve = self.curve(u(v, at + 6, "loop pcurve")?, 2)?;
-        let edge = *edge_lists
-            .get(&(el, ei))
-            .ok_or_else(|| refuse("Invalid IGES edge-list reference"))?;
-        Ok(Coedge::new(edge, reversed, pcurve))
-    }
-
-    fn verify_face_loops(&self, loops: &[usize], surface: &Surface, work: &mut usize) -> Result<()> {
-        for loop_index in loops {
-            let face_loop = self
-                .loops
-                .get(*loop_index)
-                .ok_or_else(|| refuse("Missing IGES face loop"))?;
-            for coedge in &face_loop.coedges {
-                let edge = self
-                    .edges
-                    .get(coedge.edge)
-                    .ok_or_else(|| refuse("Invalid IGES edge-list reference"))?;
-                verify_correspondence(edge, &coedge.pcurve, surface, coedge.reversed, work)?;
-            }
-        }
-        Ok(())
-    }
-
     fn push_face(
         &mut self,
         de: usize,
@@ -1852,6 +1836,17 @@ impl<'a> Builder<'a> {
                         .ok_or_else(|| refuse("Missing IGES face loop"))
                 })
                 .collect::<Result<Vec<_>>>()?;
+            for &loop_index in &loops {
+                self.resolve_loop_pcurves(loop_index, &surface, &mut boundary_work)?;
+                for coedge in &mut self.loops[loop_index].coedges {
+                    analytic_surfaces::clamp_curve_to_chart(
+                        &mut coedge.pcurve,
+                        &surface,
+                        self.merge_tolerance_mm,
+                    )?;
+                }
+            }
+            self.snap_degenerate_poles(&loops, &surface, self.merge_tolerance_mm)?;
             self.verify_face_loops(&loops, &surface, &mut boundary_work)?;
             self.push_face(de, surface, &loops, &mut face_map)?;
         }
@@ -2114,7 +2109,6 @@ fn boundary_segment_mut(coedges: &mut [Coedge], de: usize, index: usize) -> Resu
 /// Maps an IGES 504 edge list DE and its 1-based member index to an edge.
 type EdgeListIndex = BTreeMap<(usize, usize), usize>;
 
-const LOOP_MEMBER_WIDTH: usize = 7;
 const IMPORT_TOLERANCE_MM: f64 = 1e-7;
 
 fn list_vertex(
@@ -2172,97 +2166,6 @@ fn trimmed_face_boundaries(de: usize, e: &Entity) -> Result<(usize, Vec<usize>)>
             .map(|at| u(v, at, "trimmed boundary"))
             .collect::<Result<Vec<_>>>()?,
     ))
-}
-
-fn restore_identity(
-    entities: &BTreeMap<usize, Entity>,
-    map: &[(TopoKind, usize, usize)],
-    model: &mut Model,
-) -> Result<crate::step_interchange::StepIdentityReport> {
-    let mut metadata = BTreeMap::new();
-    for e in entities
-        .values()
-        .filter(|e| e.directory.ty == 406 && e.directory.form == 15)
-    {
-        if e.values.len() != 4 {
-            continue;
-        }
-        let Some(payload) = e.values[2].strip_prefix("OSCAD_TOPO/IGES2|") else {
-            continue;
-        };
-        let p = payload.split('|').collect::<Vec<_>>();
-        if p.len() != 4 {
-            return Err(refuse("Malformed IGES identity property"));
-        }
-        let kind = TopoKind::parse(p[0]).ok_or_else(|| refuse("Unknown IGES identity kind"))?;
-        let id = TopoId::parse(p[1]).map_err(refuse)?;
-        let index = p[3]
-            .parse::<usize>()
-            .map_err(|_| refuse("Invalid IGES identity index"))?;
-        let target = u(&e.values, 3, "identity target")?;
-        let target_entity = entities
-            .get(&target)
-            .ok_or_else(|| refuse("Missing IGES identity target"))?;
-        if id.kind() != kind || p[2] != topology_digest(target_entity) {
-            return Err(refuse("Transplanted IGES identity metadata"));
-        }
-        if metadata.insert((kind, target, index), id).is_some() {
-            return Err(refuse("Duplicate IGES identity property"));
-        }
-    }
-    let count = map.len();
-    if metadata.is_empty() {
-        return Ok(crate::step_interchange::StepIdentityReport {
-            preserved: false,
-            source: "external-iges",
-            preserved_count: 0,
-            created_count: count,
-            lost_count: count,
-        });
-    }
-    if metadata.len() != count {
-        return Err(refuse("Partial IGES identity metadata"));
-    }
-    let mut seen = BTreeSet::new();
-    let mut remap = BTreeMap::new();
-    let mut ordinal = BTreeMap::<(TopoKind, usize), usize>::new();
-    for &(kind, index, de) in map {
-        let occurrence = ordinal.entry((kind, de)).or_insert(0);
-        let id = *metadata
-            .get(&(kind, de, *occurrence))
-            .ok_or_else(|| refuse("IGES identity map is not topology-bijective"))?;
-        *occurrence += 1;
-        if !seen.insert(id) {
-            return Err(refuse("Duplicate IGES TopoId"));
-        }
-        let old = match kind {
-            TopoKind::Vertex => model.1.vertices[index],
-            TopoKind::Edge => model.1.edges[index],
-            TopoKind::Loop => model.1.loops[index],
-            TopoKind::Face => model.1.faces[index],
-            TopoKind::Shell => model.1.shells[index],
-            TopoKind::Body => model.1.bodies[index],
-            TopoKind::ControlPoint => unreachable!(),
-        };
-        remap.insert(old, id);
-        match kind {
-            TopoKind::Vertex => model.1.vertices[index] = id,
-            TopoKind::Edge => model.1.edges[index] = id,
-            TopoKind::Loop => model.1.loops[index] = id,
-            TopoKind::Face => model.1.faces[index] = id,
-            TopoKind::Shell => model.1.shells[index] = id,
-            TopoKind::Body => model.1.bodies[index] = id,
-            TopoKind::ControlPoint => unreachable!(),
-        }
-    }
-    model.remap_identity_lineage(&remap);
-    Ok(crate::step_interchange::StepIdentityReport {
-        preserved: true,
-        source: "internal-metadata",
-        preserved_count: count,
-        created_count: 0,
-        lost_count: 0,
-    })
 }
 
 /// Conservative maximum axis-aligned extent of vertices and 3D control hulls.
@@ -2363,7 +2266,8 @@ pub fn import_iges_v2_with_options(
         return Err(refuse("Invalid scaled IGES composite merge tolerance"));
     }
     const GEOMETRIC: &[usize] = &[
-        100, 102, 110, 124, 126, 128, 141, 142, 143, 144, 186, 502, 504, 508, 510, 514,
+        100, 102, 108, 110, 116, 120, 123, 124, 126, 128, 141, 142, 143, 144, 186, 190, 192, 196,
+        502, 504, 508, 510, 514,
     ];
     const METADATA: &[usize] = &[314, 402, 406];
     let mut ignored = BTreeSet::new();
@@ -2384,7 +2288,7 @@ pub fn import_iges_v2_with_options(
             ignored.insert("directory-label".into());
         }
         if e.directory.transform != 0 {
-            if !matches!(e.directory.ty, 100 | 102 | 110 | 124 | 126 | 128) {
+            if !matches!(e.directory.ty, 100 | 102 | 108 | 110 | 120 | 124 | 126 | 128 | 190 | 192 | 196) {
                 return Err(refuse("IGES directory placement is supported only on curves, spline surfaces and placement matrices"));
             }
             placement::read(&entities, e.directory.transform)?;
@@ -2407,6 +2311,7 @@ pub fn import_iges_v2_with_options(
         shell_de: vec![],
         body_de: vec![],
         trim_repairs: vec![],
+        pending_pcurves: BTreeMap::new(),
     };
     let (mut model, map, mut trim_repairs) = builder.build()?;
     let mut identity = restore_identity(&entities, &map, &mut model)?;

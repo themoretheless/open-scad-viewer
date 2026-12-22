@@ -1,5 +1,5 @@
 import { cadCandidateActive } from '../../kernel/cadCandidate'
-import catalog from '../../../forma-studio/project/solid-commands.json'
+import catalog from '../../../forma-studio/project/commands/solid-commands.json'
 import type { DirectExtrusionOperation } from '../../app/directExtrusion'
 import { storageGet, storageSet } from '../../core/safeStorage'
 import { type PaletteCommand } from '../../app/commandSearch'

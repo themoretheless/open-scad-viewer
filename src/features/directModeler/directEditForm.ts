@@ -1,3 +1,4 @@
+import { cylindricalDiameter } from './diameterEdit'
 import type { DirectBody } from '../../app/directModeling'
 import type { DirectOperation, DirectReplacement, DirectStock, DirectStep, NurbsBrep } from '../../kernel/geometry/brep'
 import type { SurfaceBodyWire } from '../../kernel/surfaceBodyPreview'
@@ -202,8 +203,15 @@ export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: D
       const last = m.edges.length - 1
       return { kind, edge: last, vertex: Math.max(...m.edges[last]!.vertices) }
     }
-    case 'offset':
-      return { kind, face, scope: plane ? 'local' : 'carrier', distanceMm: 1 }
+    case 'offset': {
+      const cylindrical = cylindricalDiameter(selected.surface) !== undefined
+      return {
+        kind,
+        face,
+        scope: plane || cylindrical ? 'local' : 'carrier',
+        distanceMm: cylindrical ? 0 : 1,
+      }
+    }
     case 'move':
       return { kind, face, scope: plane ? 'plane' : 'carrier', vectorMm: [0, 0, 1] }
     case 'tweak':

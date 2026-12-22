@@ -62,10 +62,10 @@ fn distance(c: &Curve, p: &Curve, s: &Surface, e: [I; 2], q: [I; 2]) -> Result<O
         [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]],
         [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]],
     ];
-    let Some(us) = crate::periodic_chart::charts(uv[0], domain[0], s.periodic_u)? else {
+    let Some(us) = crate::periodic_chart::charts(uv[0], domain[0], s.periodic_u || s.closed_u())? else {
         return Ok(None);
     };
-    let Some(vs) = crate::periodic_chart::charts(uv[1], domain[1], s.periodic_v)? else {
+    let Some(vs) = crate::periodic_chart::charts(uv[1], domain[1], s.periodic_v || s.closed_v())? else {
         return Ok(None);
     };
     let mut box_ = [[f64::INFINITY, f64::NEG_INFINITY]; 3];

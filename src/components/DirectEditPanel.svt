@@ -272,6 +272,7 @@ function apply(){
     <span v-if="preview.analysis?.removedFeatures">{{t('К удалению','To remove')}} · {{preview.analysis.removedFeatures.length}}</span>
     <span v-if="preview.analysis?.volumeAfterMm3!==undefined">{{t('Объём после','Volume after')}} · {{preview.analysis.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
     <span v-if="last?.volumeAfterMm3!==undefined">{{t('Объём','Volume')}} · {{last.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
+    <span v-if="last?.drivenFaceIds?.length" data-testid="direct-driven">{{t('Затронуты грани','Affected faces')}} · {{last.drivenFaceIds.join(', ')}}</span>
     <span v-if="last?.mergedFaceIds" data-testid="direct-grid-result">{{t('Проверено швов','Seams checked')}} · {{last.checkedSeams}} · {{t('Вставлено узлов','Inserted knots')}} · {{last.insertedKnots}}</span>
     <span v-if="last?.controlAfterMm" data-testid="direct-tooth-position">{{t('Положение точки','Control point')}} · X {{length(last.controlAfterMm[0])}} · Y {{length(last.controlAfterMm[1])}}</span>
     <span v-if="last?.bottomEdgeId">{{last.tangentControlsPreserved?t('Касательные сохранены','Tangents retained'):t('Проверьте касательные на концах','Check endpoint tangents')}}</span>

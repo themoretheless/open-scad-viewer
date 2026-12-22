@@ -3,7 +3,7 @@ import {
   type WorkbenchInput,
   type WorkbenchLayout,
 } from '../forma/paletteKernel.mjs'
-import solidWorkbench from '../../forma-studio/project/solid-workbench.json'
+import solidWorkbench from '../../forma-studio/project/viewport/solid-workbench.json'
 
 export type { WorkbenchInput, WorkbenchLayout }
 

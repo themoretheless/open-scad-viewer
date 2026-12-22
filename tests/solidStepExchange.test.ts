@@ -6,7 +6,9 @@ import {
   prepareSolidStepImport,
   exportSolidStepOriginal,
   exportSolidStepCurrent,
+  previewSolidStepExport,
 } from '../src/kernel/solidStepExchange'
+import type { DirectDocument } from '../src/app/directModeling'
 import * as store from '../src/kernel/cadStepIndexedDb'
 import * as kernel from '../src/kernel/geometry/kernel'
 import { pushPullFace, solidTopology } from '../src/app/directSolidTools'
@@ -221,3 +223,77 @@ it.each([
   },
   60000,
 )
+
+it('previews shared-definition and metadata loss before writing a geometry copy', () => {
+  const base = emptyDirectDocument()
+  const step = {
+    route: 'retained-ap214-brep',
+    retained: true,
+    refusalBoundary: [],
+    identityLoss: ['STEP topology assigned local identifiers'],
+    metadataLoss: ['topology.occurrence_instance_ids_created', 'ap214.geometry_only'],
+    definitionIdentities: ['definition:a'],
+    occurrenceIdentities: ['occurrence:a', 'occurrence:b'],
+    productHierarchy: ['assembly-use:1:part', 'assembly-use:2:part'],
+    externalReferences: [],
+  }
+  const document: DirectDocument = {
+    ...base,
+    bodies: [{ id: 'm5', name: 'M5', mesh: { positions: [], indices: [] } }],
+    interchange: { step },
+  }
+  const before = JSON.stringify(document)
+  const assembly = previewSolidStepExport(document, 'assembly')
+  expect(assembly.copyGeometry).toBe(true)
+  expect(assembly.preservesOriginal).toBe(true)
+  expect(assembly.losses.map(loss => loss.code)).toEqual(
+    expect.arrayContaining(['shared-definition', 'assembly-structure', 'source-metadata']),
+  )
+  expect(assembly.losses.find(loss => loss.code === 'shared-definition')).toMatchObject({
+    count: 2,
+    definitions: 1,
+  })
+  const body = previewSolidStepExport(document, 'body', 'm5')
+  expect(body.losses.map(loss => loss.code)).toEqual(expect.arrayContaining(['shared-definition', 'source-metadata']))
+  expect(previewSolidStepExport(document, 'original').copyGeometry).toBe(true)
+  expect(JSON.stringify(document)).toBe(before)
+})
+
+it('does not warn on a verbatim retained AP242 original or on a plain scene', () => {
+  expect(previewSolidStepExport(emptyDirectDocument(), 'assembly')).toMatchObject({
+    losses: [],
+    copyGeometry: false,
+  })
+  const document: DirectDocument = {
+    ...emptyDirectDocument(),
+    bodies: [{ id: 'a', name: 'A', mesh: { positions: [], indices: [] } }],
+    interchange: {
+      step: {
+        route: 'retained-ap242-brep',
+        retained: true,
+        refusalBoundary: [],
+        identityLoss: [],
+        metadataLoss: [],
+        definitionIdentities: ['definition:a'],
+        occurrenceIdentities: ['occurrence:a'],
+        productHierarchy: [],
+        externalReferences: [],
+      },
+    },
+  }
+  expect(previewSolidStepExport(document, 'original').losses).toEqual([])
+  const assemblyDocument: DirectDocument = {
+    ...document,
+    interchange: {
+      step: {
+        ...document.interchange!.step!,
+        definitionIdentities: ['definition:a'],
+        occurrenceIdentities: ['occurrence:a', 'occurrence:b'],
+        productHierarchy: ['assembly-use:1:part', 'assembly-use:2:part'],
+      },
+    },
+  }
+  expect(previewSolidStepExport(assemblyDocument, 'assembly').losses.map(loss => loss.code)).toContain(
+    'assembly-structure',
+  )
+})

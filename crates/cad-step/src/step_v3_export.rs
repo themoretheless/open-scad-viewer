@@ -481,6 +481,7 @@ fn export_step_direct_impl(
             occurrence_identities: vec![],
             product_hierarchy: vec![],
             external_references: vec![],
+            tolerance: Default::default(),
         },
     ))
 }
@@ -620,4 +621,4 @@ mod algorithm_certify_periodic_surface;
 pub(crate) use algorithm_certify_periodic_surface::certify_periodic_surface;
 #[path="step_v3_export/algorithm_certify_step_v8_topology.rs"]
 mod algorithm_certify_step_v8_topology;
-pub(crate) use algorithm_certify_step_v8_topology::certify_step_v8_topology;
+pub(crate) use algorithm_certify_step_v8_topology::{certify_step_v8_topology, certify_step_v8_topology_validated};

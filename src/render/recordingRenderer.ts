@@ -16,6 +16,7 @@ import { RecordingInstanceSteps, type InstanceStepMetrics } from './recordingIns
 import { CameraHistory, cameraStatesEqual, type CameraHistorySnapshot, type CameraState } from './cameraHistory'
 import { clampGestureDistance, computeOrbitUpdate, computePanUpdate, computeWheelDistance } from './cameraGestures'
 import type { KeyboardCameraStep } from './keyboardCamera'
+import type { MeshTransformAnimationSpec } from './meshTransformAnimation'
 import {
   DEFAULT_THEME,
   getThemePreset,
@@ -439,6 +440,11 @@ export class RecordingRenderer implements PublicRenderer {
   fitView() {
     this.record('fitView')
     this.commitCamera({ ...this.camera, target: [0, 0, 0] })
+  }
+
+  animateMeshes(_spec: MeshTransformAnimationSpec): number {
+    this.record('animateMeshes')
+    return 0
   }
 
   fitSelection(): boolean {

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import {
@@ -95,6 +97,7 @@ export function localEditorBridge(): Plugin {
   let pending: PendingJob | undefined
   let recentBroadcast: RecentBroadcast | undefined
   let lastEditorPoll = 0
+  let sendAnimate: ((payload: unknown) => void) | undefined
   const tabs = new Map<string, { lastPoll: number; visible: boolean }>()
 
   function pruneTabs(now: number) {
@@ -225,6 +228,12 @@ export function localEditorBridge(): Plugin {
       return respond(res, 409)
     }
 
+    if (req.method === 'POST' && command === 'animate' && !origin && !fetchSite) {
+      const parsed = await readBoundedJsonBody(req, res, false)
+      if (!parsed.ok) return
+      sendAnimate?.(parsed.value)
+      return respond(res, 200, { ok: true, status: 'sent' })
+    }
     if (req.method !== 'POST' || (command !== 'open' && command !== 'command') || origin || fetchSite) {
       return respond(res, 403)
     }
@@ -275,7 +284,30 @@ export function localEditorBridge(): Plugin {
   return {
     name: 'openscada-local-mcp-editor',
     configureServer(server) {
+      sendAnimate = payload => server.ws.send('openscada:animate-meshes', payload)
       server.middlewares.use(middleware)
+      const fileTimers = new Map<string, ReturnType<typeof setTimeout>>()
+      const pushChangedSource = (filePath: string) => {
+        if (!/\.(?:scad|r)$/i.test(filePath)) return
+        const prev = fileTimers.get(filePath)
+        if (prev) clearTimeout(prev)
+        fileTimers.set(
+          filePath,
+          setTimeout(() => {
+            fileTimers.delete(filePath)
+            void readFile(filePath, 'utf8')
+              .then(content => {
+                if (!content || Buffer.byteLength(content, 'utf8') > LOCAL_EDITOR_MAX_BYTES) return
+                const name = basename(filePath)
+                const format = /\.r$/i.test(name) ? 'rush' : 'openscad'
+                server.ws.send('openscada:file-change', { file_name: name, format, content })
+              })
+              .catch(() => {})
+          }, 80),
+        )
+      }
+      server.watcher.on('change', pushChangedSource)
+      server.watcher.on('add', pushChangedSource)
     },
     configurePreviewServer(server) {
       server.middlewares.use(middleware)

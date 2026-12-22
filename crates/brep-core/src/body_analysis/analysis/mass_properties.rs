@@ -88,9 +88,15 @@ pub(super) fn face_integral(
         for (coedge_index, coedge) in model.loops[wire].coedges.iter().enumerate() {
             // Pcurves already follow their loop; coedge.reversed applies to the 3D carrier only.
             let curve = CurveSampler::new(&coedge.pcurve)?;
+            // Authored trims may round a boundary endpoint a few ulps past
+            // the chart shore; clamp only when the complete pcurve hull stays
+            // within the model tolerance of the surface domain.
+            let slack = model.tolerance_mm;
             let clamp_uv = curve.definition().control_points.iter().all(|point| {
-                (0..2)
-                    .all(|axis| point[axis] >= domains[axis][0] && point[axis] <= domains[axis][1])
+                (0..2).all(|axis| {
+                    point[axis] >= domains[axis][0] - slack
+                        && point[axis] <= domains[axis][1] + slack
+                })
             });
             for &[start, end] in &integration_spans[&wire][coedge_index] {
                 for part in 0..divisions[0] {

@@ -1,5 +1,17 @@
 use super::*;
 
+/// Exact identity placement: transforming by it is a no-op, and validation is
+/// deferred to the aggregate model built by the caller.
+fn is_identity_placement(matrix: [[f64; 4]; 4]) -> bool {
+    matrix
+        == [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ]
+}
+
 impl DirectImportRoute<'_> {
     pub(super) fn is_v9_or_later(&self) -> bool {
         matches!(self.capability, STEP_INTERCHANGE_V9_CAPABILITY | STEP_INTERCHANGE_V10_CAPABILITY)
@@ -39,6 +51,7 @@ impl DirectImportRoute<'_> {
         placement: bool,
     ) -> DirectBuildOptions {
         DirectBuildOptions {
+            tolerance_mm: DEFAULT_STEP_TOLERANCE_MM,
             analytic_surfaces: self.analytic_surfaces,
             ap242_composition,
             allow_degenerate: self.allow_degenerate,
@@ -72,13 +85,52 @@ impl DirectImportRoute<'_> {
         let selected = self.shape_definition_selections(auxiliary)?;
         if self.capability != STEP_INTERCHANGE_V10_CAPABILITY {
             self.check_admitted_products(&selected)?;
-            return Ok(selected);
+            return self.resolve_linked_exact_bodies(selected, auxiliary);
         }
         if assembly_occurrences::single_product_assembly(self.entities, &selected)? {
             self.check_admitted_products(&selected)?;
             return Ok(selected);
         }
         self.select_exact_root(selected, auxiliary)
+    }
+
+    /// AP203 (and some AP214) producers keep the exact B-rep in its own
+    /// `ADVANCED_BREP_SHAPE_REPRESENTATION` and relate it to an otherwise
+    /// empty product `SHAPE_REPRESENTATION` that holds only a placement
+    /// frame.  The product container is not geometry: select the related
+    /// body instead of importing the frame as an empty assembly.  Assembly
+    /// files keep their occurrence graph through the ordinary walk.
+    fn resolve_linked_exact_bodies(
+        &self,
+        selected: Vec<usize>,
+        auxiliary: &mut BTreeSet<usize>,
+    ) -> Result<Vec<usize>> {
+        if assembly_occurrences::has_product_assembly(self.entities)? {
+            return Ok(selected);
+        }
+        let mut resolved = Vec::with_capacity(selected.len());
+        for id in selected {
+            if self.is_type(id, EXACT_BREP_REPRESENTATION) || self.holds_direct_exact_body(id) {
+                resolved.push(id);
+                continue;
+            }
+            let incoming = self
+                .untransformed_edges()
+                .filter_map(|(from, to)| {
+                    (to == id && self.is_type(from, EXACT_BREP_REPRESENTATION)).then_some(from)
+                })
+                .collect::<Vec<_>>();
+            match incoming.as_slice() {
+                [body] => {
+                    auxiliary.insert(id);
+                    resolved.push(*body);
+                }
+                _ => resolved.push(id),
+            }
+        }
+        resolved.sort_unstable();
+        resolved.dedup();
+        Ok(resolved)
     }
 
     fn shape_definition_selections(&self, auxiliary: &mut BTreeSet<usize>) -> Result<Vec<usize>> {
@@ -482,13 +534,22 @@ impl DirectImportRoute<'_> {
             let scale = length_scale(self.entities, &occurrence.linked, false)?;
             let tolerance_mm = uncertainty_mm(self.entities, &occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
             aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));
+            let mut options = self.build_options(true);
+            options.tolerance_mm = tolerance_mm;
             let (mut component, map, changes) = build_direct_roots(
                 self.entities, &occurrence.bodies, scale,
-                chart_units::angle(self.entities, &occurrence.linked)?, self.build_options(true),
+                chart_units::angle(self.entities, &occurrence.linked)?, options,
             )?;
             repairs.extend(changes);
             component.tolerance_mm = tolerance_mm;
-            let component = brep_core::transform::affine(&component, occurrence.transform)?;
+            // An identity placement is the authored chart itself; defer
+            // validation to the assembled aggregate instead of validating the
+            // component twice inside `affine`.
+            let component = if is_identity_placement(occurrence.transform) {
+                component
+            } else {
+                brep_core::transform::affine(&component, occurrence.transform)?
+            };
             append_direct_model(&mut aggregate, component, &map, &mut aggregate_map);
         }
         aggregate.tolerance_mm = aggregate_tolerance.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
@@ -506,15 +567,19 @@ impl DirectImportRoute<'_> {
         // A reachable placement transforms the model before authored ids are
         // restored, and that transform validates the id tables: keep the
         // content-derived ids in that case.
+        let mut options = self.build_options_with_placement(false, placement.is_some());
+        options.tolerance_mm = tolerance_mm;
         let (mut model, map, repairs) = build_direct_roots(
             self.entities,
             roots,
             scale,
             chart_units::angle(self.entities, linked)?,
-            self.build_options_with_placement(false, placement.is_some()),
+            options,
         )?;
         model.tolerance_mm = tolerance_mm;
-        if let Some(matrix) = placement {
+        if let Some(matrix) = placement
+            && !is_identity_placement(matrix)
+        {
             model = brep_core::transform::affine(&model, matrix)?
         }
         Ok((model, map, repairs))

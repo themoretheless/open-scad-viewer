@@ -4,7 +4,71 @@ import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { sourceBodyRecordOptions } from '../../kernel/sourceBodyArchive'
 import { presentKernelError } from '../../i18n/kernelErrors'
 import type { DirectBody, DirectDocument } from '../../app/directModeling'
+import type { SourceBodyRecord } from '../../kernel/sourceBodyArchive'
+import { useStepExportPreview } from './stepExportPreview'
 import { download } from './helpers'
+
+interface SourceStepExportOptions {
+  worker: ReturnType<typeof createSolidPreviewWorker>
+  document: ShallowRef<DirectDocument>
+  selectedSourceBody: ComputedRef<SourceBodyRecord | undefined>
+  restoringDraft: Ref<boolean>
+  open: () => boolean
+  disposed: () => boolean
+  pending: Ref<boolean>
+  error: Ref<string>
+  cancel: () => void
+  generation: () => number
+  tolerance: number
+}
+
+async function exportSourceStepRequest(options: SourceStepExportOptions) {
+  options.cancel()
+  options.error.value = ''
+  const record = options.selectedSourceBody.value,
+    source = options.document.value,
+    generation = options.generation()
+  if (!record || options.restoringDraft.value || !options.open()) return
+  options.pending.value = true
+  try {
+    const { faceDisplay: _faceDisplay, ...recordOptions } = sourceBodyRecordOptions(record)
+    const stepOptions = {
+      ...recordOptions,
+      displaySegments: 0,
+      stepExchange: {
+        toleranceMm: options.tolerance,
+        trimWork: 10_000_000,
+        limits: {
+          rootChecks: 100000,
+          mappingCells: 100000,
+          replayMappingPerUse: 100000,
+          exactWork: 100_000_000,
+          driverCells: 100000,
+          spans: 100000,
+          endpoints: 100000,
+        },
+      },
+    }
+    const result = await options.worker.run({ kind: 'sourceBodyRestore', options: stepOptions })
+    if (
+      generation !== options.generation() ||
+      options.document.value !== source ||
+      options.selectedSourceBody.value !== record ||
+      !options.open() ||
+      options.disposed()
+    )
+      return
+    if (!result.admitted) throw Error(result.diagnostics.reason)
+    const step = result.stepExchange
+    if (!step?.prepared) throw Error(step?.reason ?? 'source-step-preparation-unproven')
+    download(step.text, record.name.replace(/[^a-zA-Z0-9_-]/g, '_') + '.step')
+  } catch (error) {
+    if (generation === options.generation())
+      options.error.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (generation === options.generation()) options.pending.value = false
+  }
+}
 
 export interface StepToolsOptions {
   document: ShallowRef<DirectDocument>
@@ -49,6 +113,17 @@ export function useSolidStepTools(context: StepToolsOptions) {
     sourceStepWorker.cancel()
     sourceStepPending.value = false
   }
+  const stepExport = useStepExportPreview({
+    document,
+    selectedBody,
+    open: () => props.open,
+    disposed: isRestoreDisposed,
+    projectDownloadBusy,
+    sourceStepPending,
+    error,
+    label,
+    runExport: (name, run) => runExport(name, run),
+  })
   watch(
     () => [
       document.value,
@@ -60,59 +135,30 @@ export function useSolidStepTools(context: StepToolsOptions) {
     ],
     () => {
       cancelSourceStep()
+      stepExport.clear()
       sourceStepError.value = ''
     },
     { flush: 'sync' },
   )
   onUnmounted(() => {
     cancelSourceStep()
+    stepExport.clear()
     sourceStepWorker.dispose()
   })
-  async function exportSourceStep() {
-    cancelSourceStep()
-    sourceStepError.value = ''
-    const record = selectedSourceBody.value,
-      source = document.value,
-      generation = sourceStepGeneration
-    if (!record || restoringDraft.value || !props.open) return
-    sourceStepPending.value = true
-    try {
-      const { faceDisplay: _faceDisplay, ...recordOptions } = sourceBodyRecordOptions(record)
-      const options = {
-        ...recordOptions,
-        displaySegments: 0,
-        stepExchange: {
-          toleranceMm: sourceStepTolerance.value,
-          trimWork: 10_000_000,
-          limits: {
-            rootChecks: 100000,
-            mappingCells: 100000,
-            replayMappingPerUse: 100000,
-            exactWork: 100_000_000,
-            driverCells: 100000,
-            spans: 100000,
-            endpoints: 100000,
-          },
-        },
-      }
-      const result = await sourceStepWorker.run({ kind: 'sourceBodyRestore', options })
-      if (
-        generation !== sourceStepGeneration ||
-        document.value !== source ||
-        selectedSourceBody.value !== record ||
-        !props.open ||
-        isRestoreDisposed()
-      )
-        return
-      if (!result.admitted) throw Error(result.diagnostics.reason)
-      const step = result.stepExchange
-      if (!step?.prepared) throw Error(step?.reason ?? 'source-step-preparation-unproven')
-      download(step.text, record.name.replace(/[^a-zA-Z0-9_-]/g, '_') + '.step')
-    } catch (e) {
-      if (generation === sourceStepGeneration) sourceStepError.value = e instanceof Error ? e.message : String(e)
-    } finally {
-      if (generation === sourceStepGeneration) sourceStepPending.value = false
-    }
+  function exportSourceStep() {
+    return exportSourceStepRequest({
+      worker: sourceStepWorker,
+      document,
+      selectedSourceBody,
+      restoringDraft,
+      open: () => props.open,
+      disposed: isRestoreDisposed,
+      pending: sourceStepPending,
+      error: sourceStepError,
+      cancel: cancelSourceStep,
+      generation: () => sourceStepGeneration,
+      tolerance: sourceStepTolerance.value,
+    })
   }
 
   async function runExport(name: string, run: (signal: AbortSignal) => Promise<string>) {
@@ -140,7 +186,7 @@ export function useSolidStepTools(context: StepToolsOptions) {
     const body = selectedBody.value,
       units = document.value.units
     if (!body) return
-    return runExport('edited-body.step', async signal => {
+    return stepExport.request('body', 'edited-body.step', async signal => {
       const { exportSolidStepCurrent } = await import('../../kernel/solidStepExchange')
       return exportSolidStepCurrent(body, units, signal)
     })
@@ -157,14 +203,14 @@ export function useSolidStepTools(context: StepToolsOptions) {
   }
   function exportStepAssembly() {
     const source = document.value
-    return runExport('edited-scene.step', async signal => {
+    return stepExport.request('assembly', 'edited-scene.step', async signal => {
       const { exportSolidStepAssembly } = await import('../../kernel/solidStepAssembly')
       return exportSolidStepAssembly(source, signal)
     })
   }
   function exportStepOriginal() {
     if (restoringDraft.value) return
-    return runExport('retained-model.step', async signal => {
+    return stepExport.request('original', 'retained-model.step', async signal => {
       const { exportSolidStepOriginal } = await import('../../kernel/solidStepExchange')
       signal.throwIfAborted()
       return exportSolidStepOriginal()
@@ -182,5 +228,9 @@ export function useSolidStepTools(context: StepToolsOptions) {
     exportStepSplines,
     exportStepAssembly,
     exportStepOriginal,
+    stepExportPreview: stepExport.preview,
+    stepExportWarning: stepExport.warning,
+    confirmStepExport: stepExport.confirm,
+    cancelStepExport: stepExport.cancel,
   }
 }

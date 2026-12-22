@@ -16,13 +16,55 @@ import {
   type EditorViewportCapturePayload,
 } from '../core/localEditorProtocol'
 import type { MeshData } from '../core/mesh'
+import { summarizeTransformAnimation, type MeshTransformAnimationSpec } from '../render/meshTransformAnimation'
 import { storageGet } from '../core/safeStorage'
 import { truncateWellFormed } from '../core/unicode'
 import { isRushFrontend, withSourceExtension } from '../language/rushFrontendDetect'
 
+export interface BridgeCommandEvent {
+  readonly id: number
+  readonly time: string
+  readonly source: 'http' | 'ws' | 'handoff'
+  readonly name: string
+  readonly detail: string
+  readonly status: 'ok' | 'error'
+}
+
+let nextCommandEventId = 1
+
+function formatCommandTime(): string {
+  const now = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`
+}
+
+function emitCommand(
+  hooks: LocalEditorLiveHooks,
+  source: BridgeCommandEvent['source'],
+  name: string,
+  detail: string,
+  status: BridgeCommandEvent['status'] = 'ok',
+) {
+  hooks.onCommandEvent?.({
+    id: nextCommandEventId++,
+    time: formatCommandTime(),
+    source,
+    name,
+    detail,
+    status,
+  })
+}
+
 export interface LocalEditorLiveHooks {
   readonly canReplaceDocument: () => boolean
   readonly openSourceInEditor: (source: string, fileName: string, language: 'openscad' | 'rush') => Promise<void>
+  readonly updateLiveSourceInEditor?: (
+    source: string,
+    fileName: string,
+    language: 'openscad' | 'rush',
+  ) => Promise<void> | void
+  readonly animateMeshes?: (spec: MeshTransformAnimationSpec) => number
+  readonly onCommandEvent?: (event: BridgeCommandEvent) => void
   readonly openSolidInEditor: (document: DirectDocument) => Promise<void> | void
   readonly readWorkspaceState: () => {
     mode: 'code' | 'solid' | 'mesh'
@@ -208,6 +250,7 @@ async function executeBridgeCommand(
     if (request.action === 'inspect_state') {
       const raw = hooks.readWorkspaceState()
       const solidInfo = await readSolidDraftInfo(request.include_direct_document === true)
+      emitCommand(hooks, 'http', 'inspect_state', raw.fileName)
       const language: 'openscad' | 'rush' =
         raw.fileName.endsWith('.r') || isRushFrontend(raw.source) ? 'rush' : 'openscad'
       const state: EditorTabStateSnapshot = {
@@ -244,9 +287,34 @@ async function executeBridgeCommand(
     }
     if (request.action === 'capture_viewport') {
       const capture = await captureViewportFromHooks(hooks, request.width, request.height)
+      emitCommand(hooks, 'http', 'capture_viewport', `${capture.width}×${capture.height}`)
       return { httpStatus: 200, reply: { ok: true, status: 'ok', capture } }
     }
+    if (request.action === 'animate_meshes') {
+      const spec = request.spec as MeshTransformAnimationSpec
+      const matched = hooks.animateMeshes ? hooks.animateMeshes(spec) : -1
+      const summary = summarizeTransformAnimation(spec)
+      emitCommand(hooks, 'http', 'animate_meshes', `${summary} · matched=${matched}`, matched > 0 ? 'ok' : 'error')
+      const meshes = hooks.getSceneMeshes().map((m, i) => ({
+        i,
+        c: m.color.map(v => Number(v.toFixed(2))),
+        t: [
+          Number((m.transform[3] ?? 0).toFixed(1)),
+          Number((m.transform[7] ?? 0).toFixed(1)),
+          Number((m.transform[11] ?? 0).toFixed(1)),
+        ],
+      }))
+      return {
+        httpStatus: 200,
+        reply: {
+          ok: true,
+          status: 'ok',
+          message: JSON.stringify({ matched, total: meshes.length, sample: meshes.slice(-6) }),
+        },
+      }
+    }
     if (!hooks.canReplaceDocument()) {
+      emitCommand(hooks, 'http', request.action, 'editor blocked', 'error')
       return {
         httpStatus: 422,
         reply: { ok: false, status: 'editor_blocked', message: 'Browser workspace is busy or has an active conflict.' },
@@ -254,11 +322,13 @@ async function executeBridgeCommand(
     }
     if (request.format === 'openscad' || request.format === 'rush') {
       if (workspaceSourceByteLength(request.content) > MAX_WORKSPACE_SOURCE_LENGTH) {
+        emitCommand(hooks, 'http', 'open_document', 'source limit exceeded', 'error')
         return { httpStatus: 422, reply: { ok: false, status: 'editor_blocked', message: 'Source exceeds limit.' } }
       }
       const fallbackName = request.format === 'rush' ? 'model.r' : 'model.scad'
       const nextName = clampFileName(request.file_name ?? fallbackName, request.content)
       await hooks.openSourceInEditor(request.content, nextName, request.format)
+      emitCommand(hooks, 'http', 'open_document', `${request.format} · ${nextName}`)
       return {
         httpStatus: 200,
         reply: { ok: true, status: 'opened', opened_format: request.format, file_name: nextName },
@@ -268,9 +338,11 @@ async function executeBridgeCommand(
       const { parseDirectDocument } = await import('../app/directModeling')
       const parsed = parseDirectDocument(request.content)
       await hooks.openSolidInEditor(parsed)
+      const nextName = request.file_name ?? 'model.json'
+      emitCommand(hooks, 'http', 'open_document', `direct · ${nextName}`)
       return {
         httpStatus: 200,
-        reply: { ok: true, status: 'opened', opened_format: 'direct', file_name: request.file_name ?? 'model.json' },
+        reply: { ok: true, status: 'opened', opened_format: 'direct', file_name: nextName },
       }
     }
     const [{ emptyDirectDocument }, { importStepForWorkbench }] = await Promise.all([
@@ -279,14 +351,18 @@ async function executeBridgeCommand(
     ])
     const imported = importStepForWorkbench(request.content)
     await hooks.openSolidInEditor({ ...emptyDirectDocument(), bodies: imported.bodies })
+    const nextName = request.file_name ?? 'model.step'
+    emitCommand(hooks, 'http', 'open_document', `step · ${nextName}`)
     return {
       httpStatus: 200,
-      reply: { ok: true, status: 'opened', opened_format: 'step', file_name: request.file_name ?? 'model.step' },
+      reply: { ok: true, status: 'opened', opened_format: 'step', file_name: nextName },
     }
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    emitCommand(hooks, 'http', request.action, message, 'error')
     return {
       httpStatus: 500,
-      reply: { ok: false, status: 'error', message: error instanceof Error ? error.message : String(error) },
+      reply: { ok: false, status: 'error', message },
     }
   }
 }
@@ -307,6 +383,7 @@ export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
     const language: 'openscad' | 'rush' =
       nextFileName.endsWith('.r') || isRushFrontend(doc.source) ? 'rush' : 'openscad'
     await input.openSourceInEditor(doc.source, nextFileName, language)
+    emitCommand(input, 'handoff', 'handoff', nextFileName)
     return true
   }
 
@@ -384,6 +461,68 @@ export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
     if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
       document.addEventListener('visibilitychange', handleVisibilityChange)
       void poll()
+      const hot = (
+        import.meta as unknown as {
+          hot?: {
+            on: <T = unknown>(event: string, cb: (payload: T) => void) => void
+            off?: <T = unknown>(event: string, cb: (payload: T) => void) => void
+          }
+        }
+      ).hot
+      if (hot && typeof input !== 'function') {
+        const onAnimateMeshes = (spec: MeshTransformAnimationSpec) => {
+          if (!spec || typeof spec !== 'object') return
+          const matched = input.animateMeshes?.(spec) ?? -1
+          emitCommand(
+            input,
+            'ws',
+            'animate_meshes',
+            `${summarizeTransformAnimation(spec)} · matched=${matched}`,
+            matched > 0 ? 'ok' : 'error',
+          )
+        }
+        hot.on('openscada:animate-meshes', onAnimateMeshes)
+        lifecycle.signal.addEventListener('abort', () => hot.off?.('openscada:animate-meshes', onAnimateMeshes), {
+          once: true,
+        })
+        let retryTimer: ReturnType<typeof setTimeout> | undefined
+        const applyFileChange = (
+          payload: { file_name?: string; format?: string; content?: string },
+          retriesLeft: number,
+        ) => {
+          if (!payload || typeof payload.content !== 'string' || typeof payload.file_name !== 'string') return
+          if (lifecycle.signal.aborted) return
+          const current = input.readWorkspaceState()
+          if (payload.file_name !== current.fileName) return
+          if (payload.content === current.source) return
+          if (!input.canReplaceDocument()) {
+            if (retriesLeft > 0) {
+              clearTimeout(retryTimer)
+              retryTimer = setTimeout(() => applyFileChange(payload, retriesLeft - 1), 150)
+            }
+            return
+          }
+          const lang: 'openscad' | 'rush' = payload.format === 'rush' ? 'rush' : 'openscad'
+          emitCommand(input, 'ws', 'file_change', `${payload.file_name} (${payload.content.length} ch)`)
+          if (input.updateLiveSourceInEditor) {
+            void input.updateLiveSourceInEditor(payload.content, payload.file_name, lang)
+          } else {
+            void input.openSourceInEditor(payload.content, payload.file_name, lang)
+          }
+        }
+        const onFileChange = (payload: { file_name?: string; format?: string; content?: string }) => {
+          applyFileChange(payload, 6)
+        }
+        hot.on('openscada:file-change', onFileChange)
+        lifecycle.signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(retryTimer)
+            hot.off?.('openscada:file-change', onFileChange)
+          },
+          { once: true },
+        )
+      }
     }
   })
   onUnmounted(() => {

@@ -6,16 +6,16 @@ import SceneOutliner from '../src/components/SceneOutliner.svt'
 import { parseFormaUi } from '../src/forma/parser'
 import { batch, computed as svetComputed, effect, signal } from '../src/forma/svet'
 import { resolveFormaTokens } from '../src/forma/tokens'
-import computeInspectorUi from '../forma-studio/project/ComputeInspector.ui?raw'
-import dockRailUi from '../forma-studio/project/DockRail.ui?raw'
-import editorStatsUi from '../forma-studio/project/EditorStats.ui?raw'
-import editorToolbarUi from '../forma-studio/project/EditorToolbar.ui?raw'
-import selectionModesUi from '../forma-studio/project/SelectionModes.ui?raw'
-import statusbarUi from '../forma-studio/project/Statusbar.ui?raw'
-import shellActionsUi from '../forma-studio/project/ShellActions.ui?raw'
-import topbarUi from '../forma-studio/project/Topbar.ui?raw'
-import viewerToolbarUi from '../forma-studio/project/ViewerToolbar.ui?raw'
-import workspaceActionBarUi from '../forma-studio/project/WorkspaceActionBar.ui?raw'
+import computeInspectorUi from '../forma-studio/project/editor/ComputeInspector.ui?raw'
+import dockRailUi from '../forma-studio/project/dock/DockRail.ui?raw'
+import editorStatsUi from '../forma-studio/project/editor/EditorStats.ui?raw'
+import editorToolbarUi from '../forma-studio/project/editor/EditorToolbar.ui?raw'
+import selectionModesUi from '../forma-studio/project/selection/SelectionModes.ui?raw'
+import statusbarUi from '../forma-studio/project/shell/Statusbar.ui?raw'
+import shellActionsUi from '../forma-studio/project/shell/ShellActions.ui?raw'
+import topbarUi from '../forma-studio/project/shell/Topbar.ui?raw'
+import viewerToolbarUi from '../forma-studio/project/viewport/ViewerToolbar.ui?raw'
+import workspaceActionBarUi from '../forma-studio/project/shell/WorkspaceActionBar.ui?raw'
 
 type HostHandler = (event: unknown) => void
 type HostProps = Record<string, unknown> & { onClick: HostHandler; onChange: HostHandler; onInput: HostHandler }
@@ -397,6 +397,9 @@ it('retains draft conflict choices and save retry actions', () => {
     unsavedDraftLabel: 'Retry save',
   })
   try {
+    const modes = v.nodes.find(n => String(n.props.class).includes('mode-switch'))!
+    const conflict = v.nodes.find(n => String(n.props.class).includes('persistence-conflict'))!
+    expect(conflict.parent).toBe(modes.parent)
     for (const label of ['Export draft', 'Use saved', 'Keep local', 'Retry save'])
       v.nodes.find(n => n.tag === 'button' && textContent(n) === label)!.props.onClick({})
     expect(v.onAction.mock.calls.map(c => c.slice(0, 2))).toEqual([

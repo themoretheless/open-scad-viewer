@@ -123,6 +123,250 @@ fn check_coedge_sampled_agreement(
     check_pair(ctx.uv1, ctx.prepared_edge.endpoints[usize::from(!rev)])
 }
 
+/// Lift a UV ring to one continuous sheet on closed chart axes. Coedges may
+/// alternate between opposite seam representatives and a loop may touch a
+/// pole at several free coordinates; choose the integer period shifts that
+/// minimize the total closed-loop squared parameter steps, so the signed chart
+/// area reflects the actual universal-cover loop instead of a folded seam.
+fn unwrapped_uv_ring(ring: &[[f64; 2]], surface: &Surface) -> Vec<[f64; 2]> {
+    let mut out = ring.to_vec();
+    if ring.len() < 2 {
+        return out;
+    }
+    let periods = [
+        (surface.periodic_u || surface.closed_u()).then(|| {
+            surface.knots_u[surface.control_points.len()] - surface.knots_u[surface.degree_u]
+        }),
+        (surface.periodic_v || surface.closed_v()).then(|| {
+            surface.knots_v[surface.control_points[0].len()] - surface.knots_v[surface.degree_v]
+        }),
+    ];
+    const RANGE: i32 = 6;
+    let width = (2 * RANGE + 1) as usize;
+    for (axis, period) in periods.into_iter().enumerate() {
+        let Some(period) = period else { continue };
+        if !(period > 0. && period.is_finite()) {
+            continue;
+        }
+        let values: Vec<f64> = ring.iter().map(|point| point[axis]).collect();
+        let n = values.len();
+        let mut best_total = f64::INFINITY;
+        let mut best_shifts = vec![0_i32; n];
+        // A closed loop on the universal cover either proves contractible
+        // (winding 0) or wraps the closed axis once either way.
+        for winding in [-1_i32, 0, 1] {
+            let mut cost = vec![f64::INFINITY; width];
+            let mut parent = vec![vec![0_i32; width]; n];
+            cost[RANGE as usize] = 0.;
+            for i in 1..n {
+                let mut next = vec![f64::INFINITY; width];
+                for k in 0..width {
+                    let shift = k as i32 - RANGE;
+                    let current = values[i] + f64::from(shift) * period;
+                    for prev_k in 0..width {
+                        if !cost[prev_k].is_finite() {
+                            continue;
+                        }
+                        let prev_shift = prev_k as i32 - RANGE;
+                        let previous = values[i - 1] + f64::from(prev_shift) * period;
+                        let step = current - previous;
+                        let candidate = cost[prev_k] + step * step;
+                        if candidate < next[k] {
+                            next[k] = candidate;
+                            parent[i][k] = prev_shift;
+                        }
+                    }
+                }
+                cost = next;
+            }
+            for k in 0..width {
+                if !cost[k].is_finite() {
+                    continue;
+                }
+                let shift = k as i32 - RANGE;
+                let last = values[n - 1] + f64::from(shift) * period;
+                let closure = values[0] + f64::from(winding) * period - last;
+                // Prefer a contractible lift on exact symmetry ties.
+                let total = cost[k] + closure * closure + f64::from(winding) * f64::from(winding) * 1e-6 * period * period;
+                if total < best_total {
+                    best_total = total;
+                    let mut shifts = vec![0_i32; n];
+                    shifts[n - 1] = shift;
+                    let mut current = shift;
+                    for i in (1..n).rev() {
+                        let previous = parent[i][(current + RANGE) as usize];
+                        shifts[i - 1] = previous;
+                        current = previous;
+                    }
+                    best_shifts = shifts;
+                }
+            }
+        }
+        for (i, point) in out.iter_mut().enumerate() {
+            point[axis] = values[i] + f64::from(best_shifts[i]) * period;
+        }
+    }
+    out
+}
+
+/// A loop chain is connected when consecutive coedge UV endpoints coincide,
+/// modulo a closed-chart period, or at a collapsed pole where one adjacent
+/// coedge is the explicit degenerate pole edge.
+#[allow(clippy::too_many_arguments)]
+fn uv_chain_connected(
+    surface: &Surface,
+    surface_periodic: bool,
+    previous: [f64; 2],
+    next: [f64; 2],
+    current_degenerate: bool,
+    previous_degenerate: bool,
+    shared_vertex: [f64; 3],
+    tol: f64,
+) -> Result<bool> {
+    let connected = uv_endpoints_connected(surface, surface_periodic, previous, next)?;
+    if connected || !(current_degenerate || previous_degenerate) {
+        return Ok(connected);
+    }
+    // At a pole or cone apex one chart derivative vanishes; the coordinate
+    // along that collapsed direction is free and two coedges still meet at
+    // the shared vertex. Requiring a degenerate neighbour keeps a missing pole
+    // edge rejected as a disconnected loop.
+    let lift = |uv: [f64; 2]| -> Option<([f64; 3], bool)> {
+        let e = surface.evaluate(uv[0], uv[1]).ok()?;
+        let point = [e.point[0], e.point[1], e.point[2]];
+        let singular = match e.first_derivatives() {
+            Some((du, dv)) => {
+                let aa = du.iter().map(|x| x * x).sum::<f64>();
+                let bb = dv.iter().map(|x| x * x).sum::<f64>();
+                let large = aa.max(bb);
+                !large.is_finite() || large <= 0. || aa.min(bb) <= 1e-12 * large
+            }
+            // No first derivatives at a chart boundary or collapsed knot: the
+            // lift is singular here.
+            None => true,
+        };
+        Some((point, singular))
+    };
+    Ok(match (lift(previous), lift(next)) {
+        (Some((a, singular_a)), Some((b, singular_b))) => {
+            singular_a
+                && singular_b
+                && distance3(a, shared_vertex) <= tol
+                && distance3(b, shared_vertex) <= tol
+        }
+        _ => false,
+    })
+}
+
+/// Signed chart orientation of a UV loop, with winding as the orientation
+/// carrier for a loop that runs fully along a closed chart axis.
+fn loop_ring_orientation(
+    surface: &Surface,
+    raw_ring: &[[f64; 2]],
+    surface_periodic: bool,
+) -> (f64, Option<f64>) {
+    let ring = unwrapped_uv_ring(raw_ring, surface);
+    let area = signed_uv_ring_area(&ring);
+    let mut orientation = area;
+    let mut degenerate_sign = None;
+    if surface_periodic && area.abs() <= 1e-8 {
+        let periods = [
+            (surface.periodic_u || surface.closed_u()).then(|| {
+                surface.knots_u[surface.control_points.len()] - surface.knots_u[surface.degree_u]
+            }),
+            (surface.periodic_v || surface.closed_v()).then(|| {
+                surface.knots_v[surface.control_points[0].len()] - surface.knots_v[surface.degree_v]
+            }),
+        ];
+        for (axis, period) in periods.into_iter().enumerate() {
+            let Some(period) = period else { continue };
+            if !(period > 0.) {
+                continue;
+            }
+            let winding: f64 = ring
+                .iter()
+                .zip(ring.iter().cycle().skip(1))
+                .take(ring.len())
+                .map(|(a, b)| {
+                    let mut delta = b[axis] - a[axis];
+                    delta -= period * (delta / period).round();
+                    delta
+                })
+                .sum();
+            if winding.abs() >= period * 0.5 {
+                orientation = winding;
+                degenerate_sign = Some(winding.signum());
+                break;
+            }
+        }
+    }
+    (orientation, degenerate_sign)
+}
+
+/// A loop closes either on the lifted chart or modulo whole periods of a
+/// closed chart. Both endpoints may be lifted representatives.
+fn loop_uv_closed(
+    surface: &Surface,
+    surface_periodic: bool,
+    end_uv: [f64; 2],
+    start_uv: [f64; 2],
+) -> Result<bool> {
+    uv_endpoints_connected(surface, surface_periodic, end_uv, start_uv)
+}
+
+/// Two chart parameters denote one point when they agree directly or after
+/// wrapping to the closed-chart fundamental domain. Exact modulo maps the
+/// upper shore to the lower one, so a pair that differs only by a rounding
+/// step across the seam must still compare across one period.
+fn uv_endpoints_connected(
+    surface: &Surface,
+    surface_periodic: bool,
+    first: [f64; 2],
+    second: [f64; 2],
+) -> Result<bool> {
+    if distance2(first, second) <= 1e-9 {
+        return Ok(true);
+    }
+    if !surface_periodic {
+        return Ok(false);
+    }
+    let prior = nurbs_core::trim::periodic_trim::wrapped_surface_parameters(surface, first)?;
+    let following = nurbs_core::trim::periodic_trim::wrapped_surface_parameters(surface, second)?;
+    if distance2(prior, following) <= 1e-9 {
+        return Ok(true);
+    }
+    let axes = [
+        (
+            surface.periodic_u || surface.closed_u(),
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ),
+        (
+            surface.periodic_v || surface.closed_v(),
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ),
+    ];
+    let mut periods = [0.; 2];
+    for (axis, (enabled, low, high)) in axes.into_iter().enumerate() {
+        if enabled {
+            periods[axis] = high - low;
+        }
+    }
+    for u in [-1., 0., 1.] {
+        for v in [-1., 0., 1.] {
+            if distance2(
+                prior,
+                [following[0] + u * periods[0], following[1] + v * periods[1]],
+            ) <= 1e-9
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn signed_uv_ring_area(uv: &[[f64; 2]]) -> f64 {
     (0..uv.len())
         .map(|i| {
@@ -389,10 +633,15 @@ impl Model {
         for (fi, f) in self.faces.iter().enumerate() {
             // Borrowed sampler validates the face control net once without cloning it.
             let surface = SurfaceRefSampler::new(&f.surface)?;
-            let surface_periodic = f.surface.periodic_u || f.surface.periodic_v;
+            let surface_periodic = f.surface.periodic_u
+                || f.surface.periodic_v
+                || f.surface.closed_u()
+                || f.surface.closed_v();
             // Adjacent coedges repeat one UV endpoint; reuse that exact surface
             // evaluation within this face while keeping the cache per surface.
             let mut surface_point_cache: CachedSurfacePoint = None;
+            let mut loop_winding = Vec::new();
+            let mut all_loops_degenerate = true;
             for (li, &l) in std::iter::once(&f.outer).chain(&f.holes).enumerate() {
                 let wire = self
                     .loops
@@ -407,6 +656,7 @@ impl Model {
                 let mut previous: Option<usize> = None;
                 let mut first = None;
                 let mut previous_uv: Option<[f64; 2]> = None;
+                let mut previous_edge_degenerate = false;
                 let mut first_uv = None;
                 for c in &wire.coedges {
                     let edge = self
@@ -437,11 +687,22 @@ impl Model {
                     let uv0 = sample_pcurve_uv(&pcurve, window, 0.)?;
                     let uv1 = sample_pcurve_uv(&pcurve, window, 1.)?;
                     if let Some(p) = previous_uv {
-                        require(distance2(p, uv0) <= 1e-9, "Loop UV chain is disconnected")?;
+                        let connected = uv_chain_connected(
+                            &f.surface,
+                            surface_periodic,
+                            p,
+                            uv0,
+                            edge.degenerate,
+                            previous_edge_degenerate,
+                            self.vertices[edge.vertices[usize::from(c.reversed)]].point,
+                            tol,
+                        )?;
+                        require(connected, "Loop UV chain is disconnected")?;
                     } else {
                         first_uv = Some(uv0);
                     }
                     previous_uv = Some(uv1);
+                    previous_edge_degenerate = edge.degenerate;
                     if sampled_agreement {
                         check_coedge_sampled_agreement(
                             &CoedgeSampleCtx {
@@ -464,26 +725,35 @@ impl Model {
                 require(previous == first, "Loop is not closed")?;
                 let end_uv = previous_uv.unwrap();
                 let start_uv = first_uv.unwrap();
-                let uv_close = distance2(end_uv, start_uv) <= 1e-9;
-                let periodic_close = if surface_periodic {
-                    let wrapped =
-                        nurbs_core::periodic_trim::wrapped_surface_parameters(&f.surface, end_uv)?;
-                    distance2(wrapped, start_uv) <= 1e-9
-                } else {
-                    false
-                };
                 require(
-                    uv_close || periodic_close,
+                    loop_uv_closed(&f.surface, surface_periodic, end_uv, start_uv)?,
                     "UV loop is not closed on its lifted chart",
                 )?;
-                let area = if sampled_agreement {
-                    signed_uv_ring_area(&uv_ring)
+                let raw_ring = if sampled_agreement {
+                    uv_ring.clone()
                 } else {
-                    signed_uv_ring_area(&self.loop_uv(l, 8)?)
+                    self.loop_uv(l, 8)?
                 };
+                let (orientation, degenerate_sign) =
+                    loop_ring_orientation(&f.surface, &raw_ring, surface_periodic);
+                if let Some(sign) = degenerate_sign {
+                    // A loop running along a closed axis has no chart area and
+                    // no planar inside/outside; its winding is checked together
+                    // with the other loops of the face below.
+                    loop_winding.push(sign);
+                } else {
+                    all_loops_degenerate = false;
+                    require(
+                        if li == 0 { orientation > 0. } else { orientation < 0. },
+                        "Outer UV loop must be CCW and hole loops CW",
+                    )?;
+                }
+            }
+            if all_loops_degenerate && loop_winding.len() > 1 {
                 require(
-                    if li == 0 { area > 0. } else { area < 0. },
-                    "Outer UV loop must be CCW and hole loops CW",
+                    loop_winding.iter().any(|sign| *sign > 0.)
+                        && loop_winding.iter().any(|sign| *sign < 0.),
+                    "Wrapping face loops must cancel around the closed axis",
                 )?;
             }
         }

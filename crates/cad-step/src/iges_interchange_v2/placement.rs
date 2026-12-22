@@ -25,9 +25,9 @@ pub(super) fn read(entities: &BTreeMap<usize, Entity>, de: usize) -> Result<Matr
 }
 
 fn coefficients(e: &Entity) -> Result<Matrix> {
-    if e.directory.form != 0 || e.values.len() != 13 {
+    if !matches!(e.directory.form, 0 | 1) || e.values.len() != 13 {
         return Err(refuse(
-            "Expected a form-zero IGES placement matrix",
+            "Expected a form-zero or form-one IGES placement matrix",
         ));
     }
     let mut matrix = [[0.; 4]; 3];
@@ -47,8 +47,11 @@ fn coefficients(e: &Entity) -> Result<Matrix> {
     let [a, b, c] = matrix;
     let det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
         + a[2] * (b[0] * c[1] - b[1] * c[0]);
-    if det <= 0. {
-        return Err(refuse("IGES form-zero placement must preserve handedness"));
+    let required = if e.directory.form == 0 { 1. } else { -1. };
+    if !det.is_finite() || (det - required).abs() > 1e-12 {
+        return Err(refuse(
+            "IGES placement form must match its right- or left-handed determinant",
+        ));
     }
     Ok(matrix)
 }

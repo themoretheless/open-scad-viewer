@@ -27,7 +27,9 @@ pub(super) fn affine_plane(surface: &Surface) -> Result<Option<PlaneCarrier>> {
                 u_dir = Some(d);
                 continue;
             }
-            let u = u_dir.unwrap();
+            let Some(u) = u_dir else {
+                continue;
+            };
             let c = cross3(u, d);
             if norm3(c) > 1e-12 {
                 v_dir = Some(d);

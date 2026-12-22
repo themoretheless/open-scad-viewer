@@ -1,0 +1,69 @@
+component SelectionModes {
+  tokens {
+    gap: "6px";
+  }
+  Column {
+    class: "selection-modes";
+    role: "group";
+    ariaLabel: state.selectionModeLabel;
+    IconButton {
+      ariaLabel: state.pointLabel;
+      title: state.pointTitle;
+      active: state.selectionMode === "point";
+      ariaPressed: state.selectionMode === "point";
+      clicked -> actions.setSelectionMode("point");
+      Span {
+        class: "mode-point";
+      }
+    }
+    IconButton {
+      ariaLabel: state.faceLabel;
+      title: state.faceTitle;
+      active: state.selectionMode === "face";
+      ariaPressed: state.selectionMode === "face";
+      clicked -> actions.setSelectionMode("face");
+      Span {
+        class: "mode-face";
+      }
+    }
+    IconButton {
+      ariaLabel: state.bodyLabel;
+      title: state.bodyTitle;
+      active: state.selectionMode === "object";
+      ariaPressed: state.selectionMode === "object";
+      clicked -> actions.setSelectionMode("object");
+      Span {
+        class: "mode-body";
+      }
+    }
+  }
+  if state.showHud {
+    Row {
+      class: "selection-hud";
+      gap: tokens.gap;
+      Text {
+        text: state.selectedSummary;
+      }
+      if state.hasSelectedMesh {
+        Button {
+          text: state.focusLabel;
+          clicked -> actions.focusSelection();
+        }
+      }
+      Button {
+        text: state.isolateLabel;
+        title: state.isolateTitle;
+        active: state.isolated;
+        ariaPressed: state.isolated;
+        disabled: !state.hasSelectedMesh && !state.isolated;
+        clicked -> actions.toggleIsolate();
+      }
+      if state.hasSelectedMesh {
+        Button {
+          text: state.deselectLabel;
+          clicked -> actions.clearSelection();
+        }
+      }
+    }
+  }
+}

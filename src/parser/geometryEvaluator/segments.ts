@@ -1,4 +1,4 @@
-import exportQuality from '../../../forma-studio/project/export-quality.json'
+import exportQuality from '../../../forma-studio/project/export/export-quality.json'
 // geometryEvaluator: segments.
 import type { CadKernelHandle } from '../../kernel/cadKernelOps'
 
