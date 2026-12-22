@@ -17,13 +17,8 @@ pub(super) fn legacy_mesh_error(error: Error) -> Error {
 }
 pub(super) fn error_json(error: &Error) -> Value {
     let mut value = json!({"code": error.code, "message": error.message});
-    if let Some(subshapes) = brep_core::refusal::take_subshapes(error) {
-        if !subshapes.edges.is_empty() {
-            value["edges"] = json!(subshapes.edges);
-        }
-        if !subshapes.faces.is_empty() {
-            value["faces"] = json!(subshapes.faces);
-        }
+    if let Some(edges) = brep_core::refusal::take_edges(error).filter(|edges| !edges.is_empty()) {
+        value["edges"] = json!(edges);
     }
     value
 }

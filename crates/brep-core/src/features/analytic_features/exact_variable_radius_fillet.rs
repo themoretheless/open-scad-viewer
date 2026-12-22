@@ -87,10 +87,17 @@ pub(super) fn exact_prism_fillet(
         frame.z1,
     )
     .map_err(|error| {
-        refuse(
+        let refused = refuse(
             EXACT_FILLET_REFUSED,
             &format!("Exact prism fillet feasibility refused: {}", error.message),
-        )
+        );
+        // The profile knows its corners; each selected one is a longitudinal edge.
+        crate::refusal::restate_edges(&error, refused, |corner| {
+            edges.iter().copied().find(|&edge| {
+                let point = frame.local_vertices[model.edges[edge].vertices[0]];
+                (point[0] - profile[corner][0]).hypot(point[1] - profile[corner][1]) <= frame.tol
+            })
+        })
     })?;
     let result = crate::transform::affine(&local_result, frame.to_world())?;
     certify_blend_result(

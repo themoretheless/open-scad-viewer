@@ -60,12 +60,19 @@ pub(crate) fn rounded_profile_curves(
             sweep: turn,
         });
     }
+    let mut colliding = std::collections::BTreeSet::new();
     for i in 0..n {
         let length = (profile[(i + 1) % n][0] - profile[i][0])
             .hypot(profile[(i + 1) % n][1] - profile[i][1]);
         if tangent[i] + tangent[(i + 1) % n] >= length - source.tolerance_mm * 8. {
-            return Err(refuse("Fillet radius collides on an adjacent profile edge"));
+            colliding.extend([i, (i + 1) % n].into_iter().filter(|&corner| rounded[corner]));
         }
+    }
+    if !colliding.is_empty() {
+        return Err(crate::refusal::at_edges(
+            refuse("Fillet radius collides on an adjacent profile edge"),
+            colliding.into_iter().collect::<Vec<_>>(),
+        ));
     }
     let mut curves = Vec::with_capacity(n * 2);
     for i in 0..n {

@@ -182,13 +182,14 @@ pub fn exact_convex_chamfer(
         ));
     }
     let result = crate::operations::chamfer_edges(model, edges, distance).map_err(|error| {
-        refuse(
+        let refused = refuse(
             "BREP_EXACT_CHAMFER_REFUSED",
             &format!(
                 "Exact convex chamfer feasibility refused: {}",
                 error.message
             ),
-        )
+        );
+        crate::refusal::restate_edges(&error, refused, Some)
     })?;
     certify_blend_result(
         result,
