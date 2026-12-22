@@ -636,35 +636,45 @@ fn parabola_threshold_band_and_exact_or_near_apex_contact() {
     );
     // The first nominal apex misses at binary64 precision (12.3 - 4.8
     // is not 7.5 exactly). The second patch contains the virtual apex
-    // exactly and cuts two distinct generators of the finite frustum.
+    // exactly and cuts two distinct generators of the finite frustum: its
+    // corners are dyadic, so no platform rounds them off the apex.
     let apex = [0., 0., 7.5];
-    for normal in [[0., 0.6, 0.8], [0., 0.96_f64.sqrt(), 0.2]] {
+    {
+        let normal = [0., 0.6, 0.8];
         let e1 = [1., 0., 0.];
         let e2 = cross(normal, e1);
         let e2 = e2.map(|x| x / norm(e2));
         let origin = sub(sub(apex, e1.map(|x| x * 6.)), e2.map(|x| x * 8.));
         let plane = plane_patch(origin, e1.map(|x| x * 12.), e2.map(|x| x * 16.));
         let report = intersect_plane_cone(&plane, &cone, Options::default()).unwrap();
-        if normal[2] == 0.2 {
-            assert!(report.unresolved.is_empty());
-            assert_eq!(report.components.len(),2);
-            for c in &report.components {
-                let PlaneConeComponent::Line{start,end,contact,cone_uv,..}=c else {panic!("{report:?}")};
-                assert_eq!(*contact,Contact::Boundary);
-                assert_eq!(cone_uv.len(),1);
-                for (p,r,z) in [(start,3.,0.),(end,1.,5.)] {
-                    assert!((p[0].hypot(p[1])-r).abs()<1e-12);
-                    assert!((p[2]-z).abs()<1e-12);
-                    assert!(dot(sub(*p,apex),normal).abs()<1e-12);
-                }
-            }
-            continue;
-        }
         assert!(report.components.is_empty(), "{normal:?} {report:?}");
         assert_eq!(
             report.unresolved[0].reason,
             UnresolvedReason::TangencyOrMultipleRoot
         );
+    }
+    let plane = plane_patch([-6., -2., 15.5], [12., 0., 0.], [0., 4., -16.]);
+    let report = intersect_plane_cone(&plane, &cone, Options::default()).unwrap();
+    assert!(report.unresolved.is_empty(), "{report:?}");
+    assert_eq!(report.components.len(), 2);
+    for c in &report.components {
+        let PlaneConeComponent::Line {
+            start,
+            end,
+            contact,
+            cone_uv,
+            ..
+        } = c
+        else {
+            panic!("{report:?}")
+        };
+        assert_eq!(*contact, Contact::Boundary);
+        assert_eq!(cone_uv.len(), 1);
+        for (p, r, z) in [(start, 3., 0.), (end, 1., 5.)] {
+            assert!((p[0].hypot(p[1]) - r).abs() < 1e-12);
+            assert!((p[2] - z).abs() < 1e-12);
+            assert!(dot(sub(*p, apex), [0., 4., 1.]).abs() < 1e-11);
+        }
     }
 }
 
