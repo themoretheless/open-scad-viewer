@@ -410,7 +410,6 @@
     "src/features/directModeler/useFileExchange.ts::useFileExchange@1": 340,
     "src/features/directModeler/useMeasurements.ts::useMeasurements@1": 176,
     "src/features/directModeler/useNurbsMatching.ts::useNurbsMatching@1": 164,
-    "src/features/directModeler/useSourceBodyTools.ts::useSourceBodyTools@1": 177,
     "src/features/directModeler/useSvgExchange.ts::useSvgExchange@1": 158,
     "src/features/directModeler/useViewportLayerAndPolygons.ts::useViewportLayerAndPolygons@1": 433,
     "src/features/directModeler/useViewportLayerAndPolygons/viewportOperations.ts::createViewportOperations@1": 295,
