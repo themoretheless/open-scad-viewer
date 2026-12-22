@@ -40,6 +40,7 @@ import type { NurbsBrep } from '../kernel/geometry/brep'
 import type { DirectStepDisplay, DirectStepSceneProduct, DirectStepSceneTree } from '../kernel/cadNurbsStep'
 import { BrepInspectionCache } from '../kernel/brepInspectionCache'
 import { parseDocumentLengthUnit, type DocumentLengthUnit } from './documentUnits'
+import { isValidPinnedMeasurements, type PinnedMeasurement } from './pinnedMeasurements'
 import { validateSlotDefinition, type SlotDefinition } from './sketchPrimitives'
 
 export type Point2 = [number, number]
@@ -123,6 +124,7 @@ export interface DirectDocument {
   surfaces?: SolidNurbsSurface[]
   groups?: DirectGroup[]
   interchange?: DirectInterchangeMetadata
+  pinnedMeasurements?: PinnedMeasurement[]
 }
 export const emptyDirectDocument = (): DirectDocument => ({
   version: 1,
@@ -217,6 +219,8 @@ function* directDocumentValidation(
   )
     throw Error('Invalid Blender project identity.')
   if (d.units !== undefined) parseDocumentLengthUnit(d.units)
+  if (d.pinnedMeasurements !== undefined && !isValidPinnedMeasurements(d.pinnedMeasurements))
+    throw Error('Invalid pinned measurements.')
   if (d.sourceBodies !== undefined && (!Array.isArray(d.sourceBodies) || d.sourceBodies.length > 200))
     throw Error('Invalid source Body collection.')
   const sourceCount = d.sourceBodies?.length ?? 0

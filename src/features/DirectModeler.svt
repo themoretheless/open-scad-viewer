@@ -53,7 +53,7 @@ const {
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
   CurveOffsetConstructionInfo, CurveOffsetControls, CoonsPreparationControls, ShellDistanceSummary,
-  SolidVolumeWitness, SolidVolumeDistance, MaterialPathCheck, BodyArrayRoundControls, NurbsSweepRebuildControls
+  SolidVolumeWitness, SolidVolumeDistance, PinnedMeasurementsPanel, MaterialPathCheck, BodyArrayRoundControls, NurbsSweepRebuildControls
 }=createAsyncPanels()
 import {useBooleanOperations} from './directModeler/useBooleanOperations'
 import {prepareDocumentCommit} from './directModeler/prepareDocumentCommit'
@@ -113,6 +113,7 @@ import { resolveModelingSnap, type SnapKind, type SnapGeometry } from '../app/mo
 import CommandPalette from '../components/CommandPalette.svt'
 import type {NurbsCurve,NurbsScreenProjection} from '../kernel/nurbsCurve'
 import { bodyPoints, DirectHistory, directBodiesScad, parseDirectDocument, serializeDirectDocument, type DirectBody, type DirectDocument, type DirectSketch, type Point2 } from '../app/directModeling'
+import { pinClearanceMeasurement, unpinMeasurement } from '../app/pinnedMeasurements'
 import type { LiveBodyPattern } from '../app/liveBodyPattern'
 import type {SolidSketchEditOptions} from '../kernel/solidSketchEdit'
 import { validateSimpleSketch, slotSketch, sampleCurve, bakeSketch, trimSketchConstraints, worldPoint, xyPlane, unit3, cross3, type SketchPlane, type Vec3 } from '../app/directSketchGeometry'
@@ -1876,6 +1877,8 @@ function setCPlaneFromFace() { void commitInWorker(() => {
  return {...history.document,cplane:cplaneFromFrame(frameFromFace(face))}
 },()=>{coordinateSystem.value='cplane'}) }
 function clearCPlane() { void commitInWorker(() => { const {cplane:_drop,...rest}=history.document;return rest as DirectDocument },()=>{if(coordinateSystem.value==='cplane')coordinateSystem.value='world'}) }
+function pinClearance(a:string,b:string){void commitInWorker(()=>pinClearanceMeasurement(history.document,a,b).document)}
+function unpinClearance(id:string){void commitInWorker(()=>unpinMeasurement(history.document,id))}
 // Copy with a base point (roadmap C6): the clipboard holds a versioned JSON payload so it can be pasted into another document.
 let clipboardFallback=''
 const pasteTarget=ref<[number,number,number]>([0,0,0])

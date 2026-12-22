@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,shallowRef,toRaw,watch} from 'svet'
 import {isDirectJournal,journalSteps} from '../app/directJournal'
+import {bodyOccurrencePath,extractLineageFromSteps,resolveFaceOnBody,type FaceLineageEvent,type PersistentFaceRef} from '../app/directPicking'
 import type {DirectBody} from '../app/directModeling'
 import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
 import type {DocumentLengthUnit} from '../app/documentUnits'
@@ -34,7 +35,10 @@ const editing=computed(()=>source.value==='selected'&&!!target.value)
 const edit=ref<DirectOperation|null>(null),revisionId=ref(''),dependencies=ref<string[]>([])
 const preview=shallowRef<DirectEditPreview|null>(null)
 const recognized=shallowRef<RecognizedFeature[]|null>(null)
-const ready=computed(()=>props.active&&!busy.value&&!invalid.value.length)
+const trackedFace=ref<PersistentFaceRef|null>(null)
+const pendingLineage=ref<FaceLineageEvent[]>([])
+const ambiguousFaces=ref<readonly {readonly faceIndex:number;readonly faceId:string}[]>([])
+const ready=computed(()=>props.active&&!busy.value&&!invalid.value.length&&!ambiguousFaces.value.length)
 const last=computed(()=>preview.value?.steps.find(s=>s.id===preview.value?.document.events[preview.value.document.cursor-1]?.change.id)?.report)
 const saved=computed(()=>preview.value?.document??history.value)
 const inspecting=ref(false)
@@ -50,15 +54,42 @@ function validity(name:string,ok:boolean){
  invalid.value=ok?invalid.value.filter(x=>x!==name):[...invalid.value,name]
  cancel()
 }
-function choose(kind:EditKind='offset'){
+function choose(kind:EditKind='offset',faceOverride?:number){
   cancel()
-  revisionId.value='';invalid.value=[];dependencies.value=[];key.value++
+  revisionId.value='';invalid.value=[];dependencies.value=[];ambiguousFaces.value=[];key.value++
   const m=target.value?.brep
-  edit.value=m?initialEdit(kind,m,picked.value??0,target.value??undefined):null
+  edit.value=m?initialEdit(kind,m,faceOverride??picked.value??0,target.value??undefined):null
+}
+function trackCurrentFace(){
+  const b=target.value,faces=b?.brep?.topologyIds?.faces,e=edit.value
+  if(!b||!faces||!e||!('face'in e))return
+  const faceId=typeof e.face==='string'?e.face:faces[e.face]
+  if(faceId)trackedFace.value={bodyId:b.id,occurrencePath:bodyOccurrencePath(b),faceId}
+}
+function chooseAmbiguous(faceIndex:number,faceId:string){
+  const b=target.value
+  pendingLineage.value=[]
+  choose('offset',faceIndex)
+  trackedFace.value=b?{bodyId:b.id,occurrencePath:bodyOccurrencePath(b),faceId}:null
 }
 function reset(){
   recognized.value=null
   source.value=target.value?'selected':props.body?.brep?'copy':'block'
+  const prev=trackedFace.value,lineage=pendingLineage.value
+  const res=target.value&&prev?resolveFaceOnBody(target.value,prev,lineage):null
+  if(res?.status==='ambiguous'){
+    choose()
+    ambiguousFaces.value=res.candidates
+    return
+  }
+  if(res?.status==='resolved'){
+    if(res.via==='merged')pendingLineage.value=[]
+    choose('offset',res.faceIndex)
+    trackedFace.value={bodyId:res.bodyId,occurrencePath:res.occurrencePath,faceId:res.faceId}
+    return
+  }
+  pendingLineage.value=[]
+  trackedFace.value=null
   choose()
 }
 function toggle(){
@@ -73,7 +104,7 @@ watch(()=>[edit.value,dependencies.value],cancel,{deep:true,flush:'sync'})
 onUnmounted(cancel)
 function changeSource(event:Event){
   source.value=(event.target as HTMLSelectElement).value as typeof source.value
-  recognized.value=null
+  recognized.value=null;trackedFace.value=null;pendingLineage.value=[]
   choose()
 }
 function revise(i:number){
@@ -139,6 +170,7 @@ function build(){
  if(!editing.value)return run()
  const op=toRaw(edit.value)
  if(!op)return
+ trackCurrentFace()
  if(revisionId.value)return change({type:'revise',id:revisionId.value,edit:op as DirectOperation<string>})
  return change({type:'append',id:nextStep(steps.value),edit:op,dependsOn:toRaw(dependencies.value)})
 }
@@ -179,10 +211,13 @@ function openFile(event:Event){
 function apply(){
  const p=preview.value
  if(!p||p.analysis||busy.value||!props.active)return
+ const prevLineage=pendingLineage.value
+ pendingLineage.value=extractLineageFromSteps(p.steps)
  return task(async c=>{
   const title='kind'in p.document.source && p.document.source.kind in stockOptions ? nameStock(p.document.source.kind as StockKind,props.ru):undefined
   const ok=await props.apply(p,title??t('Тело B-rep','B-rep solid'),c.signal)
   if(c===activeTask){
+    if(!ok)pendingLineage.value=prevLineage
     cancel()
     if(!ok)error.value=t('Деталь изменилась. Повторите расчёт.','The part changed. Rebuild the preview.')
   }
@@ -266,6 +301,12 @@ function apply(){
    </div>
    <small v-if="busy" role="status">{{t('Перестроение…','Rebuilding…')}}</small>
    <small v-if="invalid.length">{{t('Проверьте поля операции','Check the operation fields')}}</small>
+   <div v-if="ambiguousFaces.length" role="alert" data-testid="direct-disambiguate">
+    <span>{{t('Грань разделена — выберите грань для продолжения','Face was split — choose which face to continue editing')}}</span>
+    <div class="row">
+     <button v-for="(c,i) in ambiguousFaces" :key="c.faceId" type="button" :data-testid="'direct-disambiguate-'+i" @click="chooseAmbiguous(c.faceIndex,c.faceId)">{{c.faceId}} (#{{c.faceIndex}})</button>
+    </div>
+   </div>
    <small v-if="error" role="alert" data-testid="direct-error">{{error}}</small>
    <output v-if="preview" data-testid="direct-report">
     <span>{{t('Грани','Faces')}} · {{preview.model.faces.length}} · {{t('Шаги','Steps')}} · {{preview.steps.length}}</span>

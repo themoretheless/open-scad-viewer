@@ -66,3 +66,5 @@ export class PickCycle {
     this.last = null
   }
 }
+
+export * from './persistentFaceSelection'

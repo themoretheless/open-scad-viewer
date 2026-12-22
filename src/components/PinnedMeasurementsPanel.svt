@@ -1,0 +1,72 @@
+<script setup lang="ts">
+import { computed } from 'svet'
+import type { DirectBody, DirectDocument } from '../app/directModeling'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import { evaluatePinnedMeasurement } from '../app/pinnedMeasurements'
+
+const props = defineProps<{
+  document: DirectDocument
+  selectedBody?: DirectBody
+  targetBody?: DirectBody
+  ru: boolean
+  unit: DocumentLengthUnit
+  active: boolean
+}>()
+const emit = defineEmits<{ pin: [string, string]; unpin: [string] }>()
+const t = (ru: string, en: string) => (props.ru ? ru : en)
+const canPin = computed(
+  () =>
+    props.active &&
+    !!props.selectedBody &&
+    !!props.targetBody &&
+    props.selectedBody.id !== props.targetBody.id,
+)
+const rows = computed(() => {
+  const entries = props.document.pinnedMeasurements ?? []
+  const withUnit: DirectDocument = { ...props.document, units: props.unit }
+  return entries.map(entry => ({
+    entry,
+    evaluated: evaluatePinnedMeasurement(withUnit, entry),
+  }))
+})
+function nameOf(id: string) {
+  return props.document.bodies.find(body => body.id === id)?.name ?? id
+}
+function pin() {
+  if (!canPin.value || !props.selectedBody || !props.targetBody) return
+  emit('pin', props.selectedBody.id, props.targetBody.id)
+}
+</script>
+<template>
+  <section class="pinned-measurements" :aria-label="t('Закреплённые измерения', 'Pinned measurements')">
+    <button type="button" data-testid="pin-clearance" :disabled="!canPin" @click="pin">
+      {{ t('Закрепить зазор', 'Pin clearance') }}
+    </button>
+    <ul v-if="rows.length" data-testid="pinned-measurements">
+      <li v-for="(row, i) in rows" :key="row.entry.id">
+        <span>{{ row.entry.label ?? `${nameOf(row.entry.bodyA)} ↔ ${nameOf(row.entry.bodyB)}` }}</span>
+        <strong v-if="row.evaluated.status === 'ok'" :data-testid="'pinned-gap-' + i">
+          {{ row.evaluated.displayGap }}
+        </strong>
+        <small v-if="row.evaluated.status === 'ok' && row.evaluated.totalVolumeMm3 !== undefined" :data-testid="'pinned-volume-' + i">
+          {{ t('Объём', 'Volume') }}: {{ row.evaluated.totalVolumeMm3.toFixed(3) }} {{ t('мм³', 'mm³') }}
+        </small>
+        <small v-else role="status">{{ t('Тело недоступно', 'Body unavailable') }}</small>
+        <button
+          type="button"
+          :data-testid="'unpin-measurement-' + i"
+          :disabled="!active"
+          @click="emit('unpin', row.entry.id)"
+        >
+          {{ t('Убрать', 'Unpin') }}
+        </button>
+      </li>
+    </ul>
+  </section>
+</template>
+<style scoped>
+.pinned-measurements { display: grid; gap: 6px; padding: 4px 0 }
+.pinned-measurements ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+.pinned-measurements li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px }
+.pinned-measurements button { width: auto; min-height: 24px }
+</style>
