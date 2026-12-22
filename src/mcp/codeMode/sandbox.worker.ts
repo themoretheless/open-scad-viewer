@@ -151,20 +151,20 @@ const nativeStripTypes = (
   }
 ).stripTypeScriptTypes
 
-function transpileCodeModeSource(userCode: string): string {
+/** Node 20 has no built-in type stripping; the esbuild that `tsx` runs on does it there. */
+async function transpileCodeModeSource(userCode: string): Promise<string> {
   const wrapped = `'use strict';\n(async () => {\n${userCode}\n})()`
-  if (typeof nativeStripTypes === 'function') {
-    try {
-      return nativeStripTypes(wrapped, { mode: 'strip' })
-    } catch {
-      return wrapped
-    }
+  try {
+    if (typeof nativeStripTypes === 'function') return nativeStripTypes(wrapped, { mode: 'strip' })
+    const { transform } = await import('esbuild')
+    return (await transform(wrapped, { loader: 'ts', target: 'node20' })).code
+  } catch {
+    return wrapped
   }
-  return wrapped
 }
 
 try {
-  const executableSource = transpileCodeModeSource(bootstrap.code)
+  const executableSource = await transpileCodeModeSource(bootstrap.code)
   const script = new vm.Script(executableSource, { filename: 'codemode-script.ts' })
   const promise = script.runInContext(context, { timeout: bootstrap.cpuSliceMs }) as Promise<unknown>
   const rawResult = await promise

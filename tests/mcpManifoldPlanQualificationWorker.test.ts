@@ -43,7 +43,11 @@ const port = vi.hoisted(() => {
   }
 })
 
-vi.mock('node:worker_threads', () => ({ parentPort: port.parentPort }))
+// Node 20 reads its global MessageChannel from this module.
+vi.mock('node:worker_threads', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:worker_threads')>()),
+  parentPort: port.parentPort,
+}))
 vi.mock('../src/kernel/manifoldPlanEvaluator', () => ({
   evaluateOpenSCADViaManifoldPlanForQualification: evaluateMock,
 }))
