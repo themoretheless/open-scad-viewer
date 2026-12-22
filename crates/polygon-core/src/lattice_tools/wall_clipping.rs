@@ -38,10 +38,12 @@ pub fn warp_point_under_notches(
     let span_y = max_y - min_y;
     let max_safe_dip = max_dip.min(span_y * 0.32);
     let u = (y - min_y) / span_y;
-    let w = if u <= 1.0 {
-        u.powf(1.5)
+    // The lowest rows keep their place: a coupled floor joins them without knowing the notches.
+    let t = ((u - 0.15) / 0.85).max(0.0);
+    let w = if t <= 1.0 {
+        t.powf(1.5)
     } else {
-        1.0 + 1.5 * (u - 1.0)
+        1.0 + 1.5 * (t - 1.0)
     };
     [x, (min_y + 0.05 * u.min(1.0)).max(y - max_safe_dip * w)]
 }

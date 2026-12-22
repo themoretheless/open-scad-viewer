@@ -537,7 +537,9 @@ export function warpPointUnderNotches(
   const spanY = maxY - minY
   const maxSafeDip = Math.min(maxDip, spanY * 0.32)
   const u = (y - minY) / spanY
-  const w = u <= 1 ? Math.pow(u, 1.5) : 1 + 1.5 * (u - 1)
+  // The lowest rows keep their place: a coupled floor joins them without knowing the notches.
+  const t = Math.max(0, (u - 0.15) / 0.85)
+  const w = t <= 1 ? Math.pow(t, 1.5) : 1 + 1.5 * (t - 1)
   return [x, Math.max(minY + 0.05 * Math.min(1, u), y - maxSafeDip * w)]
 }
 
