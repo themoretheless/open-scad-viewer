@@ -29,6 +29,43 @@ function expectClosedManifold(meshes: Awaited<ReturnType<typeof engine.buildSour
   }
 }
 
+type AuditMesh = Awaited<ReturnType<typeof engine.buildSource>>['result']['meshes'][number]
+
+/** Parity of the upward ray from a point: true when the point lies inside the closed mesh. */
+function meshContains(mesh: AuditMesh, x: number, y: number, z: number) {
+  const v = mesh.vertices
+  let inside = false
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const [a, b, c] = [mesh.indices[i]! * 6, mesh.indices[i + 1]! * 6, mesh.indices[i + 2]! * 6]
+    const det = (v[b]! - v[a]!) * (v[c + 1]! - v[a + 1]!) - (v[c]! - v[a]!) * (v[b + 1]! - v[a + 1]!)
+    if (Math.abs(det) < 1e-12) continue
+    const s = ((x - v[a]!) * (v[c + 1]! - v[a + 1]!) - (v[c]! - v[a]!) * (y - v[a + 1]!)) / det
+    const t = ((v[b]! - v[a]!) * (y - v[a + 1]!) - (x - v[a]!) * (v[b + 1]! - v[a + 1]!)) / det
+    if (s < 0 || t < 0 || s + t > 1) continue
+    if (v[a + 2]! + s * (v[b + 2]! - v[a + 2]!) + t * (v[c + 2]! - v[a + 2]!) > z) inside = !inside
+  }
+  return inside
+}
+
+/**
+ * Parts stay separate meshes, so a panel standing on another part has a flat bottom that
+ * needs no support. It counts as supported only when every sample just below it is inside
+ * another part.
+ */
+function restsOnAnotherPart(meshes: readonly AuditMesh[], own: AuditMesh, corners: readonly number[]) {
+  const v = own.vertices
+  const samples = [
+    [0.34, 0.33, 0.33],
+    [0.9, 0.06, 0.04],
+    [0.05, 0.9, 0.05],
+    [0.04, 0.06, 0.9],
+  ]
+  return samples.every(weights => {
+    const [x, y, z] = [0, 1, 2].map(axis => weights.reduce((sum, w, k) => sum + w * v[corners[k]! + axis]!, 0))
+    return meshes.some(other => other !== own && meshContains(other, x!, y!, z! - 0.01))
+  })
+}
+
 function auditOverhangs(
   meshes: Awaited<ReturnType<typeof engine.buildSource>>['result']['meshes'],
   limitDeg: number,
@@ -60,6 +97,7 @@ function auditOverhangs(
       const cz = (v[a + 2]! + v[b + 2]! + v[c + 2]!) / 3
       if (ignoreFace?.(cx, cy, cz)) continue
       const angle = (Math.asin(Math.min(1, -nz / size)) * 180) / Math.PI
+      if (angle > limitDeg + 0.2 && restsOnAnotherPart(meshes, mesh, [a, b, c])) continue
       worst = Math.max(worst, angle)
       if (angle > limitDeg + 0.2) {
         const maxEdge = Math.max(

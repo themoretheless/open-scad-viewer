@@ -41,7 +41,8 @@ it('executes new CAD operations in the production worker with closed output and 
           { id: 'o', op: 'offset', input: 'r', distance: 1 },
           { id: 'e', op: 'extrude', input: 'o', height: 1 },
         ],
-        140 + 2 * Math.sqrt(2),
+        // Four quarter corners of the 24-gon of radius 1 selected by `segments`.
+        140 + 12 * Math.sin(Math.PI / 12),
         0.001,
       ],
       [
