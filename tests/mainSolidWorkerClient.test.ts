@@ -1010,3 +1010,31 @@ it('carries the optional field and target ids of a coded refusal and rejects mal
     await expect(run, JSON.stringify(bad)).rejects.toMatchObject({ code: 'CAD_PROTOCOL' })
   }
 })
+
+it('loads the worker once more when its script could not be fetched', async () => {
+  const { client, ports } = setup()
+  const task = client.run({ kind: 'inspect', bodies: [] })
+  ports[0]!.onerror?.({} as ErrorEvent)
+  expect(ports).toHaveLength(2)
+  expect(ports[0]!.terminate).toHaveBeenCalledTimes(1)
+  expect(ports[0]!.onerror).toBeNull()
+  expect(ports[1]!.postMessage.mock.lastCall).toEqual(ports[0]!.postMessage.mock.lastCall)
+  ports[1]!.reply({ ok: true, result: [] })
+  await expect(task).resolves.toEqual([])
+})
+
+it('does not repeat a second load failure, a thrown error or a job that already answered', async () => {
+  const { client, ports } = setup()
+  const twice = client.run({ kind: 'inspect', bodies: [] })
+  ports[0]!.onerror?.({} as ErrorEvent)
+  ports[1]!.onerror?.({} as ErrorEvent)
+  await expect(twice).rejects.toMatchObject({ code: 'CAD_CRASH' })
+  const thrown = client.run({ kind: 'inspect', bodies: [] })
+  ports[2]!.onerror?.({ message: 'boom' } as ErrorEvent)
+  await expect(thrown).rejects.toMatchObject({ code: 'CAD_CRASH', message: 'boom' })
+  const running = client.run({ kind: 'inspect', bodies: [] })
+  ports[3]!.reply({ progress: { phase: 'inspect', completed: 0, total: 1 } })
+  ports[3]!.onerror?.({} as ErrorEvent)
+  await expect(running).rejects.toMatchObject({ code: 'CAD_CRASH' })
+  expect(ports).toHaveLength(4)
+})

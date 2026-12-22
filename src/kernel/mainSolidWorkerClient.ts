@@ -162,6 +162,8 @@ export class MainSolidWorkerClient {
     const id = this.release ? nextGlobalRequestId++ : this.nextId++
     return new Promise((resolve, reject) => {
       let settled = false
+      let loaded = false
+      let reloaded = false
       let timer: ReturnType<typeof setTimeout> | undefined = undefined
       const finish = (
         error?: Error,
@@ -211,8 +213,9 @@ export class MainSolidWorkerClient {
       }
       const fail = (error: Error, discard: boolean) => finish(error, undefined, discard)
       const abort = () => fail(cancelled(), true)
-      worker.onmessage = event => {
+      const receive = (event: MessageEvent) => {
         if (settled) return
+        loaded = true
         const data = event.data as Partial<MainSolidResponse | MainSolidProgressMessage> | null
         if (data?.version === 1 && Number.isSafeInteger(data.id) && data.id! > 0 && data.id! < id) return
         if (!data || data.version !== 1 || data.id !== id || data.kind !== expected.kind) {
@@ -282,9 +285,41 @@ export class MainSolidWorkerClient {
           )
         } else fail(new MainSolidWorkerError('CAD_PROTOCOL', 'Invalid CAD worker response'), true)
       }
-      worker.onerror = event => fail(new MainSolidWorkerError('CAD_CRASH', event.message || 'CAD worker failed'), true)
-      worker.onmessageerror = () =>
-        fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD result could not be received'), true)
+      const send = () => {
+        worker.onmessage = receive
+        worker.onerror = crash
+        worker.onmessageerror = () =>
+          fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD result could not be received'), true)
+        try {
+          worker.postMessage({ version: 1, id, job: wire, ...(onTiming ? { traceTiming: true } : {}) })
+        } catch {
+          fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD request could not be sent'), true)
+        }
+      }
+      const crash = (event: ErrorEvent) => {
+        if (settled) return
+        // A module worker reports a script it could not load as an event without
+        // a message, before any job runs. Chromium does this when two workers
+        // fetch the packed kernel at once and it does not fit the HTTP cache.
+        // Nothing has executed, so load the worker once more.
+        if (!event.message && !loaded && !reloaded) {
+          reloaded = true
+          worker.onmessage = null
+          worker.onerror = null
+          worker.onmessageerror = null
+          worker.terminate()
+          try {
+            worker = this.worker = this.factory()
+          } catch {
+            this.worker = null
+            fail(new MainSolidWorkerError('CAD_STARTUP', 'Could not start CAD worker'), true)
+            return
+          }
+          send()
+          return
+        }
+        fail(new MainSolidWorkerError('CAD_CRASH', event.message || 'CAD worker failed'), true)
+      }
       this.active = { fail }
       signal?.addEventListener('abort', abort, { once: true })
       timer = setTimeout(
@@ -292,11 +327,7 @@ export class MainSolidWorkerClient {
         timeoutMs,
       )
       countOperation('solidWorkerRequests')
-      try {
-        worker.postMessage({ version: 1, id, job: wire, ...(onTiming ? { traceTiming: true } : {}) })
-      } catch {
-        fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD request could not be sent'), true)
-      }
+      send()
     })
   }
   cancel() {
