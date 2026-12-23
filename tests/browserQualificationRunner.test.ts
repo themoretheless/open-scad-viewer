@@ -372,19 +372,19 @@ describe('actual-browser qualification runner', () => {
   it('caps aggregate Vite output bytes independently of the file-count cap', () => {
     expect(
       validateBuildArtifactByteBudget([
-        { path: 'a.js', bytes: 4 * 1024 * 1024 },
+        { path: 'a.js', bytes: 5 * 1024 * 1024 },
         { path: 'b.wasm', bytes: 4 * 1024 * 1024 },
       ]),
-    ).toBe(8 * 1024 * 1024)
+    ).toBe(9 * 1024 * 1024)
     expect(() =>
       validateBuildArtifactByteBudget([
-        { path: 'a.js', bytes: 4 * 1024 * 1024 },
+        { path: 'a.js', bytes: 5 * 1024 * 1024 },
         { path: 'b.wasm', bytes: 4 * 1024 * 1024 + 1 },
       ]),
     ).toThrowError(
       expect.objectContaining({
         code: 'E_BROWSER_BUILD_ARTIFACT_BYTES_LIMIT',
-        details: { maximumBytes: 8 * 1024 * 1024, observedBytes: 8 * 1024 * 1024 + 1 },
+        details: { maximumBytes: 9 * 1024 * 1024, observedBytes: 9 * 1024 * 1024 + 1 },
       }),
     )
   })
