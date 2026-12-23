@@ -53,6 +53,7 @@ function restoreDefaults() {
     <label class="file-row">{{ label('Относительный допуск Boolean', 'Boolean relative tolerance') }}
       <input v-model.number="draft.booleanRelativeTolerance" type="number" :min="MANIFOLD_BOOLEAN_TOLERANCE_RANGE.min" :max="MANIFOLD_BOOLEAN_TOLERANCE_RANGE.max" step="0.000000001" :aria-label="label('Относительный допуск Boolean', 'Boolean relative tolerance')" :aria-invalid="!valid" @change="save">
     </label>
+    <label class="file-row"><input v-model="draft.booleanStrict" type="checkbox" data-field="booleanStrict" @change="save">{{ label('Boolean строго без repair', 'Strict Boolean without repair') }}</label>
     <small>{{ label('Сохраняется локально. Допуск Boolean относится к наибольшей стороне общих габаритов.', 'Saved locally. Boolean tolerance is relative to the longest combined bounding-box side.') }}</small>
     <button type="button" @click="restoreDefaults">{{ label('Безопасные значения', 'Restore safe defaults') }}</button>
     <span v-if="saveError" role="alert">{{ saveError }}</span>

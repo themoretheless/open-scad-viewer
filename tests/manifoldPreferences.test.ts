@@ -72,6 +72,7 @@ describe('manifold preferences', () => {
       importRepair: 'conservative',
       booleanWeldEpsilonMm: 0,
       booleanRelativeTolerance: 1e-8,
+      booleanStrict: false,
     })
     expect(JSON.parse(values.get(key)!).version).toBe(1)
     values.set(key, '{broken')

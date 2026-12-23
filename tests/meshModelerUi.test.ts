@@ -850,6 +850,13 @@ it('cuts, measures and refuses with the mesh tools', async () => {
     await vi.waitFor(() => expect(text(report()!)).toContain('section area, mm²: 4'))
     expect(text(root)).toContain('Box part')
     expect(String(all(root).find(n => n.props.class === 'icon mesh-undo')!.props.title)).toContain('Cut by plane')
+    // The two halves only touch, so neither can split the other.
+    await pick('split')
+    const others = field('meshToolOther')
+    others.props['onUpdate:modelValue'](all(others).findLast(n => n.tag === 'option')!.props.value)
+    await nextTick()
+    apply()
+    await vi.waitFor(() => expect(text(root)).toContain('Split by another object: The second object does not cross'))
   } finally {
     app.unmount()
   }

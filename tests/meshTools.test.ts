@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createBoxMesh, transformMesh } from '../src/kernel/meshEditing'
+import { booleanMeshObjectsDetailed, createBoxMesh, createUvSphereMesh, transformMesh } from '../src/kernel/meshEditing'
 import {
   checkMeshToolRequest,
   formatMeshToolNotice,
@@ -41,6 +41,27 @@ it('returns new shapes and leaves the source alone', () => {
   expect(run('section', 1, grown).facts.area).toBeCloseTo(9, 9)
   expect(run('simplifyCoplanar').meshes).toHaveLength(1)
   expect(box).toEqual(before)
+})
+
+it('splits a box by another one and reports the volume balance', () => {
+  const other = transformMesh(box, [1, 1, 1], 0, 1)
+  const { meshes, facts } = run('split', 0, box, other)
+  expect(meshes).toHaveLength(2)
+  expect(facts.volume).toBeCloseTo(8, 9)
+  expect(facts.outsideVolume! + facts.insideVolume!).toBeCloseTo(8, 9)
+  expect(facts.volumeLoss).toBeCloseTo(0, 9)
+  expect(() => run('split', 0, box, transformMesh(box, [9, 0, 0], 0, 1))).toThrow('does not cross')
+  const open = { positions: other.positions, indices: other.indices.slice(0, -3) }
+  expect(() => run('split', 0, box, open)).toThrow('strict mode')
+})
+
+it('refuses to repair a Boolean operand in strict mode', () => {
+  const other = transformMesh(box, [1, 1, 1], 0, 1)
+  const open = { positions: other.positions, indices: other.indices.slice(0, -3) }
+  const { report } = booleanMeshObjectsDetailed(box, open, 'union')
+  expect(report.operandRepaired).toEqual([false, true])
+  expect(() => booleanMeshObjectsDetailed(box, open, 'union', undefined, { strict: true })).toThrow('operand 1')
+  expect(booleanMeshObjectsDetailed(box, other, 'union', undefined, { strict: true }).report.isManifold).toBe(true)
 })
 
 it('outlines the shadow of a box', () => {
@@ -86,4 +107,12 @@ it('reports the facts in the language of the interface', () => {
   expect(formatMeshToolNotice('section', { contours: 2, area: 1.75 }, 'ru')).toBe(
     'Сечение плоскостью. контуров: 2; площадь сечения, мм²: 1.75.',
   )
+})
+
+it('splits the sphere of the editor, which is closed and faces outward', () => {
+  const sphere = createUvSphereMesh(10, 24, 16)
+  expect(sphere.positions.length / 3).toBe(24 * 15 + 2)
+  const { facts } = run('split', 0, sphere, transformMesh(createBoxMesh([20, 20, 20]), [0, 0, 0], 0, 1))
+  expect(facts.volume).toBeGreaterThan(4000)
+  expect(facts.volumeLoss).toBeCloseTo(0, 6)
 })

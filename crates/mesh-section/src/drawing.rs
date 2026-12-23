@@ -12,10 +12,16 @@
 //! touching faces therefore never hide an edge. Collinear overlapping pieces
 //! are merged with visible winning over hidden. Output is sorted.
 
-use crate::{MeshView, Result, slice};
+use crate::{MeshView, Result};
 use math_core::{cross, sub};
-use planar_geometry::rings::{Rings, area};
+use planar_geometry::rings::Rings;
 use std::collections::BTreeMap;
+
+mod section_view;
+pub use section_view::{normal_frame, section_view};
+
+/// Screen axes `u`, `v` (v up) and direction `d` toward the viewer; `u x v = d`.
+pub type Frame = [[f64; 3]; 3];
 
 fn check(condition: bool, message: &str) -> Result<()> {
     math_core::ensure(condition, "MESH_DRAWING_INVALID_INPUT", message)
@@ -40,7 +46,7 @@ impl View {
         }
     }
     /// Screen axes `u`, `v` (v up) and direction `d` toward the viewer; `u x v = d`.
-    pub fn frame(self) -> [[f64; 3]; 3] {
+    pub fn frame(self) -> Frame {
         match self {
             Self::Front => [[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]],
             Self::Top => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
@@ -127,6 +133,14 @@ pub fn view_edges(
     view: View,
     options: ViewOptions,
 ) -> Result<Vec<DrawingSegment>> {
+    edges_in(mesh, view.frame(), options)
+}
+
+fn edges_in(
+    mesh: &MeshView<'_>,
+    frame: Frame,
+    options: ViewOptions,
+) -> Result<Vec<DrawingSegment>> {
     check(
         options.feature_angle_deg.is_finite()
             && (0. ..180.).contains(&options.feature_angle_deg)
@@ -135,7 +149,7 @@ pub fn view_edges(
         "Invalid drawing options",
     )?;
     let w = weld(mesh)?;
-    let [u, v, d] = view.frame();
+    let [u, v, d] = frame;
     let screen: Vec<[f64; 3]> = w
         .points
         .iter()
@@ -395,69 +409,12 @@ fn merge(pieces: Vec<DrawingSegment>, tol: f64) -> Vec<DrawingSegment> {
 
 #[derive(Debug, Clone)]
 pub struct HatchedSection {
-    /// Closed rings in view screen coordinates: outer counter-clockwise, holes clockwise.
+    /// Closed rings in screen coordinates: outer counter-clockwise, holes clockwise.
     pub rings: Rings,
     pub hatch: Vec<[[f64; 2]; 2]>,
     pub area: f64,
-}
-
-/// Cut `mesh` by the plane `p . d = offset` (d toward the viewer of `view`)
-/// via [`slice`] and hatch the material at 45 degrees with `spacing`.
-pub fn hatched_section(
-    mesh: &MeshView<'_>,
-    view: View,
-    offset: f64,
-    spacing: f64,
-) -> Result<HatchedSection> {
-    check(
-        offset.is_finite() && spacing.is_finite() && spacing > 0.,
-        "Invalid section parameters",
-    )?;
-    mesh.validate()?;
-    let [u, v, d] = view.frame();
-    let mut positions = Vec::with_capacity(mesh.positions.len());
-    for p in mesh.positions.as_chunks::<3>().0 {
-        positions.extend([dot(*p, u), dot(*p, v), dot(*p, d) - offset]);
-    }
-    let rings = slice(&MeshView::new(&positions, mesh.indices), 0.)?;
-    let total: f64 = rings.iter().map(|r| area(r)).sum();
-    // Even-odd scanlines along s = x + y.
-    let s_of = |p: [f64; 2]| p[0] + p[1];
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for p in rings.iter().flatten() {
-        lo = lo.min(s_of(*p));
-        hi = hi.max(s_of(*p));
-    }
-    let mut hatch = Vec::new();
-    if lo.is_finite() {
-        let step = spacing * 2f64.sqrt();
-        check((hi - lo) / step < 100_000., "Section hatch budget exceeded")?;
-        let mut k = (lo / step).floor() as i64 + 1;
-        while (k as f64) * step < hi {
-            let s = k as f64 * step;
-            let mut xs = Vec::new();
-            for r in &rings {
-                for i in 0..r.len() {
-                    let (a, b) = (r[i], r[(i + 1) % r.len()]);
-                    let (sa, sb) = (s_of(a), s_of(b));
-                    if (sa > s) != (sb > s) {
-                        let f = (s - sa) / (sb - sa);
-                        xs.push(a[0] + (b[0] - a[0]) * f);
-                    }
-                }
-            }
-            xs.sort_by(f64::total_cmp);
-            for pair in xs.as_chunks::<2>().0 {
-                hatch.push([[pair[0], s - pair[0]], [pair[1], s - pair[1]]]);
-            }
-            k += 1;
-        }
-    }
-    Ok(HatchedSection {
-        rings,
-        hatch,
-        area: total,
-    })
+    /// Edges of the part behind the plane that the cut material does not cover.
+    pub edges: Vec<DrawingSegment>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

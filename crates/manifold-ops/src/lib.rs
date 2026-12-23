@@ -30,6 +30,7 @@ pub mod inspect;
 mod nesting;
 pub mod offset;
 pub mod section;
+pub mod split;
 pub mod transform;
 
 pub use geom::PlaneFrame;
@@ -117,6 +118,8 @@ pub enum BooleanError {
         operand: usize,
         residual: Box<ManifoldReport>,
     },
+    /// Strict mode refused to change an operand that is not a closed outward solid.
+    RepairRequired { operand: usize, report: Box<ManifoldReport> },
     /// The BSP kernel rejected the input or exhausted a budget.
     Kernel(math_core::Error),
     /// The kernel result was not manifold and conservative repair could not
@@ -134,6 +137,15 @@ impl std::fmt::Display for BooleanError {
                 residual.non_manifold_edges.len(),
                 residual.non_manifold_vertices.len(),
                 residual.degenerate_triangles.len(),
+            ),
+            Self::RepairRequired { operand, report } => write!(
+                f,
+                "operand {operand} needs a repair, which strict mode does not allow \
+                 ({} boundary edges, {} non-manifold edges, {} orientation conflicts, {} pinched vertices)",
+                report.boundary_edges.len(),
+                report.non_manifold_edges.len(),
+                report.orientation_edges.len(),
+                report.non_manifold_vertices.len(),
             ),
             Self::Kernel(e) => write!(f, "boolean kernel: {e}"),
             Self::NonManifoldOutput { residual } => write!(
@@ -158,6 +170,8 @@ pub struct BooleanOptions {
     pub relative_tolerance: f64,
     /// BSP work budget per kernel call (`1..=MAX_WORK_BUDGET`).
     pub max_work: usize,
+    /// Refuse instead of repairing an operand or welding the result.
+    pub strict: bool,
 }
 
 /// Default BSP work budget, equal to the kernel default.
@@ -167,7 +181,7 @@ pub const MAX_WORK_BUDGET: usize = 64_000_000;
 
 impl Default for BooleanOptions {
     fn default() -> Self {
-        Self { weld_epsilon: 0.0, relative_tolerance: 1e-9, max_work: DEFAULT_WORK_BUDGET }
+        Self { weld_epsilon: 0.0, relative_tolerance: 1e-9, max_work: DEFAULT_WORK_BUDGET, strict: false }
     }
 }
 
@@ -177,8 +191,13 @@ fn invalid_options(message: &'static str) -> BooleanError {
 
 /// Ensure `positions`/`indices` are strictly manifold, repairing in Full
 /// mode when necessary.
-fn admit(operand: usize, positions: &[f64], indices: &[usize], weld_epsilon: f64) -> Result<Admitted, BooleanError> {
+fn admit(operand: usize, positions: &[f64], indices: &[usize], options: BooleanOptions) -> Result<Admitted, BooleanError> {
+    let weld_epsilon = options.weld_epsilon;
     let first = manifold_core::check(positions, indices);
+    let refused = |report| BooleanError::RepairRequired { operand, report: Box::new(report) };
+    if options.strict && !first.is_manifold() {
+        return Err(refused(first));
+    }
     let mut admitted = if first.is_manifold() {
         Admitted { positions: positions.to_vec(), indices: indices.to_vec(), repair: None }
     } else {
@@ -196,6 +215,9 @@ fn admit(operand: usize, positions: &[f64], indices: &[usize], weld_epsilon: f64
     // triangle). Reverse it so the kernel receives an outward solid.
     let mesh = Mesh { positions: admitted.positions, indices: admitted.indices, uv: None };
     let inverted = mesh.volume() < 0.0;
+    if options.strict && inverted {
+        return Err(refused(manifold_core::check(positions, indices)));
+    }
     let Mesh { positions, mut indices, .. } = mesh;
     if inverted {
         for triangle in indices.chunks_mut(3) {
@@ -245,8 +267,8 @@ pub fn boolean_manifold_with_options(
     if !(1..=MAX_WORK_BUDGET).contains(&options.max_work) {
         return Err(invalid_options("Boolean work budget must be within 1..=64000000"));
     }
-    let a = admit(0, a_positions, a_indices, options.weld_epsilon)?;
-    let b = admit(1, b_positions, b_indices, options.weld_epsilon)?;
+    let a = admit(0, a_positions, a_indices, options)?;
+    let b = admit(1, b_positions, b_indices, options)?;
 
     let operand_repairs = [a.repair, b.repair];
     let a = Mesh { positions: a.positions, indices: a.indices, uv: None };
@@ -299,6 +321,8 @@ pub fn boolean_manifold_with_options(
     let report = manifold_core::check(&built_mesh.positions, &built_mesh.indices);
     let (positions, indices, output_report) = if report.is_manifold() {
         (built_mesh.positions, built_mesh.indices, report)
+    } else if options.strict {
+        return Err(BooleanError::NonManifoldOutput { residual: Box::new(report) });
     } else {
         let out = manifold_core::repair(&built_mesh.positions, &built_mesh.indices, options.weld_epsilon);
         if !out.is_manifold() {
@@ -349,7 +373,7 @@ pub fn boolean_manifold_many(
     }
     let mut admitted = Vec::with_capacity(operands.len());
     for (slot, (positions, indices)) in operands.iter().enumerate() {
-        admitted.push(admit(slot, positions, indices, options.weld_epsilon)?);
+        admitted.push(admit(slot, positions, indices, options)?);
     }
     let operand_repairs: Vec<_> = admitted.iter().map(|a| a.repair.clone()).collect();
     let mut iter = admitted.into_iter();

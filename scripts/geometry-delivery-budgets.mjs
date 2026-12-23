@@ -93,6 +93,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v224: raw 24,118,824 bytes; plane sections of drawings, strict Booleans and mesh split.
+  '23673f4d1e798c7b29062de561d838fe0e52accfb40cf649934ff772aa46cb6f': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 240,
+    geometryChunkBytes: 8_580_000,
+    totalAssetBytes: 17_010_000,
+    rawGeometryBytes: 24_120_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v223: raw 24,111,334 bytes; print supports and threads below a counterbore.
   f3720d226a522c6a1a3fd13ede734b900af6453f2b6a87281df64d61ada202c2: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

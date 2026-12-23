@@ -4,7 +4,7 @@
 //! names of the Rust fields in camelCase; an option that is left out keeps its Rust default.
 use crate::{Error, Result, Value, encode, field, input, json};
 use manifold_core::{HoleFillLimits, RepairBudget, RepairMode, RepairOptions, VertexAttributes};
-use manifold_ops::{decimate, hull, inspect, offset, section, transform};
+use manifold_ops::{decimate, hull, inspect, offset, section, split, transform};
 use polygon_core::Mesh;
 use value_codec::Deserialize;
 
@@ -32,6 +32,9 @@ pub(crate) fn dispatch(v: Value) -> Result<Value> {
     let tool: String = field(&v, "tool")?;
     if tool == "compare" {
         return compare(&mesh(&v, "a")?, &mesh(&v, "b")?);
+    }
+    if tool == "split" {
+        return split_by_mesh(&mesh(&v, "a")?, &mesh(&v, "b")?);
     }
     let Mesh { positions: p, indices: t, .. } = mesh(&v, "mesh")?;
     match tool.as_str() {
@@ -141,6 +144,23 @@ fn compare(a: &Mesh, b: &Mesh) -> Result<Value> {
         "sampleCount": d.sample_count,
         "areaDelta": c.area_delta,
         "volumeDelta": c.volume_delta,
+    }))
+}
+
+fn split_by_mesh(a: &Mesh, b: &Mesh) -> Result<Value> {
+    use manifold_ops::{BooleanError, BooleanOptions};
+    let out = split::split_manifold((&a.positions, &a.indices), (&b.positions, &b.indices), BooleanOptions::default())
+        .map_err(|error| match error {
+            BooleanError::Kernel(error) => error,
+            other => input(other.to_string()),
+        })?;
+    Ok(json!({
+        "outside": buffers(&out.outside.positions, &out.outside.indices),
+        "inside": buffers(&out.inside.positions, &out.inside.indices),
+        "volume": out.volume,
+        "outsideVolume": out.outside.volume(),
+        "insideVolume": out.inside.volume(),
+        "volumeLoss": out.volume_loss(),
     }))
 }
 

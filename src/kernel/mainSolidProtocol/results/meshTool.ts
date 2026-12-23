@@ -3,7 +3,7 @@ import type { MainSolidExpectation } from '../../mainSolidProtocol'
 import { validRepairMesh } from './manifoldRepair'
 
 /** How many shapes each tool returns; a tool that is not listed returns one. */
-const MESH_COUNT: Record<string, number> = { inspect: 0, section: 0, projection: 0, compare: 0, cut: 2 }
+const MESH_COUNT: Record<string, number> = { inspect: 0, section: 0, projection: 0, compare: 0, cut: 2, split: 2 }
 
 export function validMeshToolResult(job: Extract<MainSolidExpectation, { kind: 'meshTool' }>, value: unknown): boolean {
   const result = value as MeshToolResult

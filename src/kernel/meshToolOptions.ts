@@ -6,6 +6,7 @@ export const MESH_TOOLS = [
   'projection',
   'compare',
   'cut',
+  'split',
   'repair',
   'decimate',
   'simplifyCoplanar',
@@ -50,6 +51,7 @@ export const MESH_TOOL_LABELS: Record<MeshToolName, { ru: string; en: string }> 
   projection: { ru: 'Контур проекции', en: 'Projection outline' },
   compare: { ru: 'Сравнить с объектом', en: 'Compare with object' },
   cut: { ru: 'Разрезать плоскостью', en: 'Cut by plane' },
+  split: { ru: 'Разрезать другим объектом', en: 'Split by another object' },
   repair: { ru: 'Сварить и починить', en: 'Weld and repair' },
   decimate: { ru: 'Упростить', en: 'Simplify' },
   simplifyCoplanar: { ru: 'Объединить плоские грани', en: 'Merge flat faces' },
@@ -66,6 +68,10 @@ const FACT_LABELS = {
   rmsDistance: { ru: 'среднеквадратичное отклонение, мм', en: 'RMS deviation, mm' },
   areaDelta: { ru: 'разница площади, мм²', en: 'area difference, mm²' },
   volumeDelta: { ru: 'разница объёма, мм³', en: 'volume difference, mm³' },
+  volume: { ru: 'объём был, мм³', en: 'volume before, mm³' },
+  outsideVolume: { ru: 'часть снаружи, мм³', en: 'part outside, mm³' },
+  insideVolume: { ru: 'часть внутри, мм³', en: 'part inside, mm³' },
+  volumeLoss: { ru: 'потеря объёма, мм³', en: 'volume lost, mm³' },
   contours: { ru: 'контуров', en: 'contours' },
   holes: { ru: 'из них отверстий', en: 'of them holes' },
   area: { ru: 'площадь сечения, мм²', en: 'section area, mm²' },
@@ -85,6 +91,9 @@ const FACT_LABELS = {
   boxY: { ru: 'габарит 2, мм', en: 'box side 2, mm' },
   boxZ: { ru: 'габарит 3, мм', en: 'box side 3, mm' },
 }
+
+/** Tools that take a second object. */
+export const needsOtherObject = (tool: MeshToolName) => tool === 'compare' || tool === 'split'
 
 export const isMeshToolFact = (key: string) => Object.hasOwn(FACT_LABELS, key)
 

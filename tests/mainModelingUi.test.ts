@@ -570,3 +570,28 @@ it('C7 trim notice: the main sketch tool names dimensions the trim dropped', asy
   const status = ui.all().find(n => n.props.role === 'status')
   expect(status && ui.text(status)).toContain('Trim removed sketch dimensions (1): length (2–3).')
 })
+
+it('cuts the hidden-line drawing by the plane set in the panel', async () => {
+  const saved: Blob[] = []
+  vi.stubGlobal('URL', { createObjectURL: (blob: Blob) => (saved.push(blob), 'blob:x'), revokeObjectURL() {} })
+  const ui = await mount(CadWorkbenchPanel, {
+    meshes: previewMeshes({ version: 1, sketches: [], bodies: [body] }),
+    selection: [0],
+    hit: null,
+    source: '',
+    ready: true,
+    locale: 'en',
+  })
+  const set = async (label: string, value: number) => {
+    const row = ui.all().find(n => n.tag === 'label' && ui.text(n).startsWith(label))!
+    row.children.find(n => n.tag === 'input')!.props['onUpdate:modelValue']!(value)
+    await nextTick()
+  }
+  await set('Normal X', 1)
+  await set('Normal Z', 0)
+  await set('Offset, mm', 1)
+  vi.stubGlobal('document', { createElement: () => ({ click() {} }) })
+  await ui.click('SVG: hidden lines, section, print checks')
+  expect(ui.all().find(n => n.props.role === 'alert')?.text).toBeUndefined()
+  expect(await saved[0]!.text()).toContain('data-view="SECTION N 1 0 0"')
+})

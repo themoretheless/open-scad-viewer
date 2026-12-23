@@ -327,6 +327,7 @@ export function createMeshCommands(context: MeshCommandsContext) {
         options: {
           weldEpsilonMm: preferences.booleanWeldEpsilonMm,
           relativeTolerance: preferences.booleanRelativeTolerance,
+          strict: preferences.booleanStrict,
         },
       },
       ({ mesh, report }) => {

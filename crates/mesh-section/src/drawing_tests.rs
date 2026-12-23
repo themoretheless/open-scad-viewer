@@ -140,7 +140,7 @@ fn cylinder_front_view_has_two_silhouettes() {
 #[test]
 fn section_through_cube_with_hole_is_hatched_annulus() {
     let m = cube_with_hole();
-    let s = hatched_section(&m.view(), View::Top, 10., 1.).unwrap();
+    let s = section_of(&m.view(), View::Top, 10., 1.).unwrap();
     assert_eq!(s.rings.len(), 2);
     let polygon = 0.5 * N as f64 * 25. * (2. * PI / N as f64).sin();
     assert!((s.area - (400. - polygon)).abs() < 1e-6, "{}", s.area);
@@ -151,10 +151,10 @@ fn section_through_cube_with_hole_is_hatched_annulus() {
         assert!((-1e-9..=20. + 1e-9).contains(&mid[0]) && (-1e-9..=20. + 1e-9).contains(&mid[1]));
         assert!((mid[0] - 10.).hypot(mid[1] - 10.) > inner - 1e-9, "{h:?}");
     }
-    let again = hatched_section(&m.view(), View::Top, 10., 1.).unwrap();
+    let again = section_of(&m.view(), View::Top, 10., 1.).unwrap();
     assert_eq!(s.hatch, again.hatch);
     assert!(
-        hatched_section(&m.view(), View::Top, 30., 1.)
+        section_of(&m.view(), View::Top, 30., 1.)
             .unwrap()
             .rings
             .is_empty()
@@ -193,4 +193,74 @@ fn invalid_options_are_rejected() {
         ..ViewOptions::default()
     };
     assert!(view_edges(&m.view(), View::Front, tight).is_err());
+}
+
+fn section_of(
+    mesh: &MeshView<'_>,
+    view: View,
+    offset: f64,
+    spacing: f64,
+) -> crate::Result<HatchedSection> {
+    section_view(mesh, view.frame(), offset, spacing, ViewOptions::default())
+}
+
+#[test]
+fn a_normal_along_an_axis_gives_the_frame_of_the_named_view() {
+    for (normal, view) in [
+        ([0., 0., 2.], View::Top),
+        ([0., -3., 0.], View::Front),
+        ([1., 0., 0.], View::Right),
+        ([1., -1., 1.], View::Iso),
+    ] {
+        let (got, want) = (normal_frame(normal).unwrap(), view.frame());
+        for (a, b) in got.iter().flatten().zip(want.iter().flatten()) {
+            assert!((a - b).abs() < 1e-15, "{view:?}: {got:?}");
+        }
+    }
+    assert!(normal_frame([0.; 3]).is_err());
+    assert!(normal_frame([f64::NAN, 0., 1.]).is_err());
+}
+
+#[test]
+fn a_tilted_plane_cuts_the_box_along_its_slope() {
+    let mut m = Builder::new();
+    m.cuboid([0., 0., 0.], [10., 6., 10.]);
+    // x + z = 10 crosses the box from edge to edge: a 10 sqrt 2 by 6 rectangle.
+    let frame = normal_frame([1., 0., 1.]).unwrap();
+    let r = section_view(&m.view(), frame, 50f64.sqrt(), 1., ViewOptions::default()).unwrap();
+    assert!((r.area - 60. * 2f64.sqrt()).abs() < 1e-9);
+    assert_eq!(r.rings.len(), 1);
+    // Nothing of the half behind the plane reaches past the cut face.
+    assert!(r.edges.is_empty(), "{:?}", r.edges);
+}
+
+#[test]
+fn a_section_shows_the_bore_behind_the_plane_and_not_the_cut_material() {
+    let m = cube_with_hole();
+    let r = section_of(&m.view(), View::Front, -10., 1.).unwrap();
+    assert!((r.area - 200.).abs() < 1e-9, "{}", r.area);
+    // The rims of the bore close the gap between the two halves.
+    let rims: Vec<_> = r.edges.iter().map(|e| (e.a, e.b)).collect();
+    assert_eq!(rims.len(), 2, "{rims:?}");
+    for ((a, b), z) in rims.into_iter().zip([0., 20.]) {
+        assert!((a[1] - z).abs() < 1e-9 && (b[1] - z).abs() < 1e-9);
+        assert!((a[0] - 5.).abs() < 1e-9 && (b[0] - 15.).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_step_below_the_plane_is_drawn_around_the_cut_face() {
+    let mut m = Builder::new();
+    m.cuboid([0., 0., 0.], [20., 20., 5.]);
+    m.cuboid([5., 5., 5.], [15., 15., 10.]);
+    let r = section_of(&m.view(), View::Top, 8., 1.).unwrap();
+    assert!((r.area - 100.).abs() < 1e-9);
+    // Four sides of the plate; the foot of the boss lies on its contour.
+    assert_eq!(r.edges.len(), 4, "{:?}", r.edges);
+    let length: f64 = r
+        .edges
+        .iter()
+        .map(|e| (e.b[0] - e.a[0]).hypot(e.b[1] - e.a[1]))
+        .sum();
+    assert!((length - 80.).abs() < 1e-9);
 }

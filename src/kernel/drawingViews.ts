@@ -18,8 +18,13 @@ export interface DrawingMesh {
 
 export interface DrawingViewsOptions {
   views?: DrawingViewName[]
-  /** Cut plane `p . d = offset`, `d` pointing toward the viewer of `view`. */
-  section?: { view: DrawingViewName; offset: number; spacing?: number }
+  /**
+   * Cut plane `p . n = offset`, `n` pointing toward the viewer: the direction of
+   * a named view, or any nonzero `normal` (scaled to unit length in Rust).
+   */
+  section?: { offset: number; spacing?: number } & (
+    { view: DrawingViewName; normal?: undefined } | { normal: [number, number, number]; view?: undefined }
+  )
   /** Wall thinner than this fails the check (mm). */
   minWallMm?: number
   /** Gap between separate shells below this fails the check (mm). */
@@ -52,7 +57,16 @@ export interface DrawingPrintChecks {
 export interface DrawingViewsResult {
   svg: string
   views: { view: DrawingViewName; segments: DrawingSegment[] }[]
-  section: { view: DrawingViewName; rings: [number, number][][]; hatch: [number, number][][]; area: number } | null
+  section: {
+    /** Null for a plane given by its normal. */
+    view: DrawingViewName | null
+    normal: [number, number, number]
+    rings: [number, number][][]
+    hatch: [number, number][][]
+    area: number
+    /** Edges behind the plane that the cut material does not cover. */
+    edges: DrawingSegment[]
+  } | null
   printChecks: DrawingPrintChecks
 }
 
@@ -118,7 +132,13 @@ export function createDrawingViews(mesh: DrawingMesh, options: DrawingViewsOptio
     positions: Array.from(mesh.positions),
     indices: Array.from(mesh.indices),
     views,
-    section: section ? { view: section.view, offset: section.offset, spacing: section.spacing ?? 2 } : null,
+    section: section
+      ? {
+          ...(section.normal ? { normal: section.normal } : { view: section.view }),
+          offset: section.offset,
+          spacing: section.spacing ?? 2,
+        }
+      : null,
     overhangAngleDeg: options.overhangAngleDeg ?? 45,
   })
   const printChecks = drawingPrintChecks(mesh, raw.overhang, options)
@@ -187,15 +207,17 @@ function drawingSvg(raw: RustDrawing, checks: DrawingPrintChecks, title: string)
   }
   const sec = raw.section
   if (sec && sec.rings.length) {
-    const box = bounds(sec.rings.flat())
+    const box = bounds([...sec.rings.flat(), ...sec.edges.flatMap(s => [s.a, s.b])])
     cells.push({
-      label: `SECTION ${VIEW_LABELS[sec.view]}`,
+      label: sec.view ? `SECTION ${VIEW_LABELS[sec.view]}` : `SECTION N ${sec.normal.map(fmt).join(' ')}`,
       box,
       body: (s, ox, oy) => {
         const p = (q: [number, number]) => `${fmt(ox + (q[0] - box[0]!) * s)} ${fmt(oy + (box[3]! - q[1]) * s)}`
         const area = sec.rings.map(r => `M${r.map(p).join('L')}Z`).join('')
         const hatch = sec.hatch.map(h => `M${p(h[0]!)}L${p(h[1]!)}`).join('')
+        const behind = sec.edges.map(e => `M${p(e.a)}L${p(e.b)}`).join('')
         return (
+          (behind ? `<path class="behind" d="${behind}" stroke-width=".25"/>` : '') +
           `<path class="section" d="${area}" fill="#ddd" fill-rule="evenodd" stroke-width=".35"/>` +
           `<path class="hatch" d="${hatch}" stroke-width=".13"/>`
         )

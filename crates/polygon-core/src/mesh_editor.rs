@@ -423,11 +423,11 @@ pub fn uv_sphere(radius: f64, segments: usize, rings: usize) -> Result<Mesh> {
     {
         return Err(error("Invalid sphere/budget."));
     }
-    let mut positions = Vec::new();
-    let mut indices = Vec::new();
-    for y in 0..=rings {
+    // One vertex per pole and one seam column keep the sphere a closed solid.
+    let mut positions = vec![0., radius, 0.];
+    for y in 1..rings {
         let phi = y as f64 / rings as f64 * std::f64::consts::PI;
-        for x in 0..=segments {
+        for x in 0..segments {
             let theta = x as f64 / segments as f64 * std::f64::consts::PI * 2.;
             positions.extend([
                 radius * phi.sin() * theta.cos(),
@@ -436,11 +436,23 @@ pub fn uv_sphere(radius: f64, segments: usize, rings: usize) -> Result<Mesh> {
             ]);
         }
     }
+    positions.extend([0., -radius, 0.]);
+    let last = positions.len() / 3 - 1;
+    let vertex = |y: usize, x: usize| match y {
+        0 => 0,
+        _ if y == rings => last,
+        _ => 1 + (y - 1) * segments + x % segments,
+    };
+    let mut indices = Vec::new();
     for y in 0..rings {
         for x in 0..segments {
-            let a = y * (segments + 1) + x;
-            let b = a + segments + 1;
-            indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+            let [a, b, c, d] = [vertex(y, x), vertex(y, x + 1), vertex(y + 1, x), vertex(y + 1, x + 1)];
+            if y > 0 {
+                indices.extend([a, b, c]);
+            }
+            if y + 1 < rings {
+                indices.extend([b, d, c]);
+            }
         }
     }
     Ok(output(positions, indices))

@@ -262,12 +262,18 @@ export interface ManifoldBooleanOptions {
   readonly relativeTolerance?: number
   /** BSP work budget per kernel step, 1..=64_000_000. */
   readonly maxWork?: number
+  /** Refuse instead of repairing an operand or welding the result. */
+  readonly strict?: boolean
 }
+
+/** Flag added to the operation tag, see BOOLEAN_STRICT in geometry-bridge. */
+const MANIFOLD_BOOLEAN_STRICT = 0x100
 
 export const MANIFOLD_BOOLEAN_DEFAULT_OPTIONS: Required<ManifoldBooleanOptions> = Object.freeze({
   weldEpsilonMm: 0,
   relativeTolerance: 1e-9,
   maxWork: 8_000_000,
+  strict: false,
 })
 
 /** Boolean result from the manifold-ops kernel (abi_manifold_boolean). */
@@ -288,7 +294,7 @@ export interface KernelManifoldBoolean {
 
 /**
  * Boolean `a OP b` with a guaranteed strictly manifold result: non-manifold
- * operands are pre-repaired (Full mode), unrepairable input and any
+ * operands are pre-repaired (Full mode; `strict` refuses them), unrepairable input and any
  * non-manifold kernel output reject with a GeometryKernelError.
  */
 export function booleanManifoldInKernel(
@@ -329,7 +335,7 @@ export function booleanManifoldInKernel(
           bip,
           bIndices.length,
           kernelVertexFormat(bVertices),
-          MANIFOLD_BOOLEAN_OP_TAG[op],
+          MANIFOLD_BOOLEAN_OP_TAG[op] | (options.strict ? MANIFOLD_BOOLEAN_STRICT : 0),
           weldEpsilonMm,
           relativeTolerance,
           maxWork,

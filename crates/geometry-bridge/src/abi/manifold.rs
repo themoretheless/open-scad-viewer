@@ -390,10 +390,14 @@ pub unsafe fn abi_manifold_metrics(vp: usize, vl: usize, ip: usize, il: usize, f
     packed(geometry(encode(mesh_analysis::store(buffers))))
 }
 
+/// Flag of the `op` argument of [`abi_manifold_boolean`].
+pub const BOOLEAN_STRICT: u32 = 0x100;
+
 /// Run a manifold-ops boolean `a OP b` (`op`: 0 = union, 1 = intersection,
 /// 2 = difference, 3 = symmetric difference) with guaranteed strictly manifold output and return the
 /// result mesh plus kernel stats (`ManifoldBoolean` slots). `max_work` is the
-/// BSP work budget per kernel step; 0 selects the default budget.
+/// BSP work budget per kernel step; 0 selects the default budget. `op` plus
+/// [`BOOLEAN_STRICT`] refuses instead of repairing an operand or the result.
 /// # Safety
 /// All vertex/index buffers must reference live caller-owned memory; read only.
 #[allow(clippy::too_many_arguments)]
@@ -413,7 +417,8 @@ pub unsafe fn abi_manifold_boolean(
     relative_tolerance: f64,
     max_work: u32,
 ) -> u64 {
-    let op = match op {
+    let strict = op & BOOLEAN_STRICT != 0;
+    let op = match op & !BOOLEAN_STRICT {
         0 => manifold_ops::BooleanOp::Union,
         1 => manifold_ops::BooleanOp::Intersection,
         2 => manifold_ops::BooleanOp::Difference,
@@ -442,13 +447,15 @@ pub unsafe fn abi_manifold_boolean(
             } else {
                 max_work as usize
             },
+            strict,
         },
     ) {
         Ok(out) => out,
         Err(manifold_ops::BooleanError::Kernel(e)) => return packed(geometry(Err(e))),
         Err(e) => {
             let code = match e {
-                manifold_ops::BooleanError::UnrepairableInput { .. } => "GEOMETRY_INVALID_INPUT",
+                manifold_ops::BooleanError::UnrepairableInput { .. }
+                | manifold_ops::BooleanError::RepairRequired { .. } => "GEOMETRY_INVALID_INPUT",
                 _ => "GEOMETRY_KERNEL",
             };
             return packed(geometry(Err(Error::new(code, e.to_string()))));

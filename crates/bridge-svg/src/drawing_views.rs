@@ -2,7 +2,9 @@
 //! overhang faces of one triangle mesh (`mesh_section::drawing`).
 use crate::{Result, Value};
 use mesh_section::MeshView;
-use mesh_section::drawing::{View, ViewOptions, hatched_section, overhangs, view_edges};
+use mesh_section::drawing::{
+    DrawingSegment, View, ViewOptions, normal_frame, overhangs, section_view, view_edges,
+};
 use value_codec::json;
 
 pub(crate) fn run(v: &Value) -> Result<Value> {
@@ -25,22 +27,25 @@ pub(crate) fn run(v: &Value) -> Result<Value> {
     let mut views = Vec::new();
     for name in &names {
         let segments = view_edges(&mesh, View::parse(name)?, options)?;
-        let list: Vec<Value> = segments
-            .iter()
-            .map(|s| json!({"a":s.a,"b":s.b,"hidden":s.hidden,"silhouette":s.silhouette}))
-            .collect();
-        views.push(json!({"view":name,"segments":list}));
+        views.push(json!({"view":name,"segments":encode(&segments)}));
     }
     let section = match v.get("section") {
         Some(s) if !s.is_null() => {
-            let view: String = bridge_codec::field(s, "view")?;
-            let r = hatched_section(
+            // A named view, or any plane by its normal.
+            let view = s.get("view").and_then(Value::as_str);
+            let frame = match view {
+                Some(name) => View::parse(name)?.frame(),
+                None => normal_frame(bridge_codec::field(s, "normal")?)?,
+            };
+            let r = section_view(
                 &mesh,
-                View::parse(&view)?,
+                frame,
                 bridge_codec::field(s, "offset")?,
                 bridge_codec::field(s, "spacing")?,
+                options,
             )?;
-            json!({"view":view,"rings":r.rings,"hatch":r.hatch,"area":r.area})
+            json!({"view":view,"normal":frame[2],"rings":r.rings,"hatch":r.hatch,"area":r.area,
+                "edges":encode(&r.edges)})
         }
         _ => Value::Null,
     };
@@ -51,6 +56,13 @@ pub(crate) fn run(v: &Value) -> Result<Value> {
     let o = overhangs(&mesh, angle, 1e-6)?;
     Ok(json!({"views":views,"section":section,
         "overhang":{"thresholdDeg":o.threshold_deg,"area":o.area,"triangles":o.triangles}}))
+}
+
+fn encode(segments: &[DrawingSegment]) -> Vec<Value> {
+    segments
+        .iter()
+        .map(|s| json!({"a":s.a,"b":s.b,"hidden":s.hidden,"silhouette":s.silhouette}))
+        .collect()
 }
 
 #[cfg(test)]
@@ -68,6 +80,13 @@ mod tests {
         assert_eq!(r["views"].as_array().unwrap().len(), 2);
         assert!(r["section"]["area"].as_f64().unwrap() > 0.);
         assert!(r["overhang"]["triangles"].as_array().unwrap().is_empty());
+        let tilted = run(
+            &json!({"positions":positions,"indices":indices,"views":["top"],
+            "section":{"normal":[1.,1.,1.],"offset":0.3,"spacing":0.1}}),
+        )
+        .unwrap();
+        assert!(tilted["section"]["view"].is_null());
+        assert!(tilted["section"]["area"].as_f64().unwrap() > 0.);
         assert!(run(&json!({"positions":positions,"indices":indices,"views":["side"]})).is_err());
         assert!(run(&json!({"positions":positions,"indices":indices,"views":[]})).is_err());
     }

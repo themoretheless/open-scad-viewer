@@ -12,6 +12,8 @@ export interface ManifoldPreferences {
   readonly importRepair: MeshImportRepairMode
   readonly booleanWeldEpsilonMm: number
   readonly booleanRelativeTolerance: number
+  /** Refuse a Boolean that would have to repair an operand or the result. */
+  readonly booleanStrict: boolean
 }
 
 export const DEFAULT_MANIFOLD_PREFERENCES: ManifoldPreferences = Object.freeze({
@@ -20,6 +22,7 @@ export const DEFAULT_MANIFOLD_PREFERENCES: ManifoldPreferences = Object.freeze({
   importRepair: 'conservative',
   booleanWeldEpsilonMm: 0,
   booleanRelativeTolerance: 1e-9,
+  booleanStrict: false,
 })
 
 const repairModes: readonly MeshImportRepairMode[] = ['none', 'conservative', 'full']
@@ -37,7 +40,8 @@ export function isManifoldPreferences(value: unknown): value is ManifoldPreferen
     validWeld(candidate.importWeldEpsilonMm) &&
     repairModes.includes(candidate.importRepair as MeshImportRepairMode) &&
     validWeld(candidate.booleanWeldEpsilonMm) &&
-    validTolerance(candidate.booleanRelativeTolerance)
+    validTolerance(candidate.booleanRelativeTolerance) &&
+    typeof candidate.booleanStrict === 'boolean'
   )
 }
 
@@ -58,6 +62,7 @@ export function normalizeManifoldPreferences(value: unknown): ManifoldPreference
     booleanRelativeTolerance: validTolerance(candidate.booleanRelativeTolerance)
       ? candidate.booleanRelativeTolerance
       : DEFAULT_MANIFOLD_PREFERENCES.booleanRelativeTolerance,
+    booleanStrict: candidate.booleanStrict === true,
   }
 }
 

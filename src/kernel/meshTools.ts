@@ -114,6 +114,18 @@ export function runMeshTool(mesh: PolygonMesh, request: MeshToolRequest, other?:
       )
       return { meshes: [], facts: { maxDistance, rmsDistance, areaDelta, volumeDelta } as MeshToolFacts }
     }
+    case 'split': {
+      if (!other) throw new Error('Pick the object to split by.')
+      const { outside, inside, ...facts } = callGeometryRust<
+        { outside: Buffers; inside: Buffers } & Record<
+          'volume' | 'outsideVolume' | 'insideVolume' | 'volumeLoss',
+          number
+        >
+      >('mesh_tool', { tool, a: mesh, b: other })
+      const meshes = [outside, inside].filter(part => part.indices.length).map(shape)
+      if (meshes.length < 2) throw new Error('The second object does not cross this one.')
+      return { meshes, facts }
+    }
     case 'cut': {
       const cut = call<{ positive: Buffers; negative: Buffers; section: Section }>('cut', mesh, plane(axis, value))
       const meshes = [cut.positive, cut.negative].filter(side => side.indices.length).map(shape)

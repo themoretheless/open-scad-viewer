@@ -311,6 +311,7 @@ export function booleanMeshObjectsDetailed(
   const result = booleanManifoldInKernel(a.positions, a.indices, b.positions, b.indices, operation, {
     weldEpsilonMm,
     relativeTolerance,
+    strict: options.strict ?? false,
   })
   if (!result.indices.length) throw new Error('Boolean produced an empty mesh.')
   return {

@@ -47,11 +47,14 @@ function registerCadDrawingSheetTool(server: McpServer, geometry: McpGeometrySer
           views: z.array(z.enum(VIEW_VALUES)).min(1).max(4).optional(),
           section: z
             .object({
-              view: z.enum(VIEW_VALUES),
+              view: z.enum(VIEW_VALUES).optional(),
+              normal: z.tuple([z.number(), z.number(), z.number()]).optional(),
               offset: z.number().finite().min(-10_000).max(10_000),
               spacing: z.number().positive().max(100).optional(),
             })
             .strict()
+            .refine(s => (s.view === undefined) !== (s.normal === undefined), 'Give either view or normal.')
+            .describe('Cut plane p . n = offset: n is the direction of a view, or any nonzero normal.')
             .optional(),
           min_wall_mm: z.number().positive().max(100).optional(),
           min_clearance_mm: z.number().positive().max(100).optional(),
@@ -74,9 +77,11 @@ function registerCadDrawingSheetTool(server: McpServer, geometry: McpGeometrySer
           ),
           section: z
             .object({
-              view: z.enum(VIEW_VALUES),
+              view: z.enum(VIEW_VALUES).nullable(),
+              normal: z.tuple([z.number(), z.number(), z.number()]),
               loop_count: z.number().int().nonnegative(),
               hatch_segment_count: z.number().int().nonnegative(),
+              edge_segment_count: z.number().int().nonnegative(),
               area_mm2: z.number(),
             })
             .nullable(),
@@ -98,7 +103,9 @@ function registerCadDrawingSheetTool(server: McpServer, geometry: McpGeometrySer
           ...(input.section !== undefined
             ? {
                 section: {
-                  view: input.section.view,
+                  ...(input.section.normal !== undefined
+                    ? { normal: input.section.normal }
+                    : { view: input.section.view! }),
                   offset: input.section.offset,
                   ...(input.section.spacing !== undefined ? { spacing: input.section.spacing } : {}),
                 },
@@ -135,8 +142,10 @@ function registerCadDrawingSheetTool(server: McpServer, geometry: McpGeometrySer
           section: drawing.section
             ? {
                 view: drawing.section.view,
+                normal: drawing.section.normal,
                 loop_count: drawing.section.rings.length,
                 hatch_segment_count: drawing.section.hatch.length,
+                edge_segment_count: drawing.section.edges.length,
                 area_mm2: drawing.section.area,
               }
             : null,

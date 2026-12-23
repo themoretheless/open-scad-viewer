@@ -100,6 +100,32 @@ describe('drawing views with hidden lines', () => {
     expect(createDrawingViews(cubeWithHole(), { section: { view: 'top', offset: 10, spacing: 1 } }).svg).toBe(r.svg)
   })
 
+  it('cuts by any plane and draws what is seen behind it', () => {
+    const cube = cubeWithHole()
+    const named = createDrawingViews(cube, { views: ['top'], section: { view: 'front', offset: -10 } })
+    const plane = createDrawingViews(cube, { views: ['top'], section: { normal: [0, -2, 0], offset: -10 } })
+    expect(named.section?.area).toBeCloseTo(200, 6)
+    // The two rims of the bore join the halves of the cut face.
+    expect(named.section?.edges.map(e => [e.a, e.b])).toEqual([
+      [
+        [5, 0],
+        [15, 0],
+      ],
+      [
+        [5, 20],
+        [15, 20],
+      ],
+    ])
+    expect(plane.section).toEqual({ ...named.section, view: null })
+    expect(named.svg).toContain('class="behind"')
+    expect(named.svg).toContain('data-view="SECTION FRONT"')
+    expect(plane.svg).toContain('data-view="SECTION N 0 -1 0"')
+    const tilted = createDrawingViews(cube, { views: ['top'], section: { normal: [1, 0, 1], offset: 20 / Math.SQRT2 } })
+    expect(tilted.section?.normal[0]).toBeCloseTo(Math.SQRT1_2, 12)
+    expect(tilted.section?.area).toBeGreaterThan(400)
+    expect(() => createDrawingViews(cube, { section: { normal: [0, 0, 0], offset: 0 } })).toThrow(/normal/)
+  })
+
   it('draws cylinder silhouettes as visible edges', () => {
     const r = createDrawingViews(cylinder(32), { views: ['front', 'top'] })
     const front = r.views[0].segments
