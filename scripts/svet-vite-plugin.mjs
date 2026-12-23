@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, compileScript, compileStyle } from '@vue/compiler-sfc'
 import { transformWithEsbuild } from 'vite'
@@ -31,8 +31,14 @@ function isSvetStyleVirtualId(id) {
   return id.includes('.svt?svet&type=style')
 }
 
+/** The name a component is built under: the same on every machine, with no local folder in it. */
+function projectPath(filename) {
+  const path = relative(PROJECT_ROOT, filename).replaceAll('\\', '/')
+  return path.startsWith('..') || isAbsolute(path) ? filename : path
+}
+
 function getScopeHash(filename) {
-  return createHash('sha256').update(filename).digest('hex').slice(0, 8)
+  return createHash('sha256').update(projectPath(filename)).digest('hex').slice(0, 8)
 }
 
 function rewriteVueImportsToSvet(code) {
@@ -125,8 +131,8 @@ export function svetPlugin() {
 
         // Inline external templates before SFC parsing so scoped styles and setup
         // bindings use the same compiler path as inline templates.
-        code = code.replace(/<template\s+src="([^"]+)"\s*\/>/g, (_, relative) => {
-          const path = resolve(dirname(filename), relative)
+        code = code.replace(/<template\s+src="([^"]+)"\s*\/>/g, (_, source) => {
+          const path = resolve(dirname(filename), source)
           this.addWatchFile(path)
           return `<template>\n${readFileSync(path, 'utf8')}\n</template>`
         })
@@ -168,7 +174,7 @@ export function svetPlugin() {
         }
 
         const extraProps = [
-          `__file: ${JSON.stringify(filename)}`,
+          `__file: ${JSON.stringify(projectPath(filename))}`,
           ...(hasScoped ? [`__scopeId: ${JSON.stringify(scopeId)}`] : []),
         ].join(',\n  ')
         outCode = outCode.replace(
@@ -186,7 +192,7 @@ export function svetPlugin() {
         if (hasScoped) {
           outCode += `\n__svet_sfc.__scopeId = ${JSON.stringify(scopeId)};`
         }
-        outCode += `\n__svet_reg(${JSON.stringify(filename)}, __svet_sfc);\nexport default __svet_sfc;\n`
+        outCode += `\n__svet_reg(${JSON.stringify(projectPath(filename))}, __svet_sfc);\nexport default __svet_sfc;\n`
 
         const transformed = await transformWithEsbuild(outCode, `${filename}.ts`, {
           loader: 'ts',
