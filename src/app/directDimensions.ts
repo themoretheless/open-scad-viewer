@@ -12,10 +12,10 @@ import {
   type SolverExtras,
 } from './sketchConstraints'
 export type SketchDimension =
-  | { kind: 'length'; a: number; b: number }
-  | { kind: 'angle'; a: number; b: number; c: number }
-  | { kind: 'horizontal' | 'vertical'; a: number; b: number }
-  | { kind: 'radius' | 'diameter' }
+  | { kind: 'length'; a: number; b: number; expression?: string }
+  | { kind: 'angle'; a: number; b: number; c: number; expression?: string }
+  | { kind: 'horizontal' | 'vertical'; a: number; b: number; expression?: string }
+  | { kind: 'radius' | 'diameter'; expression?: string }
 export interface DimensionResult {
   points: Point2[]
   measurements: { value: number | null; label: Point2; lines: Point2[][] }[]
@@ -129,13 +129,43 @@ export function editSketchDimension(sketch: DirectSketch, index: number, value: 
   }
   return { ...sketch, points: sketchDimensions(sketch, { index, value }).points }
 }
+/** Apply one or more dimension edits in a single constrained solver pass when constraints are present. */
+export function editSketchDimensions(sketch: DirectSketch, edits: ReadonlyMap<number, number>): DirectSketch {
+  if (!edits.size) return sketch
+  if (edits.size === 1) {
+    const first = edits.entries().next().value!
+    return editSketchDimension(sketch, first[0], first[1])
+  }
+  if (sketch.analytic || !sketch.constraints?.length) {
+    let current = sketch
+    for (const [index, value] of edits) current = editSketchDimension(current, index, value)
+    return current
+  }
+  const extras = dimensionSolverExtras(sketch, edits)
+  let start = sketch.points
+  for (const [index, value] of edits) {
+    if (sketch.dimensions?.[index]?.kind === 'angle') {
+      start = (
+        callGeometryRust('cad_dimensions', {
+          points: start,
+          dimensions: sketch.dimensions,
+          edit: { index, value },
+        }) as DimensionResult
+      ).points
+    }
+  }
+  return { ...sketch, points: solveConstrainedPoints(start, sketch.constraints, extras) }
+}
 /**
- * Length, horizontal and vertical dimensions held at their measured values (the edited one at its new value)
+ * Length, horizontal and vertical dimensions held at their measured values (the edited ones at their new values)
  * while persistent constraints are solved. A signed horizontal/vertical offset becomes an auxiliary corner point
  * `x<i>` level with `a` and plumb with `b` (or the reverse), at the offset's distance from `a`; the result check
  * rejects a solution whose offset flipped sign. A zero offset becomes a vertical/horizontal constraint.
  */
-export function dimensionSolverExtras(sketch: DirectSketch, edit?: { index: number; value: number }): SolverExtras {
+export function dimensionSolverExtras(
+  sketch: DirectSketch,
+  edit?: { index: number; value: number } | ReadonlyMap<number, number>,
+): SolverExtras {
   const dimensions = sketch.dimensions ?? []
   if (
     dimensions.some(d => d.kind !== 'length' && d.kind !== 'horizontal' && d.kind !== 'vertical' && d.kind !== 'angle')
@@ -143,12 +173,15 @@ export function dimensionSolverExtras(sketch: DirectSketch, edit?: { index: numb
     throw Error(
       'Sketch constraints can be combined only with length, horizontal, vertical and angle dimensions; the change conflicts with the other dimensions.',
     )
-  if (edit) {
-    const kind = dimensions[edit.index]?.kind
-    if (!Number.isFinite(edit.value) || (kind === 'length' && !(edit.value > 0)))
-      throw new DirectInputError('DIRECT_DIMENSION_POSITIVE', 'Length must be positive.', 'dimension', [sketch.id])
-    if (kind === 'angle' && !(edit.value >= -180 && edit.value <= 180))
-      throw Error('Signed angle must be between -180 and 180 degrees.')
+  const editMap = edit ? ('index' in edit ? new Map([[edit.index, edit.value]]) : edit) : undefined
+  if (editMap) {
+    for (const [index, value] of editMap) {
+      const kind = dimensions[index]?.kind
+      if (!Number.isFinite(value) || (kind === 'length' && !(value > 0)))
+        throw new DirectInputError('DIRECT_DIMENSION_POSITIVE', 'Length must be positive.', 'dimension', [sketch.id])
+      if (kind === 'angle' && !(value >= -180 && value <= 180))
+        throw Error('Signed angle must be between -180 and 180 degrees.')
+    }
   }
   const measured = dimensions.length ? sketchDimensions(sketch).measurements : []
   const constraints: SolverConstraint[] = [],
@@ -157,7 +190,7 @@ export function dimensionSolverExtras(sketch: DirectSketch, edit?: { index: numb
     angles: { a: number; b: number; c: number; value: number }[] = []
   dimensions.forEach((d, i) => {
     const { a, b } = d as { a: number; b: number }
-    const value = i === edit?.index ? edit.value : measured[i]!.value!
+    const value = editMap?.has(i) ? editMap.get(i)! : measured[i]!.value!
     const id = `dimension-${i}`
     if (d.kind === 'length') {
       constraints.push({ id, kind: 'distance', a: `p${a}`, b: `p${b}`, value })

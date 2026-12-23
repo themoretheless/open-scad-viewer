@@ -93,6 +93,11 @@ export function unpinMeasurement(document: DirectDocument, id: string): DirectDo
   return next
 }
 
+/** Format a gap length in millimetres for display in the requested document unit. */
+export function formatPinnedGap(gapMm: number, unit: DocumentLengthUnit): string {
+  return `${displayQuantity(Number(gapMm.toPrecision(8)), 'length', unit)} ${lengthUnitText(unit, false)}`
+}
+
 /** Evaluate a pinned clearance measurement against current document geometry and units. */
 export function evaluatePinnedMeasurement(
   document: DirectDocument,
@@ -122,7 +127,7 @@ export function evaluatePinnedMeasurement(
     status: 'ok',
     unit,
     gapMm,
-    displayGap: `${displayQuantity(Number(gapMm.toPrecision(8)), 'length', unit)} ${lengthUnitText(unit, false)}`,
+    displayGap: formatPinnedGap(gapMm, unit),
     totalVolumeMm3: massA.volumeMm3 + massB.volumeMm3,
     boundsA: massA.bounds,
     boundsB: massB.bounds,

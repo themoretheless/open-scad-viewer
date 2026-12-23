@@ -1,9 +1,7 @@
 import { escapeDrawingText as escape } from './drawingSheets/formatting'
-import {
-  createSpecificationSheets,
-  type DrawingPartMetadata,
-  type DrawingSpecificationRow,
-} from './drawingSpecification'
+import { createSpecificationSheets, type DrawingPartMetadata } from './drawingSpecification'
+import type { DrawingReference, DrawingSheet } from '../kernel/drawingSheetTypes'
+export type { DrawingReference, DrawingSheet }
 import type { DirectBody } from './directModeling'
 import { callGeometryRust } from '../kernel/geometry/kernel'
 export interface DrawingSheetOptions {
@@ -34,22 +32,6 @@ export interface DrawingDimension {
   view: 'top' | 'front' | 'right'
   axis: 'horizontal' | 'vertical'
 }
-export interface DrawingReference {
-  bodyId: string
-  topologySignature: string
-  vertices: number[][]
-  vertexIds: string[]
-}
-export interface DrawingSheet {
-  svg: string
-  width: number
-  height: number
-  title: string
-  references?: DrawingReference[]
-  kind?: 'drawing' | 'specification'
-  specificationRows?: DrawingSpecificationRow[]
-}
-
 export {
   DRAWING_SHEET_FORMATS,
   formatDrawingDimensionWithTolerance,

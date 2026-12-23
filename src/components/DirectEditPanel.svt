@@ -42,6 +42,7 @@ const ready=computed(()=>props.active&&!busy.value&&!invalid.value.length&&!ambi
 const last=computed(()=>preview.value?.steps.find(s=>s.id===preview.value?.document.events[preview.value.document.cursor-1]?.change.id)?.report)
 const saved=computed(()=>preview.value?.document??history.value)
 const inspecting=ref(false)
+const rebuildPaused=ref(false),queuedChanges=shallowRef<DirectChange[]>([])
 const key=ref(0)
 let activeTask:AbortController|undefined
 function cancel(){
@@ -49,6 +50,7 @@ function cancel(){
   busy.value=false;error.value='';inspecting.value=false
   preview.value=null;emit('display',[])
 }
+function cancelAll(){queuedChanges.value=[];cancel()}
 function validity(name:string,ok:boolean){
  if(ok===!invalid.value.includes(name))return
  invalid.value=ok?invalid.value.filter(x=>x!==name):[...invalid.value,name]
@@ -95,7 +97,7 @@ function reset(){
 function toggle(){
   opened.value=!opened.value
   if(opened.value)reset()
-  else cancel()
+  else{rebuildPaused.value=false;cancelAll()}
 }
 watch(()=>[props.body,props.revision],()=>{if(opened.value)reset()},{flush:'sync'})
 watch(()=>[props.active,props.unit],cancel,{flush:'sync'})
@@ -104,7 +106,7 @@ watch(()=>[edit.value,dependencies.value],cancel,{deep:true,flush:'sync'})
 onUnmounted(cancel)
 function changeSource(event:Event){
   source.value=(event.target as HTMLSelectElement).value as typeof source.value
-  recognized.value=null;trackedFace.value=null;pendingLineage.value=[]
+  recognized.value=null;trackedFace.value=null;pendingLineage.value=[];queuedChanges.value=[]
   choose()
 }
 function revise(i:number){
@@ -164,7 +166,36 @@ function showSelection(){
  if('face'in e)void run(undefined,{faces:[typeof e.face==='number'?e.face:m.topologyIds!.faces.indexOf(e.face)]})
  if('edge'in e)void run(undefined,{faces:[],edge:typeof e.edge==='number'?e.edge:m.topologyIds!.edges.indexOf(e.edge)})
 }
-function change(change:DirectChange){return run({action:'commit',change})}
+function nextQueuedStep(){
+ return nextStep([...steps.value,...queuedChanges.value.filter((c):c is Extract<DirectChange,{type:'append'}>=>c.type==='append').map(c=>({id:c.id}))])
+}
+function change(next:DirectChange){
+ if(rebuildPaused.value){queuedChanges.value=[...queuedChanges.value,structuredClone(toRaw(next))];return Promise.resolve()}
+ return run({action:'commit',change:next})
+}
+function togglePause(){
+ if(!rebuildPaused.value){rebuildPaused.value=true;cancel();return}
+ rebuildPaused.value=false
+ if(!queuedChanges.value.length)return
+ const batch=queuedChanges.value
+ queuedChanges.value=[]
+ return task(async c=>{
+  const body=toRaw(target.value)
+  if(!body)return
+  let model=body.brep,journal=toRaw(body.directJournal),latest:DirectEditPreview|null=null,completed=0
+  try{
+   for(const item of batch){
+    const res=await directEditInWorker({action:'edit',model,id:body.id,...(journal?{journal}:{}),command:{action:'commit',change:item}},c.signal)
+    if(c!==activeTask)return
+    model=res.model;journal=res.document;latest=res;completed++
+   }
+   if(latest&&c===activeTask){preview.value=latest;emit('display',latest.lines)}
+  }catch(e){
+   if(c===activeTask)queuedChanges.value=[...batch.slice(completed),...queuedChanges.value]
+   throw e
+  }
+ })
+}
 function build(){
  if(!ready.value)return
  if(!editing.value)return run()
@@ -172,10 +203,10 @@ function build(){
  if(!op)return
  trackCurrentFace()
  if(revisionId.value)return change({type:'revise',id:revisionId.value,edit:op as DirectOperation<string>})
- return change({type:'append',id:nextStep(steps.value),edit:op,dependsOn:toRaw(dependencies.value)})
+ return change({type:'append',id:nextQueuedStep(),edit:op,dependsOn:toRaw(dependencies.value)})
 }
 function removeFeature(f:RecognizedFeature){
- return change({type:'append',id:nextStep(steps.value),edit:{kind:'remove',feature:f.kind,faceIds:f.faceIds}})
+ return change({type:'append',id:nextQueuedStep(),edit:{kind:'remove',feature:f.kind,faceIds:f.faceIds}})
 }
 function estimate(){
  const e=edit.value
@@ -240,6 +271,10 @@ function apply(){
     <button v-if="saved" type="button" data-testid="direct-save" :disabled="busy" @click="save">{{t('Сохранить журнал','Save history')}}</button>
    </div>
    <template v-if="editing&&target&&edit">
+    <div class="row">
+     <button type="button" data-testid="direct-pause-rebuild" :aria-pressed="rebuildPaused" :disabled="busy" @click="togglePause">{{rebuildPaused?t('Возобновить перестройку','Resume rebuild'):t('Приостановить перестройку','Pause rebuild')}}</button>
+     <small v-if="rebuildPaused" role="status" data-testid="direct-paused-status">{{t('Перестройка приостановлена · в очереди: ','Rebuild paused · queued: ')}}{{queuedChanges.length}}</small>
+    </div>
     <small v-if="placed">{{t('Размеры, оси и отчёты шагов указаны в локальных координатах детали.','Step dimensions, axes and reports use the part’s local coordinates.')}}</small>
     <fieldset v-if="history" :disabled="busy" data-testid="direct-tree">
      <legend>{{t('История','History')}} · {{history.cursor}} / {{history.events.length}}</legend>
@@ -297,7 +332,7 @@ function apply(){
    </template>
    <div class="row">
     <button type="button" :disabled="!ready" data-testid="direct-preview" @click="build">{{t('Предпросмотр','Preview')}}</button>
-    <button type="button" v-if="busy||preview||inspecting" data-testid="direct-cancel" @click="cancel">{{t('Отмена','Cancel')}}</button>
+    <button type="button" v-if="busy||preview||inspecting||queuedChanges.length" data-testid="direct-cancel" @click="cancelAll">{{t('Отмена','Cancel')}}</button>
    </div>
    <small v-if="busy" role="status">{{t('Перестроение…','Rebuilding…')}}</small>
    <small v-if="invalid.length">{{t('Проверьте поля операции','Check the operation fields')}}</small>

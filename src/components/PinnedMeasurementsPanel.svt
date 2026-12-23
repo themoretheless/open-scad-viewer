@@ -2,7 +2,7 @@
 import { computed } from 'svet'
 import type { DirectBody, DirectDocument } from '../app/directModeling'
 import type { DocumentLengthUnit } from '../app/documentUnits'
-import { evaluatePinnedMeasurement } from '../app/pinnedMeasurements'
+import { evaluatePinnedMeasurement, formatPinnedGap } from '../app/pinnedMeasurements'
 
 const props = defineProps<{
   document: DirectDocument
@@ -21,16 +21,24 @@ const canPin = computed(
     !!props.targetBody &&
     props.selectedBody.id !== props.targetBody.id,
 )
-const rows = computed(() => {
-  const entries = props.document.pinnedMeasurements ?? []
-  const withUnit: DirectDocument = { ...props.document, units: props.unit }
-  return entries.map(entry => ({
+const bodyNames = computed(() => new Map(props.document.bodies.map(body => [body.id, body.name])))
+const geometryRows = computed(() =>
+  (props.document.pinnedMeasurements ?? []).map(entry => ({
     entry,
-    evaluated: evaluatePinnedMeasurement(withUnit, entry),
-  }))
-})
+    evaluated: evaluatePinnedMeasurement(props.document, entry),
+  })),
+)
+const rows = computed(() =>
+  geometryRows.value.map(({ entry, evaluated }) => ({
+    entry,
+    evaluated:
+      evaluated.status === 'ok' && evaluated.gapMm !== undefined
+        ? { ...evaluated, unit: props.unit, displayGap: formatPinnedGap(evaluated.gapMm, props.unit) }
+        : { ...evaluated, unit: props.unit },
+  })),
+)
 function nameOf(id: string) {
-  return props.document.bodies.find(body => body.id === id)?.name ?? id
+  return bodyNames.value.get(id) ?? id
 }
 function pin() {
   if (!canPin.value || !props.selectedBody || !props.targetBody) return
