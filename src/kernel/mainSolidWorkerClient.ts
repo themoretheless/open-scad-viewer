@@ -80,6 +80,20 @@ export interface MainSolidClientOptions {
 
 let nextGlobalRequestId = 1
 
+const MAX_RELOADS = 3
+/** Workers that wait to load again; the first one is loading now. */
+const reloads: (() => void)[] = []
+/** Load workers one at a time, so that their fetches of the packed kernel cannot break each other. */
+function queueReload(start: () => void) {
+  if (reloads.push(start) === 1) start()
+}
+function endReload(start: () => void) {
+  const index = reloads.indexOf(start)
+  if (index < 0) return
+  reloads.splice(index, 1)
+  if (index === 0) reloads[0]?.()
+}
+
 /** One warm CAD realm; noncooperative calls are cancelled by terminating it. */
 export class MainSolidWorkerClient {
   private worker: MainSolidPort | null = null
@@ -170,7 +184,7 @@ export class MainSolidWorkerClient {
     return new Promise((resolve, reject) => {
       let settled = false
       let loaded = false
-      let reloaded = false
+      let reloaded = 0
       let timer: ReturnType<typeof setTimeout> | undefined = undefined
       const finish = (
         error?: Error,
@@ -180,6 +194,7 @@ export class MainSolidWorkerClient {
       ) => {
         if (settled) return
         settled = true
+        endReload(reload)
         clearTimeout(timer)
         signal?.removeEventListener('abort', abort)
         worker.onmessage = null
@@ -222,6 +237,7 @@ export class MainSolidWorkerClient {
       const abort = () => fail(cancelled(), true)
       const receive = (event: MessageEvent) => {
         if (settled) return
+        if (!loaded) endReload(reload)
         loaded = true
         const data = event.data as Partial<MainSolidResponse | MainSolidProgressMessage> | null
         if (data?.version === 1 && Number.isSafeInteger(data.id) && data.id! > 0 && data.id! < id) return
@@ -305,26 +321,31 @@ export class MainSolidWorkerClient {
           fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD request could not be sent'), true)
         }
       }
+      const reload = () => {
+        try {
+          worker = this.worker = this.factory()
+        } catch {
+          this.worker = null
+          fail(new MainSolidWorkerError('CAD_STARTUP', 'Could not start CAD worker'), true)
+          return
+        }
+        send()
+      }
       const crash = (event: ErrorEvent) => {
         if (settled) return
         // A module worker reports a script it could not load as an event without
-        // a message, before any job runs. Chromium does this when two workers
+        // a message, before any job runs. Chromium does this when several workers
         // fetch the packed kernel at once and it does not fit the HTTP cache.
-        // Nothing has executed, so load the worker once more.
-        if (!event.message && !loaded && !reloaded) {
-          reloaded = true
+        // Nothing has executed, so load the worker again, after any other reload.
+        if (!event.message && !loaded && reloaded < MAX_RELOADS) {
+          reloaded++
+          endReload(reload)
           worker.onmessage = null
           worker.onerror = null
           worker.onmessageerror = null
           worker.terminate()
-          try {
-            worker = this.worker = this.factory()
-          } catch {
-            this.worker = null
-            fail(new MainSolidWorkerError('CAD_STARTUP', 'Could not start CAD worker'), true)
-            return
-          }
-          send()
+          this.worker = null
+          queueReload(reload)
           return
         }
         fail(new MainSolidWorkerError('CAD_CRASH', event.message || 'CAD worker failed'), true)
