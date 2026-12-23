@@ -27,6 +27,7 @@ pub mod decimate;
 mod geom;
 pub mod hull;
 pub mod inspect;
+mod nesting;
 pub mod offset;
 pub mod section;
 pub mod transform;

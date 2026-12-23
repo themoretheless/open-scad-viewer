@@ -11,6 +11,7 @@
 //!   and re-checks manifoldness and volume.
 
 use crate::geom::{PlaneFrame, point};
+pub use crate::nesting::{ContourNode, contour_nesting};
 use crate::{BooleanError, BooleanOp, boolean_manifold};
 use mesh_topology::MeshView;
 
@@ -57,6 +58,11 @@ impl PlaneSection {
     /// consistently oriented closed mesh) and total perimeter.
     pub fn area_and_perimeter(&self) -> (f64, f64) {
         mesh_section::section_area_and_perimeter(&self.polylines)
+    }
+
+    /// Which contour lies in which: outlines, their holes, islands in the holes and so on.
+    pub fn nesting(&self) -> Vec<ContourNode> {
+        contour_nesting(&self.contours)
     }
 }
 
@@ -327,5 +333,17 @@ mod tests {
         assert!(si.len() < refined.1.len());
         assert!((volume(&sp, &si) - 24.0).abs() < 1e-9);
         assert!(plane_section(&p, &t, [0.0; 3], [0.0; 3]).is_err());
+    }
+
+    #[test]
+    fn a_hollow_box_section_has_a_hole() {
+        let (mut p, mut t) = cuboid([0.0; 3], [10.0; 3]);
+        let (q, u) = cuboid([2.0; 3], [8.0; 3]);
+        t.extend(u.as_chunks::<3>().0.iter().flat_map(|f| [f[0] + 8, f[2] + 8, f[1] + 8]));
+        p.extend(q);
+        let nodes = plane_section(&p, &t, [5.0; 3], [0.0, 0.0, 1.0]).unwrap().nesting();
+        assert_eq!(nodes.len(), 2);
+        let hole = nodes.iter().position(ContourNode::is_hole).unwrap();
+        assert_eq!((nodes[hole].parent, nodes[1 - hole].depth), (Some(1 - hole), 0));
     }
 }
