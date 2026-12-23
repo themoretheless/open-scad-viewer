@@ -15,14 +15,16 @@ fn samples(curve: &Curve, n: usize) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// Check every circle arc against the operands themselves and return
-/// (center, full, swept angle, singular points).
+/// (center, full, swept angle, singular points) of one circle arc.
+type CircleSummary = ([f64; 3], bool, f64, Vec<[f64; 3]>);
+
+/// Check every circle arc against the operands themselves and summarize it.
 fn check(
     plane: &Model,
     torus: &Model,
     major: f64,
     report: &Report<PlaneTorusComponent>,
-) -> Vec<([f64; 3], bool, f64, Vec<[f64; 3]>)> {
+) -> Vec<CircleSummary> {
     let mut out = Vec::new();
     for component in &report.components {
         let PlaneTorusComponent::Circle {
