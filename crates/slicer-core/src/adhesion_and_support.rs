@@ -191,6 +191,7 @@ pub fn plan_layers_with_shells(
 
 /// Layers plus the per-segment extrusion width table that
 /// `gcode_core::emit_job_variable_width` consumes (`widths[layer][path][segment]`).
+/// [`crate::schedule_layers_with_thin_walls`] leaves the list of a nominal path empty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidthPlan {
     pub layers: Vec<ToolpathLayer>,

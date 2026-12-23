@@ -2,7 +2,8 @@
 use crate::{Error, Mesh, Result, field, input};
 use base64::Engine;
 use slicer_core::{
-    Flavor, GcodePreview, JobProfile, MeshBody, OptimizeSettings, ToolpathLayer, ToolpathSettings,
+    Flavor, GcodePreview, JobProfile, MeshBody, OptimizeSettings, ThinWallConfig, ToolpathLayer,
+    ToolpathSettings, WidthPlan,
 };
 use value_codec::{Value, json};
 
@@ -141,6 +142,29 @@ fn flag(v: &Value, key: &str) -> Result<bool> {
 /// the top of the slab and the section is taken through its middle, so a part
 /// standing at `zMin` is printed from one layer height above it.
 fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
+    let (plan, settings, mesh) = plan_beads(v, None)?;
+    Ok((plan.layers, settings, mesh))
+}
+
+/// Width range for `thinWalls`: the machine's own, or that of a nozzle as wide as the line.
+fn thin_walls(v: &Value) -> Result<Option<ThinWallConfig>> {
+    if !flag(v, "thinWalls")? {
+        return Ok(None);
+    }
+    let line = settings(v)?.line_width_mm;
+    Ok(Some(match v.get("printer").and_then(Value::as_str) {
+        None => ThinWallConfig::for_nozzle(line),
+        Some(id) => {
+            let (min, max) = gcode_core::printer_profile(id)?.extrusion_width_range_mm();
+            ThinWallConfig {
+                min_width_mm: min,
+                max_width_mm: max.min(4.0 * line),
+            }
+        }
+    }))
+}
+
+fn plan_beads(v: &Value, thin: Option<ThinWallConfig>) -> Result<(WidthPlan, ToolpathSettings, Mesh)> {
     let settings = settings(v)?;
     let half = if flag(v, "beadLayers")? {
         settings.layer_height_mm / 2.0
@@ -159,7 +183,7 @@ fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
     let index =
         mesh_section::MeshSectionIndex::new(&mesh.view()).map_err(crate::legacy_mesh_error)?;
     let mut visits = 0usize;
-    let layers = slicer_core::schedule_layers(
+    let plan = slicer_core::schedule_layers_with_thin_walls(
         |z| {
             let section = index.section(z - half).map_err(crate::legacy_mesh_error)?;
             visits += section.candidate_triangles;
@@ -181,8 +205,9 @@ fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
         z_min,
         z_max,
         &settings,
+        thin.as_ref(),
     )?;
-    Ok((layers, settings, mesh))
+    Ok((plan, settings, mesh))
 }
 
 fn require_extrusion(layers: &[ToolpathLayer]) -> Result<()> {
@@ -349,11 +374,17 @@ fn printer(
 /// Job dialect + thick `.gcode.3mf` after optimize.
 pub(crate) fn export_job(v: &Value) -> Result<Value> {
     let packed = packed_moves(v)?;
-    let (layers, settings, mesh) = plan(v)?;
-    require_extrusion(&layers)?;
+    let (plan, settings, mesh) = plan_beads(v, thin_walls(v)?)?;
+    require_extrusion(&plan.layers)?;
+    let layer_count = plan.layers.len();
+    let thin_wall_count = plan
+        .layers
+        .iter()
+        .flat_map(|layer| &layer.paths)
+        .filter(|path| path.role == slicer_core::PathRole::ThinWall)
+        .count();
     let optimize = optimize_settings(v)?;
     let job = job_profile(v, &settings)?;
-    let canonical = slicer_core::emit_job_gcode(&layers, &job, &optimize)?;
     let options=gcode_core::JobOutputOptions {
         inches:flag(v,"inches")?,relative_xyz:flag(v,"relativeXyz")?,relative_e:flag(v,"relativeE")?,
         z_hop_mm:optional_non_negative(v,"zHopMm",0.0)?,
@@ -364,8 +395,9 @@ pub(crate) fn export_job(v: &Value) -> Result<Value> {
     if options.chamber_temp_c==Some(0.0) {options.chamber_temp_c=None;}
     let printer = printer(v, &job, &options)?;
     if let Some(profile) = &printer {
-        require_on_bed(&layers, profile)?;
+        require_on_bed(&plan.layers, profile)?;
     }
+    let canonical = slicer_core::emit_job_gcode_with_widths(plan, &job, &optimize)?;
     // The strict job dialect admits no commands of a particular machine.
     let configured=printer.is_some()||options.inches||options.relative_xyz||options.relative_e||options.z_hop_mm>0.0||!options.start_template.is_empty()||options.chamber_temp_c.is_some();
     let strict = slicer_core::parse_gcode_job(&canonical)?;
@@ -390,7 +422,8 @@ pub(crate) fn export_job(v: &Value) -> Result<Value> {
         "gcode3mfBase64": base64::engine::general_purpose::STANDARD.encode(packaged),
         "dialect": if configured {"open-scad-viewer/configured-job 1"}else{slicer_core::GCODE_JOB_DIALECT},
         "flavor": job.flavor.name(),
-        "layerCount": layers.len(),
+        "layerCount": layer_count,
+        "thinWallCount": thin_wall_count,
         "preview": preview_value(preview, packed),
     }))
 }
@@ -439,4 +472,58 @@ pub(crate) fn inspect(v: &Value) -> Result<Value> {
         "flavor": info.flavor,
         "filamentDiameterMm": info.filament_diameter_mm,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 20 x 0.6 x 1 mm rib beside a 10 mm block, both standing on the bed.
+    fn request(extra: &[(&str, Value)]) -> Value {
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        for (min, max) in [([50.0, 50.0], [70.0, 50.6]), ([50.0, 60.0], [60.0, 70.0])] {
+            let base = positions.len() / 3;
+            for z in [0.0, 1.0] {
+                for [x, y] in [min, [max[0], min[1]], max, [min[0], max[1]]] {
+                    positions.extend([x, y, z]);
+                }
+            }
+            let faces = [
+                [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+                [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+            ];
+            indices.extend(faces.iter().flatten().map(|i| base + i));
+        }
+        let mut v = json!({
+            "mesh": {"positions": positions, "indices": indices},
+            "zMin": 0.0, "zMax": 1.0, "beadLayers": true,
+        });
+        for (key, value) in extra {
+            v[*key] = value.clone();
+        }
+        v
+    }
+
+    #[test]
+    fn thin_walls_are_printed_with_their_own_width_only_when_asked() {
+        let plain = export_job(&request(&[])).unwrap();
+        assert_eq!(plain["thinWallCount"], json!(0));
+        let thin = export_job(&request(&[("thinWalls", json!(true))])).unwrap();
+        assert_eq!(thin["thinWallCount"], json!(5));
+        assert_eq!(thin["layerCount"], plain["layerCount"]);
+        // Two overlapping nominal perimeters laid down about a third too much.
+        let volume = |v: &Value| v["preview"]["depositedVolumeMm3"].as_f64().unwrap();
+        assert!(volume(&thin) < volume(&plain));
+        assert!(export_job(&request(&[("thinWalls", json!(1))])).is_err());
+    }
+
+    #[test]
+    fn a_machine_brings_its_own_width_range() {
+        let v = request(&[
+            ("thinWalls", json!(true)),
+            ("printer", json!("prusa-mk3s")),
+        ]);
+        let job = export_job(&v).unwrap();
+        assert_eq!(job["thinWallCount"], json!(5));
+    }
 }

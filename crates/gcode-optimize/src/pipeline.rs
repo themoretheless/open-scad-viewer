@@ -1,6 +1,7 @@
 use gcode_core::{JobProfile, MachineProfile, MeshBody, PlannedLayer, PlannedPath};
 
 use crate::comb::comb_layer;
+use crate::order::WideBead;
 use crate::retract::virtual_retracts;
 use crate::seam::rotate_seam;
 use crate::simplify::simplify_path;
@@ -116,6 +117,75 @@ pub fn emit_optimized_job(
 ) -> Result<String> {
     let (layers, _) = optimize(input, settings)?;
     gcode_core::emit_job(&layers, job)
+}
+
+/// Like [`emit_optimized_job`] with one extrusion width per segment of the paths
+/// that have any in `widths[layer][path]`; the others keep the nominal width.
+/// Paths with widths keep every vertex and their start; they are only reordered
+/// and turned around, together with their widths. Without any widths the job is
+/// exactly the one of [`emit_optimized_job`]. Combing contours are not supported.
+pub fn emit_optimized_job_with_widths(
+    input: OptimizeInput,
+    widths: Vec<Vec<Vec<f64>>>,
+    job: &JobProfile,
+    settings: &OptimizeSettings,
+) -> Result<String> {
+    if widths.iter().flatten().all(Vec::is_empty) {
+        return emit_optimized_job(input, job, settings);
+    }
+    settings.validate()?;
+    if input.layers.len() > MAX_LAYERS {
+        return Err(invalid(
+            "OPT_LAYER_LIMIT",
+            "Optimization exceeded 2048 layers",
+        ));
+    }
+    let shape = widths.len() == input.layers.len()
+        && widths
+            .iter()
+            .zip(&input.layers)
+            .all(|(table, layer)| table.len() == layer.paths.len());
+    if !shape || !input.avoid.is_empty() {
+        return Err(invalid(
+            "OPT_WIDTH_TABLE",
+            "Widths need one entry per path and no combing contours",
+        ));
+    }
+    let mut budget = Budget::new();
+    let mut layers = Vec::with_capacity(input.layers.len());
+    let mut table = Vec::with_capacity(input.layers.len());
+    for (layer, widths) in input.layers.into_iter().zip(widths) {
+        let mut beads = Vec::with_capacity(layer.paths.len());
+        let mut previous = None;
+        for (mut path, widths) in layer.paths.into_iter().zip(widths) {
+            if widths.is_empty() {
+                path = simplify_path(&path, settings.simplify_tolerance_mm, &mut budget)?;
+                rotate_seam(&mut path, settings.seam, previous);
+            }
+            previous = path_end(&path);
+            beads.push(WideBead { path, widths });
+        }
+        crate::order::order_layer(&mut beads, settings.max_2opt_swaps, &mut budget)?;
+        let (paths, widths) = beads
+            .into_iter()
+            .map(|WideBead { path, widths }| {
+                let segments = path.points.len().saturating_sub(1)
+                    + usize::from(path.closed && path.points.len() >= 3);
+                let widths = if widths.is_empty() {
+                    vec![job.machine.line_width_mm; segments]
+                } else {
+                    widths
+                };
+                (path, widths)
+            })
+            .unzip();
+        layers.push(PlannedLayer {
+            z_mm: layer.z_mm,
+            paths,
+        });
+        table.push(widths);
+    }
+    gcode_core::emit_job_variable_width(&layers, &table, job)
 }
 
 /// Optimize then package a thick `.gcode.3mf` job with optional mesh body.

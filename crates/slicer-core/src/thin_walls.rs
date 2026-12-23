@@ -155,6 +155,35 @@ fn ring_contains(ring: &[[f64; 2]], p: [f64; 2]) -> bool {
     inside
 }
 
+/// Join neighbouring segments that run straight on at the same width, so an even
+/// rib is one move instead of one per sampling step.
+fn merge_even_segments(points: &[[f64; 2]], widths: &[f64]) -> (Vec<[f64; 2]>, Vec<f64>) {
+    const TOLERANCE_MM: f64 = 1e-4;
+    let mut kept_points = vec![points[0]];
+    let mut kept_widths = Vec::new();
+    let mut start = 0;
+    for i in 1..widths.len() {
+        // Every joint is checked against the whole chord: a slow bend must not
+        // add up unnoticed. The run is bounded to keep that linear.
+        let (a, b) = (points[start], points[i + 1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy);
+        let joins = i - start < 256
+            && (widths[i] - widths[start]).abs() <= TOLERANCE_MM
+            && points[start + 1..=i].iter().all(|p| {
+                ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() <= TOLERANCE_MM * length
+            });
+        if !joins {
+            kept_points.push(points[i]);
+            kept_widths.push(widths[start]);
+            start = i;
+        }
+    }
+    kept_points.push(points[points.len() - 1]);
+    kept_widths.push(widths[start]);
+    (kept_points, kept_widths)
+}
+
 /// Centre line of a strip that is monotone along its principal axis: every
 /// cross-section perpendicular to that axis meets the boundary exactly twice.
 fn centre_line(
@@ -216,7 +245,8 @@ fn centre_line(
     let widths = local
         .windows(2)
         .map(|w| (0.5 * (w[0] + w[1])).clamp(config.min_width_mm, config.max_width_mm))
-        .collect();
+        .collect::<Vec<_>>();
+    let (points, widths) = merge_even_segments(&points, &widths);
     Some(ThinWallPath {
         path: Toolpath {
             role: PathRole::ThinWall,

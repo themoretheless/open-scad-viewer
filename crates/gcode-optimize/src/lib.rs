@@ -16,6 +16,7 @@ mod travel;
 pub use from_gcode::{from_gcode, from_preview};
 pub use pipeline::{
     emit_optimized, emit_optimized_3mf, emit_optimized_gcode_3mf_job, emit_optimized_job,
+    emit_optimized_job_with_widths,
     from_planned, from_toolpaths, optimize,
 };
 pub use travel::{path_end, path_start, travel_after_path_mm, travel_mm};

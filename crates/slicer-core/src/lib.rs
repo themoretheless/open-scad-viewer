@@ -335,10 +335,30 @@ fn plan_layer_with_budget(
     settings: &ToolpathSettings,
     budget: &mut Budget,
 ) -> Result<ToolpathLayer> {
+    plan_layer_beads(section, settings, None, budget).map(|(layer, _)| layer)
+}
+
+/// One layer and, for every path, its segment widths; an empty list is nominal.
+fn plan_layer_beads(
+    section: &LayerSection,
+    settings: &ToolpathSettings,
+    thin: Option<&ThinWallConfig>,
+    budget: &mut Budget,
+) -> Result<(ToolpathLayer, Vec<Vec<f64>>)> {
     require_section(section, budget)?;
     budget.arrangement(point_count(&section.contours))?;
     let source = rings::nonzero(&section.contours)?;
     budget.points(point_count(&source))?;
+    let (source, beads) = match thin {
+        Some(config) => {
+            match thin_walls::split_thin_walls(&source, settings.line_width_mm, config, budget)? {
+                // Splitting may start the contours elsewhere: keep the originals.
+                (_, beads) if beads.is_empty() => (source, beads),
+                split => split,
+            }
+        }
+        None => (source, Vec::new()),
+    };
     let mut paths = Vec::new();
     for wall in 0..settings.wall_count {
         let inset = (wall as f64 + 0.5) * settings.line_width_mm;
@@ -362,10 +382,17 @@ fn plan_layer_with_budget(
         budget,
     )?;
     paths.extend(hatch(&remaining, settings.infill_spacing_mm, budget)?);
-    Ok(ToolpathLayer {
+    let mut widths = vec![Vec::new(); paths.len()];
+    for bead in beads {
+        budget.points(bead.path.points.len())?;
+        paths.push(bead.path);
+        widths.push(bead.widths);
+    }
+    let layer = ToolpathLayer {
         z_mm: section.z_mm,
         paths,
-    })
+    };
+    Ok((layer, widths))
 }
 
 /// Sample `z_min + i * layer_height_mm` in the half-open range `[z_min, z_max)`.
@@ -374,7 +401,7 @@ fn plan_layer_with_budget(
 /// This is model-space preview sampling, not first-layer/nozzle placement. The
 /// emitter uses the nominal layer height even if the final interval is partial.
 pub fn schedule_layers<F>(
-    mut section_at: F,
+    section_at: F,
     z_min: f64,
     z_max: f64,
     settings: &ToolpathSettings,
@@ -382,7 +409,26 @@ pub fn schedule_layers<F>(
 where
     F: FnMut(f64) -> Result<LayerSection>,
 {
+    schedule_layers_with_thin_walls(section_at, z_min, z_max, settings, None).map(|plan| plan.layers)
+}
+
+/// Like [`schedule_layers`]; with `thin`, strips narrower than two line widths
+/// become one [`PathRole::ThinWall`] bead. In the returned table an empty list
+/// stands for the nominal width, as [`emit_job_gcode_with_widths`] expects.
+pub fn schedule_layers_with_thin_walls<F>(
+    mut section_at: F,
+    z_min: f64,
+    z_max: f64,
+    settings: &ToolpathSettings,
+    thin: Option<&ThinWallConfig>,
+) -> Result<WidthPlan>
+where
+    F: FnMut(f64) -> Result<LayerSection>,
+{
     require_settings(settings)?;
+    if let Some(config) = thin {
+        config.validate(settings.line_width_mm)?;
+    }
     if !valid_coordinate(z_min) || !valid_coordinate(z_max) || z_max <= z_min {
         return Err(invalid(
             "TOOLPATH_INVALID_RANGE",
@@ -411,6 +457,7 @@ where
         heights.push(z);
     }
     let mut layers = Vec::new();
+    let mut widths = Vec::new();
     let mut budget = Budget::default();
     for z in heights {
         let section = section_at(z)?;
@@ -420,12 +467,13 @@ where
                 "Section Z does not match the requested sample plane",
             ));
         }
-        let layer = plan_layer_with_budget(&section, settings, &mut budget)?;
+        let (layer, table) = plan_layer_beads(&section, settings, thin, &mut budget)?;
         if !layer.paths.is_empty() {
             layers.push(layer);
+            widths.push(table);
         }
     }
-    Ok(layers)
+    Ok(WidthPlan { layers, widths })
 }
 
 /// Parallel counterpart to [`schedule_layers`] for thread-safe section providers (`F: Fn(f64) -> Result<LayerSection> + Sync`).
@@ -579,6 +627,18 @@ pub fn emit_job_gcode(
     require_settings_from_job(job)?;
     let input = optimize_input(layers)?;
     gcode_optimize::emit_optimized_job(input, job, optimize).map_err(gcode_error)
+}
+
+/// [`emit_job_gcode`] with the segment widths of [`schedule_layers_with_thin_walls`].
+pub fn emit_job_gcode_with_widths(
+    plan: WidthPlan,
+    job: &JobProfile,
+    optimize: &OptimizeSettings,
+) -> Result<String> {
+    require_settings_from_job(job)?;
+    let input = optimize_input(&plan.layers)?;
+    gcode_optimize::emit_optimized_job_with_widths(input, plan.widths, job, optimize)
+        .map_err(gcode_error)
 }
 
 /// Thick `.gcode.3mf` with job G-code and optional mesh body.
