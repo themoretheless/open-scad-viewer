@@ -368,6 +368,11 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     }
     return out
   }
+  /** Material a subtraction is about to take away: hatched on both displays, so hue is not the only sign. */
+  function isRemovedMaterial(id: string, preview: number | undefined): boolean {
+    if (preview) return preview === 2 && context.options.extrusionMode.value === 'difference'
+    return !!context.options.getSubtract()?.b.includes(id)
+  }
   function polygonColor(p: (typeof context.polygons.value)[number]) {
     const subtract = context.options.getSubtract()
     return p.preview
@@ -427,6 +432,7 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     vrSnapshot,
     meshPolygons,
     polygonColor,
+    isRemovedMaterial,
     surfacePolygons,
   }
 }

@@ -1182,6 +1182,7 @@ const {
   cpuOrbitReady,
   cpuOrbitActive,
   polygonColor,
+  isRemovedMaterial,
   cpuOrbitTriangles,
   surfacePolygons,
   nurbsSurfacePolygons,

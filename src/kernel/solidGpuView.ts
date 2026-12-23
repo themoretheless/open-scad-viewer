@@ -42,6 +42,7 @@ export class SolidGpuLayer {
   private transparentBodyIds = new Set<string>()
   private dragOffsets = new Map<string, readonly [number, number, number]>()
   private uniformBuffer: GPUBuffer | null = null
+  private pixelRatio = 1
   private bindGroup: GPUBindGroup | null = null
   private vertexBuffer: GPUBuffer | null = null
   private vertexCount = 0
@@ -201,7 +202,8 @@ export class SolidGpuLayer {
       const c0 = body.color ? body.color[0] : 1
       const c1 = body.color ? body.color[1] : 1
       const c2 = body.color ? body.color[2] : 1
-      const met = body.metallic ?? 0
+      // The shader reads a negative metallic value as the hatch flag; hatched bodies are not metal.
+      const met = body.hatched ? -1 : (body.metallic ?? 0)
       const rough = body.roughness ?? (body.metallic !== undefined ? 0.5 : -1)
       for (let i = 0; i < count; i++) {
         const pIdx = i * 3
@@ -319,6 +321,7 @@ export class SolidGpuLayer {
   }
 
   resize(width: number, height: number, ratio = 1): void {
+    this.pixelRatio = ratio
     const w = Math.max(1, Math.round(width * ratio)),
       h = Math.max(1, Math.round(height * ratio))
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -386,7 +389,7 @@ export class SolidGpuLayer {
     uniforms[15] = Math.max(size, 1) * 16
     uniforms[16] = width
     uniforms[17] = height
-    uniforms[18] = 0
+    uniforms[18] = this.pixelRatio
     uniforms[19] = 0
     device.queue.writeBuffer(this.uniformBuffer, 0, uniforms)
     const swapchainView = context.getCurrentTexture().createView()

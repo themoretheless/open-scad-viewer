@@ -1,8 +1,14 @@
+// Comments stay out of the shader text: it ships as written.
+// - `view` is viewBox x, y, size and the depth range; `screen` is canvas width, height, device pixel ratio.
+// - `vs`: the 3D SVG pane maps projectDirectPoint's x' and y' straight to viewBox units (no Y flip; that is 2D-only).
+// - `hatch`: stripes eight CSS pixels apart in screen space, so they neither swim nor shrink with zoom.
+// - `fs`: same lightness formula as the SVG fallback (directFaceShade), so both displays match.
+//   A negative metallic value marks a hatched body, and a faint preview still has to show its stripes.
 const SHADER = /* wgsl */ `
 struct Uniforms {
   rotation: mat3x3<f32>,
-  view: vec4<f32>,      // viewBox x, y, size, depth range
-  screen: vec4<f32>,    // canvas width, height, unused, unused
+  view: vec4<f32>,
+  screen: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -18,7 +24,6 @@ struct VertexOut {
 @vertex
 fn vs(@location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) hue: f32, @location(3) color: vec3<f32>, @location(4) material: vec2<f32>, @location(5) opacity: f32) -> VertexOut {
   let p = u.rotation * pos;
-  // The 3D SVG pane maps projectDirectPoint's x' and y' straight to viewBox units (no Y flip; that is 2D-only).
   let svgX = p.x;
   let svgY = p.y;
   let scale = min(u.screen.x, u.screen.y) / u.view.z;
@@ -49,15 +54,19 @@ fn hsl(h: f32, s: f32, l: f32) -> vec3<f32> {
   else { rgb = vec3<f32>(c, 0.0, x); }
   return rgb + vec3<f32>(l - c * 0.5);
 }
+fn hatch(rgb: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+  let period = 8.0 * max(u.screen.z, 1.0);
+  let stripe = fract((pixel.x + pixel.y) / (period * 1.4142));
+  return select(rgb, rgb * 0.35, stripe < 0.4);
+}
 
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   var n = normalize(in.normal);
   if (n.z < 0.0) { n = -n; }
-  // Same lightness formula as the SVG fallback (directFaceShade), so both displays match.
   let lightness = clamp(48.0 + 20.0 * n.z - 15.0 * n.y + 8.0 * n.x, 24.0, 78.0) / 120.0;
   let rgb = select(hsl(in.hue, 0.45, lightness), in.color * lightness / 0.78, in.hue < 0.0);
-  if (in.hue < 0.0 && in.material.y >= 0.0) {
+  if (in.hue < 0.0 && in.material.y >= 0.0 && in.material.x >= 0.0) {
     let base = pow(max(in.color, vec3<f32>(0.0)), vec3<f32>(2.2));
     let metallic = clamp(in.material.x, 0.0, 1.0);
     let rough = clamp(in.material.y, 0.04, 1.0);
@@ -78,6 +87,11 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let diffuse = (vec3<f32>(1.0)-fresnel)*(1.0-metallic)*base/3.14159265;
     let linear = (diffuse+specular)*nl*2.5 + base*0.12;
     return vec4<f32>(pow(linear/(vec3<f32>(1.0)+linear),vec3<f32>(1.0/2.2))*in.opacity,in.opacity);
+  }
+  if (in.material.x < 0.0) {
+    let marked = hatch(rgb, in.position.xy);
+    let opacity = max(in.opacity, select(in.opacity, 0.7, any(marked != rgb)));
+    return vec4<f32>(marked*opacity, opacity);
   }
   return vec4<f32>(rgb*in.opacity, in.opacity);
 }

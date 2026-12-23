@@ -12,6 +12,8 @@ export interface SolidGpuBody {
   /** RGB color used when the triangle hue is negative. */
   color?: [number, number, number] | undefined
   metallic?: number | undefined
+  /** Diagonal stripes over the color: material about to be removed, readable without the hue. */
+  hatched?: boolean | undefined
   roughness?: number | undefined
   opacity?: number | undefined
 }

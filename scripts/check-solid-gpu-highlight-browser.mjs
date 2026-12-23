@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // C4: a face chosen in the list is highlighted in a real WebGPU frame, and only that face.
+// P7: the body a subtraction removes is striped, on the GPU and in the SVG fallback alike.
 // Needs a machine with a GPU and a built dist/; hosted CI has no hardware adapter, so it is run by hand:
 //   node node_modules/vite/bin/vite.js build && node scripts/check-solid-gpu-highlight-browser.mjs [out-dir]
 import assert from 'node:assert/strict'
@@ -36,6 +37,23 @@ const browser = await playwright.chromium.launch({
   ],
   ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
 })
+// Stripes a horizontal line crosses inside the box: runs of pixels much darker than the line's brightest.
+async function stripes(page, image, [left, top, right, bottom]) {
+  return page.evaluate(
+    async ({ image, left, top, right, bottom }) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${image}`)).blob())
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+      context.drawImage(bitmap, 0, 0)
+      const y = Math.round((top + bottom) / 2)
+      const row = context.getImageData(left, y, right - left, 1).data
+      const light = []
+      for (let i = 0; i < row.length; i += 4) light.push(row[i] + row[i + 1] + row[i + 2])
+      const threshold = Math.max(...light) * 0.6
+      return light.filter((value, i) => i > 0 && value < threshold && light[i - 1] >= threshold).length
+    },
+    { image, left: Math.round(left), top, right: Math.round(right), bottom },
+  )
+}
 try {
   const report = {}
   for (const colorScheme of ['light', 'dark']) {
@@ -128,6 +146,65 @@ try {
     assert.ok(hidden.count > 1000, `a hidden face is still marked: ${hidden.count}`)
     report[colorScheme] = { adapter, top, side, hidden }
     await page.close()
+
+    // SVG goes first: its polygons also tell where the bodies are in the identical GPU view.
+    let boxes = []
+    for (const backend of ['svg', 'webgpu']) {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        locale: 'ru-RU',
+        reducedMotion: 'reduce',
+        colorScheme,
+      })
+      if (backend === 'svg')
+        await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined }))
+      const ui = solidUi(page)
+      ui.edit = async (_name, run) => {
+        const before = (await ui.names()).length
+        await run()
+        await page.waitForFunction(count => document.querySelectorAll('li.object-row').length > count, before)
+        await ui.ready()
+      }
+      await page.goto(`http://127.0.0.1:${server.address().port}/`)
+      await ui.solid.waitFor({ timeout: 30000 })
+      await ui.ready()
+      const bodies = []
+      for (const x of [0, 24]) {
+        const known = await ui.names()
+        await ui.edit('rectangle', () => ui.rectangle(x, 0, 16, 16))
+        const sketch = (await ui.names()).find(name => !known.includes(name))
+        await page.keyboard.press('Escape')
+        await ui.pick(sketch)
+        await ui.edit('extrude', () => ui.extrude(12))
+        bodies.push((await ui.names()).find(name => !known.includes(name) && name !== sketch))
+        await page.keyboard.press('Escape')
+      }
+      await ui.pick(...bodies)
+      await ui.command('Вычесть: A − B')
+      await page.mouse.move(5, 5)
+      await page.waitForTimeout(700)
+      const image = (
+        await page.screenshot({ path: path.join(directory, `${colorScheme}-subtract-${backend}.png`) })
+      ).toString('base64')
+      const drawn = await page.evaluate(() => {
+        const found = {}
+        for (const polygon of document.querySelectorAll('polygon[data-body]')) {
+          const { left, top, right, bottom } = polygon.getBoundingClientRect()
+          const box = (found[polygon.dataset.body] ??= [Infinity, Infinity, -Infinity, -Infinity])
+          box[0] = Math.min(box[0], left)
+          box[1] = Math.min(box[1], top)
+          box[2] = Math.max(box[2], right)
+          box[3] = Math.max(box[3], bottom)
+        }
+        return Object.values(found)
+      })
+      assert.equal(drawn.length, backend === 'svg' ? 2 : 0, `${backend} is the display under test`)
+      if (backend === 'svg') boxes = drawn
+      const counts = await Promise.all(boxes.map(box => stripes(page, image, box)))
+      assert.ok(counts[0] === 0 && counts[1] >= 5, `only the removed body is striped (${backend}): ${counts}`)
+      report[`${colorScheme}-${backend}`] = { boxes, counts }
+      await page.close()
+    }
   }
   await writeFile(path.join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report))

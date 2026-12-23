@@ -83,6 +83,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
     vrSnapshot,
     meshPolygons,
     polygonColor,
+    isRemovedMaterial,
     surfacePolygons,
   } = createViewportOperations({
     get fpsPrevious() {
@@ -397,6 +398,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
               ? solidMaterialRgb(b.material.color)
               : undefined,
           metallic: preview ? 0 : b.material?.metallic,
+          hatched: isRemovedMaterial(b.id, preview),
           roughness: b.material?.roughness,
           opacity: preview ? (preview === 2 ? 0.28 : 0.45) : b.material?.opacity,
         },
@@ -432,6 +434,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
         ),
         color: preview ? [0.467, 0.918, 0.773] : [0.192, 0.373, 0.447],
         metallic: undefined,
+        hatched: false,
         roughness: undefined,
         opacity: preview ? 0.45 : 0.72,
       })
@@ -626,6 +629,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
     cpuOrbitReady,
     cpuOrbitActive,
     polygonColor,
+    isRemovedMaterial,
     cpuOrbitTriangles,
     surfacePolygons,
     nurbsSurfacePolygons,
