@@ -23,7 +23,7 @@
 .mesh-bar .command-search span { flex: 1; text-align: left; }
 .mesh-bar .command-search kbd { font: 11px var(--font-mono, monospace); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; }
 .mesh-bar .icon { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.mesh-bar button, .dock-props button, .dock-props select, .dock-props input {
+.mesh-bar button, .dock-props :deep(button), .dock-props :deep(select), .dock-props :deep(input) {
   background: var(--surface-raised);
   color: inherit;
   border: 1px solid var(--border);
@@ -32,9 +32,9 @@
   font: inherit;
   cursor: pointer;
 }
-.mesh-bar button:hover:not(:disabled), .dock-props button:hover:not(:disabled) { background: var(--hover); }
-.mesh-bar button:disabled, .dock-props button:disabled { opacity: .45; cursor: default; }
-.mesh-bar button:focus-visible, .dock-props button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mesh-bar button:hover:not(:disabled), .dock-props :deep(button:hover:not(:disabled)) { background: var(--hover); }
+.mesh-bar button:disabled, .dock-props :deep(button:disabled) { opacity: .45; cursor: default; }
+.mesh-bar button:focus-visible, .dock-props :deep(button:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .mesh-bar .close { margin-left: 0.25rem; }
 .mesh-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pane-tools { min-height: 46px; padding: 7px 12px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -77,8 +77,8 @@
 .file-menu button, .file-menu select { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0.3rem 0.55rem; font: inherit; cursor: pointer; text-align: left; }
 .file-row { display: flex; gap: 6px; }
 .file-row select { flex: 1; }
-.dock-props h3 { margin: 0 0 0.35rem; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
-.dock-props label { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; margin: 0.2rem 0; }
+.dock-props :deep(h3) { margin: 0 0 0.35rem; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.dock-props :deep(label) { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; margin: 0.2rem 0; }
 .dock-props ul { list-style: none; padding: 0; margin: 0.35rem 0 0; }
 .dock-props li button { width: 100%; text-align: left; margin-top: 0.2rem; }
 .dock-props button.active, .row button.active { border-color: var(--accent); color: var(--accent); }
@@ -110,8 +110,8 @@
 /* Quiet chrome, viewport first: matches the app shell and the Solid workspace. */
 .mesh-bar { gap: 6px; padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--hairline); }
 .mesh-bar > strong, .mesh-bar > .command-search { display: none; }
-.mesh-bar button:not(.primary), .mesh-bar summary, .dock-props button:not(.primary) { border-color: transparent; background: transparent; border-radius: 6px; }
-.mesh-bar button:hover:not(:disabled), .mesh-bar summary:hover, .dock-props button:hover:not(:disabled) { background: var(--hover); }
+.mesh-bar button:not(.primary), .mesh-bar summary, .dock-props :deep(button:not(.primary)) { border-color: transparent; background: transparent; border-radius: 6px; }
+.mesh-bar button:hover:not(:disabled), .mesh-bar summary:hover, .dock-props :deep(button:hover:not(:disabled)) { background: var(--hover); }
 .mesh-body { position: relative; }
 .pane-tools {
   position: absolute; z-index: 3; top: 10px; left: 10px; max-width: calc(100% - 20px); min-height: 0; padding: 3px; gap: 1px;
