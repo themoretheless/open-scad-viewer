@@ -43,6 +43,25 @@ pub use step_xde::{StepProductMetadata, StepValidationDiagnostic, StepXdeMetadat
 pub struct StepSemanticMetadata {
     pub presentation: StepPresentation,
     pub xde: StepXdeMetadata,
+    /// Product occurrences of a file with one assembly root, parents before
+    /// children. Empty for a part without an assembly.
+    pub assembly: Vec<StepAssemblyNode>,
+}
+
+/// One placed product: a group when it has no bodies of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StepAssemblyNode {
+    pub parent: Option<usize>,
+    pub product: Option<usize>,
+    /// Identifier and name of the occurrence; empty for the root.
+    pub id: String,
+    pub name: String,
+    /// Frame in the parent node, in millimetres.
+    pub placement: [[f64; 4]; 4],
+    /// Indices of the model bodies this occurrence places, in definition order.
+    pub bodies: Vec<usize>,
+    /// Surface colour authored for this occurrence only.
+    pub colour: Option<StepColour>,
 }
 
 impl StepSemanticMetadata {
@@ -53,6 +72,7 @@ impl StepSemanticMetadata {
                 body_products: vec![None; model.bodies.len()],
                 ..StepXdeMetadata::default()
             },
+            assembly: Vec::new(),
         }
     }
 }
@@ -1007,10 +1027,12 @@ fn rigid_frame(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Res
         [0., 0., 0., 1.],
     ])
 }
-fn mul(a: [[f64; 4]; 4], b: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+pub(crate) const IDENTITY_PLACEMENT: [[f64; 4]; 4] =
+    [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+pub(crate) fn mul(a: [[f64; 4]; 4], b: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
     std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum()))
 }
-fn inverse_rigid(m: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+pub(crate) fn inverse_rigid(m: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
     let mut r = [[0.; 4]; 4];
     for i in 0..3 {
         for j in 0..3 {
@@ -2652,7 +2674,7 @@ pub use import_routes::{
     import_step_shared_assembly, import_step_occurrence_colours, import_named_step_assembly, import_step_product_paths, export_step_product_subassembly, replace_step_product_at_path, move_step_product_branch, step_branch_parts_list, step_branch_bounds, step_branch_mass_properties, StepBranchPartQuantity, NamedStepAssembly, StepPartsListRow, StepPartSurfaceUsage, StepPartQuantityChange, StepAssemblyOccurrence, StepClearanceCheck, StepClearanceStatus, StepMinimumClearance, StepMaterialDelta, StepRayMaterialCoverage, StepSharedAssembly,
     export_step_v10, import_step_v3, import_step_v3_with_metadata, import_step_v4,
     import_step_v5, import_step_v6, import_step_v7, import_step_v8, import_step_v9,
-    import_step_v9_with_metadata, import_step_v10,
+    import_step_v9_with_metadata, import_step_scene, import_step_v10,
 };
 #[cfg(test)] use import_routes::import_step_direct;
 

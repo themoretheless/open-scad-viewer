@@ -1,7 +1,8 @@
 import { quoted } from './solidStepStrings'
 import { exportMaterializedSolidStepAssembly } from './materializedSolidStepAssembly'
-import { validateDirectGroupHierarchy } from '../app/directGroupHierarchy'
-import { nestSharedStepGroups } from './solidStepGroupHierarchy'
+import { orderDirectGroups, validateDirectGroupHierarchy } from '../app/directGroupHierarchy'
+import { identityGroupPlacement } from '../app/directGroupPlacement'
+import { isIdentityPlacement, isRigidPlacement } from '../app/placementRelations'
 import type { DirectDocument } from '../app/directModeling'
 import type { NurbsBrep } from './geometry/brep/core'
 import { solidMaterialRgb } from './solidMaterial'
@@ -76,21 +77,20 @@ export async function writeStepAssembly(
   }
   const { exportDirectStepV9, exportSharedStepAssembly } = await import('./cadNurbsStep')
   validateDirectGroupHierarchy(snapshot.groups ?? [])
-  const groupNames = [
-    ...new Set([
+  // Parents first: the native writer places each group in the frame of an earlier one.
+  const groupNames = orderDirectGroups(
+    new Set([
       ...(snapshot.groups ?? []).map(group => group.name),
       ...snapshot.bodies.flatMap(body => (body.group ? [body.group] : [])),
     ]),
-  ]
-  if (snapshot.bodies.some(body => body.instance)) {
+    snapshot.groups,
+  ).map(group => group.name)
+  const saved = new Map((snapshot.groups ?? []).map(group => [group.name, group]))
+  const framed = (snapshot.groups ?? []).some(group => group.matrix && !isIdentityPlacement(group.matrix))
+  if (framed || snapshot.bodies.some(body => body.instance)) {
     const definitions = snapshot.bodies.filter(body => !body.instance)
     const indices = new Map(definitions.map((body, i) => [body.id, i]))
-    const identity = [
-      [1, 0, 0, 0],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1],
-    ]
+    const identity = identityGroupPlacement()
     const placements = snapshot.bodies.map(body => ({
       definition: indices.get(body.instance?.sourceId ?? body.id) ?? -1,
       transform: body.instance?.matrix ?? identity,
@@ -102,6 +102,15 @@ export async function writeStepAssembly(
         groupNames.length || materialCount
           ? {
               groups: groupNames,
+              groupParents: groupNames.map(name => {
+                const parent = saved.get(name)?.parent
+                return parent === undefined ? null : groupNames.indexOf(parent)
+              }),
+              // A scaled or sheared frame has no STEP form; its content keeps world positions.
+              groupPlacements: groupNames.map(name => {
+                const matrix = saved.get(name)?.matrix
+                return matrix && isRigidPlacement(matrix) ? matrix : identity
+              }),
               ...(materialCount > 0 && {
                 colours: snapshot.bodies.map(({ material }) =>
                   material ? { name: material.name, rgb: solidMaterialRgb(material.color) } : null,
@@ -129,7 +138,7 @@ export async function writeStepAssembly(
       // through the independently materialized current bodies below.
     }
     if (shared) {
-      const labeledGroups = nestSharedStepGroups(shared, groupNames, snapshot.groups ?? []).replace(
+      const labeledGroups = shared.replace(
         /^(#\d+=(?:PRODUCT|NEXT_ASSEMBLY_USAGE_OCCURRENCE)\()'group-(\d+)'/gm,
         (_, prefix: string, index: string) => prefix + quoted('group:' + groupNames[Number(index)]),
       )

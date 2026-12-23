@@ -282,7 +282,10 @@ export function exportSharedStepAssembly(
   definitions: readonly NurbsBrep[],
   occurrences: readonly { definition: number; transform: readonly (readonly number[])[] }[],
   hierarchy?: {
+    /** Parents precede children in `groups` when `groupParents` is given. */
     groups: string[]
+    groupParents?: (number | null)[]
+    groupPlacements?: number[][][]
     parents: (number | null)[]
     colours?: ({ name: string; rgb: [number, number, number] } | null)[]
   },
@@ -371,9 +374,22 @@ export interface DirectStepUnsupportedMetadata {
   entity: number | null
   detail: string
 }
+/** One placed product of an assembly; parents precede children, the root comes first. */
+export interface DirectStepAssemblyNode {
+  parent: number | null
+  productEntity: number | null
+  id: string
+  name: string
+  /** Frame in the parent node, in millimetres. */
+  placement: number[][]
+  bodies: number[]
+  rgba: StepRgba | null
+}
 export interface DirectStepSceneTree {
   kind: 'stepScene'
   products: DirectStepSceneProduct[]
+  /** Absent in reports saved before assemblies were read. */
+  assembly?: DirectStepAssemblyNode[]
   unsupported: { presentation: DirectStepUnsupportedMetadata[]; xde: DirectStepUnsupportedMetadata[] }
 }
 export interface DirectStepDisplay {

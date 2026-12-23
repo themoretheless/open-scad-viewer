@@ -31,6 +31,14 @@ pub(super) fn surface(mut v: Value) -> Result<Value> {
 }
 pub(super) fn extract(mut v: Value) -> Result<Value> {
     let m: Model = take_field(&mut v, "model")?;
+    if v.get("bodyIndices").is_some() {
+        let indices: Vec<usize> = field(&v, "bodyIndices")?;
+        let parts = indices
+            .into_iter()
+            .map(|index| m.isolated_body(index))
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(json!({"models":parts}));
+    }
     let part = m.isolated_body(field(&v, "bodyIndex")?)?;
     Ok(json!({"model":part}))
 }

@@ -173,7 +173,8 @@ const applySceneToBody = (
     product?.name.trim() ||
     product?.shapeName?.trim() ||
     (lod?.lod0Shells.length === 1 ? lod.lod0Shells[0]!.name.trim() : '')
-  if (name) body.name = name.slice(0, 100)
+  // The default label of the translator describes the program, not the part.
+  if (name && !name.startsWith('Open CASCADE STEP translator')) body.name = name.slice(0, 100)
   const bodyColors = display.bodies.map(item => item.rgba).filter((rgba): rgba is StepRgba => !!rgba)
   const firstBodyColor = bodyColors[0]
   const unambiguousBodyColor =
@@ -189,6 +190,20 @@ const applySceneToBody = (
       ...(rgba && rgba[3] < 255 ? { opacity: rgba[3] / 255 } : {}),
     }
   // Face display records remain in report.display; DirectBody/renderer material is per-body only.
+}
+
+/** Product names, colours and the assembly tree of an AP203 or AP214 file. */
+function withScene(imported: RoutedStepImport, text: string): RoutedStepImport {
+  try {
+    const { sceneTree, display } = importDirectStepScene(text)
+    applySceneToBody(imported.bodies[0]!, sceneTree, display)
+    imported.report.metadataLoss = unique([...imported.report.metadataLoss, ...sceneMetadataLoss(sceneTree)])
+    Object.assign(imported, { sceneTree, display })
+    Object.assign(imported.report, { sceneTree, display })
+  } catch (error) {
+    imported.report.metadataLoss.push(`STEP scene metadata unavailable: ${errorText(error)}`)
+  }
+  return imported
 }
 
 /** Content-aware workbench import. The retained model remains authoritative; the mesh is preview-only. */
@@ -245,7 +260,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       'Retained STEP import contains external references; resolve them through an explicitly authorized resolver before workbench import.',
     )
   }
-  if (route !== 'retained-ap242-brep') return importProtocolGeometry(text, route)
+  if (route !== 'retained-ap242-brep') return withScene(importProtocolGeometry(text, route), text)
   const imported = importDirectStepV10(text)
   const metadataLoss = [...imported.document.metadataLoss]
   if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)

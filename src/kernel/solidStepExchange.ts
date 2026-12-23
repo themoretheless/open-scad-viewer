@@ -1,6 +1,7 @@
 import { stepExport } from './retainedCadClient'
 import type { DocumentLengthUnit } from '../app/documentUnits'
-import { importStepForWorkbench, exportRetainedStepForWorkbench } from './cadStepRouting'
+import { importStepForWorkbench, exportRetainedStepForWorkbench, type StepCapabilityReport } from './cadStepRouting'
+import { GROUPS_DROPPED, stepAssemblyParts } from './solidStepAssemblyImport'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
@@ -25,10 +26,16 @@ export async function prepareSolidStepImport(
     return appendStepSplines(snapshot, text, family, signal)
   }
   const imported = importStepForWorkbench(text)
+  const parts = stepAssemblyParts(imported, snapshot)
+  if (parts) {
+    imported.bodies = parts.bodies
+    imported.report.metadataLoss.push(...parts.notes)
+  }
   const document = parseDirectDocument(
     stringifyMeshJson({
       ...snapshot,
       bodies: [...snapshot.bodies, ...imported.bodies],
+      ...(parts?.groups.length ? { groups: [...(snapshot.groups ?? []), ...parts.groups] } : {}),
       interchange: { ...snapshot.interchange, step: imported.report },
     }),
   )
@@ -36,6 +43,47 @@ export async function prepareSolidStepImport(
     await saveProjectStepModel(imported.retainedModel, imported.report, imported.retainedDocument)
   }
   return { document, report: imported.report, selected: imported.bodies[0]?.id ?? '' }
+}
+
+/** What the import added, in Russian and in English. */
+export function stepImportNotice(
+  before: DirectDocument,
+  {
+    document,
+    report,
+  }: {
+    document: DirectDocument
+    report: Partial<Omit<StepCapabilityReport, 'route'>> & { route?: string; count?: number }
+  },
+): [ru: string, en: string] {
+  if (report.route === 'nurbs-splines')
+    return [
+      `Объектов NURBS импортировано — ${report.count}. Полюса доступны для редактирования.`,
+      `Imported ${report.count} editable NURBS objects.`,
+    ]
+  const added = document.bodies.slice(before.bodies.length)
+  if (!added.some(body => body.brep)) return ['STEP: сетка импортирована.', 'STEP: mesh imported.']
+  const linked = added.filter(body => body.instance).length
+  const groups = (document.groups?.length ?? 0) - (before.groups?.length ?? 0)
+  const ru = [`STEP: тел — ${added.length}`]
+  const en = [`STEP: bodies: ${added.length}`]
+  if (linked) {
+    ru.push(`из них связанных копий — ${linked}`)
+    en.push(`linked copies among them: ${linked}`)
+  }
+  if (groups) {
+    ru.push(`групп — ${groups}`)
+    en.push(`groups: ${groups}`)
+  }
+  if (report.metadataLoss?.some(note => note.startsWith(GROUPS_DROPPED))) {
+    ru.push('групп слишком много, они не перенесены')
+    en.push('too many groups, they were left out')
+  }
+  if (report.retained) {
+    ru.push('оригинал сохранён')
+    en.push('the original is saved')
+  }
+  return [ru.join(', ') + '.', en.join(', ') + '.']
 }
 
 /** Export the saved original, never imply that later Solid edits update its assembly graph. */

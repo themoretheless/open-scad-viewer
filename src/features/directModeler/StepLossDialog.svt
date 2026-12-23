@@ -16,8 +16,8 @@ const TEXT: Record<StepLossKind, readonly [string, string]> = {
   opacity: ['Прозрачность: тела станут непрозрачными', 'Opacity: the bodies become opaque'],
   'surface-finish': ['Металличность и шероховатость материала', 'Metalness and roughness of the material'],
   'group-frame': [
-    'Собственные оси групп: тела останутся на местах',
-    'Own axes of groups: the bodies stay in place',
+    'Масштаб осей групп: тела останутся на местах',
+    'The scale of group axes: the bodies stay in place',
   ],
   drawing: ['Эскизы, кривые и поверхности', 'Sketches, curves and surfaces'],
   'retained-data': [

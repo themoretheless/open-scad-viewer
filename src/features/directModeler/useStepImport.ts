@@ -53,7 +53,7 @@ export function useStepImport(options: UseFileExchangeOptions) {
       if (!file) return
       if (file.size > 16 * 1024 * 1024) throw Error('STEP file exceeds 16 MiB.')
       const text = await file.text()
-      const { prepareSolidStepImport } = await import('../../kernel/solidStepExchange')
+      const { prepareSolidStepImport, stepImportNotice } = await import('../../kernel/solidStepExchange')
       if (isRestoreDisposed() || !props.open || document.value !== before)
         throw Error('The scene changed during STEP import. Import again to add its bodies.')
       signal.throwIfAborted()
@@ -83,19 +83,7 @@ export function useStepImport(options: UseFileExchangeOptions) {
           boxSelect.value = false
           pickObject(imported.selected, '3d')
           fit('3d')
-          setNotice(
-            imported.report.route === 'nurbs-splines'
-              ? label(
-                  `Объектов NURBS импортировано — ${imported.report.count}. Полюса доступны для редактирования.`,
-                  `Imported ${imported.report.count} editable NURBS objects.`,
-                )
-              : imported.report.retained
-                ? label(
-                    `AP242: ${imported.report.occurrenceIdentities.length} ${({ one: 'экземпляр', few: 'экземпляра', many: 'экземпляров' } as Record<string, string>)[new Intl.PluralRules('ru').select(imported.report.occurrenceIdentities.length)] ?? 'экземпляра'}; оригинал сохранён.`,
-                    `AP242: ${imported.report.occurrenceIdentities.length} occurrence(s); original saved.`,
-                  )
-                : label('STEP: сетка импортирована.', 'STEP: mesh imported.'),
-          )
+          setNotice(label(...stepImportNotice(before, imported)))
         },
       )
     } catch (e) {

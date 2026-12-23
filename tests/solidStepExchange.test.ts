@@ -7,6 +7,7 @@ import {
   exportSolidStepOriginal,
   exportSolidStepCurrent,
 } from '../src/kernel/solidStepExchange'
+import { importStepForWorkbench } from '../src/kernel/cadStepRouting'
 import * as store from '../src/kernel/cadStepIndexedDb'
 import * as kernel from '../src/kernel/geometry/kernel'
 import { pushPullFace, solidTopology } from '../src/app/directSolidTools'
@@ -26,8 +27,8 @@ it('preserves standalone surface shells when editing another assembly component'
     const brep = createBrepBox([i * 10, 0, 0], [i * 10 + 2, 2, (i + 1) * 2])
     document.bodies.push({ id: 'part-' + i, name: 'Part ' + i, brep, mesh: tessellateNurbsBrep(brep, 2) })
   }
-  const imported = await prepareSolidStepImport(await exportSolidStepAssembly(document), emptyDirectDocument())
-  const body = imported.document.bodies[0]!,
+  const imported = importStepForWorkbench(await exportSolidStepAssembly(document))
+  const body = imported.bodies[0]!,
     brep = body.brep!
   const surface = brep.bodies.pop()!
   brep.topologyIds!.bodies.pop()
@@ -57,9 +58,11 @@ it('edits one mixed-unit product component and retains the original STEP', async
     'utf8',
   )
   const imported = await prepareSolidStepImport(text, emptyDirectDocument())
-  const body = imported.document.bodies[0]!,
+  expect(imported.document.bodies.map(item => item.brep!.bodies.length)).toEqual([1, 1])
+  const body = imported.document.bodies.find(
+      item => Math.abs(Math.max(...item.brep!.vertices.map(v => v.point[2])) - 101.6) < 1e-7,
+    )!,
     before = JSON.stringify(body)
-  expect(body.brep!.bodies).toHaveLength(2)
   const top = solidTopology(body.mesh).faces.findIndex(
     face => face.normal[2] > 0.99 && Math.abs(face.center[2] - 101.6) < 1e-7,
   )
@@ -72,7 +75,7 @@ it('edits one mixed-unit product component and retains the original STEP', async
   expect(await exportSolidStepOriginal()).toBe(text)
   const exported = await exportSolidStepCurrent(edited)
   const back = await prepareSolidStepImport(exported, emptyDirectDocument())
-  expect(back.document.bodies[0]!.brep!.bodies).toHaveLength(2)
+  expect(back.document.bodies[0]!.brep!.bodies).toHaveLength(1)
   expect(Math.max(...back.document.bodies[0]!.brep!.vertices.map(v => v.point[2]))).toBeCloseTo(102.6, 8)
 })
 
@@ -81,8 +84,8 @@ it('prepares independent editable bodies while retaining the exact original grap
     copy = structuredClone(before)
   const imported = await prepareSolidStepImport(source, before)
   expect(before).toEqual(copy)
-  expect(imported.document.bodies).toHaveLength(1)
-  expect(imported.document.bodies[0]!.brep!.bodies).toHaveLength(3)
+  // Its placements are not tied to product occurrences, so there is no tree to take apart.
+  expect(imported.document.bodies.map(body => body.brep!.bodies.length)).toEqual([3])
   expect(imported.report.occurrenceIdentities).toHaveLength(3)
   expect(imported.document.interchange?.step?.retained).toBe(true)
   imported.document.bodies[0]!.mesh.positions[0] = 999

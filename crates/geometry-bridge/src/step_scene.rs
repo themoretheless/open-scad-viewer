@@ -5,7 +5,7 @@ use super::{Result, Value, field, input};
 use brep_core::Model;
 use cad_step::step_interchange_v3::step_xde::StepValidationKind;
 use cad_step::step_interchange_v3::{
-    StepColour, StepPresentationStyle, StepProductMetadata, import_step_v9_with_metadata,
+    StepColour, StepPresentationStyle, StepProductMetadata, import_step_scene,
 };
 use value_codec::json;
 
@@ -96,7 +96,7 @@ pub(crate) fn import(v: Value) -> Result<Value> {
         return Err(input("STEP scene tessellation segments must be 1..32"));
     }
 
-    let (model, certificate, report, semantic) = import_step_v9_with_metadata(&text)?;
+    let (model, certificate, report, semantic) = import_step_scene(&text)?;
     let diagnostics = if semantic.xde.products.len() == 1 {
         semantic.xde.validation_diagnostics(&model, 1e-7, 1e-6)?
     } else {
@@ -122,12 +122,32 @@ pub(crate) fn import(v: Value) -> Result<Value> {
         })
         .collect();
 
+    let assembly = semantic
+        .assembly
+        .iter()
+        .map(|node| {
+            Ok(json!({
+                "parent":node.parent, "productEntity":node.product, "id":node.id, "name":node.name,
+                "placement":node.placement, "bodies":node.bodies, "rgba":rgba(node.colour)?,
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut occurrence_colours = vec![None; model.bodies.len()];
+    for node in &semantic.assembly {
+        for &body in &node.bodies {
+            occurrence_colours[body] = node.colour;
+        }
+    }
+
     let mut body_nodes = Vec::with_capacity(model.bodies.len());
     let mut flat_bodies = Vec::with_capacity(model.bodies.len());
     let mut flat_faces = Vec::new();
     for body_index in 0..model.bodies.len() {
         let product_entity = semantic.xde.body_products.get(body_index).copied().flatten();
-        let body_style = semantic.presentation.body_style(body_index);
+        let mut body_style = semantic.presentation.body_style(body_index);
+        if let Some(colour) = occurrence_colours[body_index] {
+            body_style.get_or_insert_default().colour = Some(colour);
+        }
         let body_display = display(body_style)?;
         let mut faces = Vec::new();
         for face_index in body_face_indices(&model, body_index) {
@@ -228,6 +248,7 @@ pub(crate) fn import(v: Value) -> Result<Value> {
         "sceneTree":{
             "kind":"stepScene",
             "products":products,
+            "assembly":assembly,
             "unsupported":{
                 "presentation":unsupported_presentation,
                 "xde":unsupported_xde,

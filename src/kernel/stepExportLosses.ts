@@ -1,4 +1,5 @@
 import type { DirectBody, DirectDocument } from '../app/directModeling'
+import { isIdentityPlacement, isRigidPlacement } from '../app/placementRelations'
 import { quoted } from './solidStepStrings'
 
 export type StepLossKind =
@@ -20,9 +21,6 @@ export interface StepLoss {
 const names = (items: readonly { readonly name: string }[]) => items.map(item => item.name)
 const editable = (body: DirectBody) =>
   Boolean(body.featureHistory || body.directJournal || body.gearRecipe || body.livePattern || body.exactFullRound)
-const isIdentity = (matrix: readonly (readonly number[])[]) =>
-  matrix.every((row, r) => row.every((value, c) => value === (r === c ? 1 : 0)))
-
 /** The losses that hold for any route, found in the document itself. */
 function finishLosses(bodies: readonly DirectBody[]): StepLoss[] {
   return [
@@ -60,6 +58,8 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
   )
   const definition = (id: string) => definitions.get(written(id))
   const groups = document.groups ?? []
+  // Independent copies share one identity transformation, so their groups have no frames.
+  const framed = (text.match(/^#\d+=ITEM_DEFINED_TRANSFORMATION\(/gm)?.length ?? 0) > 1
   return report(
     [
       {
@@ -75,7 +75,14 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
         ),
       },
       ...finishLosses(document.bodies),
-      { kind: 'group-frame', names: names(groups.filter(group => group.matrix && !isIdentity(group.matrix))) },
+      {
+        kind: 'group-frame',
+        names: names(
+          groups.filter(
+            ({ matrix }) => matrix && !isIdentityPlacement(matrix) && !(framed && isRigidPlacement(matrix)),
+          ),
+        ),
+      },
       {
         kind: 'drawing',
         names: names([...document.sketches, ...(document.curves ?? []), ...(document.surfaces ?? [])]),

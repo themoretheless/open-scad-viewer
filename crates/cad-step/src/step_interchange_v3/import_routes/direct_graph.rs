@@ -574,9 +574,21 @@ impl DirectImportRoute<'_> {
         notes
     }
 
-    pub(super) fn semantic_metadata(&self, identity_map: &TopologyMapping) -> Result<StepSemanticMetadata> {
-        let xde = step_xde::parse(self.entities, identity_map)?;
+    pub(super) fn semantic_metadata(&self, identity_map: &TopologyMapping, placed: &assembly_scene::PlacedBodies) -> Result<StepSemanticMetadata> {
+        let mut xde = step_xde::parse(self.entities, identity_map)?;
+        let assembly = if placed.is_empty() {
+            Vec::new()
+        } else {
+            let selected = self.shape_definition_selections(&mut BTreeSet::new())?;
+            assembly_scene::read(self.entities, &selected, placed, identity_map)?
+        };
+        // A container product owns the bodies of the exact representation linked to it.
+        for node in &assembly {
+            for &body in &node.bodies {
+                xde.body_products[body] = xde.body_products[body].or(node.product);
+            }
+        }
         let presentation = step_presentation::parse(self.entities, identity_map, &xde.body_products, xde.product_parents.clone())?;
-        Ok(StepSemanticMetadata { presentation, xde })
+        Ok(StepSemanticMetadata { presentation, xde, assembly })
     }
 }

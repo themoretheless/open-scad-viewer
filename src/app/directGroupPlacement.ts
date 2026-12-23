@@ -9,13 +9,13 @@ export const identityGroupPlacement = (): Matrix => [
   [0, 0, 0, 1],
 ]
 
-function inverse(matrix: Matrix): Matrix {
+export function inverse(matrix: Matrix): Matrix {
   const values = invertMatrixF64(matrix.flat())
   if (!values) throw Error('Singular or unrepresentable group placement.')
   return [0, 1, 2].map(i => Array.from(values.slice(i * 4, i * 4 + 4))).concat([[0, 0, 0, 1]])
 }
 
-function multiply(a: Matrix, b: Matrix): Matrix {
+export function multiply(a: Matrix, b: Matrix): Matrix {
   return a.map(row => row.map((_, c) => row.reduce((sum, x, k) => sum + x * b[k]![c]!, 0)))
 }
 

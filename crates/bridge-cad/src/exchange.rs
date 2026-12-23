@@ -59,13 +59,31 @@ pub fn write_assembly(a: &StepSharedAssembly, v: &Value, unit: StepUnit) -> Resu
     } else {
         None
     };
-    cad_step::export_grouped_step_assembly_in_units(
-        a,
-        &names,
-        &parents,
-        colours.as_deref(),
-        unit,
-    )
+    if v.get("groupParents").is_none() && v.get("groupPlacements").is_none() {
+        return cad_step::export_grouped_step_assembly_in_units(
+            a,
+            &names,
+            &parents,
+            colours.as_deref(),
+            unit,
+        );
+    }
+    let group_parents: Vec<Option<usize>> = field(v, "groupParents")?;
+    let placements: Vec<[[f64; 4]; 4]> = field(v, "groupPlacements")?;
+    if group_parents.len() != names.len() || placements.len() != names.len() {
+        return Err(input("Expected one parent and one placement per group"));
+    }
+    let nested: Vec<_> = names
+        .iter()
+        .zip(group_parents)
+        .zip(placements)
+        .map(|((name, parent), placement)| cad_step::StepAssemblyGroup {
+            name,
+            parent,
+            placement,
+        })
+        .collect();
+    cad_step::export_nested_step_assembly_in_units(a, &nested, &parents, colours.as_deref(), unit)
 }
 
 fn iges_unit(v: &Value) -> Result<IgesUnit> {

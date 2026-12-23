@@ -189,16 +189,10 @@ impl NamedStepAssembly {
     }
 }
 
-/// Read explicit contextual solid surface colours in shared assembly occurrence order.
-pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>>> {
-    let entities = parse(validate_exchange_structure(text)?)?;
-    let authored_identity = super::has_authored_identity(&entities);
-    let route = DirectImportRoute {
-        entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
-        analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
-        authored_identity,
-    };
-    let (placements, _, _, _, _) = inspect_direct_graph(&route)?;
+type ContextualColours = (BTreeMap<usize, usize>, BTreeMap<(usize, usize), [f64; 3]>);
+
+/// Occurrence shape per placement relationship, and the colour of a solid in that shape.
+pub(super) fn contextual_colours(entities: &BTreeMap<usize, Entity>) -> Result<ContextualColours> {
     let mut shapes = BTreeMap::new();
     let mut contexts = BTreeMap::new();
     for entity in entities.values() {
@@ -219,16 +213,16 @@ pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>
     for entity in entities.values() {
         let Value::Call(kind, args) = &entity.value else { continue };
         let [_, Value::List(styles), Value::Ref(body)] = args.as_slice() else { continue };
-        if kind != "STYLED_ITEM" || !matches!(call(&entities, *body)?.0, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS") {
+        if kind != "STYLED_ITEM" || !matches!(call(entities, *body)?.0, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS") {
             continue;
         }
         for style in styles {
             let style = one_ref(style, "occurrence style assignment")?;
             let ("PRESENTATION_STYLE_BY_CONTEXT", [Value::List(items), Value::Ref(context)]) =
-                call(&entities, style)? else { continue };
+                call(entities, style)? else { continue };
             let shape = contexts.get(context).ok_or_else(|| refuse("Missing occurrence style context"))?;
             for item in items {
-                if let Some(rgb) = step_presentation::colour(&entities, one_ref(item, "contextual style")?, 0)? {
+                if let Some(rgb) = step_presentation::colour(entities, one_ref(item, "contextual style")?, 0)? {
                     let value = [rgb.red, rgb.green, rgb.blue];
                     if colours.insert((*shape, *body), value).is_some_and(|other| other != value) {
                         return Err(refuse("Conflicting colours on the same occurrence"));
@@ -237,6 +231,20 @@ pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>
             }
         }
     }
+    Ok((shapes, colours))
+}
+
+/// Read explicit contextual solid surface colours in shared assembly occurrence order.
+pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>>> {
+    let entities = parse(validate_exchange_structure(text)?)?;
+    let authored_identity = super::has_authored_identity(&entities);
+    let route = DirectImportRoute {
+        entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
+        analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
+        authored_identity,
+    };
+    let (placements, _, _, _, _) = inspect_direct_graph(&route)?;
+    let (shapes, colours) = contextual_colours(&entities)?;
     placements.iter().map(|placement| {
         let shape = placement.path.iter().rev().nth(1).and_then(|rel| shapes.get(rel));
         let Some(shape) = shape else { return Ok(None) };

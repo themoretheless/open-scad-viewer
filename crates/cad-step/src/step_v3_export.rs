@@ -126,11 +126,27 @@ pub struct StepOccurrenceColour<'a> {
     pub rgb: [f64; 3],
 }
 
+/// A named node between the assembly root and its parts. Parents precede children.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepAssemblyGroup<'a> {
+    pub name: &'a str,
+    pub parent: Option<usize>,
+    /// Rigid frame of the group in its parent, in millimetres.
+    pub placement: [[f64; 4]; 4],
+}
+
+impl<'a> StepAssemblyGroup<'a> {
+    /// A group of the root, in the axes of the assembly.
+    pub fn at_root(name: &'a str) -> Self {
+        Self { name, parent: None, placement: crate::step_interchange_v3::IDENTITY_PLACEMENT }
+    }
+}
+
 pub(crate) mod pcurve;
 
 struct AssemblyExport<'a> {
     colours: Option<&'a [Option<StepOccurrenceColour<'a>>]>,
-    groups: Option<(&'a [&'a str], &'a [Option<usize>])>,
+    groups: Option<(&'a [StepAssemblyGroup<'a>], &'a [Option<usize>])>,
     placements: &'a [(usize, [[f64; 4]; 4])],
     definition_tolerances: &'a [f64],
     names: Option<(&'a str, &'a [&'a str])>,
@@ -562,7 +578,7 @@ pub fn export_step_v9_in_units(model: &Model, unit: StepLengthUnit, share_points
 
 mod assemblies;
 pub use assemblies::{
-    export_step_shared_assembly_in_units, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_named_step_assembly, export_named_styled_step_assembly,
+    export_step_shared_assembly_in_units, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_nested_step_assembly_in_units, export_named_step_assembly, export_named_styled_step_assembly,
     export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_step_shared_assembly,
     export_styled_step_assembly,
 };

@@ -1,0 +1,179 @@
+import 'fake-indexeddb/auto'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { emptyDirectDocument, type DirectBody, type DirectDocument } from '../src/app/directModeling'
+import { worldGroupPlacement } from '../src/app/directGroupPlacement'
+import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
+import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import { createSolidInstance, resolveSolidInstances } from '../src/kernel/solidInstances'
+import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
+import { prepareSolidStepImport, stepImportNotice } from '../src/kernel/solidStepExchange'
+import { stepAssemblyLosses } from '../src/kernel/stepExportLosses'
+
+const OUTER = [
+  [0, -1, 0, 10],
+  [1, 0, 0, 20],
+  [0, 0, 1, 30],
+  [0, 0, 0, 1],
+]
+const INNER = [
+  [1, 0, 0, 5],
+  [0, 0, -1, 0],
+  [0, 1, 0, -7],
+  [0, 0, 0, 1],
+]
+const COPY = [
+  [0, 0, 1, 100],
+  [1, 0, 0, 3],
+  [0, 1, 0, -4],
+  [0, 0, 0, 1],
+]
+const box = (id: string, name: string, size: [number, number, number]): DirectBody => {
+  const brep = createBrepBox([1, 2, 3], size)
+  const { positions, indices } = tessellateNurbsBrep(brep, 2)
+  return { id, name, brep, mesh: { positions, indices } }
+}
+const bounds = ({ mesh }: DirectBody) =>
+  [0, 1, 2].flatMap(axis => {
+    const values = Array.from(mesh.positions).filter((_, i) => i % 3 === axis)
+    return [Math.min(...values), Math.max(...values)]
+  })
+const near = (actual: readonly number[], expected: readonly number[]) => {
+  expect(actual).toHaveLength(expected.length)
+  actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 7))
+}
+
+function scene(): DirectDocument {
+  const plate = {
+    ...box('plate', 'Пластина', [10, 20, 30]),
+    group: 'Inner',
+    material: { name: 'Red', color: '#ff0000' },
+  }
+  const document: DirectDocument = {
+    ...emptyDirectDocument(),
+    bodies: [plate, box('cap', 'Cap', [4, 5, 6])],
+    groups: [
+      { name: 'Inner', source: '', parent: 'Outer', matrix: INNER },
+      { name: 'Outer', source: '', matrix: OUTER },
+      { name: 'Empty', source: '' },
+    ],
+  }
+  const next = createSolidInstance(document, 'plate', 'copy', COPY)
+  const copy = next.bodies.at(-1)!
+  copy.name = 'Second plate'
+  copy.material = { name: 'Blue', color: '#0000ff' }
+  delete copy.group
+  return next
+}
+
+describe('an assembly comes back from STEP as an assembly', () => {
+  beforeAll(() => warmGeometryKernel())
+
+  const check = (restored: DirectDocument, source: DirectDocument) => {
+    expect(restored.bodies.map(body => body.name).sort()).toEqual(source.bodies.map(body => body.name).sort())
+    for (const expected of source.bodies) {
+      const body = restored.bodies.find(item => item.name === expected.name)!
+      near(bounds(body), bounds(expected))
+      expect(body.brep!.bodies).toHaveLength(1)
+      expect(body.group).toBe(expected.group)
+      expect(body.material?.color).toBe(expected.material?.color)
+    }
+  }
+
+  it('keeps names, colours, groups, frames and the shared definition', async () => {
+    const source = scene()
+    const text = await exportSolidStepAssembly(source)
+    expect(stepAssemblyLosses(source, text)).toEqual([])
+    const imported = await prepareSolidStepImport(text, emptyDirectDocument())
+    const { document, report, selected } = imported
+    expect(stepImportNotice(emptyDirectDocument(), imported)).toEqual([
+      'STEP: тел — 3, из них связанных копий — 1, групп — 3, оригинал сохранён.',
+      'STEP: bodies: 3, linked copies among them: 1, groups: 3, the original is saved.',
+    ])
+    check(document, source)
+    expect(report.occurrenceIdentities).toHaveLength(3)
+    expect(document.bodies.some(body => body.id === selected)).toBe(true)
+    expect(document.groups!.map(({ name, parent }) => [name, parent]).sort()).toEqual([
+      ['Empty', undefined],
+      ['Inner', 'Outer'],
+      ['Outer', undefined],
+    ])
+    for (const name of ['Outer', 'Inner'])
+      near(worldGroupPlacement(document.groups!, name).flat(), worldGroupPlacement(source.groups!, name).flat())
+    expect(document.groups!.find(group => group.name === 'Empty')!.matrix).toBeUndefined()
+
+    // The two plates are one definition: a longer first plate makes the second one longer too.
+    const linked = document.bodies.filter(body => body.instance)
+    expect(linked).toHaveLength(1)
+    const original = document.bodies.find(body => body.id === linked[0]!.instance!.sourceId)!
+    const [x0, x1, y0, y1, z0, z1] = bounds(original) as [number, number, number, number, number, number]
+    const longer = { brep: createBrepBox([x0, y0, z0], [x1 + 7, y1, z1]) }
+    const { positions, indices } = tessellateNurbsBrep(longer.brep, 2)
+    const edited = resolveSolidInstances({
+      ...document,
+      bodies: document.bodies.map(body =>
+        body === original ? { ...body, ...longer, mesh: { positions, indices } } : body,
+      ),
+    })
+    const extents = (body: DirectBody) => {
+      const [a, b, c, d, e, f] = bounds(body) as [number, number, number, number, number, number]
+      return [b - a, d - c, f - e].sort((p, q) => p - q)
+    }
+    near(
+      extents(edited.bodies.find(body => body.instance)!),
+      [x1 + 7 - x0, y1 - y0, z1 - z0].sort((p, q) => p - q),
+    )
+
+    // A second trip changes nothing.
+    const again = await prepareSolidStepImport(await exportSolidStepAssembly(document), emptyDirectDocument())
+    check(again.document, source)
+  })
+
+  it('keeps group names unique next to the current scene', async () => {
+    const source = scene()
+    const { document } = await prepareSolidStepImport(await exportSolidStepAssembly(source), source)
+    expect(document.bodies).toHaveLength(6)
+    expect(document.groups!.map(group => group.name).sort()).toEqual([
+      'Empty',
+      'Empty (2)',
+      'Inner',
+      'Inner (2)',
+      'Outer',
+      'Outer (2)',
+    ])
+    expect(document.groups!.find(group => group.name === 'Inner (2)')!.parent).toBe('Outer (2)')
+  })
+
+  it('writes frames without linked copies and names a scaled frame as a loss', async () => {
+    const source = scene()
+    source.bodies = source.bodies.filter(body => !body.instance)
+    expect(stepAssemblyLosses(source, await exportSolidStepAssembly(source))).toEqual([])
+    source.groups![1]!.matrix = OUTER.map((row, i) => (i < 3 ? row.map((v, c) => (c < 3 ? v * 2 : v)) : row))
+    const text = await exportSolidStepAssembly(source)
+    expect(stepAssemblyLosses(source, text)).toEqual([{ kind: 'group-frame', names: ['Outer'] }])
+    const { document } = await prepareSolidStepImport(text, emptyDirectDocument())
+    check(document, source)
+  })
+
+  it.each([
+    ['AP214', "'AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'"],
+    ['AP203', "'CONFIG_CONTROL_DESIGN'"],
+  ])('reads the same tree from %s', async (_, schema) => {
+    const source = scene()
+    const text = (await exportSolidStepAssembly(source)).replace(/(FILE_SCHEMA\(\()'(?:[^']|'')*'/, `$1${schema}`)
+    const { document } = await prepareSolidStepImport(text, emptyDirectDocument())
+    check(document, source)
+    expect(document.bodies.filter(body => body.instance)).toHaveLength(1)
+  })
+
+  it('imports the parts without groups when the file has more of them than a scene holds', async () => {
+    const source = scene()
+    source.groups = Array.from({ length: 40 }, (_, i) => ({ name: `G${i}`, source: '' }))
+    source.bodies.forEach((body, i) => (body.group = `G${i}`))
+    const text = await exportSolidStepAssembly(source)
+    const imported = await prepareSolidStepImport(text, source)
+    expect(imported.document.bodies).toHaveLength(6)
+    expect(imported.document.groups).toHaveLength(40)
+    expect(imported.document.bodies.slice(3).some(body => body.group)).toBe(false)
+    expect(stepImportNotice(source, imported)[1]).toContain('too many groups, they were left out')
+  })
+})

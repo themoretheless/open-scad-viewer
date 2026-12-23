@@ -300,13 +300,13 @@ fn validate_shape_representation_container(
 fn resolve_edge_transform(
     entities: &BTreeMap<usize, Entity>,
     policy: WalkPolicy,
-    matrix: [[f64; 4]; 4],
     scale: f64,
     edge: (usize, usize, bool),
 ) -> Result<[[f64; 4]; 4]> {
     let (child, operator, product_occurrence) = edge;
     if operator == 0 {
-        return Ok(matrix);
+        // The caller composes the result with the placement of the parent.
+        return Ok(IDENTITY_PLACEMENT);
     }
     let affine_complex = policy.allow_affine
         && component(
@@ -349,6 +349,49 @@ fn resolve_edge_transform(
             "Representation relationship uses a non-rigid or unsupported transformation operator",
         )),
     }
+}
+
+/// One product occurrence of the authored tree, expanded per path.
+pub(super) struct AssemblyNode {
+    pub(super) parent: Option<usize>,
+    /// Representations and relationships from the root, as in an occurrence path.
+    pub(super) path: Vec<usize>,
+    /// Frame of the node in its parent, in millimetres.
+    pub(super) placement: [[f64; 4]; 4],
+}
+
+/// The product tree of a file with one assembly root, parents before children.
+/// Unlike the body occurrences it keeps nodes without geometry.
+pub(super) fn assembly_nodes(entities: &BTreeMap<usize, Entity>, selected: &[usize]) -> Result<Vec<AssemblyNode>> {
+    if !single_product_assembly(entities, selected)? {
+        return Ok(Vec::new());
+    }
+    let edges = collect_product_assembly(entities)?;
+    let children: BTreeSet<_> = edges.values().map(|&(_, child)| child).collect();
+    let Some(&root) = selected.iter().find(|rep| !children.contains(rep)) else { return Ok(Vec::new()) };
+    let policy = WalkPolicy { allow_affine: true, general_affine: true, allow_open_shells: true };
+    let mut nodes = vec![AssemblyNode { parent: None, path: vec![root], placement: IDENTITY_PLACEMENT }];
+    let mut next = 0;
+    while next < nodes.len() {
+        let path = nodes[next].path.clone();
+        let rep = path[path.len() - 1];
+        if path.len() > 65 {
+            return Err(refuse("Representation relationship placement depth exceeds 32"));
+        }
+        let scale = length_scale(entities, &reachable(entities, &[rep])?, false)?;
+        for (&relation, &(_, child)) in edges.iter().filter(|(_, edge)| edge.0 == rep) {
+            if nodes.len() >= MAX_OCCURRENCES {
+                return Err(refuse("Assembly occurrence count exceeds 1200"));
+            }
+            let Some((_, _, operator)) = relationship_components(entities, relation)? else { continue };
+            let placement = resolve_edge_transform(entities, policy, scale, (child, operator, true))?;
+            let mut path = path.clone();
+            path.extend([relation, child]);
+            nodes.push(AssemblyNode { parent: Some(next), path, placement });
+        }
+        next += 1;
+    }
+    Ok(nodes)
 }
 
 fn walk(
@@ -452,7 +495,6 @@ fn walk(
             let edge_matrix = resolve_edge_transform(
                 entities,
                 policy,
-                matrix,
                 scale,
                 (child, operator, product_occurrence),
             )?;

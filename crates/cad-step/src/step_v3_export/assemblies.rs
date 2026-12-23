@@ -81,6 +81,16 @@ pub fn export_grouped_step_assembly_in_units(
     assembly: &crate::StepSharedAssembly, groups: &[&str], parents: &[Option<usize>],
     colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit,
 ) -> Result<String> {
+    let groups: Vec<_> = groups.iter().map(|name| StepAssemblyGroup::at_root(name)).collect();
+    export_grouped_with_styles(assembly, None, &groups, parents, colours, unit)
+}
+
+/// Write a tree of groups with their local frames. Occurrence placements stay
+/// in assembly axes; each part is placed relative to the frame of its group.
+pub fn export_nested_step_assembly_in_units(
+    assembly: &crate::StepSharedAssembly, groups: &[StepAssemblyGroup<'_>], parents: &[Option<usize>],
+    colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit,
+) -> Result<String> {
     export_grouped_with_styles(assembly, None, groups, parents, colours, unit)
 }
 
@@ -92,11 +102,12 @@ pub fn export_named_styled_step_assembly(
 ) -> Result<String> {
     let parts: Vec<_> = assembly.definition_names.iter().map(String::as_str).collect();
     validate_part_names(&assembly.assembly, &assembly.name, &parts)?;
-    export_grouped_with_styles(&assembly.assembly, Some((&assembly.name, &parts)), groups, parents, Some(colours), StepLengthUnit::Millimetre)
+    let groups: Vec<_> = groups.iter().map(|name| StepAssemblyGroup::at_root(name)).collect();
+    export_grouped_with_styles(&assembly.assembly, Some((&assembly.name, &parts)), &groups, parents, Some(colours), StepLengthUnit::Millimetre)
 }
 
 fn export_grouped_with_styles(
-    assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: &[&str], parents: &[Option<usize>],
+    assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: &[StepAssemblyGroup<'_>], parents: &[Option<usize>],
     colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit,
 ) -> Result<String> {
     if let Some(colours) = colours
@@ -106,10 +117,14 @@ fn export_grouped_with_styles(
         }
     if parents.len() != assembly.occurrences().len()
         || groups.len() > 256
-        || groups.iter().any(|name| name.is_empty() || name.chars().any(char::is_control))
+        || groups.iter().any(|group| group.name.is_empty() || group.name.chars().any(char::is_control))
         || parents.iter().flatten().any(|&i| i >= groups.len())
     {
         return Err(refuse("Expected printable group names and a valid optional parent for every occurrence"));
+    }
+    if groups.iter().enumerate().any(|(index, group)| group.parent.is_some_and(|parent| parent >= index)
+        || !crate::step_interchange_v3::is_proper_rigid_placement(group.placement)) {
+        return Err(refuse("Expected rigid group frames and every parent group before its children"));
     }
     if colours.is_some() && assembly.occurrences().iter().any(|item|
         !crate::step_interchange_v3::is_proper_rigid_placement(item.transform)) {
@@ -121,7 +136,7 @@ fn export_grouped_with_styles(
     export_shared_products(assembly, names, Some((groups, parents)), colours, unit)
 }
 
-fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: Option<(&[&str], &[Option<usize>])>, colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit) -> Result<String> {
+fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&str, &[&str])>, groups: Option<(&[StepAssemblyGroup<'_>], &[Option<usize>])>, colours: Option<&[Option<StepOccurrenceColour<'_>>]>, unit: StepLengthUnit) -> Result<String> {
     let definitions = assembly.definitions();
     let occurrences = assembly.occurrences();
     if definitions.is_empty() || occurrences.is_empty() || occurrences.len() > crate::step_interchange_v3::MAX_OCCURRENCES {

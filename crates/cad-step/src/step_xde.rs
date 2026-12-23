@@ -370,16 +370,13 @@ pub(crate) fn parse(
     entities: &BTreeMap<usize, Entity>,
     mapping: &[(TopoKind, usize, usize)],
 ) -> Result<StepXdeMetadata> {
-    let body_indices: BTreeMap<usize, usize> = mapping
-        .iter()
-        .filter_map(|(kind, index, entity)| (*kind == TopoKind::Body).then_some((*entity, *index)))
-        .collect();
     let (definition_product, shape_product, source_body_product) = product_graph(entities)?;
     let mut result = StepXdeMetadata {
-        body_products: vec![None; body_indices.len()],
+        body_products: vec![None; mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Body).count()],
         ..StepXdeMetadata::default()
     };
-    for (source, target) in body_indices {
+    // Every occurrence of a definition maps the same source body to its own model body.
+    for &(_, target, source) in mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Body) {
         result.body_products[target] = source_body_product.get(&source).copied();
     }
     for (&id, entity) in entities {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::step_interchange_v3::{IDENTITY_PLACEMENT, inverse_rigid, mul};
 
 pub(super) struct RepresentationItems<'a> {
     pub geometry_type: Option<&'static str>,
@@ -133,7 +134,7 @@ pub(super) fn write_representation(
         };
         let group_nodes = write_groups(
             w,
-            assembly.groups.map_or(&[][..], |(names, _)| names),
+            assembly.groups.map_or(&[][..], |(groups, _)| groups),
             product_context,
             definition_context,
             &root,
@@ -186,19 +187,19 @@ struct AssemblyFrame {
 
 fn write_groups(
     w: &mut Writer,
-    groups: &[&str],
+    groups: &[StepAssemblyGroup<'_>],
     product_context: usize,
     definition_context: usize,
     root: &AssemblyFrame,
-) -> Vec<(usize, usize)> {
+) -> Vec<GroupNode> {
     let AssemblyFrame {
-        definition: assembly_definition,
-        representation: assembly_rep,
-        frame,
-        context,
+        frame, context, ..
     } = root;
-    let mut group_nodes = Vec::with_capacity(groups.len());
-    for (index, name) in groups.iter().enumerate() {
+    let mut group_nodes: Vec<GroupNode> = Vec::with_capacity(groups.len());
+    for (index, StepAssemblyGroup { name, parent, placement }) in groups.iter().enumerate() {
+        let top = GroupNode { definition: root.definition, representation: root.representation, world: IDENTITY_PLACEMENT };
+        let parent = parent.map_or(top, |parent| group_nodes[parent]);
+        let (assembly_definition, assembly_rep) = (parent.definition, parent.representation);
         let product = w.emit(format!(
             "PRODUCT('group-{index}',{},'',(#{product_context}))",
             quote(name)
@@ -210,8 +211,9 @@ fn write_groups(
         let shape = w.emit(format!("PRODUCT_DEFINITION_SHAPE('','',#{definition})"));
         let rep = w.emit(format!("SHAPE_REPRESENTATION('',(#{frame}),#{context})"));
         w.emit(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+        let target = if *placement == IDENTITY_PLACEMENT { *frame } else { write_frame(w, *placement) };
         let identity = w.emit(format!(
-            "ITEM_DEFINED_TRANSFORMATION('','',#{frame},#{frame})"
+            "ITEM_DEFINED_TRANSFORMATION('','',#{frame},#{target})"
         ));
         let relation = w.emit(format!("(REPRESENTATION_RELATIONSHIP('','',#{rep},#{assembly_rep})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{identity})SHAPE_REPRESENTATION_RELATIONSHIP())"));
         let usage = w.emit(format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('group-{index}',{},'',#{assembly_definition},#{definition},$)", quote(name)));
@@ -219,16 +221,31 @@ fn write_groups(
         w.emit(format!(
             "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{usage_shape})"
         ));
-        group_nodes.push((definition, rep));
+        group_nodes.push(GroupNode { definition, representation: rep, world: mul(parent.world, *placement) });
     }
     group_nodes
+}
+
+#[derive(Clone, Copy)]
+struct GroupNode {
+    definition: usize,
+    representation: usize,
+    world: [[f64; 4]; 4],
+}
+
+fn write_frame(w: &mut Writer, matrix: [[f64; 4]; 4]) -> usize {
+    let origin = w.point(&[matrix[0][3], matrix[1][3], matrix[2][3]]);
+    let [x, z] = [0, 2].map(|column| {
+        w.emit(format!("DIRECTION('',({}))", floats(&[0, 1, 2].map(|row| matrix[row][column]))))
+    });
+    w.emit(format!("AXIS2_PLACEMENT_3D('',#{origin},#{z},#{x})"))
 }
 
 fn write_placements(
     w: &mut Writer,
     assembly: &AssemblyExport<'_>,
     definitions: &[(usize, usize)],
-    group_nodes: &[(usize, usize)],
+    group_nodes: &[GroupNode],
     root: AssemblyFrame,
     body_entities: &[usize],
 ) -> Result<()> {
@@ -241,12 +258,14 @@ fn write_placements(
     let mut directions = BTreeMap::new();
     for (index, (body, matrix)) in assembly.placements.iter().enumerate() {
         let (representation, definition) = definitions[*body];
-        let (assembly_definition, assembly_rep) = assembly
-            .groups
-            .and_then(|(_, parents)| parents[index])
-            .map_or((assembly_definition, assembly_rep), |group| {
-                group_nodes[group]
-            });
+        let group = assembly.groups.and_then(|(_, parents)| parents[index]).map(|group| group_nodes[group]);
+        let (assembly_definition, assembly_rep) =
+            group.map_or((assembly_definition, assembly_rep), |group| (group.definition, group.representation));
+        let local = match group {
+            Some(group) if group.world != IDENTITY_PLACEMENT => mul(inverse_rigid(group.world), *matrix),
+            _ => *matrix,
+        };
+        let matrix = &local;
         let rigid = crate::step_interchange_v3::is_proper_rigid_placement(*matrix);
         let scales = if rigid {
             [1.; 3]

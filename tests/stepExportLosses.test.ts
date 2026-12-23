@@ -33,12 +33,12 @@ it('names copies that the writer had to make independent', async () => {
   expect(await losses(document)).toEqual([{ kind: 'shared-definition', names: [document.bodies[1]!.name] }])
 })
 
-it('lists drawings, group axes, finish and data of the imported file', async () => {
+it('lists drawings, scaled group axes, finish and data of the imported file', async () => {
   const document = linked()
   const [body] = document.bodies
   body!.material = { name: 'Glass', color: '#ffffff', opacity: 0.4, roughness: 0.1 }
   body!.group = 'Turned'
-  document.groups = [{ name: 'Turned', source: 'cube(1);', matrix: placed([1, 0, 0, 5]) }]
+  document.groups = [{ name: 'Turned', source: 'cube(1);', matrix: placed([2, 0, 0, 5]) }]
   document.sketches = [{ id: 's', name: 'Contour', points: [], closed: false }]
   document.interchange = { step: { retained: true } } as unknown as DirectDocument['interchange'] & object
   expect(await losses(document)).toEqual([

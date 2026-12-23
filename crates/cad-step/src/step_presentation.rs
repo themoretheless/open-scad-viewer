@@ -218,7 +218,9 @@ fn transparency(entities: &BTreeMap<usize, Entity>, id: usize, depth: usize) -> 
         "SURFACE_STYLE_USAGE" if args.len() == 2 => {
             transparency(entities, one_ref(&args[1], "surface style usage")?, depth + 1)
         }
-        "PRESENTATION_STYLE_ASSIGNMENT" if args.len() == 1 => walk(&args[0], "presentation styles"),
+        "PRESENTATION_STYLE_ASSIGNMENT" | "PRESENTATION_STYLE_BY_CONTEXT" if matches!(args.first(), Some(Value::List(_))) => {
+            walk(&args[0], "presentation styles")
+        }
         "PRESENTATION_STYLE_BY_CONTEXT" if !args.is_empty() => {
             transparency(entities, one_ref(&args[0], "contextual presentation style")?, depth + 1)
         }
@@ -296,7 +298,7 @@ pub(super) fn colour(entities: &BTreeMap<usize, Entity>, id: usize, depth: usize
         "SURFACE_STYLE_RENDERING" if args.len() == 2 => {
             colour(entities, one_ref(&args[1], "surface rendering colour")?, depth + 1)
         }
-        "PRESENTATION_STYLE_ASSIGNMENT" if args.len() == 1 => {
+        "PRESENTATION_STYLE_ASSIGNMENT" | "PRESENTATION_STYLE_BY_CONTEXT" if matches!(args.first(), Some(Value::List(_))) => {
             for item in list(&args[0], "presentation styles")? {
                 if let Some(colour) = colour(entities, one_ref(item, "presentation style")?, depth + 1)? {
                     return Ok(Some(colour));
@@ -407,6 +409,15 @@ fn entity_id(entities: &BTreeMap<usize, Entity>, sought: &Entity) -> usize {
         .unwrap_or(0)
 }
 
+fn contextual(entities: &BTreeMap<usize, Entity>, styles: &Value) -> Result<bool> {
+    for style in list(styles, "styled item styles")? {
+        if call(entities, one_ref(style, "styled item style")?)?.0 != "PRESENTATION_STYLE_BY_CONTEXT" {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(crate) fn parse(
     entities: &BTreeMap<usize, Entity>,
     mapping: &[(TopoKind, usize, usize)],
@@ -415,14 +426,15 @@ pub(crate) fn parse(
 ) -> Result<StepPresentation> {
     let face_count = mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Face).count();
     let body_count = mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Body).count();
-    let face_indices: BTreeMap<usize, usize> = mapping
-        .iter()
-        .filter_map(|(kind, index, entity)| (*kind == TopoKind::Face).then_some((*entity, *index)))
-        .collect();
-    let body_indices: BTreeMap<usize, usize> = mapping
-        .iter()
-        .filter_map(|(kind, index, entity)| (*kind == TopoKind::Body).then_some((*entity, *index)))
-        .collect();
+    // A shared definition appears once per occurrence in the model.
+    let copies = |wanted: TopoKind| {
+        let mut copies = BTreeMap::<usize, Vec<usize>>::new();
+        for &(_, index, entity) in mapping.iter().filter(|(kind, _, _)| *kind == wanted) {
+            copies.entry(entity).or_default().push(index);
+        }
+        copies
+    };
+    let (face_indices, body_indices) = (copies(TopoKind::Face), copies(TopoKind::Body));
     let (representation_products, _, definition_products) = representation_products(entities)?;
     let mut result = StepPresentation {
         face_styles: vec![None; face_count],
@@ -462,10 +474,18 @@ pub(crate) fn parse(
                 transparency: found_transparency,
                 layers: vec![],
             };
-            if let Some(face) = face_indices.get(&target) {
-                result.face_styles[*face] = Some(style);
-            } else if let Some(body) = body_indices.get(&target) {
-                result.body_styles[*body] = Some(style);
+            if let Some(faces) = face_indices.get(&target) {
+                for &face in faces {
+                    result.face_styles[face] = Some(style.clone());
+                }
+            } else if let Some(bodies) = body_indices.get(&target) {
+                // A style in the context of one occurrence says nothing about the others;
+                // the assembly nodes carry it.
+                if bodies.len() == 1 || !contextual(entities, &args[1])? {
+                    for &body in bodies {
+                        result.body_styles[body] = Some(style.clone());
+                    }
+                }
             } else if let Some(product) = representation_products.get(&target).copied().or_else(|| {
                 (call(entities, target).ok()?.0 == "PRODUCT_DEFINITION")
                     .then(|| definition_products.get(&target).copied())
@@ -508,10 +528,10 @@ pub(crate) fn parse(
                     }
                     continue;
                 }
-                let slot = if let Some(face) = face_indices.get(&target) {
-                    &mut result.face_styles[*face]
-                } else if let Some(body) = body_indices.get(&target) {
-                    &mut result.body_styles[*body]
+                let (slots, indices) = if let Some(faces) = face_indices.get(&target) {
+                    (&mut result.face_styles, faces)
+                } else if let Some(bodies) = body_indices.get(&target) {
+                    (&mut result.body_styles, bodies)
                 } else {
                     result.unsupported.push(StepPresentationUnsupported {
                         code: "STEP_PRESENTATION_LAYER_TARGET_UNSUPPORTED",
@@ -520,9 +540,11 @@ pub(crate) fn parse(
                     });
                     continue;
                 };
-                let slot = slot.get_or_insert(style);
-                if !slot.layers.contains(layer) {
-                    slot.layers.push(layer.clone());
+                for &index in indices {
+                    let slot = slots[index].get_or_insert_with(|| style.clone());
+                    if !slot.layers.contains(layer) {
+                        slot.layers.push(layer.clone());
+                    }
                 }
             }
         }

@@ -10,6 +10,8 @@ mod assembly_measure;
 #[path = "import_routes/products.rs"]
 mod products;
 use assembly_measure::*;
+#[path = "import_routes/assembly_scene.rs"]
+mod assembly_scene;
 #[path = "import_routes/annotations.rs"]
 mod annotations;
 pub use annotations::{StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation};
@@ -318,6 +320,11 @@ fn build_direct(
     let route = DirectImportRoute { entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity };
     let (occurrences, linked, roots, ignored, has_auxiliary) = inspect_direct_graph(&route)?;
     let occurrence_count = occurrences.len();
+    let placed: assembly_scene::PlacedBodies = if include_semantic {
+        occurrences.iter().map(|item| (item.path.clone(), item.bodies.clone())).collect()
+    } else {
+        Vec::new()
+    };
     let (definition_identities, occurrence_identities) = route.occurrence_identities(&occurrences)?;
     let product_hierarchy = route.product_hierarchy();
     let external_references = route.external_references();
@@ -341,7 +348,7 @@ fn build_direct(
     if previous!=trim_repairs.len(){metadata_loss.push("topology.pole_edge_split".into());}
     let mut certificate_notes = route.certificate_notes();
     if retained_history {certificate_notes.push("product_topology_history")}
-    let semantic = include_semantic.then(|| route.semantic_metadata(&identity_map)).transpose()?;
+    let semantic = include_semantic.then(|| route.semantic_metadata(&identity_map, &placed)).transpose()?;
     if semantic.is_some() {
         certificate_notes.extend(["ap214_face_body_product_presentation", "typed_xde_product_attributes"]);
     }
@@ -443,6 +450,19 @@ pub fn import_step_v9_with_metadata(text: &str) -> Result<(Model, StepV8Certific
         "general_affine_occurrences", "retained_open_shell_products",
         "ap214_face_body_product_presentation", "typed_xde_product_attributes",
     ]);
+    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")))
+}
+
+/// Geometry with its product tree, names and colours for any retained protocol.
+/// These records are common to AP203, AP214 and AP242.
+pub fn import_step_scene(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report, StepSemanticMetadata)> {
+    let (protocol, payload) = exchange_structure::retained_payload(text, false)?;
+    if protocol == "AP242" {
+        return import_step_v9_with_metadata(text);
+    }
+    let (model, _, report, semantic, _, _) =
+        build_direct(payload, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY, true)?;
+    let certificate = certify_step_v8_topology(&model)?;
     Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")))
 }
 

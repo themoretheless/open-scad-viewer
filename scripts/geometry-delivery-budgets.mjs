@@ -93,6 +93,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v226: raw 24,133,013 bytes; assembly trees, group frames and occurrence colours of STEP.
+  '209522d2733699c253b6899fa0136d91f781002da31e16bf87867e7c7378ca10': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 242,
+    geometryChunkBytes: 8_580_000,
+    totalAssetBytes: 17_055_000,
+    rawGeometryBytes: 24_135_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v225: raw 24,119,328 bytes; threads of several starts and of up to 50 coils.
   '3a44ea7caf157850592c3402799978fa8312971fe947fbfa51e25364aa75fc1d': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
