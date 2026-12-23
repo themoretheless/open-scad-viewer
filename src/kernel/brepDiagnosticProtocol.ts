@@ -20,7 +20,9 @@ export const BREP_DIAGNOSTIC_LIMITS = Object.freeze({
   transportBytes: 16 * 1024 * 1024,
   startupMs: 10_000,
   deadlineMs: 30_000,
-  joinMs: 1_000,
+  // Joining takes milliseconds, but a loaded host can stall it past a second. A shorter bound would
+  // discard a finished receipt; the direct geometry supervisor waits as long.
+  joinMs: 5_000,
 })
 export const BREP_DIAGNOSTIC_IDENTITY = Object.freeze({
   protocol: 'brep-semantic-diagnostic-v1' as const,
