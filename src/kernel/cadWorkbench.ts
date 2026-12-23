@@ -4,7 +4,7 @@ import { textureSurface, type SurfaceTextureOptions } from './surfaceTexture'
 import type { DirectDocument, DirectBody, DirectSketch } from '../app/directModeling'
 import { normalizePolygonMesh, type PolygonMesh } from './geometry/polygon'
 import type { Vec3 } from '../app/directSketchGeometry'
-import { callGeometryRust, GeometryKernelError } from './geometry/kernel'
+import { callGeometryRust } from './geometry/kernel'
 export type CadAction =
   | 'lighten'
   | 'texture'
@@ -45,16 +45,6 @@ export interface CadOptions {
 const typedBody = (body: DirectBody): DirectBody => {
   normalizePolygonMesh(body.mesh)
   return body
-}
-/** The exact kernel cannot prove the coaxial cone/cylinder union of a
- * countersink and spends tens of seconds before refusing; mesh bodies keep
- * their own mesh countersink path. */
-function refuseExactCountersink(body: DirectBody) {
-  if (!body.brep) return
-  throw new GeometryKernelError(
-    'BREP_NURBS_BOOLEAN_UNPROVED',
-    'Exact countersink Boolean is not proved; use the mesh path.',
-  )
 }
 export const bounds = (bodies: DirectBody[]) =>
   callGeometryRust<{ min: number[]; max: number[] }>('body_bounds', { positions: bodies.map(b => b.mesh.positions) })
@@ -154,7 +144,6 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
   }
   if (o.action === 'hole') {
     if (!selected.length) throw Error('Select bodies.')
-    if (o.mode === 'countersink') refuseExactCountersink(selected[0]!)
     replace(
       typedBody(
         callGeometryRust<DirectBody>('cad_hole_body', {

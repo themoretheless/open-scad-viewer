@@ -120,6 +120,12 @@ export type MainSolidJob =
   | { kind: 'meshManifold'; objects: MeshManifoldObject[] }
   | { kind: 'meshRepair'; mesh: PolygonMesh }
   | {
+      kind: 'meshTool'
+      mesh: PolygonMesh
+      request: import('../meshToolOptions').MeshToolRequest
+      other?: PolygonMesh
+    }
+  | {
       kind: 'meshBoolean'
       a: PolygonMesh
       b: PolygonMesh
@@ -284,6 +290,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   manifoldMetrics: true,
   meshManifold: true,
   meshRepair: true,
+  meshTool: true,
   meshBoolean: true,
   meshImport: true,
   meshConvert: true,

@@ -1,0 +1,25 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'svet'
+import { middleAlong, MESH_TOOL_LABELS, MESH_TOOL_VALUES, MESH_TOOLS, type MeshToolName, type MeshToolRequest } from '../kernel/meshToolOptions'
+const props = defineProps<{ locale: string; disabled: boolean; positions: ArrayLike<number>; others: { id: string; name: string }[] }>()
+const emit = defineEmits<{ run: [MeshToolRequest, string] }>()
+const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
+const tool = ref<MeshToolName>('inspect'), value = ref(0), axis = ref<MeshToolRequest['axis']>('z'), other = ref('')
+const limits = computed(() => MESH_TOOL_VALUES[tool.value])
+const needsAxis = computed(() => needsPlane.value || tool.value === 'projection')
+const needsPlane = computed(() => tool.value === 'section' || tool.value === 'cut')
+const ready = computed(() => tool.value !== 'compare' || props.others.some(object => object.id === other.value))
+// A plane starts in the middle of the object: at zero it would only touch a part that stands on the bed.
+watch([tool, axis], ([next, along], [previous]) => {
+  if (needsPlane.value) value.value = middleAlong(props.positions, along)
+  else if (next !== previous) value.value = MESH_TOOL_VALUES[next]?.start ?? 0
+})
+</script>
+<template>
+  <h3>{{ label('Инструменты меша', 'Mesh tools') }}</h3>
+  <label>{{ label('Инструмент', 'Tool') }}<select v-model="tool" data-field="meshTool"><option v-for="name in MESH_TOOLS" :key="name" :value="name">{{ label(MESH_TOOL_LABELS[name].ru, MESH_TOOL_LABELS[name].en) }}</option></select></label>
+  <label v-if="needsAxis">{{ label('Поперёк оси', 'Across axis') }}<select v-model="axis" data-field="meshToolAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+  <label v-if="limits">{{ label(limits.ru, limits.en) }}<input v-model.number="value" type="number" data-field="meshToolValue" :min="limits.min" :max="limits.max" :step="limits.step"></label>
+  <label v-if="tool === 'compare'">{{ label('Второй объект', 'Second object') }}<select v-model="other" data-field="meshToolOther"><option value="">{{ label('Выберите…', 'Pick…') }}</option><option v-for="object in others" :key="object.id" :value="object.id">{{ object.name }}</option></select></label>
+  <button type="button" data-action="mesh-tool" :disabled="disabled || !ready" @click="emit('run', { tool, value, axis }, other)">{{ label('Применить', 'Apply') }}</button>
+</template>

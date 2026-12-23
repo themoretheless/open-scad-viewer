@@ -301,12 +301,7 @@ const models = [
     },
     async build(ui, page) {
       const block = await prism(ui, page, 40, 30, 20)
-      await ui.pick(block)
-      await ui.solid.getByRole('button', { name: 'Грани', exact: true }).click()
-      const faces = ui.solid.getByRole('combobox', { name: 'Выбрать грань', exact: true })
-      const topFace = faces.locator('option', { hasText: '· 20, 15, 20 mm' })
-      await topFace.waitFor({ state: 'attached' })
-      await faces.selectOption({ label: await topFace.textContent() })
+      await pickTopFace(ui, block)
       await ui.edit('counterbored hole', async () => {
         await ui.command('Отверстие')
         await ui.solid.getByLabel('Вид', { exact: true }).selectOption('counterbore')
@@ -314,6 +309,30 @@ const models = [
         await ui.input('Диаметр цековки, мм', '14 mm')
         await ui.input('Глубина цековки, мм', '5 mm')
         await ui.input('Смещение X, мм', '6 mm')
+        await ui.button('Готово · Enter')
+      })
+      await page.keyboard.press('Escape')
+      return block
+    },
+  },
+  {
+    // A blind hole of 8 mm with a 90 degree countersink of 14 mm and a 90 degree drill point.
+    name: 'block with a countersunk hole',
+    expected: {
+      volume: 40 * 30 * 20 - PI * (93 + 16 * 9 + 64 / 3),
+      area: 2 * (40 * 30 + 40 * 20 + 30 * 20) - PI * 49 + PI * (33 * Math.SQRT2 + 8 * 9 + 16 * Math.SQRT2),
+    },
+    async build(ui, page) {
+      const block = await prism(ui, page, 40, 30, 20)
+      await pickTopFace(ui, block)
+      await ui.edit('countersunk hole', async () => {
+        await ui.command('Отверстие')
+        await ui.solid.getByLabel('Вид', { exact: true }).selectOption('countersink')
+        await ui.input('Диаметр, мм', '8 mm')
+        await ui.input('Диаметр зенковки, мм', '14 mm')
+        await ui.solid.getByLabel('Насквозь', { exact: true }).uncheck()
+        await ui.solid.getByLabel('Дно', { exact: true }).selectOption('90')
+        await ui.input('Глубина, мм', '12 mm')
         await ui.button('Готово · Enter')
       })
       await page.keyboard.press('Escape')
@@ -381,6 +400,16 @@ const models = [
     },
   },
 ]
+
+/** Select the top face of a 40 x 30 x 20 mm block. */
+async function pickTopFace(ui, block) {
+  await ui.pick(block)
+  await ui.solid.getByRole('button', { name: 'Грани', exact: true }).click()
+  const faces = ui.solid.getByRole('combobox', { name: 'Выбрать грань', exact: true })
+  const topFace = faces.locator('option', { hasText: '· 20, 15, 20 mm' })
+  await topFace.waitFor({ state: 'attached' })
+  await faces.selectOption({ label: await topFace.textContent() })
+}
 
 // A box as a B-rep prism: rectangle at the origin extruded by `h`; returns the body row.
 async function prism(ui, page, w, d, h) {

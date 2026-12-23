@@ -103,7 +103,13 @@ function checkJobSettings(settings: JobSettingsInput): JobSettingsInput {
         throw new Error('Invalid start template.')
       continue
     }
-    if (name === 'homeAxes' || name === 'inches' || name === 'relativeXyz' || name === 'relativeE') {
+    if (
+      name === 'homeAxes' ||
+      name === 'thinWalls' ||
+      name === 'inches' ||
+      name === 'relativeXyz' ||
+      name === 'relativeE'
+    ) {
       if (typeof value !== 'boolean') throw new Error(`${name} must be a boolean.`)
       continue
     }

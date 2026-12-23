@@ -66,6 +66,7 @@ import { MESH_IMPORT_ACCEPT, stripMeshExtension } from '../exchange/meshImport'
 import { manifoldPreferenceSnapshot } from '../kernel/manifoldPreferences'
 
 import ManifoldSettings from '../components/ManifoldSettings.svt'
+import MeshToolControls from '../components/MeshToolControls.svt'
 
 import { formatMeshImportNotice } from '../exchange/meshImportReport'
 
@@ -102,7 +103,7 @@ const {
   manifoldReports, refreshManifoldReports, expandedManifoldObject, manifoldDefects, syncHistoryFlags,
   commit, run, undo, redo, addPrimitive,
   transformSelected, applyExtrude, applyInset, applySubdivide, applyKnife,
-  applyDeleteFaces, applyFlip, applyMerge, applyRepair, applySeparate,
+  applyDeleteFaces, applyFlip, applyMerge, applyRepair, applyMeshTool, applySeparate,
   applyJoin, applySymmetrize, applyBrush, applyTwist, applyDuplicate,
   applyBoolean, removeSelected, importMesh, downloadStl, exportFormat,
   downloadMesh, paletteOpen, dockOpen, dockTab, propsOpen,
@@ -305,6 +306,7 @@ defineExpose({ meshCommands, executeMeshCommand })
           <button type="button" @click="applySeparate">Separate faces</button>
           <button type="button" @click="applyJoin">Join objects</button>
           <button type="button" @click="applySymmetrize">Symmetrize X</button>
+          <MeshToolControls :locale="locale" :disabled="meshTaskPending" :positions="selected?.mesh.positions ?? []" :others="document.objects.filter(o => o.id !== selection)" @run="applyMeshTool" />
           <h3>{{ label('Скульптинг', 'Sculpt') }}</h3>
           <label>{{ label('Кисть', 'Brush') }}
             <select v-model="brushKind">

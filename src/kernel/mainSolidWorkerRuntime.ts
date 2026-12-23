@@ -45,6 +45,7 @@ import {
   measureShellDistance,
 } from './solidMeasurements'
 import { booleanMeshObjectsDetailed, repairMeshObject } from './meshEditing'
+import { runMeshTool } from './meshTools'
 import { inspectMeshManifoldObjects } from './meshManifoldDefects'
 import { addSolidPrimitive } from './solidPrimitive'
 import { prepareSolidDisplay } from './solidDisplayPreparation'
@@ -263,6 +264,8 @@ async function execute(
       return inspectMeshManifoldObjects(job.objects, onProgress)
     case 'meshRepair':
       return repairMeshObject(job.mesh, onProgress)
+    case 'meshTool':
+      return runMeshTool(job.mesh, job.request, job.other)
     case 'meshBoolean':
       return booleanMeshObjectsDetailed(job.a, job.b, job.operation, onProgress, job.options)
     case 'meshImport':

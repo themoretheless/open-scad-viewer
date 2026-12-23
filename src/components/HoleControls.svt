@@ -18,6 +18,7 @@ const lengths = computed(() => {
   if (!hole.value.holeThrough) rows.push(['holeDepth', label('Глубина', 'Depth')])
   if (hole.value.holeKind === 'counterbore')
     rows.push(['holeHeadDiameter', label('Диаметр цековки', 'Counterbore diameter')], ['holeHeadDepth', label('Глубина цековки', 'Counterbore depth')])
+  if (hole.value.holeKind === 'countersink') rows.push(['holeHeadDiameter', label('Диаметр зенковки', 'Countersink diameter')])
   rows.push(['holeX', label('Смещение X', 'Offset X')], ['holeY', label('Смещение Y', 'Offset Y')])
   const unit = lengthUnitText(props.unit ?? 'mm', props.locale === 'ru')
   return rows.map(([key, text]) => [key, `${text}, ${unit}`] as const)
@@ -30,8 +31,10 @@ function update(value: Partial<SolidHoleOptions>) {
 }
 </script>
 <template>
-  <label>{{ label('Вид', 'Type') }}<select :value="hole.holeKind" :aria-label="label('Вид', 'Type')" data-field="holeKind" @change="update({ holeKind: ($event.target as HTMLSelectElement).value as SolidHoleOptions['holeKind'] })"><option value="simple">{{ label('Простое', 'Plain') }}</option><option value="counterbore">{{ label('С цековкой', 'Counterbored') }}</option></select></label>
+  <label>{{ label('Вид', 'Type') }}<select :value="hole.holeKind" :aria-label="label('Вид', 'Type')" data-field="holeKind" @change="update({ holeKind: ($event.target as HTMLSelectElement).value as SolidHoleOptions['holeKind'] })"><option value="simple">{{ label('Простое', 'Plain') }}</option><option value="counterbore">{{ label('С цековкой', 'Counterbored') }}</option><option value="countersink">{{ label('С зенковкой', 'Countersunk') }}</option></select></label>
+  <label v-if="hole.holeKind === 'countersink'">{{ label('Угол зенковки', 'Countersink angle') }}<select :value="String(hole.holeHeadAngle)" :aria-label="label('Угол зенковки', 'Countersink angle')" data-field="holeHeadAngle" @change="update({ holeHeadAngle: Number(($event.target as HTMLSelectElement).value) })"><option v-for="angle in [60, 82, 90, 100, 120]" :key="angle" :value="String(angle)">{{ angle }}°</option></select></label>
   <label><input type="checkbox" :checked="hole.holeThrough" data-field="holeThrough" @change="update({ holeThrough: ($event.target as HTMLInputElement).checked })">{{ label('Насквозь', 'Through') }}</label>
+  <label v-if="!hole.holeThrough">{{ label('Дно', 'Bottom') }}<select :value="String(hole.holePointAngle)" :aria-label="label('Дно', 'Bottom')" data-field="holePointAngle" @change="update({ holePointAngle: Number(($event.target as HTMLSelectElement).value) })"><option value="180">{{ label('Плоское', 'Flat') }}</option><option v-for="angle in [90, 118, 135]" :key="angle" :value="String(angle)">{{ label('Конус', 'Cone') }} {{ angle }}°</option></select></label>
   <label v-for="[key, text] in lengths" :key="key">{{ text }}<CadQuantityInput :unit="unit" :model-value="hole[key]" :locale="locale" :min="key === 'holeX' || key === 'holeY' ? undefined : 0" :data-field="key" :aria-label="text" :aria-invalid="errorField === key ? 'true' : undefined" :aria-describedby="errorField === key ? 'advanced-command-error' : undefined" @update:model-value="value => update({ [key]: value })" @validity="valid => emit('validity', key, valid)" /></label>
   <small>{{ label('Смещение от середины грани: на горизонтальной по осям X и Y, на остальных по горизонтали и вертикали.', 'Offset from the middle of the face: along X and Y on a level face, horizontally and vertically on others.') }}</small>
 </template>

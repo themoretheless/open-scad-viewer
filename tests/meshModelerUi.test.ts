@@ -4,6 +4,7 @@ import MeshModeler from '../src/features/MeshModeler.svt'
 import type { MainSolidRunOptions } from '../src/kernel/mainSolidWorkerClient'
 import type { MainSolidJob } from '../src/kernel/mainSolidProtocol'
 import { createBoxMesh, transformMesh } from '../src/kernel/meshEditing'
+import type { PolygonMesh } from '../src/kernel/geometry/polygon'
 
 const downloadBytes = vi.hoisted(() => vi.fn())
 vi.mock('../src/exchange/downloadArtifact', () => ({ downloadBytes }))
@@ -25,6 +26,7 @@ const manifoldControl = vi.hoisted(() => ({
 }))
 vi.mock('../src/kernel/solidPreviewWorker', async () => {
   const { booleanMeshObjectsDetailed, repairMeshObject } = await import('../src/kernel/meshEditing')
+  const { runMeshTool } = await import('../src/kernel/meshTools')
   const { importMeshFile } = await import('../src/exchange/meshImport')
   const { exportPolygonMesh } = await import('../src/exchange/meshConvert')
   const { inspectMeshManifoldObjects } = await import('../src/kernel/meshManifoldDefects')
@@ -49,7 +51,9 @@ vi.mock('../src/kernel/solidPreviewWorker', async () => {
                   ? exportPolygonMesh(job.mesh, job.target, job.options, emit)
                   : job.kind === 'meshBoolean'
                     ? booleanMeshObjectsDetailed(job.a, job.b, job.operation, emit, job.options)
-                    : repairMeshObject(job.mesh, emit)
+                    : job.kind === 'meshTool'
+                      ? runMeshTool(job.mesh, job.request, job.other)
+                      : repairMeshObject((job as { mesh: PolygonMesh }).mesh, emit)
           if (current.defer) {
             emit(
               job.kind === 'meshManifold'
@@ -798,4 +802,55 @@ it('cancels scene manifold inspection and disposes its independent worker', asyn
     app.unmount()
   }
   expect(manifoldControl.dispose).toHaveBeenCalledOnce()
+})
+
+it('cuts, measures and refuses with the mesh tools', async () => {
+  gate.ready = true
+  gate.promise = Promise.resolve()
+  const root = new Node('root')
+  const app = renderer.createApp(MeshModeler, {
+    open: true,
+    locale: 'en',
+    seedDocument: {
+      version: 1,
+      objects: [{ id: 'box', name: 'Box', visible: true, mesh: createBoxMesh([2, 2, 2]) }],
+    },
+  })
+  const text = (n: Node): string => n.text + n.children.map(text).join('')
+  const field = (name: string) => all(root).find(n => n.props['data-field'] === name)!
+  const pick = async (tool: string) => {
+    field('meshTool').props['onUpdate:modelValue'](tool)
+    await nextTick()
+    await nextTick()
+  }
+  const apply = () =>
+    all(root)
+      .find(n => n.props['data-action'] === 'mesh-tool')!
+      .props.onClick()
+  try {
+    app.mount(root)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+    all(root)
+      .find(n => n.tag === 'button' && n.props['aria-label'] === 'Properties')!
+      .props.onClick()
+    await nextTick()
+    const report = () => all(root).find(n => n.props.class === 'repair-report')
+    apply()
+    await vi.waitFor(() => expect(text(report()!)).toContain('sharp edges: 12'))
+    expect(String(all(root).find(n => n.props.class === 'icon mesh-undo')!.props.title)).not.toContain('Measure mesh')
+    await pick('refine')
+    field('meshToolValue').props['onUpdate:modelValue'](9)
+    await nextTick()
+    apply()
+    await vi.waitFor(() => expect(text(root)).toContain('Levels: value is out of range. Document was not changed.'))
+    await pick('cut')
+    apply()
+    await vi.waitFor(() => expect(text(report()!)).toContain('section area, mm²: 4'))
+    expect(text(root)).toContain('Box part')
+    expect(String(all(root).find(n => n.props.class === 'icon mesh-undo')!.props.title)).toContain('Cut by plane')
+  } finally {
+    app.unmount()
+  }
 })

@@ -58,7 +58,18 @@ async function drill(body: DirectBody, face: number, hole: Partial<SolidHoleOpti
 
 const plain = { holeDiameter: 8 }
 const stepped = { holeKind: 'counterbore', holeDiameter: 8, holeHeadDiameter: 14, holeHeadDepth: 5 } as const
+// A 90 degree cone from radius 7 to 4 is 3 mm deep; the point of a drill of radius 4 at 90 degrees is 4 mm high.
+const sunk = { holeKind: 'countersink', holeDiameter: 8, holeHeadDiameter: 14 } as const
+const SINK = (3 * (49 + 28 + 16)) / 3
 describe.each([
+  ['through countersunk', { ...sunk, holeThrough: true }, SINK + 16 * 17],
+  ['blind countersunk', { ...sunk, holeThrough: false, holeDepth: 12 }, SINK + 16 * 9],
+  ['pointed', { ...plain, holeThrough: false, holeDepth: 12, holePointAngle: 90 }, 16 * 12 + (16 * 4) / 3],
+  [
+    'pointed counterbored',
+    { ...stepped, holeThrough: false, holeDepth: 12, holePointAngle: 90 },
+    49 * 5 + 16 * 7 + (16 * 4) / 3,
+  ],
   ['blind', { ...plain, holeThrough: false, holeDepth: 12 }, 16 * 12],
   ['through', { ...plain, holeThrough: true }, 16 * 20],
   ['blind counterbored', { ...stepped, holeThrough: false, holeDepth: 12 }, 49 * 5 + 16 * 7],
@@ -101,7 +112,20 @@ it('places the axis from the middle of the face and drills again beside the firs
   expect(again.error).toMatchObject({ code: 'DIRECT_HOLE_POSITION' })
 })
 
+it('drills beside a countersunk hole', async () => {
+  const start = bodyOf(box())
+  const hole = { ...sunk, holeThrough: true, holeHeadDiameter: 10 }
+  const first = (await drill(start, faceAlong(start, [0, 0, 1]), { ...hole, holeX: 8 })).result!.bodies[0]!
+  const second = (await drill(first, faceAlong(first, [0, 0, 1]), { ...hole, holeX: -8 })).result!.bodies[0]!
+  const removed = meshVolume(start.brep!) - meshVolume(second.brep!)
+  expect(Math.abs(removed / (2 * Math.PI * ((25 + 20 + 16) / 3 + 16 * 19)) - 1)).toBeLessThan(2e-3)
+})
+
 it.each([
+  [{ ...sunk, holeHeadAngle: 5 }, 'DIRECT_HOLE_ANGLE', 'holeHeadAngle'],
+  [{ holeThrough: false, holePointAngle: 0 }, 'DIRECT_HOLE_ANGLE', 'holePointAngle'],
+  [{ ...sunk, holeHeadDiameter: 60 }, 'DIRECT_HOLE_POSITION', 'holeX'],
+  [{ ...sunk, holeThrough: false, holeDepth: 3 }, 'DIRECT_HOLE_HEAD', 'holeHeadDiameter'],
   [{ holeDiameter: 0 }, 'DIRECT_HOLE_SIZE', 'holeDiameter'],
   [{ holeThrough: false, holeDepth: -1 }, 'DIRECT_HOLE_SIZE', 'holeDepth'],
   [{ ...stepped, holeHeadDiameter: 8 }, 'DIRECT_HOLE_HEAD', 'holeHeadDiameter'],

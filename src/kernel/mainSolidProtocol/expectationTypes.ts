@@ -122,6 +122,7 @@ export type MainSolidExpectation =
   | { kind: 'meshContacts'; triangles: number; maxWork: number; maxContacts: number }
   | { kind: 'meshManifold'; objects: { id: string; vertices: number; triangles: number }[] }
   | { kind: 'meshRepair'; vertices: number; triangles: number }
+  | { kind: 'meshTool'; tool: import('../meshToolOptions').MeshToolName }
   | {
       kind: 'meshBoolean'
       operation: ManifoldBooleanOp
@@ -218,6 +219,7 @@ export type MainSolidExpectation =
         | 'meshContacts'
         | 'meshManifold'
         | 'meshRepair'
+        | 'meshTool'
         | 'meshBoolean'
         | 'meshImport'
         | 'meshConvert'

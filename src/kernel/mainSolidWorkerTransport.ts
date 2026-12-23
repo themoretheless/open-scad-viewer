@@ -74,6 +74,14 @@ export function prepareMainSolidTransfer(response: MainSolidResponse): {
     for (const report of [result.before, result.after]) pushManifoldReportTransfer(transfer, report)
     return { response, transfer }
   }
+  if (response.ok && response.kind === 'meshTool') {
+    const transfer: ArrayBuffer[] = []
+    for (const mesh of (response.result as MainSolidResults['meshTool']).meshes) {
+      pushTransferView(transfer, mesh.positions)
+      pushTransferView(transfer, mesh.indices)
+    }
+    return { response, transfer }
+  }
   if (response.ok && response.kind === 'meshBoolean') {
     const result = response.result as MeshBooleanResult,
       transfer: ArrayBuffer[] = []

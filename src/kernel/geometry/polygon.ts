@@ -209,6 +209,8 @@ export interface JobSettingsInput extends ToolpathSettingsInput {
   retractMinTravelMm?: number | undefined
   fanSpeed?: number | undefined
   homeAxes?: boolean | undefined
+  /** Print walls thinner than two lines with one line of their own width. */
+  thinWalls?: boolean | undefined
   flavor?: GcodeFlavor | undefined
   /** `gcode-core` profile whose own start and end commands go into the job. */
   printer?: string | undefined
@@ -245,6 +247,7 @@ function jobArguments(settings: JobSettingsInput): JobSettingsInput {
     retractMinTravelMm: settings.retractMinTravelMm,
     fanSpeed: settings.fanSpeed,
     homeAxes: settings.homeAxes,
+    ...(settings.thinWalls ? { thinWalls: true } : {}),
     flavor: settings.flavor,
     ...(settings.printer ? { printer: settings.printer } : {}),
     simplifyToleranceMm: settings.simplifyToleranceMm,

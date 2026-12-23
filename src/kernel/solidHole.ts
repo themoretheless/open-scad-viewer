@@ -2,7 +2,8 @@ import type { DirectBody, Point2 } from '../app/directModeling'
 import { solidTopology } from '../app/directSolidTools'
 import { cross3, type Vec3 } from '../app/directSketchGeometry'
 import { DirectInputError } from '../i18n/kernelErrors'
-import { booleanNurbsBrep, createBrepCylinder, tessellateNurbsBrep, transformNurbsBrep } from './geometry/brep'
+import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { callGeometryRust } from './geometry/kernel'
 import { prepareSolidFaceSketch } from './solidFaceSketch'
 import { HOLE_DEFAULTS, type SolidHoleOptions } from './solidHoleOptions'
 
@@ -51,23 +52,42 @@ export function holeAxes(normal: Vec3): [u: Vec3, v: Vec3] {
   return [u, cross3(normal, u)]
 }
 
+const headField = (o: SolidHoleOptions) => (o.holeKind === 'counterbore' ? 'holeHeadDepth' : 'holeHeadDiameter')
+
+/** Height of a cone that spans `width` on each side of its axis. */
+const coneHeight = (width: number, angle: number) => width / Math.tan((angle * Math.PI) / 360)
+
+/** Depth of the counterbore or the countersink, zero without a head. */
+function headDepthOf(o: SolidHoleOptions) {
+  if (o.holeKind === 'simple') return 0
+  return o.holeKind === 'counterbore'
+    ? o.holeHeadDepth
+    : coneHeight((o.holeHeadDiameter - o.holeDiameter) / 2, o.holeHeadAngle)
+}
+
 function checkSizes(o: SolidHoleOptions) {
+  const angle = (value: number, field: string, most: number) => {
+    if (!(value >= 30 && value <= most))
+      throw new DirectInputError('DIRECT_HOLE_ANGLE', 'The cone angle is out of range.', field)
+  }
   const positive = (value: number, field: string) => {
     if (!(Number.isFinite(value) && value > 0))
       throw new DirectInputError('DIRECT_HOLE_SIZE', 'Hole sizes must be positive.', field)
   }
   positive(o.holeDiameter, 'holeDiameter')
   if (!o.holeThrough) positive(o.holeDepth, 'holeDepth')
-  if (o.holeKind !== 'counterbore') return
+  if (!o.holeThrough) angle(o.holePointAngle, 'holePointAngle', 180)
+  if (o.holeKind === 'simple') return
   positive(o.holeHeadDiameter, 'holeHeadDiameter')
-  positive(o.holeHeadDepth, 'holeHeadDepth')
+  if (o.holeKind === 'counterbore') positive(o.holeHeadDepth, 'holeHeadDepth')
+  else angle(o.holeHeadAngle, 'holeHeadAngle', 150)
   if (o.holeHeadDiameter <= o.holeDiameter)
-    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The counterbore must be wider than the hole.', 'holeHeadDiameter')
-  if (!o.holeThrough && o.holeHeadDepth >= o.holeDepth)
-    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The counterbore must be shallower than the hole.', 'holeHeadDepth')
+    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The head must be wider than the hole.', 'holeHeadDiameter')
+  if (!o.holeThrough && headDepthOf(o) >= o.holeDepth)
+    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The head must be shallower than the hole.', headField(o))
 }
 
-/** Drill a plain or counterbored hole into a planar B-rep face, along its inward normal. */
+/** Drill a plain, counterbored or countersunk hole into a planar B-rep face, along its inward normal. */
 export function drillSolidHole(body: DirectBody, face: number, options: Partial<SolidHoleOptions>): DirectBody {
   if (!body.brep) throw new DirectInputError('DIRECT_HOLE_BODY', 'A hole needs a B-rep body.', undefined, [body.id])
   const o = { ...HOLE_DEFAULTS, ...options }
@@ -87,8 +107,9 @@ export function drillSolidHole(body: DirectBody, face: number, options: Partial<
       return (Math.min(...values) + Math.max(...values)) / 2
     }
   const center: Point2 = [middle(0) + o.holeX, middle(1) + o.holeY]
-  const counterbore = o.holeKind === 'counterbore'
-  if (!mouthFitsFace(loops, center, (counterbore ? o.holeHeadDiameter : o.holeDiameter) / 2))
+  const headed = o.holeKind !== 'simple',
+    headDepth = headDepthOf(o)
+  if (!mouthFitsFace(loops, center, (headed ? o.holeHeadDiameter : o.holeDiameter) / 2))
     throw new DirectInputError('DIRECT_HOLE_POSITION', 'The hole must lie on the selected face.', 'holeX')
   const origin = plane.origin.map((value, i) => value + u[i]! * center[0] + v[i]! * center[1]) as Vec3
   let thickness = 0
@@ -98,19 +119,18 @@ export function drillSolidHole(body: DirectBody, face: number, options: Partial<
       thickness,
       -dot([positions[i]! - origin[0], positions[i + 1]! - origin[1], positions[i + 2]! - origin[2]], normal),
     )
-  if (counterbore && o.holeHeadDepth >= thickness)
-    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The counterbore passes through the body.', 'holeHeadDepth')
-  const bottom = o.holeThrough ? thickness + THROUGH_MARGIN_MM : o.holeDepth
-  const cut = (model: NonNullable<DirectBody['brep']>, diameter: number, from: number, to: number) => {
-    const tool = transformNurbsBrep(createBrepCylinder(diameter / 2, to - from), [
-      ...[0, 1, 2].map(i => [u[i]!, v[i]!, normal[i]!, origin[i]! - normal[i]! * to]),
-      [0, 0, 0, 1],
-    ])
-    return booleanNurbsBrep(model, tool, 'difference')
-  }
-  // The wide part goes first: the narrow one then starts on its flat bottom.
-  const headDepth = counterbore ? o.holeHeadDepth : 0
-  const headed = counterbore ? cut(body.brep, o.holeHeadDiameter, 0, headDepth) : body.brep
-  const brep = cut(headed, o.holeDiameter, headDepth, bottom)
+  if (headed && headDepth >= thickness)
+    throw new DirectInputError('DIRECT_HOLE_HEAD', 'The head passes through the body.', headField(o))
+  const { brep } = callGeometryRust<{ brep: NurbsBrep }>('cad_hole_body', {
+    body: { brep: body.brep },
+    axis: normal.map(x => -x),
+    origin,
+    width: o.holeDiameter,
+    depth: o.holeThrough ? thickness + THROUGH_MARGIN_MM : o.holeDepth,
+    height: headDepth,
+    secondary: headed ? o.holeHeadDiameter : 0,
+    mode: headed ? o.holeKind : 'plain',
+    point: o.holeThrough || o.holePointAngle === 180 ? 0 : coneHeight(o.holeDiameter / 2, o.holePointAngle),
+  })
   return { ...body, brep, mesh: tessellateNurbsBrep(brep, DISPLAY_SEGMENTS) }
 }

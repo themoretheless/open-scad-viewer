@@ -132,6 +132,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     applyFlip,
     applyMerge,
     applyRepair,
+    applyMeshTool,
     applySeparate,
     applyJoin,
     applySymmetrize,
@@ -306,6 +307,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     const progress = meshTaskProgress.value
     if (meshTaskKind.value === 'meshBoolean')
       return `${label('Булева операция manifold', 'Manifold Boolean operation')} · ${progress?.completed ?? 0}/${progress?.total ?? 1}`
+    if (meshTaskKind.value === 'meshTool') return label('Обработка меша', 'Processing mesh')
     if (meshTaskKind.value === 'meshExport') {
       const phase =
         progress?.phase === 'export'
@@ -341,6 +343,13 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
         total: 1,
         progressLabel: label('Прогресс булевой операции', 'Boolean operation progress'),
         cancelLabel: label('Отменить булеву операцию', 'Cancel Boolean'),
+      }
+    if (meshTaskKind.value === 'meshTool')
+      return {
+        className: 'mesh-tool-progress',
+        total: 1,
+        progressLabel: label('Прогресс обработки меша', 'Mesh tool progress'),
+        cancelLabel: label('Отменить обработку меша', 'Cancel mesh tool'),
       }
     if (meshTaskKind.value === 'meshImport')
       return {
@@ -908,6 +917,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     applyFlip,
     applyMerge,
     applyRepair,
+    applyMeshTool,
     applySeparate,
     applyJoin,
     applySymmetrize,

@@ -37,6 +37,7 @@ const jobSettings = reactive({
   retractMinTravelMm: 2,
   fanSpeed: 255,
   homeAxes: true,
+  thinWalls: false,
   flavor: 'marlin' as GcodeFlavor,
 })
 const flavorOptions: { value: GcodeFlavor; ru: string; en: string }[] = [
@@ -303,6 +304,7 @@ const number = (value: number, digits = 2) => value.toLocaleString(props.locale 
       <label>{{ label('Вентилятор 0–255', 'Fan 0–255') }}<input v-model.number="jobSettings.fanSpeed" :aria-label="label('Вентилятор 0–255', 'Fan 0–255')" type="number" min="0" max="255" step="1"></label>
     </div>
     <label><input v-model="jobSettings.homeAxes" type="checkbox">{{ label('Парковка осей (G28) в job', 'Home axes (G28) in job') }}</label>
+    <label><input v-model="jobSettings.thinWalls" type="checkbox">{{ label('Тонкие стенки линией своей ширины в job', 'Thin walls with a line of their own width in job') }}</label>
     <label><input type="checkbox" v-model="jobSettings.inches"/>{{ label('Дюймы','Inches') }}</label>
 <label><input type="checkbox" v-model="jobSettings.relativeXyz"/>{{ label('Относительные XYZ','Relative XYZ') }}</label>
 <label><input type="checkbox" v-model="jobSettings.relativeE"/>{{ label('Относительная E','Relative E') }}</label>

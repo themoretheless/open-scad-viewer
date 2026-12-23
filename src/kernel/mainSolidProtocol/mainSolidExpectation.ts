@@ -317,6 +317,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
     }
   if (job.kind === 'meshRepair')
     return { kind: job.kind, vertices: job.mesh.positions.length / 3, triangles: job.mesh.indices.length / 3 }
+  if (job.kind === 'meshTool') return { kind: job.kind, tool: job.request.tool }
   if (job.kind === 'meshBoolean')
     return {
       kind: job.kind,

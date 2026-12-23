@@ -63,9 +63,13 @@ it('supports repeated holes and rejects invalid requests without changing the in
     expect(() => cadOperation(first, { ...options, ...patch })).toThrow()
   expect(JSON.stringify(first)).toBe(before)
 })
-it('refuses unsupported countersink Boolean geometry without degrading retained surfaces', () => {
+it('cuts an exact countersink and refuses one that runs over the side', () => {
   const input = stock(),
     before = JSON.stringify(input)
-  expect(() => cadOperation(input, { ...options, mode: 'countersink' })).toThrow()
+  const result = cadOperation(input, { ...options, mode: 'countersink' }).bodies[0]
+  // A cone from radius 2 to 1 over 3 mm and a cylinder of radius 1 over the other 7 mm.
+  expect(analyzeNurbsBrep(result.brep!).signedVolumeMm3).toBeCloseTo(1000 - 14 * Math.PI, 6)
+  expect(inspectPolygonMesh(result.mesh).closed).toBe(true)
+  expect(() => cadOperation(input, { ...options, mode: 'countersink', origin: [1.5, 5, 0] })).toThrow()
   expect(JSON.stringify(input)).toBe(before)
 })

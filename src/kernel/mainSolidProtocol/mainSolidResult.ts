@@ -9,6 +9,7 @@ import {
   validStepExport,
   validSplineImport,
 } from './results/retainedCad'
+import { validMeshToolResult } from './results/meshTool'
 import { validIsolatedSsContactReport } from '../isolatedSsContact'
 import { validPeriodicBandReport, validPeriodicStockIntersectionReport } from '../periodicBand'
 import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
@@ -173,6 +174,7 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   manifoldMetrics: (_job, value) => validManifoldMetricsResult(value),
   meshManifold: validMeshManifoldResult,
   meshRepair: validMeshRepairResult,
+  meshTool: validMeshToolResult,
   meshBoolean: validMeshBooleanResult,
   meshImport: validMeshImportResult,
   meshConvert: validMeshConvertResult,

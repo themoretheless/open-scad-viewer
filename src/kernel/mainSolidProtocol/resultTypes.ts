@@ -125,6 +125,7 @@ export interface MainSolidResults {
   manifoldMetrics: KernelManifoldMetrics
   meshManifold: MeshManifoldEntry[]
   meshRepair: MeshRepairResult
+  meshTool: import('../meshToolOptions').MeshToolResult
   meshBoolean: MeshBooleanResult
   meshImport: ImportedMesh
   meshConvert: MeshConvertResult

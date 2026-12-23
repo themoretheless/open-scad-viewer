@@ -93,6 +93,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v220: raw 24,078,323 bytes; mesh tools, conical holes and thin walls.
+  ce76248efaa4dc64f23641a5460d600b4d83588d654e0ab462c32cfad01c0f56: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 236,
+    geometryChunkBytes: 8_560_000,
+    totalAssetBytes: 17_000_000,
+    rawGeometryBytes: 24_080_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v219: raw 23,956,807 bytes; packed JS 8,514,005 bytes.
   // The hole command brought the assets to 16,900,702 bytes, 702 over the first total.
   '008692737f1de45f0625f1f2ed04aeea2bb0c385a407a28e610f8e9fd3fd986a': Object.freeze({

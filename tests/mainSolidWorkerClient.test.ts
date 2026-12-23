@@ -316,6 +316,7 @@ const manifoldCancellationJobs = (): MainSolidJob[] => {
     { kind: 'manifoldMetrics', mesh },
     { kind: 'meshManifold', objects: [{ id: 'a', mesh }] },
     { kind: 'meshRepair', mesh },
+    { kind: 'meshTool', mesh, request: { tool: 'hull', value: 0, axis: 'z' } },
     { kind: 'meshBoolean', a: mesh, b: mesh, operation: 'union' },
   ]
 }
