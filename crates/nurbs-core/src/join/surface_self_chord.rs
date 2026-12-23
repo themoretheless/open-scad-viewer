@@ -518,7 +518,7 @@ pub fn qualify_polar_anchored_chords<'a>(
     normals:[Option<&crate::factored_surface_normals::Certificate<'_>>;2],
     projection:[f64;3],sine:f64,max_spans:usize,
 )->Result<(Option<CornerChordCertificate<'a>>,usize)> {
-    qualify_polar_anchored_chords_impl(anchors,rectangles,differential,normals,&[projection],sine,max_spans,false)
+    qualify_polar_anchored_chords_impl(anchors, rectangles, differential, normals, PolarChordSearch{projections:&[projection],sine,max_spans,adaptive:false})
 }
 /// Enclose original paths and normals once, then test a bounded direction set.
 /// Projection attempts do not repeat geometric span work. One additional
@@ -529,7 +529,7 @@ pub fn qualify_polar_anchored_chords_with_projections<'a>(
     normals:[Option<&crate::factored_surface_normals::Certificate<'_>>;2],
     projections:&[[f64;3]],sine:f64,max_spans:usize,
 )->Result<(Option<CornerChordCertificate<'a>>,usize)> {
-    qualify_polar_anchored_chords_impl(anchors,rectangles,differential,normals,projections,sine,max_spans,true)
+    qualify_polar_anchored_chords_impl(anchors, rectangles, differential, normals, PolarChordSearch{projections,sine,max_spans,adaptive:true})
 }
 
 fn qualify_verified_anchor_paths<'a>(sources:[&'a Surface;2],anchors:[[f64;2];2],
@@ -710,4 +710,4 @@ mod algorithm_inspect_shared_corner_chords_with;
 use algorithm_inspect_shared_corner_chords_with::inspect_shared_corner_chords_with;
 #[path="surface_self_chord/algorithm_qualify_polar_anchored_chords_impl.rs"]
 mod algorithm_qualify_polar_anchored_chords_impl;
-use algorithm_qualify_polar_anchored_chords_impl::qualify_polar_anchored_chords_impl;
+use algorithm_qualify_polar_anchored_chords_impl::{PolarChordSearch, qualify_polar_anchored_chords_impl};

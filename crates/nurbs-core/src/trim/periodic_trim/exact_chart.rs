@@ -7,7 +7,7 @@ use super::{
     inspect_contact_ownership, inspect_periodic_winding, weighted,
 };
 use crate::{Result, check, curve::Curve, exact_products::sum_sign};
-pub use mapped::{ClockAliasSpec, ClockMappedSourceChart, assemble_clock_mapped_source_chart};
+pub use mapped::{ClockAliasSpec, ClockChartLimits, ClockMappedSourceChart, assemble_clock_mapped_source_chart};
 #[derive(Clone, Debug)]
 pub struct ExactSourceChart {
     sources: Vec<Curve>,

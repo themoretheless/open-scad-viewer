@@ -1,20 +1,26 @@
 //! Retained linear wall error from joint original first images.
 use super::*;
 
+/// The stored sections a first-image cover is compared with, and the frame transport behind them.
+#[derive(Clone, Copy)]
+pub(super) struct RetainedSections<'a> {
+    pub count: usize,
+    pub transport: &'a super::super::rmf_transport::OriginalRmfTransportReport,
+    pub qs: &'a [[[f64; 2]; 3]],
+    pub sections: &'a [Curve],
+}
 /// Original position and unit tangent are continuous by the transport's exact
 /// premises. On each regular source span Bishop's ODE supplies the derivative.
 /// A first-defect integral remains valid across source speed/curvature jumps;
 /// it never promotes those joins to retained C1/G1/G2.
 pub(super) fn section_interpolation(
     sweep: &Sweep<'_>,
-    count: usize,
-    transport: &super::super::rmf_transport::OriginalRmfTransportReport,
-    qs: &[[[f64; 2]; 3]],
-    sections: &[Curve],
+    retained: RetainedSections<'_>,
     max_cells: usize,
     mut out: SectionInterpolationReport,
     mut shared_pose: Option<&mut SharedArcPose>,
 ) -> Result<SectionInterpolationReport> {
+    let RetainedSections { count, transport, qs, sections } = retained;
     let (work, owner) = super::super::rmf_first_images::Owner::new(sweep, max_cells - out.cells)?;
     out.cells += work;
     let Some(owner) = owner else {

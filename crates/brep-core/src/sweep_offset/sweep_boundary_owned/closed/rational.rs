@@ -534,16 +534,7 @@ fn inspect_volume(
     } else {
         r.chart.proof_uv_window
     };
-    let proof = affine_volume::certify_rational_preconditioned_window(
-        proof_carrier,
-        origin,
-        motion,
-        true,
-        l.volume.projection,
-        proof_window,
-        l.volume.cells,
-        l.volume.exact_work,
-    )?;
+    let proof = affine_volume::certify_rational_preconditioned_window(proof_carrier, origin, motion, true, l.volume.projection, proof_window, affine_volume::MotionWork { max_cells: l.volume.cells, max_exact_work: l.volume.exact_work })?;
     r.chart.proof_coordinates = proof.coordinates;
     r.chart.source_shear = proof.source_shear;
     let volume = proof.volume;

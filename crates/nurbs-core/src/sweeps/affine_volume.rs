@@ -359,9 +359,9 @@ struct MotionSource<'a> {
 }
 /// Cell and exact-work limits of one motion certification.
 #[derive(Clone, Copy)]
-struct MotionWork {
-    max_cells: usize,
-    max_exact_work: u64,
+pub struct MotionWork {
+    pub max_cells: usize,
+    pub max_exact_work: u64,
 }
 /// Optional proof artifacts the certification fills in.
 struct ProofOutputs<'a> {

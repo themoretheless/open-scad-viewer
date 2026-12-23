@@ -37,16 +37,7 @@ impl ClockMappedSourceChart {
     }
     pub fn reverify(&self) -> Result<()> {
         let s = &self.source;
-        let fresh = assemble_clock_mapped_source_chart(
-            &s.sources,
-            &s.partitions,
-            &s.windings,
-            s.chart,
-            s.anchor,
-            s.limits,
-            &self.specs,
-            s.max_work,
-        )?;
+        let fresh = assemble_clock_mapped_source_chart(&s.sources, &s.partitions, &s.windings, s.chart, s.anchor, &self.specs, ClockChartLimits { assembly: s.limits, max_work: s.max_work })?;
         check(
             self.graph.is_some()
                 && self.graph == fresh.graph
@@ -65,6 +56,12 @@ impl ClockMappedSourceChart {
         )
     }
 }
+/// Graph size limits and the exact-work limit of a clock-mapped source chart.
+#[derive(Clone, Copy, Debug)]
+pub struct ClockChartLimits {
+    pub assembly: ChartAssemblyLimits,
+    pub max_work: u64,
+}
 /// Exact original-function restriction transfer followed by exact nonlinear
 /// candidate image compaction. Alias indices refer to the actual materialized_graph AFTER winding correction,
 /// not a caller-authored substitute dictionary. All actual original restriction
@@ -78,16 +75,16 @@ pub fn assemble_clock_mapped_source_chart(
     windings: &[[i32; 2]],
     chart: [[f64; 2]; 2],
     anchor: [f64; 2],
-    limits: ChartAssemblyLimits,
     specs: &[ClockAliasSpec],
-    max_work: u64,
+    limits: ClockChartLimits,
 ) -> Result<ClockMappedSourceChart> {
+    let ClockChartLimits { assembly, max_work } = limits;
     check(
         specs.len() <= 256,
         "Too many actual candidate clock bindings",
     )?;
     let source = assemble_exact_source_chart(
-        sources, partitions, windings, chart, anchor, limits, max_work,
+        sources, partitions, windings, chart, anchor, assembly, max_work,
     )?;
     let mut out = ClockMappedSourceChart {
         work: source.work_used(),
@@ -219,16 +216,7 @@ mod tests {
             max_cells: 30000,
             tolerance_uv: 1e-8,
         };
-        let owner = assemble_clock_mapped_source_chart(
-            &sources,
-            &partitions,
-            &[[0, 0]; 2],
-            [[0., 8.]; 2],
-            [1., 1.],
-            limits,
-            &specs,
-            1_000_000,
-        )
+        let owner = assemble_clock_mapped_source_chart(&sources, &partitions, &[[0, 0]; 2], [[0., 8.]; 2], [1., 1.], &specs, ClockChartLimits { assembly: limits, max_work: 1_000_000 })
         .unwrap();
         owner.reverify().unwrap();
         let mut bad = owner.clone();

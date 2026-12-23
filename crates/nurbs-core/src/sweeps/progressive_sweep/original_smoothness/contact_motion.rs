@@ -5,8 +5,12 @@
 use super::*;
 use crate::distance_bounds::Interval as I;
 use crate::sweeps::progressive_miter::{scalar_certificate,vector_certificate};
+/// Cell and exact-work limits of one contact motion proof.
+#[derive(Clone, Copy)]
+struct ProofLimits { max_cells:usize, max_work:u64 }
 fn guide_position(s:&Sweep<'_>,guide:&Curve,order:usize,closed:bool,
-    cells:&mut usize,work:&mut u64,max_cells:usize,max_work:u64)->Result<bool> {
+    cells:&mut usize,work:&mut u64,limits:ProofLimits)->Result<bool> {
+    let ProofLimits{max_cells,max_work}=limits;
     let raw=super::super::endpoint_jets::certify_knots(guide,order,max_work-*work)?;
     *work+=raw.exact_work;
     let mut smooth=raw.certified;
@@ -50,7 +54,7 @@ pub(crate) fn certify(s:&Sweep<'_>,order:usize,closed:bool,cells:&mut usize,work
     max_cells:usize,max_work:u64)->Result<Option<&'static str>> {
     if s.contact_point.is_none() {return Ok(None);}
     let Some(guide)=s.orientation_guide else{return Ok(Some("original-contact-guide-missing"));};
-    if !guide_position(s,guide,order,closed,cells,work,max_cells,max_work)? {
+    if !guide_position(s,guide,order,closed,cells,work,ProofLimits{max_cells,max_work})? {
         return Ok(Some("original-contact-guide-position-jets-unproved"));
     }
     let r=super::super::contact_anchor::certify(s,(max_cells-*cells).min(100000))?;

@@ -239,8 +239,7 @@ fn diagnose_seam(v:Value,automatic:bool)->Result<Value>{
             &patches[0],&patches[1],&boundaries[0],&boundaries[1],order,scale,max_work)?
     }else{
         let map=field(&v,"parameterMap")?;
-        nurbs_core::continuity::inspect_surface_mapped_projective_strip_jets(
-            &patches[0],&patches[1],&boundaries[0],&boundaries[1],order,scale,&map,max_work)?
+        nurbs_core::continuity::inspect_surface_mapped_projective_strip_jets(&patches[0], &patches[1], &boundaries[0], &boundaries[1], &map, nurbs_core::continuity::StripJetRequest { order, scale, max_work })?
     };
     Ok(json!({"scope":if automatic{"automatic-map-original-seam-only"}else{"authored-map-original-seam-only"},
         "mapSource":if automatic{"automatic-exact-proof"}else{"authored-exact-proof"},"certified":p.certified,

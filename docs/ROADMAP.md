@@ -15,7 +15,7 @@
 
 | Поток | Модули | Очерёдность | Пересечение с рефакторингом |
 |---|---|---|---|
-| А. Пересечения и Boolean | `nurbs-intersect`, `brep-core/src/{intersection,boolean,model}` | N1 → N3 → N2 → N6 → N7, N11, N12 | R-L2, R-L8 в `brep-core` |
+| А. Пересечения и Boolean | `nurbs-intersect`, `brep-core/src/{intersection,boolean,model}` | N1 → N3 → N2 → N6 → N7, N11, N12 | R-L8 в `brep-core` |
 | Б. Доставка в продукт | `geometry-bridge`, `geometry-wasm`, `src/kernel` | N4 → C15, N14, N29 | табличный стиль обработчиков |
 | В. Оболочка UI | `App.svt`, `DirectModeler.svt`, `src/components` | C7 → C9; P4, P7 | границы `src/` из `srcDomains.mjs` |
 | Г. Отзывчивость и масштаб | workers, `directTransactions`, `sceneController`, `geometry-bridge` | C1 → C8 → C14; S2 | S2 пересекается с разбором длинных функций |
@@ -158,7 +158,7 @@
 
 ## 5. Рефакторинг и технический долг
 
-Правила разбора функций и типов при выполнении задач `R-L2`/`R-L8`:
+Правила разбора функций и типов при выполнении задачи `R-L8`:
 - Пороги метода: длина **<= 100 строк**, когнитивная сложность **<= 25**, вложенность **<= 3**, аргументов **<= 7**; ранние выходы, единая ответственность, общие хелперы без дублирования циклов.
 - Пороги типа/модуля: публичные поля без инвариантов сворачивать во вложенные структуры с валидирующими конструкторами; в адаптерах и новых модулях `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]`.
 - Проверка после правки: `cargo clippy --locked --workspace --all-targets -- -A clippy::approx_constant -D warnings`, `node scripts/audit-architecture.mjs`, пересчёт `tools/refactor-audit/run.sh`.
@@ -168,7 +168,6 @@
 | **R-S1** | Решение по 5 падающим тестам в потерянных/старых модулях | P1 | S | Решение владельца по 5 несогласованным ожиданиям в некомпилируемых модулях (`chord_arrangement.rs` ×3, `chord_faces.rs` ×1, `progressive_sweep/tests/fixed_normal_arc_line.rs` ×1). |
 | **R-M11** | Проверка потенциального дубля `face_cut/legacy_closed.rs` | P2 | S | Решение владельца: дублирует ли `face_cut/legacy_closed.rs` модуль `face_cut/closed`, и можно ли его свести к одному пути. |
 | **R-ARCH** | Оставшиеся замечания DRY/DAG ([список](refactor/architecture-open-findings-2026-11-29.md)) | P1 | L | Закрывать небольшими блоками: сначала разделить крупные входы STEP, NURBS и B-rep по ответственности, затем сократить длинные функции редактора, транспорта и рендера. Проверять публичные пути вызова, формат старых проектов и штатные проверки каждого блока. Завершение подтверждает чистый архитектурный аудит без расширения списка исключений. |
-| **R-L2** | Оставшиеся 6 сигнатур с 8+ параметрами в `nurbs-core` | P2 | S | Свернуть оставшиеся 6 функций в `nurbs-core` без исключения: `join/continuity.rs:497`, `trim/periodic_trim/exact_chart/mapped.rs:75`, `sweeps/affine_volume/rational.rs:268`, `progressive_sweep/authored_error/spatial_first.rs:8`, `original_smoothness/contact_motion.rs:8`, `surface_self_chord/algorithm_qualify_polar_anchored_chords_impl.rs:3` (и 16 осознанных исключений при разборе их модулей в R-L8). |
-| **R-L6/R-L8** | Снижение длинных функций, публичных полей-сущностей и `unwrap` по модулям P1 | P1 | XL | Постепенный разбор 80 модулей Rust и 5 каталогов TS по чеклисту выше, снижение пина `clippyUnwrap` (`brep-core`: 1428, `nurbs-core`: 1074, `cad-predicates`: 120, `nurbs-foundation`: 75, `geometry-bridge`: 50) и сокращение ~2800 плоских структур; сведение допустимых общих ядер в DRY-парах (`gcd`/полиномы, `printer-core` клиенты). |
+| **R-L6/R-L8** | Снижение длинных функций, публичных полей-сущностей и `unwrap` по модулям P1 | P1 | XL | Постепенный разбор 80 модулей Rust (вместе с осознанными исключениями на 8+ параметров в `nurbs-core`: `curve_measure`, `exact_curve_merge/endpoint_chain.rs`, `exact_periodic_surface/trim_length.rs`) и 5 каталогов TS по чеклисту выше, снижение пина `clippyUnwrap` (`brep-core`: 1428, `nurbs-core`: 1074, `cad-predicates`: 120, `nurbs-foundation`: 75, `geometry-bridge`: 50) и сокращение ~2800 плоских структур; сведение допустимых общих ядер в DRY-парах (`gcd`/полиномы, `printer-core` клиенты). |
 | **R-O2/R-O4** | Контроль размера WASM и профилируемые аллокации в циклах | P2 | M | Измерять чистый вклад оптимизаций WASM на одном дереве и устранять подтверждённые профилировщиком аллокации в горячих циклах (не по статическому списку `worst-functions-rust.md`). |
 | **R-C1/R-C3** | Инфраструктурные решения владельца (`docs/qualification` и stable Rust) | P2 | L | **R-C1**: вынести 3,29 ГБ `docs/qualification` в Git LFS или артефакты релизов с хэшами; **R-C3**: перевод сборки WASM на stable toolchain после решения владельца по флагу `-Zlocation-detail=none` (все `#![feature]` в коде крейтов уже убраны). |

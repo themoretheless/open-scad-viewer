@@ -115,16 +115,7 @@ fn actual_split_clock_images_compact_complete_original_multiplicity() {
             clock: clocks[1].clone(),
         },
     ];
-    let out = p::assemble_clock_mapped_source_chart(
-        &sources,
-        &partitions,
-        &[[0, 0]; 2],
-        [[0., 8.]; 2],
-        [1., 1.],
-        limits(),
-        &specs,
-        1_000_000,
-    )
+    let out = p::assemble_clock_mapped_source_chart(&sources, &partitions, &[[0, 0]; 2], [[0., 8.]; 2], [1., 1.], &specs, p::ClockChartLimits { assembly: limits(), max_work: 1_000_000 })
     .unwrap();
     let graph = out.graph().unwrap_or_else(|| panic!("{}", out.reason().unwrap_or("mapped chart")));
     assert_eq!(graph.original_edges, 4);
@@ -138,28 +129,10 @@ fn actual_split_clock_images_compact_complete_original_multiplicity() {
     assert!(out.contact_ownership().unwrap().complete);
     out.reverify().unwrap();
     assert_eq!(out.source().calibration().unwrap().source.winding, Some(2));
-    let tight = p::assemble_clock_mapped_source_chart(
-        &sources,
-        &partitions,
-        &[[0, 0]; 2],
-        [[0., 8.]; 2],
-        [1., 1.],
-        limits(),
-        &specs,
-        out.work_used(),
-    )
+    let tight = p::assemble_clock_mapped_source_chart(&sources, &partitions, &[[0, 0]; 2], [[0., 8.]; 2], [1., 1.], &specs, p::ClockChartLimits { assembly: limits(), max_work: out.work_used() })
     .unwrap();
     tight.reverify().unwrap();
-    let short = p::assemble_clock_mapped_source_chart(
-        &sources,
-        &partitions,
-        &[[0, 0]; 2],
-        [[0., 8.]; 2],
-        [1., 1.],
-        limits(),
-        &specs,
-        out.work_used() - 1,
-    )
+    let short = p::assemble_clock_mapped_source_chart(&sources, &partitions, &[[0, 0]; 2], [[0., 8.]; 2], [1., 1.], &specs, p::ClockChartLimits { assembly: limits(), max_work: out.work_used() - 1 })
     .unwrap();
     assert!(short.graph().is_none());
     assert!(short.work_used() < out.work_used());
@@ -185,16 +158,7 @@ fn opposite_nonlinear_source_images_cancel_without_duplicate_contact_rays() {
             clock: clocks[1].clone(),
         },
     ];
-    let out = p::assemble_clock_mapped_source_chart(
-        &sources,
-        &partitions,
-        &[[0, 0]; 2],
-        [[0., 8.]; 2],
-        [1., 1.],
-        limits(),
-        &specs,
-        1_000_000,
-    )
+    let out = p::assemble_clock_mapped_source_chart(&sources, &partitions, &[[0, 0]; 2], [[0., 8.]; 2], [1., 1.], &specs, p::ClockChartLimits { assembly: limits(), max_work: 1_000_000 })
     .unwrap();
     let g = out
         .graph()

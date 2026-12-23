@@ -16,6 +16,7 @@ mod exact_strip;
 mod bspline_strip;
 mod projective_collection;
 pub use exact_strip::{
+    StripJetRequest,
     ExactStripJetReport, inspect_surface_exact_strip_jets, inspect_surface_projective_strip_jets,
 };
 pub use projective_collection::{
@@ -495,15 +496,16 @@ fn identical_boundary_rows(a:&Surface,b:&Surface,ab:Boundary,bb:Boundary)->bool 
 /// Whole original seam jets under an authored normalized scalar rational map.
 /// Map verification grants neither curve/pcurve ownership nor global volume.
 pub fn inspect_surface_mapped_projective_strip_jets(
-    a:&Surface,b:&Surface,ab:&str,bb:&str,order:usize,scale:f64,map:&crate::curve::Curve,max_work:u64,
+    a:&Surface,b:&Surface,ab:&str,bb:&str,map:&crate::curve::Curve,request:StripJetRequest,
 )->Result<ExactStripJetReport>{
+    let StripJetRequest{order,scale,max_work}=request;
     a.validate()?;b.validate()?;map.validate()?;
     check(a.control_points.iter().chain(&b.control_points).flatten().all(|p|p.len()==3)
         && map.control_points.iter().all(|p|p.len()==2&&p[1]==0.)&&!map.periodic,"Mapped jets require XYZ surfaces and a nonperiodic scalar map stored as [value,0]")?;
     check(matches!(order,1|2)&&scale.is_finite()&&scale>0.&&max_work<=1000000,"Invalid mapped seam options")?;
     super::continuity::bspline_strip::inspect_mapped(
         super::continuity::bspline_strip::BoundaryPair { a, b, ab: Boundary::parse(ab)?, bb: Boundary::parse(bb)? },
-        super::continuity::exact_strip::StripJetRequest { order, scale, max_work },
+        request,
         map,
     )
 }

@@ -70,9 +70,7 @@ pub fn regularize_clock_mapped_periodic_winding(
             "Clock mapped regions need positive finite tolerance",
         ));
     }
-    let source = periodic::assemble_clock_mapped_source_chart(
-        sources, partitions, windings, chart, anchor, limits, specs, max_work,
-    )?;
+    let source = periodic::assemble_clock_mapped_source_chart(sources, partitions, windings, chart, anchor, specs, periodic::ClockChartLimits { assembly: limits, max_work })?;
     let g = graph(&source)?;
     let c = compress(g)?;
     let regions =

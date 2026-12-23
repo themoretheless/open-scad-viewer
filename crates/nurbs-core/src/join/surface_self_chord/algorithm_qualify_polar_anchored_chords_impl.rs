@@ -1,11 +1,20 @@
 //! surface self chord algorithm: qualify_polar_anchored_chords_impl.
 use super::*;
+/// Directions, cone and span limit of one polar chord search; `adaptive` adds a proposed direction.
+#[derive(Clone, Copy)]
+pub struct PolarChordSearch<'a> {
+    pub projections: &'a [[f64; 3]],
+    pub sine: f64,
+    pub max_spans: usize,
+    pub adaptive: bool,
+}
 pub fn qualify_polar_anchored_chords_impl<'a>(
     anchors:[&SurfaceAnchorCertificate<'a>;2],rectangles:[[[f64;2];2];2],
     differential:[Option<&crate::rational_pole_differential::Certificate<'_>>;2],
     normals:[Option<&crate::factored_surface_normals::Certificate<'_>>;2],
-    projections:&[[f64;3]],sine:f64,max_spans:usize,adaptive:bool,
+    search:PolarChordSearch<'_>,
 )->Result<(Option<CornerChordCertificate<'a>>,usize)> {
+    let PolarChordSearch{projections,sine,max_spans,adaptive}=search;
     check(anchors[0].world==anchors[1].world&&(1..=100000).contains(&max_spans)
         &&(1..=26).contains(&projections.len())&&projections.iter().flatten().all(|x|x.is_finite())&&sine.is_finite()&&(0. ..1.).contains(&sine),
         "Use identical exact anchors and bounded original polar path work")?;

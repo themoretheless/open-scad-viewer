@@ -25,16 +25,7 @@ fn image_compaction_retains_actual_nonzero_perimeter_correction() {
             max_cells: 30000,
             tolerance_uv: 1e-8,
         };
-        let owner = p::assemble_clock_mapped_source_chart(
-            &[c],
-            &[part],
-            &[[0; 2]],
-            [[0., 1.]; 2],
-            [0.5, 0.5],
-            limits,
-            &[],
-            1_000_000,
-        )
+        let owner = p::assemble_clock_mapped_source_chart(&[c], &[part], &[[0; 2]], [[0., 1.]; 2], [0.5, 0.5], &[], p::ClockChartLimits { assembly: limits, max_work: 1_000_000 })
         .unwrap();
         owner.reverify().unwrap();
         let source = owner.source();

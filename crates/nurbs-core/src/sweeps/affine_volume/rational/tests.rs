@@ -406,16 +406,7 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
         .unwrap()
         .unwrap();
     assert!(window[0][0] > 0. && window[0][1] < 1.);
-    let full = certify_rational_preconditioned_window(
-        &q,
-        [0.; 3],
-        &p,
-        true,
-        projection(),
-        window,
-        100000,
-        1000000,
-    )
+    let full = certify_rational_preconditioned_window(&q, [0.; 3], &p, true, projection(), window, MotionWork { max_cells: 100000, max_exact_work: 1000000 })
     .unwrap();
     assert!(
         full.volume.embedding_certified
@@ -434,31 +425,13 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
         (full.volume.cells - 1, 1000000),
         (100000, full.volume.exact_work - 1),
     ] {
-        let short = certify_rational_preconditioned_window(
-            &q,
-            [0.; 3],
-            &p,
-            true,
-            projection(),
-            window,
-            cells,
-            exact,
-        )
+        let short = certify_rational_preconditioned_window(&q, [0.; 3], &p, true, projection(), window, MotionWork { max_cells: cells, max_exact_work: exact })
         .unwrap();
         assert!(!short.volume.embedding_certified);
     }
     let twice = [p.clone(), p.clone()].concat();
     assert!(
-        !certify_rational_preconditioned_window(
-            &q,
-            [0.; 3],
-            &twice,
-            true,
-            projection(),
-            window,
-            100000,
-            1000000
-        )
+        !certify_rational_preconditioned_window(&q, [0.; 3], &twice, true, projection(), window, MotionWork { max_cells: 100000, max_exact_work: 1000000 })
         .unwrap()
         .volume
         .embedding_certified
@@ -468,16 +441,7 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
         pose[3] = [-2. * pose[0][0], -2. * pose[0][1], 0.25];
     }
     assert!(
-        !certify_rational_preconditioned_window(
-            &q,
-            [0.; 3],
-            &folded,
-            true,
-            projection(),
-            window,
-            10000,
-            1000000
-        )
+        !certify_rational_preconditioned_window(&q, [0.; 3], &folded, true, projection(), window, MotionWork { max_cells: 10000, max_exact_work: 1000000 })
         .unwrap()
         .volume
         .embedding_certified
@@ -488,16 +452,7 @@ fn original_material_window_excludes_only_unused_carrier_axis_and_preserves_refu
             .is_none()
     );
     assert!(
-        certify_rational_preconditioned_window(
-            &q,
-            [0.; 3],
-            &p,
-            true,
-            projection(),
-            [[-0.01, 1.], [0., 1.]],
-            0,
-            0
-        )
+        certify_rational_preconditioned_window(&q, [0.; 3], &p, true, projection(), [[-0.01, 1.], [0., 1.]], MotionWork { max_cells: 0, max_exact_work: 0 })
         .is_err()
     );
 }
