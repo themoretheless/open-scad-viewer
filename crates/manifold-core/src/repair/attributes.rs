@@ -19,7 +19,11 @@ pub enum AttributeError {
 
 impl std::fmt::Display for AttributeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        f.write_str(match self {
+            Self::WrongLength => "The attributes do not match the mesh",
+            Self::NotFinite => "Attributes must be finite and the tolerance not negative",
+            Self::NormalOutsideRecord => "The normal does not fit into the attribute record",
+        })
     }
 }
 impl std::error::Error for AttributeError {}

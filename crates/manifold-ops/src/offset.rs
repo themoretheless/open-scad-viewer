@@ -36,7 +36,16 @@ pub enum OffsetError {
 
 impl std::fmt::Display for OffsetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidInput(message) => f.write_str(message),
+            Self::NotClosedManifold => f.write_str("The offset needs a closed mesh with outward faces; repair it first"),
+            Self::FlippedTriangles(list) => write!(f, "The offset is too large: {} triangles would turn over", list.len()),
+            Self::Inverted => f.write_str("The offset is too large: the body would turn inside out"),
+            Self::SelfIntersection { pairs } => {
+                write!(f, "The offset surface would cross itself in {pairs} places")
+            }
+            Self::BudgetExceeded => f.write_str("The mesh is too large for the self-intersection check"),
+        }
     }
 }
 impl std::error::Error for OffsetError {}

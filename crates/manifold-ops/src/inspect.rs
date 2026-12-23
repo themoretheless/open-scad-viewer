@@ -31,7 +31,12 @@ pub enum InspectError {
 
 impl std::fmt::Display for InspectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidMesh(message) => f.write_str(message),
+            Self::InvalidTolerance(message) => f.write_str(message),
+            Self::NoArea => f.write_str("The mesh has no triangle with an area"),
+            Self::Hull(error) => error.fmt(f),
+        }
     }
 }
 impl std::error::Error for InspectError {}

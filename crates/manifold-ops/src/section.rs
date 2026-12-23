@@ -31,7 +31,12 @@ pub enum SectionError {
 
 impl std::fmt::Display for SectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidInput(message) | Self::Section { message, .. } => f.write_str(message),
+            Self::Boolean(error) => write!(f, "The cut could not be closed: {error}"),
+            Self::EmptyHalf => f.write_str("The plane does not cross the mesh"),
+            Self::NotPreserved(message) => write!(f, "Merging flat faces would change the mesh: {message}"),
+        }
     }
 }
 impl std::error::Error for SectionError {}

@@ -20,7 +20,10 @@ pub enum TransformError {
 
 impl std::fmt::Display for TransformError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidInput(message) | Self::InvalidMatrix(message) => f.write_str(message),
+            Self::NotPreserved => f.write_str("Refinement broke the topology; the mesh was not changed"),
+        }
     }
 }
 impl std::error::Error for TransformError {}

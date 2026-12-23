@@ -46,7 +46,14 @@ pub enum HullError {
 
 impl std::fmt::Display for HullError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidInput(message) => f.write_str(message),
+            Self::Degenerate(_) => f.write_str("The points lie on one plane, line or point and enclose no volume"),
+            Self::NotManifold => f.write_str("The hull needs a manifold mesh"),
+            Self::BudgetExceeded { budget, required } => {
+                write!(f, "The hull needs {required} steps and only {budget} are allowed")
+            }
+        }
     }
 }
 impl std::error::Error for HullError {}

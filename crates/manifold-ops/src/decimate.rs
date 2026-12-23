@@ -29,7 +29,11 @@ pub enum DecimateError {
 
 impl std::fmt::Display for DecimateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidInput(message) => f.write_str(message),
+            Self::NotManifold => f.write_str("Simplification needs a clean manifold mesh; repair it first"),
+            Self::OutputNotManifold => f.write_str("Simplification broke the topology; the mesh was not changed"),
+        }
     }
 }
 impl std::error::Error for DecimateError {}

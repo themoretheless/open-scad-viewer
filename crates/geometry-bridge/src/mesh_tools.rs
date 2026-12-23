@@ -361,9 +361,14 @@ mod tests {
             ("refine", json!({"scheme": "round", "levels": 1})),
             ("refine", json!({"scheme": "loop", "levels": 1, "stride": 2, "cornerAttributes": vec![1.; 36]})),
             ("quality", json!({"mesh": {"positions": [0., 0., 0.], "indices": [0, 1, 2]}})),
+            ("cut", json!({"origin": [0., 0., 9.], "normal": [0., 0., 1.]})),
+            ("hull", json!({"mesh": {"positions": [0., 0., 0., 1., 0., 0., 0., 1., 0.], "indices": [0, 1, 2]}})),
+            ("offset", json!({"distance": -5.})),
             ("section", json!({"origin": [0., 0., 0.], "normal": [0., 0., 0.]})),
         ] {
-            assert_eq!(run(tool, options).unwrap_err().code, "GEOMETRY_INVALID_INPUT", "{tool}");
+            let error = run(tool, options).unwrap_err();
+            assert_eq!(error.code, "GEOMETRY_INVALID_INPUT", "{tool}");
+            assert!(error.message.contains(' '), "{} is not a sentence", error.message);
         }
         assert_eq!(run("refine", json!({"scheme": "loop", "levels": 60})).unwrap_err().code, "GEOMETRY_RESOURCE_LIMIT");
     }
