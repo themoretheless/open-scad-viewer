@@ -76,6 +76,32 @@ describe('3D print readiness', () => {
     expect(error.message).toContain('self-intersections found')
   })
 
+  it('finishes the scan of a finely tessellated part', () => {
+    const [across, along] = [64, 40]
+    const at = (row: number, k: number) => row * across + (k % across)
+    const positions = Array.from({ length: along + 1 }, (_, row) =>
+      Array.from({ length: across }, (_, k) => {
+        const angle = (2 * Math.PI * k) / across
+        return [10 * Math.cos(angle), 10 * Math.sin(angle), row]
+      }),
+    ).flat(2)
+    const wall = Array.from({ length: along }, (_, row) =>
+      Array.from({ length: across }, (_, k) => {
+        const [a, b, c, d] = [at(row, k), at(row, k + 1), at(row + 1, k + 1), at(row + 1, k)]
+        return [a, b, c, a, c, d]
+      }),
+    ).flat(2)
+    const caps = Array.from({ length: across - 2 }, (_, k) => [
+      ...[at(0, 0), at(0, k + 2), at(0, k + 1)],
+      ...[at(along, 0), at(along, k + 1), at(along, k + 2)],
+    ]).flat()
+    const mesh = { positions: Float64Array.from(positions), indices: Uint32Array.from([...wall, ...caps]) }
+    expect(mesh.indices.length / 3).toBeGreaterThan(5000)
+    const { intersections } = assertPrintReady(mesh)
+    expect(intersections).toMatchObject({ complete: true, contacts: [] })
+    expect(intersections.work).toBeGreaterThan(200_000)
+  })
+
   it('never treats an exhausted intersection scan as proof of a clean mesh', () => {
     const error = failure(box(), 'PRINT_CHECK_INCOMPLETE', { maxWork: 1 })
     expect(error.details).toMatchObject({ stopReason: 'work-limit', work: 1, maxWork: 1 })
