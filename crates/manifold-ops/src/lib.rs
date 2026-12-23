@@ -20,11 +20,13 @@
 //! Mesh operations of the S8 package live in submodules: [`hull`] (quickhull
 //! with exact predicates), [`decimate`] (QEM), [`section`] (plane section,
 //! capped cut, projection, coplanar simplification), [`offset`] (vertex-normal
-//! offset and shell), [`transform`] (affine deformations and Loop refinement).
+//! offset and shell), [`transform`] (affine deformations and Loop refinement). [`inspect`] only
+//! measures: triangle quality, sharp edges, flat regions, an oriented box and a comparison.
 
 pub mod decimate;
 mod geom;
 pub mod hull;
+pub mod inspect;
 pub mod offset;
 pub mod section;
 pub mod transform;
