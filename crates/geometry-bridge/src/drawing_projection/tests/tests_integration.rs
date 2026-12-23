@@ -376,3 +376,58 @@
         };
         assert!(curve_path(&c).unwrap().contains('A'));
     }
+    #[test]
+    fn threads_are_three_quarter_circles_from_their_end_and_lines_from_the_side() {
+        let plate = body([0., 0., 0.], [40., 30., 20.]);
+        let marks = |view: &str, through: bool| {
+            let thread = json!({"originMm":[10.,10.,20.],"direction":[0.,0.,-1.],
+                "spanMm":[0.,if through {20.} else {12.}],"diameterMm":8.,"minorDiameterMm":6.6,"modeled":false,"bodyId":"","through":through});
+            let drawn = drawing(&json!({"bodies":[plate.clone()],"view":view,"hidden":"dash","occlusion":"brep","threads":[thread]})).unwrap();
+            let paths = drawn["paths"].as_array().unwrap().clone();
+            let marks = paths.into_iter().filter(|p| p.get("thread").is_some());
+            marks.map(|p| (p["d"].as_str().unwrap().to_owned(), p["hidden"].as_bool().unwrap())).collect::<Vec<_>>()
+        };
+        let top = marks("top", false);
+        assert!(top.len() == 3 && top.iter().all(|(d, hidden)| d.contains("A4") && !hidden), "{top:?}");
+        // The open quarter is the upper right one: the arc starts at the top and ends on the right.
+        assert!(top[0].0.starts_with("M10 -14 ") && top[2].0.ends_with("14 -10"), "{top:?}");
+        // Inside the plate the thread is hidden; a blind one also shows where it ends.
+        let front = marks("front", false);
+        assert!(front.len() == 3 && front.iter().all(|(_, hidden)| *hidden), "{front:?}");
+        let side = marks("right", true);
+        assert!(side.iter().all(|(d, _)| d.starts_with("M6 ") || d.starts_with("M14 ")), "{side:?}");
+        assert!(side.len() == 2 && side.iter().all(|(_, hidden)| *hidden), "{side:?}");
+        let bad = json!({"bodies":[plate],"view":"top","hidden":"dash","threads":[{"originMm":[0.,0.,0.],
+            "direction":[0.,0.,0.],"spanMm":[0.,1.],"diameterMm":8.,"minorDiameterMm":6.6,"modeled":false,"bodyId":"","through":false}]});
+        assert!(drawing(&bad).is_err());
+    }
+    #[test]
+    fn seams_of_a_smooth_wall_are_drawn_only_as_its_outline() {
+        let model = brep_core::cylinder(2., 4.).unwrap();
+        let round = json!({"brep":model,"mesh":crate::brep::nurbs(&model,1).unwrap().built.mesh});
+        let lines = |view: &str| {
+            let drawn = drawing(&json!({"bodies":[round.clone()],"view":view,"hidden":"show"})).unwrap();
+            let paths = drawn["paths"].as_array().unwrap().clone();
+            let mut upright: Vec<_> = paths
+                .iter()
+                .filter_map(|p| p["d"].as_str().unwrap().split_once(" L"))
+                .filter_map(|(a, b)| {
+                    let x = |s: &str| s.trim_start_matches('M').split(' ').next().unwrap().parse::<f64>().unwrap();
+                    let y = |s: &str| s.trim().rsplit(' ').next().unwrap().parse::<f64>().unwrap();
+                    ((y(a) - y(b)).abs() > 3.).then(|| x(a).round() as i64)
+                })
+                .collect();
+            upright.sort_unstable();
+            upright.dedup();
+            upright
+        };
+        // The quarters meet at -2, 0 and 2; the middle line is no edge of the shape.
+        assert_eq!(lines("front"), [-2, 2]);
+        assert_eq!(lines("right"), [-2, 2]);
+        // Every edge of a block is one of the shape.
+        let block = drawing(&json!({"bodies":[body([0.; 3], [1.; 3])],"view":"front","hidden":"show"})).unwrap();
+        assert_eq!(block["paths"].as_array().unwrap().len(), 12);
+        // The far edges of the block fall on the near ones, so no hidden line is left.
+        let clipped = drawing(&json!({"bodies":[body([0.; 3], [1.; 3])],"view":"front","hidden":"dash"})).unwrap();
+        assert!(clipped["paths"].as_array().unwrap().iter().all(|p| p["hidden"] == false), "{clipped:?}");
+    }

@@ -176,6 +176,7 @@
         <button type="button" :disabled="projectDownloadBusy || sourceStepPending || (!selectedBody?.brep && !selectedBody?.exactFullRound)" @click="exportStepCurrent">{{ label('STEP выбранного тела · текущая геометрия', 'Export current body STEP') }}</button>
         <button type="button" :disabled="projectDownloadBusy || sourceStepPending || stepBusy || !selectedSplineKind" @click="exportStepSplines">{{ selectedSplineKind === 'surfaces' ? label('STEP выбранных поверхностей NURBS', 'Export selected NURBS surfaces to STEP') : selectedSplineKind === 'curves' ? label('STEP выбранных кривых NURBS', 'Export selected NURBS curves to STEP') : label('STEP кривых или поверхностей NURBS', 'Export NURBS curves or surfaces to STEP') }}</button>
         <button type="button" :disabled="projectDownloadBusy || sourceStepPending || !document.bodies.length" @click="exportStepAssembly">{{ label('STEP сборки · тела и группы', 'Export bodies and groups STEP') }}</button>
+        <button type="button" data-testid="solid-drawing-open" :disabled="!document.bodies.length" @click="drawingOpen=true">{{ label('Чертёж SVG / PDF', 'Drawing SVG / PDF') }}</button>
         <button type="button" :disabled="projectDownloadBusy || sourceStepPending || stepBusy" @click="exportStepOriginal">{{ label('Экспорт AP242-оригинала', 'Export AP242 original') }}</button>
         <button :disabled="!document.bodies.length" @click="download(directBodiesScad(document), 'solid-bodies.scad')">{{ label('Экспорт SCAD (bake)', 'Export SCAD (bake)') }}</button>
         <button :disabled="!document.bodies.length || !canAppend" @click="appendBodies">{{ embedded ? label('Bake в код', 'Bake into code') : label('Bake в Code (append)', 'Bake into Code (append)') }}</button>
@@ -1192,5 +1193,6 @@
       {{ minkowskiProof.maximumCoordinateRoundingMm?label('Погрешность координат сетки ≤ ','Mesh coordinate error ≤ ')+formatUpperMm(minkowskiProof.maximumCoordinateRoundingMm)+' mm':label('Координаты сетки точные.','Mesh coordinates are exact.') }}
       <button @click="downloadMinkowskiProof">{{ label('Скачать сертификат','Download certificate') }}</button>
     </div>
+    <SolidDrawingDialog v-if="drawingOpen" :document="document" :selected-ids="selectedIds" :ru="ru" @close="drawingOpen=false" />
     <StepLossDialog v-if="stepQuestion" :losses="stepQuestion.losses" :ru="ru" @save="saveQuestionedStep" @close="stepQuestion=null" />
     <DraftConflictCopies :open="conflictCopiesOpen" :draft-key="key" :ru="ru" :restore="restoreConflictCopy" @close="conflictCopiesOpen=false" />

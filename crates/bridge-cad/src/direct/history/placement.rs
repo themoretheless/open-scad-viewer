@@ -38,6 +38,25 @@ pub(super) fn place(m: &Model, frame: Matrix) -> Result<Model> {
     Ok(placed)
 }
 
+/// The axis of a thread moves with the body. A scaled hole no longer has the sizes of its designation.
+fn move_thread(thread: &mut Value, m: Matrix) -> Result<()> {
+    let [origin, direction]: [[f64; 3]; 2] = [field(thread, "originMm")?, field(thread, "direction")?];
+    let turned = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|i| (0..3).map(|k| m[i][k] * v[k]).sum::<f64>() + 0.) };
+    let rigid = (0..3).all(|a| {
+        (0..3).all(|b| {
+            let product: f64 = (0..3).map(|k| m[k][a] * m[k][b]).sum();
+            (product - f64::from(u8::from(a == b))).abs() < 1e-9
+        })
+    });
+    let at = turned(origin);
+    thread["originMm"] = json!(std::array::from_fn::<f64, 3, _>(|i| at[i] + m[i][3]));
+    thread["direction"] = json!(turned(direction));
+    if !rigid {
+        thread["present"] = json!(false);
+    }
+    Ok(())
+}
+
 fn revision_hash(m: &Model, frame: Option<Matrix>) -> Result<String> {
     if let Some(matrix) = frame {
         digest::body(&place(m, matrix)?)
@@ -52,6 +71,11 @@ impl Journal {
         if let Some(matrix) = self.frame {
             rev.model = place(&rev.model, matrix)?;
             rev.hash = digest::body(&rev.model)?;
+            for step in &mut rev.steps {
+                if step["report"].get("thread").is_some() {
+                    move_thread(&mut step["report"]["thread"], matrix)?;
+                }
+            }
         }
         Ok(rev)
     }

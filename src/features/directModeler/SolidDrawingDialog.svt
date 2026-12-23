@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import { onUnmounted, ref, shallowRef, watch } from 'svet'
+import Modal from '../../components/Modal.svt'
+import type { DirectBody, DirectDocument } from '../../app/directModeling'
+import type { DrawingSheet, DrawingSheetOptions } from '../../app/drawingSheets'
+import { drawingJournals, modeledThread } from '../../kernel/drawingThreads'
+import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
+import { presentKernelError } from '../../i18n/kernelErrors'
+import { download } from './helpers'
+
+/** Drawing sheets of the chosen bodies, built from one snapshot of the document. */
+const props = defineProps<{ document: DirectDocument; selectedIds: readonly string[]; ru: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+const label = (ru: string, en: string) => (props.ru ? ru : en)
+
+const snapshot = props.document
+const chosen = snapshot.bodies.filter(body => props.selectedIds.includes(body.id))
+const scope = ref<'selected' | 'all'>(chosen.length ? 'selected' : 'all')
+const template = ref<DrawingSheetOptions['template']>('A4')
+const frame = ref<NonNullable<DrawingSheetOptions['frame']>>('simple')
+const hidden = ref<'dash' | 'hide'>('dash')
+const perBody = ref(false)
+const title = ref((chosen.length === 1 ? chosen[0]!.name : label('Чертёж', 'Drawing')).slice(0, 120))
+const author = ref('')
+const material = ref('')
+const drawingNumber = ref('')
+
+const sheets = shallowRef<DrawingSheet[]>([])
+const page = ref(0)
+const preview = ref('')
+const pending = ref(false)
+const error = ref('')
+const worker = createSolidPreviewWorker()
+let running: AbortController | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+/** Counts requests; the result of an older one is never shown. */
+let ticket = 0
+
+/** Refusals of a sheet with the step that helps. */
+const refusals: [RegExp, string, string][] = [
+  [/does not fit this scale/, 'Тела не помещаются на лист. Выберите лист больше.', 'The bodies do not fit. Choose a larger sheet.'],
+  [/title blocks need/, 'Такая основная надпись не помещается. Выберите A5, A4 или больше.', 'This title block does not fit. Choose A5, A4 or larger.'],
+  [/different threads per view/, 'Слишком много разных резьб в одном виде. Включите «Каждое тело на своём листе».', 'Too many different threads in one view. Turn on “A sheet for each body”.'],
+  [/Drawing exceeds|visibility budget|budget exceeded/, 'Тела слишком сложны для одного листа. Выберите меньше тел.', 'The bodies are too complex for one sheet. Select fewer bodies.'],
+]
+function message(e: unknown) {
+  const known = refusals.find(([pattern]) => pattern.test(String(e)))
+  return known ? label(known[1], known[2]) : presentKernelError(e, props.ru ? 'ru' : 'en').message
+}
+function show(index: number) {
+  if (preview.value) URL.revokeObjectURL(preview.value)
+  page.value = index
+  const sheet = sheets.value[index]
+  preview.value = sheet ? URL.createObjectURL(new Blob([sheet.svg], { type: 'image/svg+xml' })) : ''
+}
+async function build() {
+  running?.abort()
+  running = new AbortController()
+  const { signal } = running
+  const own = ++ticket
+  pending.value = true
+  error.value = ''
+  const bodies: DirectBody[] = scope.value === 'selected' ? chosen : snapshot.bodies
+  try {
+    const journals = drawingJournals(snapshot, bodies)
+    const options: DrawingSheetOptions = {
+      template: template.value,
+      scale: 1,
+      fit: true,
+      title: title.value,
+      author: author.value,
+      material: material.value,
+      drawingNumber: drawingNumber.value,
+      frame: frame.value,
+      hidden: hidden.value,
+      perBody: perBody.value,
+      dimensions: true,
+      // Surfaces of modeled turns are too many for the exact test.
+      occlusion: bodies.every(body => body.brep) && !journals.some(modeledThread) ? 'brep' : 'mesh',
+      journals,
+      locale: props.ru ? 'ru' : 'en',
+    }
+    const result = await worker.run({ kind: 'drawingSheets', bodies, options }, { signal })
+    if (own !== ticket) return
+    sheets.value = result
+    show(Math.min(page.value, result.length - 1))
+  } catch (e) {
+    if (own !== ticket) return
+    sheets.value = []
+    show(0)
+    error.value = message(e)
+  } finally {
+    if (own === ticket) pending.value = false
+  }
+}
+watch([scope, template, frame, hidden, perBody], build)
+watch([title, author, material, drawingNumber], () => {
+  clearTimeout(timer)
+  timer = setTimeout(build, 400)
+})
+void build()
+onUnmounted(() => {
+  ticket++
+  clearTimeout(timer)
+  running?.abort()
+  worker.dispose()
+  if (preview.value) URL.revokeObjectURL(preview.value)
+})
+
+function saveSvg() {
+  sheets.value.forEach((sheet, i) =>
+    download(sheet.svg, sheets.value.length > 1 ? `drawing-${i + 1}.svg` : 'drawing.svg', 'image/svg+xml'),
+  )
+}
+async function savePdf() {
+  const own = ticket
+  pending.value = true
+  try {
+    const bytes = await worker.run({ kind: 'drawingPdf', sheets: sheets.value })
+    if (own === ticket) download(bytes, 'drawing.pdf', 'application/pdf')
+  } catch (e) {
+    if (own === ticket) error.value = message(e)
+  } finally {
+    if (own === ticket) pending.value = false
+  }
+}
+</script>
+
+<template>
+  <Modal open labelledby="solid-drawing-title" backdrop-class="dialog-backdrop" dialog-class="dialog solid-drawing" @close="emit('close')">
+    <h2 id="solid-drawing-title">{{ label('Чертёж', 'Drawing') }}</h2>
+    <div class="solid-drawing-body">
+      <form class="solid-drawing-options" @submit.prevent>
+        <label v-if="chosen.length">{{ label('Тела', 'Bodies') }}
+          <select v-model="scope">
+            <option value="selected">{{ label('Выбранные', 'Selected') }}</option>
+            <option value="all">{{ label('Все', 'All') }}</option>
+          </select>
+        </label>
+        <label>{{ label('Лист', 'Sheet') }}
+          <select v-model="template">
+            <option v-for="name in ['A5', 'A4', 'A3', 'A2', 'Letter']" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </label>
+        <label>{{ label('Основная надпись', 'Title block') }}
+          <select v-model="frame">
+            <option value="simple">{{ label('Краткая', 'Brief') }}</option>
+            <option value="detail">{{ label('Деталь', 'Part') }}</option>
+            <option value="assembly">{{ label('Сборка', 'Assembly') }}</option>
+          </select>
+        </label>
+        <label>{{ label('Невидимые линии', 'Hidden lines') }}
+          <select v-model="hidden">
+            <option value="dash">{{ label('Штриховые', 'Dashed') }}</option>
+            <option value="hide">{{ label('Не показывать', 'Do not show') }}</option>
+          </select>
+        </label>
+        <label>{{ label('Название', 'Title') }} <input v-model="title" maxlength="120" /></label>
+        <label>{{ label('Автор', 'Author') }} <input v-model="author" maxlength="80" /></label>
+        <template v-if="frame !== 'simple'">
+          <label>{{ label('Обозначение', 'Drawing number') }} <input v-model="drawingNumber" maxlength="80" /></label>
+          <label v-if="frame === 'detail'">{{ label('Материал', 'Material') }} <input v-model="material" maxlength="80" /></label>
+        </template>
+        <label class="solid-drawing-check"><input v-model="perBody" type="checkbox" /> {{ label('Каждое тело на своём листе', 'A sheet for each body') }}</label>
+      </form>
+      <div class="solid-drawing-preview" :aria-busy="pending">
+        <img v-if="preview" :src="preview" :alt="label('Лист чертежа', 'Drawing sheet')" />
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-else-if="pending && !preview" role="status">{{ label('Строю чертёж…', 'Building the drawing…') }}</p>
+      </div>
+    </div>
+    <div class="solid-drawing-actions">
+      <template v-if="sheets.length > 1">
+        <button type="button" :disabled="page === 0" :aria-label="label('Предыдущий лист', 'Previous sheet')" @click="show(page - 1)">‹</button>
+        <span>{{ page + 1 }} / {{ sheets.length }}</span>
+        <button type="button" :disabled="page === sheets.length - 1" :aria-label="label('Следующий лист', 'Next sheet')" @click="show(page + 1)">›</button>
+      </template>
+      <button type="button" data-testid="solid-drawing-pdf" :disabled="pending || !sheets.length" @click="savePdf">{{ label('Сохранить PDF', 'Save PDF') }}</button>
+      <button type="button" data-testid="solid-drawing-svg" :disabled="pending || !sheets.length" @click="saveSvg">{{ label('Сохранить SVG', 'Save SVG') }}</button>
+      <button type="button" @click="emit('close')">{{ label('Закрыть', 'Close') }}</button>
+    </div>
+  </Modal>
+</template>
+
+<style scoped>
+:global(.solid-drawing) { box-sizing: border-box; width: min(1080px, 96vw); max-height: 94vh; overflow: auto; padding: 16px; }
+:global(.solid-drawing-body) { display: grid; grid-template-columns: minmax(200px, 250px) 1fr; gap: 16px; margin: 12px 0; }
+:global(.solid-drawing-options) { display: grid; gap: 10px; align-content: start; }
+:global(.solid-drawing-options label) { display: grid; gap: 4px; }
+:global(.solid-drawing-options input:not([type='checkbox'])), :global(.solid-drawing-options select) { box-sizing: border-box; width: 100%; }
+:global(.solid-drawing-options .solid-drawing-check) { display: flex; align-items: center; gap: 8px; }
+:global(.solid-drawing-preview) { min-height: 240px; display: grid; align-content: start; gap: 8px; }
+:global(.solid-drawing-preview img) { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
+:global(.solid-drawing-preview[aria-busy='true'] img) { opacity: .5; }
+:global(.solid-drawing-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+@media (max-width: 720px) { :global(.solid-drawing-body) { grid-template-columns: 1fr; } }
+</style>

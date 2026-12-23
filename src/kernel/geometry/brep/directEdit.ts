@@ -73,6 +73,14 @@ export interface HoleThreadReport {
   minRemainingMm: number
   /** Distance of the modeled walls from the ideal ones. */
   errorUpperMm: number | null
+  /** Center of the hole on its face. */
+  originMm: Vec3
+  /** Unit direction from the face into the body. */
+  direction: Vec3
+  /** Start and end of the thread along that direction. */
+  spanMm: [number, number]
+  /** In a journal: later steps left the hole in the body, and its placement keeps the size. */
+  present?: boolean
 }
 /** A hole square to a planar face. The center is projected on the face. A through hole ignores its depth
  * and point; sizes of an unused head are kept so that a later revision can switch it back on. */

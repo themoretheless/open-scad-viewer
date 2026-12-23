@@ -62,8 +62,8 @@ export function selectIndexKey(e: KeyboardEvent, current: number, last: number, 
   return choiceIndex(current, min, last, key)
 }
 
-export function download(text: string, name: string, mimeType = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([text], { type: mimeType }))
+export function download(content: string | Uint8Array<ArrayBuffer>, name: string, mimeType = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }))
   const a = window.document.createElement('a')
   a.href = url
   a.download = name

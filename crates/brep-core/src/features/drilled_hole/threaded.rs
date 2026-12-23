@@ -83,6 +83,12 @@ fn room(body: &Model, tool: &Tool) -> Result<(Openings, ThreadRoom)> {
     Ok(((mouth, exit), ThreadRoom { length, wall }))
 }
 
+/// The axis of a hole in the planar face under `center`: its point on the face and its direction into the body.
+pub fn hole_axis(body: &Model, face: usize, center: [f64; 3]) -> Result<([f64; 3], [f64; 3])> {
+    let frame = face_frame(body, face, center)?.0;
+    Ok((std::array::from_fn(|i| frame[i][3]), std::array::from_fn(|i| frame[i][2] + 0.)))
+}
+
 /// Length and remaining material of a thread that is only designated. The body is the one before drilling.
 pub fn thread_room(body: &Model, face: usize, center: [f64; 3], thread: Thread, depth: Option<f64>) -> Result<ThreadRoom> {
     let tool = nominal(body, face, center, thread, depth)?;

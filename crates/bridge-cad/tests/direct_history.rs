@@ -550,6 +550,28 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
     vol(&two, 600. * 12. - PI * 3.4 * 3.4 * 12.);
     let thread = &two["steps"][1]["report"]["thread"];
     assert_eq!((thread["designation"].clone(), thread["turns"].clone()), (json!("M8\u{d7}1.25"), json!(8.)));
+    let axis = |body: &Value| {
+        let t = &body["steps"][1]["report"]["thread"];
+        let point = |key: &str| bridge_codec::field::<Vec<f64>>(t, key).unwrap();
+        (point("originMm"), point("direction"), point("spanMm"), t["present"] == true)
+    };
+    assert_eq!(axis(&two), (vec![15., 10., 12.], vec![0., 0., -1.], vec![0., 10.], true));
+    // The axis moves with the body, and a scaled body has no thread of that size.
+    let placed = |matrix: Value| {
+        call(json!({"op":"brep_direct_history","action":"place","document":two["document"],"matrix":matrix}))
+    };
+    let turned = placed(json!([[0, -1, 0, 100], [1, 0, 0, 0], [0, 0, 1, -2], [0, 0, 0, 1]]));
+    assert_eq!(axis(&turned), (vec![90., 15., 10.], vec![0., 0., -1.], vec![0., 10.], true));
+    assert!(!axis(&placed(json!([[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]]))).3);
+    // A thread starts where the cone is as wide as the thread, or on the floor of the counterbore.
+    for (head, start) in [("countersink", 2. * 4. / 5.2), ("counterbore", 2.)] {
+        let mut sunk = hole.clone();
+        for (key, value) in [("head", json!(head)), ("headDiameterMm", json!(12)), ("headAngleDeg", json!(2. * (2.6_f64 / 2.).atan().to_degrees())), ("headDepthMm", json!(2))] {
+            sunk[key] = value;
+        }
+        let span = axis(&commit(&one, push("tap", sunk))).2;
+        assert!((span[0] - start).abs() < 1e-9 && span[1] == 10., "{head}: {span:?}");
+    }
     assert!((field(thread, "minRemainingMm") - 2.).abs() < 1e-9, "{thread:?}");
 
     // A thinner body no longer holds 10 mm of thread, so the change of the base is refused as a whole.

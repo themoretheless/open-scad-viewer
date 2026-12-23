@@ -1,7 +1,7 @@
 //! A drilled hole as a saved step. It keeps its face and sizes, so it is drilled again when an earlier
 //! step moves the face or changes the thickness, and its sizes can be revised.
 use super::*;
-use brep_core::drilled_hole::{DrilledHole, HoleHead, Thread, ThreadRoom, drill_face, thread_face, thread_head_face, thread_room};
+use brep_core::drilled_hole::{DrilledHole, HoleHead, Thread, ThreadRoom, drill_face, hole_axis, thread_face, thread_head_face, thread_room};
 const THREADED_KEYS: &[&str] = &[
     "thread",
     "kind",
@@ -110,6 +110,19 @@ fn plan_thread(v: &Value, hole: DrilledHole, through: bool) -> Result<ThreadPlan
     Ok(ThreadPlan { thread, modeled, depth })
 }
 
+/// Where the thread lies on the axis of its hole, for drawings: it starts where the head is as wide as the thread.
+fn thread_span(plan: &ThreadPlan, drill: f64, head: Option<HoleHead>, length: f64) -> [f64; 2] {
+    let start = match head {
+        Some(HoleHead::Counterbore { depth, .. }) => depth,
+        Some(HoleHead::Countersink { diameter, depth }) => {
+            depth * (diameter - plan.thread.diameter) / (diameter - drill)
+        }
+        None => 0.,
+    };
+    // A modeled thread measures its length from the floor of the head, a designated one from the face.
+    [start, if plan.modeled { start + length } else { length }]
+}
+
 fn thread_report(plan: &ThreadPlan, room: ThreadRoom, error: Option<f64>) -> Value {
     let Thread { diameter, pitch, left, starts } = plan.thread;
     let hand = if left { "-LH" } else { "" };
@@ -124,6 +137,7 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
     let Plan { hole, through, thread } = plan(v)?;
     let (face, center) = (bind(&m.1.faces, &v["face"])?, field(v, "centerMm")?);
     let whole = (!through).then_some(hole.depth);
+    let mut span = None;
     let (next, thread) = match thread {
         None => (drill_face(m, face, center, hole, through)?, None),
         Some(plan) if plan.modeled => {
@@ -133,6 +147,7 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
                 }
                 _ => thread_face(m, face, center, plan.thread, whole)?,
             };
+            span = Some(thread_span(&plan, hole.diameter, hole.head, built.room.length));
             (built.model, Some(thread_report(&plan, built.room, Some(built.error))))
         }
         Some(plan) => {
@@ -140,6 +155,7 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
             if plan.depth.is_some_and(|d| d > room.length) {
                 return Err(input("The hole is not deep enough for its thread"));
             }
+            span = Some(thread_span(&plan, hole.diameter, hole.head, room.length));
             (drill_face(m, face, center, hole, through)?, Some(thread_report(&plan, room, None)))
         }
     };
@@ -147,7 +163,11 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
     let (before, after) = (volume(m)?, volume(&next)?);
     let mut report = json!({"capability":"exact-drilled-hole/1","through":through,"removedMm3":before - after,
         "volumeBeforeMm3":before,"volumeAfterMm3":after});
-    if let Some(thread) = thread {
+    if let Some((mut thread, span)) = thread.zip(span) {
+        let (origin, direction) = hole_axis(m, face, center)?;
+        thread["originMm"] = json!(origin);
+        thread["direction"] = json!(direction);
+        thread["spanMm"] = json!(span);
         report["thread"] = thread;
     }
     Ok((next, report))

@@ -1933,6 +1933,8 @@ function sendToMesh() {
     emit('toMesh')
   })
 }
+const SolidDrawingDialog = defineAsyncComponent(() => import('./directModeler/SolidDrawingDialog.svt'))
+const drawingOpen = ref(false)
 const StepLossDialog = defineAsyncComponent(() => import('./directModeler/StepLossDialog.svt'))
 const { sourceStepPending, sourceStepError, sourceStepTolerance, selectedSourceBody, sourceSeamPending, sourceSeamError, sourceSeamResult, cancelSourceSeam, sourceSeamMessage, qualifySourceSeam, sourceWallPending, sourceWallError, sourceWallResult, sourceWallOpen, sourceWallMenuOpen, sourceWallCoverageResult, sourceWallCoverageMode, sourceWallScanResult, sourceWallScanMode, sourceWallGroups, sourceWallSide, sourceWallMinimum, sourceWallTolerance, cancelSourceWall, sourceWallFaces, sourceWallFileMenuToggle, toggleSourceWallFace, sourceWallFaceUncertain, sourceWallFaceFill, sourceWallMeasurement, sourceWallMessage, sourceWallInputError, qualifySourceWall, cancelSourceStep, exportSourceStep, exportStepCurrent, selectedSplineKind, exportStepSplines, exportStepAssembly, exportStepOriginal, stepQuestion, saveQuestionedStep } = useSourceBodyTools({ document, error, label, objectInView, objectSelectable, project, props, isRestoreDisposed, projectDownloadBusy, restoringDraft, selectedBody, selectedIds, sourceDisplayResults, sourceEdgeSelection, isExpressionFaceHighlighted: sourceExpressionFaceHighlighted })
 const {

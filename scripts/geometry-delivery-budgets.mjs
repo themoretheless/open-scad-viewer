@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v227: raw 24,150,245 bytes; threads of drawings and their axes, without seams of smooth walls.
+  '76fd700f87d34e7d85cf7074f42a451a663c98fac81808678f8cdd80370c1e35': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 243,
+    geometryChunkBytes: 8_590_000,
+    totalAssetBytes: 17_070_000,
+    rawGeometryBytes: 24_152_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v225: raw 24,119,328 bytes; threads of several starts and of up to 50 coils.
   '3a44ea7caf157850592c3402799978fa8312971fe947fbfa51e25364aa75fc1d': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

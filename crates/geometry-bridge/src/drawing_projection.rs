@@ -769,3 +769,7 @@ mod tests;
 #[path = "drawing_projection/drawing_layout.rs"]
 mod drawing_layout;
 pub use drawing_layout::drawing;
+#[path = "drawing_projection/thread_marks.rs"]
+mod thread_marks;
+#[path = "drawing_projection/seams.rs"]
+mod seams;

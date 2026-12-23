@@ -268,6 +268,17 @@ impl Plan {
             reports.insert(s.id.clone(), report);
             Ok(next)
         })?;
+        for (id, report) in &mut reports {
+            // Later steps may fill or cut away the hole; a drawing marks only a thread that is still there.
+            if report.get("thread").is_some() {
+                let model = &rebuilt.model;
+                let wall = |(i, name): (usize, &TopoId)| {
+                    owners.get(&name.to_string()) == Some(id)
+                        && model.faces[i].surface.degree_u.max(model.faces[i].surface.degree_v) > 1
+                };
+                report["thread"]["present"] = json!(model.1.faces.iter().enumerate().any(wall));
+            }
+        }
         let mut steps = vec![];
         for s in &self.steps {
             let positions = g.allowed_positions(&s.id)?.positions;

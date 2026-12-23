@@ -13,7 +13,7 @@ use crate::direct_edit::{cross, dot};
 use nurbs_core::{Error, Result, curve::Curve, practical_operations::split_curve_at_many, surface::Surface};
 
 mod threaded;
-pub use threaded::{Thread, ThreadRoom, ThreadedBody, thread_face, thread_head_face, thread_room};
+pub use threaded::{Thread, ThreadRoom, ThreadedBody, hole_axis, thread_face, thread_head_face, thread_room};
 
 type Parts = brep_topology::Model<Curve, Surface, Curve>;
 
