@@ -87,9 +87,9 @@ try {
     await closeMenu()
     await ready()
     await openMenu()
-    await solid.locator('input[accept=".step,.stp"]').setInputFiles(path.join(fixtures, name + '-input.step'))
+    await solid.locator('[data-testid="solid-step-input"]').setInputFiles(path.join(fixtures, name + '-input.step'))
     await page.waitForFunction(() => {
-      const input = document.querySelector('input[accept=".step,.stp"]')
+      const input = document.querySelector('[data-testid="solid-step-input"]')
       return input && input.value === ''
     })
     await closeMenu()

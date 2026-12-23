@@ -79,10 +79,7 @@ export async function checkSolidPersistenceAndFillet({
     assert.ok(near(extents[2], 7) || near(extents[2], 3), `STEP height ${extents[2]}`)
 
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
-    await page
-      .locator('#solid-topbar-slot')
-      .locator('details.file-menu input[type=file][accept=".step,.stp"]')
-      .setInputFiles(stepFile)
+    await page.locator('#solid-topbar-slot').locator('[data-testid="solid-step-input"]').setInputFiles(stepFile)
     await ready()
     await waitBodies('count > value', bodiesNow)
     await page.keyboard.press('Escape')

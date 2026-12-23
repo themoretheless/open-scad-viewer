@@ -37,7 +37,10 @@ it('preserves preview warnings and refuses unsupported geometry explicitly', () 
     expect(result.reduced).toBe(true)
     expect(result.warnings).toContain('$fn=1000 was clamped to 48 for preview rendering')
   }
-  for (const source of ['linear_extrude(2)square(1);', 'hull(){cube(1);cube(2);}', 'color("red")cube(1);']) {
+  // A colour does not change the shape, and this entry returns only the shape.
+  const colored = evaluateNativeOpenScadGeometry('color("red")cube(1);')
+  expect(colored.ok && inspectPolygonMesh(colored.meshes[0]).signedVolumeMm3).toBeCloseTo(1, 12)
+  for (const source of ['linear_extrude(2)square(1);', 'hull(){cube(1);cube(2);}', 'projection()cube(1);']) {
     const rejected = evaluateNativeOpenScadGeometry(source)
     expect(rejected.ok).toBe(false)
     if (!rejected.ok) expect(rejected.diagnostics?.[0].message).toContain('does not yet support')

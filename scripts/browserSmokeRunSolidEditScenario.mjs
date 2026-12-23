@@ -189,10 +189,7 @@ export async function runSolidEditScenario({ step, browser, errors, solidUi, ser
       const stepFile = path.join(directory, 'scenario-assembly.step')
       await p.keyboard.press('Escape')
       await p.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
-      await p
-        .locator('#solid-topbar-slot')
-        .locator('details.file-menu input[type=file][accept=".step,.stp"]')
-        .setInputFiles(stepFile)
+      await p.locator('#solid-topbar-slot').locator('[data-testid="solid-step-input"]').setInputFiles(stepFile)
       await ui.ready()
       await p.waitForFunction(count => document.querySelectorAll('li.object-row').length > count, final.length)
       if (await p.locator('#solid-topbar-slot').locator('details.file-menu[open]').count())

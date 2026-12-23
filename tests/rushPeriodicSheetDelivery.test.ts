@@ -4,6 +4,7 @@ import { compileRushFrontend } from '../src/language/rushFrontend'
 import { buildTextNurbsScene } from '../src/language/rushFrontendScene'
 import { buildOwnNurbs } from '../src/language/rushGraphNurbsKernel'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
+import { importStepSplines } from '../src/kernel/cadStepSplines'
 
 const display = readFileSync('examples/rush/periodic-sheet-display.r', 'utf8')
 const step = readFileSync('examples/rush/periodic-sheet-step.r', 'utf8')
@@ -38,10 +39,15 @@ it('exports the open shell and the current placement after editing', () => {
   expect(minimumX(moved) - minimumX(initial)).toBeCloseTo(7, 9)
 })
 
-it('refuses STEP for a standalone curve root', () => {
+it('writes a standalone curve root as an exact STEP spline', () => {
   const source = '// @rush/1\nshow line_curve(start:[0mm,0mm,0mm],end:[1mm,0mm,0mm])\n'
   const { document } = compileRushFrontend(source)
-  expect(() => buildOwnNurbs(document, { action: 'export', format: 'step' })).toThrow(
-    /STEP export requires an exact B-rep root/,
-  )
+  const built = buildOwnNurbs(document, { action: 'export', format: 'step' })
+  if (!('artifact' in built) || !('text' in built.artifact)) throw new Error('Missing STEP text')
+  const { curves } = importStepSplines(built.artifact.text).geometry as { curves: { controlPoints: number[][] }[] }
+  expect(curves).toHaveLength(1)
+  expect(curves[0].controlPoints).toEqual([
+    [0, 0, 0],
+    [1, 0, 0],
+  ])
 })

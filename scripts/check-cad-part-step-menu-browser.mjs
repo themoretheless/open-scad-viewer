@@ -72,8 +72,8 @@ try {
    if(cycle===0){
     assert.deepEqual(await exportDoc(name+'-after.json'),before)
     await importJson({version:1,sketches:[],bodies:[]});await activate(menu)
-    await solid.locator('input[accept=".step,.stp"]').setInputFiles(path.join(directory,file))
-    await page.waitForFunction(()=>document.querySelector('input[accept=".step,.stp"]').value==='')
+    await solid.locator('[data-testid="solid-step-input"]').setInputFiles(path.join(directory,file))
+    await page.waitForFunction(()=>document.querySelector('[data-testid="solid-step-input"]').value==='')
     await closeMenu();await ready()
     const imported=await exportDoc(name+'-imported.json');assert.equal(imported.bodies.length,1)
     await activate(solid.getByRole('tab',{name:'Сцена',exact:true}));await activate(solid.getByRole('button',{name:imported.bodies[0].name,exact:true}))

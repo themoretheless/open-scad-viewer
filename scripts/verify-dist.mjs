@@ -161,8 +161,8 @@ const jsChunkBudgets = [
   // 124,140-byte pre-port build; measured: 135,764 bytes.
   [/^assets\/renderer-[^/]+\.js$/, 138_000],
   [/^assets\/svg\.worker-[^/]+\.js$/, 50_000],
-  // Split OpenSCAD language kernel bytes, measured: 517,632 bytes.
-  [/^assets\/language-kernel-bytes-[^/]+\.js$/, 518_500],
+  // Split OpenSCAD language kernel bytes with the retained CAD operations of Rush, measured: 537,368 bytes.
+  [/^assets\/language-kernel-bytes-[^/]+\.js$/, 538_500],
   // Shared synchronous Forma UI / Solid interaction kernel bytes, measured: 116,876 bytes.
   [/^assets\/forma-palette-bytes-[^/]+\.js$/, 118_000],
   // Both the original file and its packed delivery form have the same delivery limit.

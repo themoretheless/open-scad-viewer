@@ -93,6 +93,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v221: raw 24,090,282 bytes; drilled holes in the edit journal, the CAD panels and the new language kernel.
+  '672b0cb7b238fb3f2b0f47bc17c530316c2a9225f17a7f5fb23634bedb62de29': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 237,
+    geometryChunkBytes: 8_560_000,
+    totalAssetBytes: 17_000_000,
+    rawGeometryBytes: 24_100_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v220: raw 24,078,323 bytes; mesh tools, conical holes and thin walls.
   ce76248efaa4dc64f23641a5460d600b4d83588d654e0ab462c32cfad01c0f56: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
