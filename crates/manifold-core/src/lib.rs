@@ -41,8 +41,9 @@ pub use diagnostics::{
 pub use diagnostics::predicates::{orient2d, orient3d};
 pub use metrics::{ComponentMetrics, MeshMetrics, metrics};
 pub use repair::{
-    HoleFillLimits, RepairBudget, RepairBudgetExhausted, RepairBudgetKind, RepairMode,
-    RepairOptions, RepairOutcome, RepairReport, repair, repair_with_mode, repair_with_options,
+    AttributeError, AttributedMesh, HoleFillLimits, RepairBudget, RepairBudgetExhausted, RepairBudgetKind, RepairMode,
+    RepairOptions, RepairOutcome, RepairReport, VertexAttributes,
+    repair, repair_with_mode, repair_with_options,
 };
 pub use validation::{IndexedMeshError, validate_indexed_mesh};
 pub use vertex_link::{VertexLinkDefect, validate_vertex_links};

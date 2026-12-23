@@ -793,6 +793,8 @@ fn unify_orientation(triangles: &mut [[usize; 3]]) -> usize {
 mod split_vertices;
 use split_vertices::{split_non_manifold_edges, split_pinched_vertices};
 mod hole_fill;
+mod attributes;
+pub use attributes::{AttributeError, AttributedMesh, VertexAttributes};
 use hole_fill::fill_boundary_loops;
 
 #[cfg(test)]
