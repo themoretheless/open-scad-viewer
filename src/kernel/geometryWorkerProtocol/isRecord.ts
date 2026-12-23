@@ -108,7 +108,7 @@ export function isCancelReason(value: unknown): value is GeometryCancelReason {
 export function isBuildError(value: unknown): value is GeometryBuildError {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['name', 'message'], ['code', 'start', 'end', 'line', 'column']) ||
+    !hasExactKeys(value, ['name', 'message'], ['code', 'start', 'end', 'line', 'column', 'path']) ||
     typeof value.name !== 'string' ||
     typeof value.message !== 'string'
   )
@@ -121,6 +121,11 @@ export function isBuildError(value: unknown): value is GeometryBuildError {
     value.message.length <= GEOMETRY_WORKER_PAYLOAD_LIMITS.errorMessageCharacters &&
     optionalKey(value, 'line', candidate => isNonNegativeSafeInteger(candidate) && candidate > 0) &&
     optionalKey(value, 'column', candidate => isNonNegativeSafeInteger(candidate) && candidate > 0) &&
+    optionalKey(
+      value,
+      'path',
+      candidate => typeof candidate === 'string' && candidate.length > 0 && candidate.length <= 1024,
+    ) &&
     optionalKey(value, 'code', candidate => typeof candidate === 'string' && candidate.length <= 80) &&
     optionalKey(value, 'start', isNonNegativeSafeInteger) &&
     optionalKey(value, 'end', isNonNegativeSafeInteger) &&

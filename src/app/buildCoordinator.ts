@@ -534,7 +534,7 @@ export class BuildCoordinator {
       })
       return
     }
-    if (!sourceSpansFit(record.request.source, event)) {
+    if (!sourceSpansFit(record.request.source, event, record.request.project?.files)) {
       this.failForWorker(record, {
         name: 'ProtocolError',
         message: `Geometry Worker source span exceeds the attested source for job ${event.jobId}`,

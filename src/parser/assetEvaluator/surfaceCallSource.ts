@@ -33,12 +33,16 @@ export function surfaceCallSource(
 ): {
   readonly source: string
   readonly sourcePath: string
+  /** The call in `source`. */
+  readonly call: { readonly p: number; readonly end: number }
 } {
   const sourcePath = node.sourcePath ?? ctx.project?.entrypoint ?? '<inline>'
   const file = ctx.project?.read(sourcePath)
+  const base = file?.kind === 'source' ? (ctx.sourceLayout?.base(sourcePath) ?? 0) : 0
   return {
     source: file?.kind === 'source' ? file.source : ctx.source,
     sourcePath,
+    call: { p: node.p - base, end: node.end - base },
   }
 }
 
@@ -90,7 +94,7 @@ export function textCallError(
   details: Omit<ConstructorParameters<typeof OpenScadTextPositionedError>[4], 'sourcePath'> = {},
 ): never {
   const authored = surfaceCallSource(node, ctx)
-  throw new OpenScadTextPositionedError(authored.source, node, code, message, {
+  throw new OpenScadTextPositionedError(authored.source, authored.call, code, message, {
     sourcePath: authored.sourcePath,
     ...details,
   })
@@ -135,12 +139,11 @@ export function makeText(node: CallNode, ctx: EvalContext): Shape[] {
   }
 
   const authored = surfaceCallSource(node, ctx)
-  const argumentContext = authored.source === ctx.source ? ctx : { ...ctx, source: authored.source }
-  const values = textArgumentValues(node, argumentContext)
-  const size = textNumberParameter(values.get('size'), 'size', 10, node, argumentContext)
+  const values = textArgumentValues(node, ctx)
+  const size = textNumberParameter(values.get('size'), 'size', 10, node, ctx)
   const textSpecial = (name: '$fn' | '$fa' | '$fs'): { present: boolean; value: Value } => {
     if (values.has(name)) return { present: true, value: values.get(name) }
-    const inherited = resolveStableVariable(name, argumentContext)
+    const inherited = resolveStableVariable(name, ctx)
     return { present: inherited.found, value: inherited.value }
   }
   const textFn = textSpecial('$fn'),
@@ -148,23 +151,23 @@ export function makeText(node: CallNode, ctx: EvalContext): Shape[] {
     textFs = textSpecial('$fs')
   const textFragmentInput: OpenScadFragmentResolutionInput = {
     radius: Math.max(0, size),
-    quality: argumentContext.quality,
+    quality: ctx.quality,
     ...(textFn.present ? { fn: textFn.value } : {}),
     ...(textFa.present ? { fa: textFa.value } : {}),
     ...(textFs.present ? { fs: textFs.value } : {}),
   }
-  const textFragments = resolveOpenScadFragments(textFragmentInput, stableModuleSemanticsContext(argumentContext))
-  if (textFragments.reduced) argumentContext.reduced.value = true
+  const textFragments = resolveOpenScadFragments(textFragmentInput, stableModuleSemanticsContext(ctx))
+  if (textFragments.reduced) ctx.reduced.value = true
   const parameters: OpenScadTextParameters = {
-    text: textStringParameter(values, 'text', '', node, argumentContext),
+    text: textStringParameter(values, 'text', '', node, ctx),
     size,
-    font: textStringParameter(values, 'font', '', node, argumentContext),
-    direction: textStringParameter(values, 'direction', '', node, argumentContext),
-    language: textStringParameter(values, 'language', 'en', node, argumentContext),
-    script: textStringParameter(values, 'script', '', node, argumentContext),
-    halign: textStringParameter(values, 'halign', 'left', node, argumentContext),
-    valign: textStringParameter(values, 'valign', 'baseline', node, argumentContext),
-    spacing: textNumberParameter(values.get('spacing'), 'spacing', 1, node, argumentContext),
+    font: textStringParameter(values, 'font', '', node, ctx),
+    direction: textStringParameter(values, 'direction', '', node, ctx),
+    language: textStringParameter(values, 'language', 'en', node, ctx),
+    script: textStringParameter(values, 'script', '', node, ctx),
+    halign: textStringParameter(values, 'halign', 'left', node, ctx),
+    valign: textStringParameter(values, 'valign', 'baseline', node, ctx),
+    spacing: textNumberParameter(values.get('spacing'), 'spacing', 1, node, ctx),
     // Passing the bounded integer as explicit $fn makes the text flattener a
     // consumer of the same 2021 fragment decision as geometric primitives.
     $fn: textFragments.fragments,
@@ -263,7 +266,7 @@ export function importCallError(
   } = {},
 ): never {
   const authored = surfaceCallSource(node, ctx)
-  throw new OpenScadImportPositionedError(authored.source, node, code, message, {
+  throw new OpenScadImportPositionedError(authored.source, authored.call, code, message, {
     sourcePath: authored.sourcePath,
     specifier: details.specifier ?? '',
     ...(details.assetPath === undefined ? {} : { assetPath: details.assetPath }),

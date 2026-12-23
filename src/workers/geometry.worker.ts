@@ -72,6 +72,7 @@ function serializedBuildError(error: unknown): GeometryBuildError {
       end: error.end,
       line: error.line,
       column: error.column,
+      ...(error.path === undefined ? {} : { path: error.path }),
     }
   }
   if (error instanceof GeometryEngineUnavailableError) return { ...base, code: 'ENGINE_UNAVAILABLE' }
@@ -83,7 +84,9 @@ function serializedBuildError(error: unknown): GeometryBuildError {
       ...(error.line === null ? {} : { line: error.line }),
     }
   }
-  return base
+  // Project, import, surface and text failures carry a registered code of their own.
+  const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined
+  return typeof code === 'string' && /^E_[A-Z0-9_]{1,78}$/.test(code) ? { ...base, code } : base
 }
 
 /** Minimum spacing between mid-parse liveness heartbeat progress events. */

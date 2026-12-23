@@ -31,6 +31,8 @@ export interface GeometryBuildError {
   end?: number
   line?: number
   column?: number
+  /** Project file of the position; absent for the built source itself. */
+  path?: string
 }
 
 interface GeometryJobEnvelope {

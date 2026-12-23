@@ -2,6 +2,7 @@
 // assets. Single-source builds never reach them, so the parser loads this module on the first
 // project build instead of carrying it in the geometry build engine chunk.
 export { compileOpenScadProject } from './openScadProjectCompiler'
+export { openScadProjectLayout } from './openScadProjectLayout'
 export {
   loadOpenScadSurfaceHeightMap,
   prepareOpenScadSurfaceAssets,

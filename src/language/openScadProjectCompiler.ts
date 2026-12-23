@@ -9,6 +9,8 @@ import {
   type OpenScadParsedStatement,
   type Statement,
 } from './openscadCompiler'
+import { movePositions, openScadProjectLayout, type OpenScadProjectLayout } from './openScadProjectLayout'
+import { OpenSCADParseError } from './openscadErrors'
 import { normalizeOpenScadProjectPath, OpenScadProject, resolveOpenScadProjectPath } from './openScadProject'
 
 export const OPENSCAD_PROJECT_MAX_DEPENDENCY_EXPANSIONS = 512
@@ -182,6 +184,8 @@ export interface CompileOpenScadProjectOptions {
    * normalized project paths; they never reach outside the project VFS.
    */
   readonly libraryPaths?: readonly string[]
+  /** Position space of the result; made from the project when omitted. */
+  readonly layout?: OpenScadProjectLayout
 }
 
 /** Normalize project library directories; invalid entries throw the VFS path error. */
@@ -196,6 +200,7 @@ export function compileOpenScadProject(
   options: CompileOpenScadProjectOptions = {},
 ): readonly Statement[] {
   const libraryPaths = normalizeOpenScadLibraryPaths(options.libraryPaths)
+  const layout = options.layout ?? openScadProjectLayout(project)
   const parsedFiles = new Map<string, readonly OpenScadParsedStatement[]>()
   const parsedFileWeights = new Map<string, number>()
   let dependencyExpansions = 0
@@ -252,7 +257,15 @@ export function compileOpenScadProject(
     const file = project.read(path)
     // The entrypoint and every dependency are checked before reaching here.
     if (file?.kind !== 'source') throw new Error(`Project source ${path} is unavailable`)
-    const parsed = parseOpenScadProjectSource(file.source)
+    const base = layout.base(path)
+    let parsed: readonly OpenScadParsedStatement[]
+    try {
+      parsed = parseOpenScadProjectSource(file.source)
+    } catch (error) {
+      if (!(error instanceof OpenSCADParseError) || base === 0) throw error
+      throw new OpenSCADParseError(file.source, error.start, error.detail, error.code, error.end, path)
+    }
+    if (base > 0) parsed = movePositions(parsed, base)
     parsedFiles.set(path, parsed)
     parsedFileWeights.set(path, countSyntaxNodes(parsed))
     return parsed

@@ -130,6 +130,9 @@
           :active-source="projectFiles.activeSource.value"
           :library-paths="projectFiles.libraryPaths.value"
           :error="projectFiles.error.value"
+          :editor-engine="editorEngine"
+          :diagnostic="editorDiagnostic"
+          :reveal-request="diagnosticReveal"
           @select="path => (projectFiles.activePath.value = path)"
           @add="projectFiles.addFile"
           @rename="projectFiles.renameFile"
@@ -208,7 +211,7 @@
         <ParameterSuggestions :suggestions="editorParameterSuggestions" @apply="updateCustomizerBatch" />
         <div v-if="error" class="message error" role="alert" aria-live="assertive">
           <button v-if="editorDiagnostic" type="button" class="diagnostic-link" @click="revealCurrentDiagnostic">
-            {{ error }} · {{ editorDiagnostic.line }}:{{ editorDiagnostic.column }}
+            {{ error }} · {{ editorDiagnostic.path ? `${editorDiagnostic.path}:` : '' }}{{ editorDiagnostic.line }}:{{ editorDiagnostic.column }}
           </button>
           <template v-else>{{ error }}</template>
         </div>

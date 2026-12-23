@@ -23,8 +23,17 @@ export class OpenSCADParseError extends Error {
   readonly end: number
   /** Source-free diagnostic detail supplied by the language evaluator. */
   readonly detail: string
+  /** Project file of the position; absent for the entrypoint and for a single source. */
+  readonly path?: string | undefined
 
-  constructor(source: string, position: number, message: string, code?: LanguageDiagnosticCode, endPosition?: number) {
+  constructor(
+    source: string,
+    position: number,
+    message: string,
+    code?: LanguageDiagnosticCode,
+    endPosition?: number,
+    path?: string,
+  ) {
     const safePosition = Math.max(0, Math.min(position, source.length))
     const before = source.slice(0, safePosition)
     const line = before.split('\n').length
@@ -32,7 +41,9 @@ export class OpenSCADParseError extends Error {
     const lineEnd = source.indexOf('\n', safePosition)
     const excerpt = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd)
     const column = safePosition - lineStart + 1
-    super(`Line ${line}, column ${column}: ${message}\n${excerpt}\n${' '.repeat(Math.max(0, column - 1))}^`)
+    super(
+      `${path === undefined ? '' : `${path}: `}Line ${line}, column ${column}: ${message}\n${excerpt}\n${' '.repeat(Math.max(0, column - 1))}^`,
+    )
     this.name = 'OpenSCADParseError'
     this.line = line
     this.column = column
@@ -40,6 +51,7 @@ export class OpenSCADParseError extends Error {
     this.start = safePosition
     this.end = Math.max(safePosition, Math.min(endPosition ?? safePosition + 1, source.length))
     this.detail = message
+    if (path !== undefined) this.path = path
   }
 }
 import type { LanguageDiagnosticCode } from '../core/languageContract'

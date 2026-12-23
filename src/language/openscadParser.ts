@@ -1,3 +1,4 @@
+import type { OpenScadProjectLayout } from './openScadProjectLayout'
 import { isRushFrontend } from './rushFrontendDetect'
 import { brepGearFaceCount, gearDisplaySegments } from '../kernel/geometry/brep'
 import { evaluateRushGraphGeometry, requireRushGraphChecks } from './rushGraphChecks'
@@ -1036,6 +1037,7 @@ async function parseInternal(
   project?: OpenScadProject,
   projectRuntime?: typeof import('./openScadProjectRuntime'),
   collectTraces?: ExportScenePartTrace[],
+  layout?: OpenScadProjectLayout,
 ): Promise<ParseResult> {
   const now = options.now ?? (() => performance.now())
   const startedAt = now()
@@ -1104,7 +1106,8 @@ async function parseInternal(
   const reduced = { value: false }
   let ctx: EvalContext = {
     kernel: exactRecorder?.ops ?? traceOps ?? kernelSession!.kernel,
-    source,
+    source: layout?.text ?? source,
+    sourceLayout: layout,
     project,
     importAssets,
     surfaceAssets,
@@ -1230,11 +1233,12 @@ async function parseInternal(
         const triangleStart = (mesh.runIndex[run] ?? 0) / 3
         const triangleEnd = (mesh.runIndex[run + 1] ?? mesh.triVerts.length) / 3
         if (triangleEnd <= triangleStart) continue
-        const originalId = mesh.runOriginalID[run]!
+        const reference = sourceReferences.get(mesh.runOriginalID[run]!)
         provenance.push({
           triangleStart,
           triangleEnd,
-          source: sourceReferences.get(originalId) ?? null,
+          // The span is in the built source; a surface made by another project file has none there.
+          source: reference !== undefined && reference.end <= source.length ? reference : null,
           backside: ((mesh.runFlags[run] ?? 0) & 1) !== 0,
         })
         if ((run & 0x1fff) === 0x1fff) await control.yieldIfDue()
@@ -1382,13 +1386,20 @@ export function parseOpenScadProject(
   const run = async () => {
     // Project-only stages live in their own chunk; single-source builds never load it.
     const projectRuntime = await import('./openScadProjectRuntime')
-    return parseInternal(
-      project.readEntrypoint().source,
-      { ...options, languageProfile: 'openscad/stable-2021.01' },
-      () => projectRuntime.compileOpenScadProject(project, { libraryPaths: options.libraryPaths ?? [] }),
-      project,
-      projectRuntime,
-    )
+    const layout = projectRuntime.openScadProjectLayout(project)
+    try {
+      return await parseInternal(
+        project.readEntrypoint().source,
+        { ...options, languageProfile: 'openscad/stable-2021.01' },
+        () => projectRuntime.compileOpenScadProject(project, { libraryPaths: options.libraryPaths ?? [], layout }),
+        project,
+        projectRuntime,
+        undefined,
+        layout,
+      )
+    } catch (error) {
+      throw layout.localize(error)
+    }
   }
   const result = parseQueue.then(run, run)
   parseQueue = result.then(

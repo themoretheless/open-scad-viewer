@@ -1,3 +1,4 @@
+import type { OpenScadProjectLayout } from '../language/openScadProjectLayout'
 import type { GeometryEvaluationResult, GeometryQuality } from '../core/build'
 import type { MeshSourceReference, SceneEntityId } from '../core/mesh'
 import type { CadKernelHandle, CadKernelOps } from '../kernel/cadKernelOps'
@@ -134,6 +135,8 @@ export class CooperativeCheckpoint {
 export interface EvalContext {
   kernel: CadKernelOps
   source: string
+  /** Places every project file in `source`; present exactly when `project` is. */
+  sourceLayout?: OpenScadProjectLayout | undefined
   project?: OpenScadProject | undefined
   importAssets?: PreparedOpenScadImportAssets | undefined
   surfaceAssets?: PreparedOpenScadSurfaceAssets | undefined

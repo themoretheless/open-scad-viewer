@@ -47,17 +47,15 @@ export function makeImport(node: CallNode, ctx: EvalContext, forcedFormat?: Open
     )
   }
 
-  const authored = surfaceCallSource(node, ctx)
-  const argumentContext = authored.source === ctx.source ? ctx : { ...ctx, source: authored.source }
   const compatibility = forcedFormat !== undefined
   const values = compatibility
     ? evaluateStableBuiltinModuleArguments(
         node,
         IMPORT_POSITIONAL_PARAMETERS,
         ['width', 'height', 'filename', 'layername', 'center', 'dpi', '$fn', '$fa', '$fs'],
-        argumentContext,
+        ctx,
       )
-    : importArgumentValues(node, argumentContext)
+    : importArgumentValues(node, ctx)
   const rawFileValue = values.get('file') ?? values.get('filename')
   const fileValue = compatibility ? compatibilityString(rawFileValue) : rawFileValue
   if (typeof fileValue !== 'string' || fileValue.length === 0) {
@@ -237,7 +235,7 @@ export function surfaceError(
   details: Omit<ConstructorParameters<typeof OpenScadSurfaceError>[4], 'sourcePath'> = {},
 ): never {
   const authored = surfaceCallSource(node, ctx)
-  throw new OpenScadSurfaceError(authored.source, node, code, message, {
+  throw new OpenScadSurfaceError(authored.source, authored.call, code, message, {
     sourcePath: authored.sourcePath,
     ...details,
   })
@@ -253,17 +251,15 @@ export function makeSurface(node: CallNode, ctx: EvalContext): Shape[] {
     )
   }
 
-  const authored = surfaceCallSource(node, ctx)
-  const argumentContext = authored.source === ctx.source ? ctx : { ...ctx, source: authored.source }
-  const fileValue = arg(node, 'file', 0, undefined, argumentContext)
+  const fileValue = arg(node, 'file', 0, undefined, ctx)
   if (typeof fileValue !== 'string' || fileValue.length === 0) {
     return surfaceError(node, ctx, 'E_SURFACE_FILE_REQUIRED', 'surface() requires a non-empty string file path.')
   }
-  const center = arg(node, 'center', 1, false, argumentContext) === true
+  const center = arg(node, 'center', 1, false, ctx) === true
   // OpenSCAD 2021 stores convexity as a display/preview hint; evaluating the
   // argument preserves side effects and errors, but it cannot change the mesh.
-  arg(node, 'convexity', 2, 1, argumentContext)
-  const invert = node.args.invert === undefined ? false : evalExpression(node.args.invert, argumentContext) === true
+  arg(node, 'convexity', 2, 1, ctx)
+  const invert = node.args.invert === undefined ? false : evalExpression(node.args.invert, ctx) === true
   const importer = node.sourcePath ?? ctx.project.entrypoint
 
   let assetPath: string | undefined

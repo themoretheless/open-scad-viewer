@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'svet'
 import { translate, type Language } from '../i18n/appStrings'
+import { MAX_WORKSPACE_SOURCE_LENGTH } from '../app/workspaceSourceLimits'
+import { useCodeMirrorEditor } from '../composables/useCodeMirrorEditor'
+import { createCodeMirrorEditorAdapter, type EditorEngineKind } from '../editor/codemirrorAdapter'
+import type { EditorDiagnostic } from '../language/editorDiagnostics'
 import type { WorkspaceProjectFile } from '../app/workspaceDocument'
 
 /**
@@ -16,6 +20,12 @@ const props = defineProps<{
   activeSource: string
   libraryPaths: readonly string[]
   error: string | null
+  /** The textarea is the fallback, as in the main editor. */
+  editorEngine?: EditorEngineKind
+  /** Failure of the last build; marked when it lies in the active file. */
+  diagnostic?: EditorDiagnostic | null
+  /** Changes when the user asks to see the diagnostic. */
+  revealRequest?: number
 }>()
 const emit = defineEmits<{
   select: [path: string | null]
@@ -28,6 +38,53 @@ const emit = defineEmits<{
 
 const t = (key: string, params?: Record<string, string | number>) => translate(props.locale, key, params)
 const newPath = ref('')
+const hostRef = ref<HTMLElement | null>(null)
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const source = ref(props.activeSource)
+const codeMirror = useCodeMirrorEditor({
+  host: hostRef,
+  code: source,
+  ariaLabel: () => t('projectFileEditor', { path: props.activePath ?? '' }),
+  maxLength: MAX_WORKSPACE_SOURCE_LENGTH,
+  onUserEdit: () => emit('update-source', source.value),
+  onSelection: () => {},
+  onKeydown: () => {},
+})
+const editor = createCodeMirrorEditorAdapter(codeMirror.engine)
+watch(
+  () => props.activeSource,
+  text => {
+    source.value = text
+  },
+)
+const ownDiagnostic = () =>
+  props.diagnostic && props.activePath !== null && props.diagnostic.path === props.activePath ? props.diagnostic : null
+watch(
+  [codeMirror.engine, () => props.diagnostic, () => props.activePath],
+  () => {
+    const found = ownDiagnostic()
+    editor.setHighlights(found ? [{ start: found.start, end: Math.max(found.end, found.start + 1), kind: 'diagnostic' }] : [])
+  },
+  { flush: 'post' },
+)
+// The file may still have to open and its editor to load, so the request waits for both.
+let revealed = props.revealRequest ?? 0
+watch(
+  [() => props.revealRequest ?? 0, codeMirror.engine, () => props.activePath],
+  ([request]) => {
+    const found = ownDiagnostic()
+    if (request === revealed || !found) return
+    if (editor.mounted) {
+      editor.focus()
+      editor.setSelection(found.start, found.end, 'forward')
+    } else if (textareaRef.value) {
+      textareaRef.value.focus()
+      textareaRef.value.setSelectionRange(found.start, found.end)
+    } else return
+    revealed = request
+  },
+  { flush: 'post' },
+)
 const renamePath = ref('')
 const libraryText = ref(props.libraryPaths.join('\n'))
 watch(
@@ -99,8 +156,18 @@ function onLibraryChange(event: Event) {
       </label>
     </details>
     <div v-if="error" class="message error" role="alert" data-testid="project-error">{{ t(error) }}</div>
+    <!-- One view for each file: undo must not bring back the text of another one. -->
+    <div
+      v-if="activePath !== null && editorEngine === 'codemirror'"
+      :key="activePath"
+      ref="hostRef"
+      class="code-editor-cm project-source"
+      data-testid="project-source"
+      data-editor-engine="codemirror"
+    />
     <textarea
-      v-if="activePath !== null"
+      v-else-if="activePath !== null"
+      ref="textareaRef"
       class="code project-source"
       data-testid="project-source"
       wrap="off"

@@ -9,6 +9,11 @@ for (i = [1:40]) echo(i);
 echo([for (i = [1:400]) i]);
 `
 
+// Longer than the model that uses it: its positions do not exist in the main document.
+const LIBRARY = `// ${'a part of the library '.repeat(20)}
+module part() cube(10);
+`
+
 export async function projectBuildsAndPersists({ browser, origin, errors }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' })
   try {
@@ -20,7 +25,7 @@ export async function projectBuildsAndPersists({ browser, origin, errors }) {
     await page.locator('.project-settings summary').click()
     await page.getByTestId('project-new-path').fill('lib.scad')
     await page.getByTestId('project-add').click()
-    await page.getByTestId('project-source').fill('module part() cube(10);\n')
+    await page.getByTestId('project-source').locator('.cm-content').fill(LIBRARY)
     // The library alone was edited; the main source is still the example.
     await page.waitForTimeout(1500)
     assert.equal(await page.getByText('Черновик не сохранён').count(), 0, 'an edit of a project file is saved')
@@ -36,6 +41,21 @@ export async function projectBuildsAndPersists({ browser, origin, errors }) {
       assert.match(await page.locator('body').innerText(), /Объём\s+1\s?125(,00)?\s/)
       assert.equal(await page.locator('.message.error').count(), 0)
     }
+    await built()
+
+    // A mistake in the library is shown there, not in the main document.
+    await page.getByTestId('project-tab-lib.scad').click()
+    const library = page.getByTestId('project-source').locator('.cm-content')
+    await library.fill(LIBRARY.replace('cube(10)', 'cube(size_of(1))'))
+    await page.getByTestId('project-tab-main').click()
+    const link = page.locator('.diagnostic-link', { hasText: 'lib.scad:2:' })
+    await link.click({ timeout: 30000 })
+    await library.waitFor()
+    await page.waitForFunction(() => getSelection()?.toString().startsWith('size_of'))
+    assert.ok((await library.locator('.cm-diagnostic-highlight').count()) > 0, 'the mistake is marked')
+    assert.ok((await library.locator('.syntax-function').count()) > 0, 'the library is highlighted')
+    if (process.env.PROJECT_SHOT) await page.screenshot({ path: process.env.PROJECT_SHOT })
+    await library.fill(LIBRARY)
     await built()
 
     await page.waitForTimeout(1500)

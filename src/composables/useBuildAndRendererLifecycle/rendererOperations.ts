@@ -250,7 +250,11 @@ export function createRendererOperations(context: RendererOperationsContext) {
         response.error.code === 'WORKER_TIMEOUT'
           ? context.options.translate('buildTimeout')
           : presentBuildError(response.error, context.options.lang.value, context.options.translate)
-      context.options.editorDiagnostic.value = diagnosticFromBuildError(source, response.error)
+      context.options.editorDiagnostic.value = diagnosticFromBuildError(
+        source,
+        response.error,
+        context.options.project?.()?.files,
+      )
       return
     }
 

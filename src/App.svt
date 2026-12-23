@@ -139,6 +139,8 @@ const findInputRef = ref<HTMLInputElement | null>(null)
 const mainRef = ref<HTMLElement | null>(null)
 const error = ref('')
 const editorDiagnostic = ref<EditorDiagnostic | null>(null)
+/** Asks the panel of project files to show the diagnostic of one of them. */
+const diagnosticReveal = ref(0)
 import { curveMeasurementLabel, directionalTravelSummary } from './language/directionalTravelSummary'
 function downloadMeasurementStep(step:string,node:string) {
   downloadBlob(new Blob([step],{type:'model/step'}),node+'.step')
@@ -319,6 +321,7 @@ const projectFiles = useProjectFiles({
     scheduleWorkspacePersistence()
   },
   onProjectChanged: () => {
+    editorDiagnostic.value = null
     advanceBuildGeneration(performance.now())
     getRenderer()?.setSourceHighlight(null)
     if (autoRender.value) scheduleRender()
@@ -675,7 +678,14 @@ function handleEditorInput() {
   syncSourceHighlightFromEditor()
 }
 
-function revealCurrentDiagnostic() {
+async function revealCurrentDiagnostic() {
+  const path = editorDiagnostic.value?.path
+  projectFiles.activePath.value = path ?? null
+  if (path !== undefined) {
+    diagnosticReveal.value++
+    return
+  }
+  await nextTick()
   if (editor.mounted && editorDiagnostic.value) revealDiagnostic(editor, editorDiagnostic.value)
 }
 

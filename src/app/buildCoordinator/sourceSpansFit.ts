@@ -2,7 +2,17 @@ import type { GeometryBuildError, GeometryWorkerEvent } from '../../kernel/geome
 import type { GeometryBuildInput } from '../buildCoordinator'
 import type { GeometryQuality } from '../../core/build'
 
-export function sourceSpansFit(source: string, event: GeometryWorkerEvent): boolean {
+export function sourceSpansFit(
+  built: string,
+  event: GeometryWorkerEvent,
+  files: readonly { readonly path: string; readonly source: string }[] = [],
+): boolean {
+  let source = built
+  if (event.status === 'failed' && event.error.path !== undefined) {
+    const file = files.find(candidate => candidate.path === event.error.path)
+    if (file === undefined) return false
+    source = file.source
+  }
   const isBoundary = (offset: number) =>
     offset === 0 ||
     offset === source.length ||
