@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import Modal from '../../components/Modal.svt'
+import type { StepLoss, StepLossKind } from '../../kernel/stepExportLosses'
+
+/** Shown after STEP is prepared and before the file is saved. */
+const props = defineProps<{ losses: readonly StepLoss[]; ru: boolean }>()
+const emit = defineEmits<{ save: []; close: [] }>()
+const label = (ru: string, en: string) => (props.ru ? ru : en)
+const TEXT: Record<StepLossKind, readonly [string, string]> = {
+  'shared-definition': [
+    'Связь копий с общей деталью: каждая запишется отдельным телом',
+    'The link of copies to a shared part: each is written as a body of its own',
+  ],
+  group: ['Группа', 'The group'],
+  colour: ['Цвет', 'The colour'],
+  opacity: ['Прозрачность: тела станут непрозрачными', 'Opacity: the bodies become opaque'],
+  'surface-finish': ['Металличность и шероховатость материала', 'Metalness and roughness of the material'],
+  'group-frame': [
+    'Собственные оси групп: тела останутся на местах',
+    'Own axes of groups: the bodies stay in place',
+  ],
+  drawing: ['Эскизы, кривые и поверхности', 'Sketches, curves and surfaces'],
+  'retained-data': [
+    'Размеры, допуски и идентификаторы импортированного файла: они есть только в сохранённом оригинале',
+    'Dimensions, tolerances and identifiers of the imported file: only the saved original has them',
+  ],
+  history: ['История правок', 'The history of edits'],
+}
+const SHOWN = 6
+const listed = (names: readonly string[]) =>
+  names.slice(0, SHOWN).join(', ') + (names.length > SHOWN ? label(` и ещё ${names.length - SHOWN}`, ` and ${names.length - SHOWN} more`) : '')
+</script>
+
+<template>
+  <Modal
+    :open="losses.length > 0"
+    labelledby="step-loss-title"
+    backdrop-class="dialog-backdrop"
+    dialog-class="dialog step-loss"
+    @close="emit('close')"
+  >
+    <h2 id="step-loss-title">{{ label('В файл STEP войдёт не всё', 'The STEP file will not hold everything') }}</h2>
+    <ul>
+      <li v-for="loss in losses" :key="loss.kind" :data-step-loss="loss.kind">
+        {{ label(...TEXT[loss.kind]) }} <span>({{ listed(loss.names) }})</span>
+      </li>
+    </ul>
+    <p>{{ label('Документ не изменится. Чтобы сохранить всё, скачайте проект.', 'The document stays as it is. To keep everything, download the project.') }}</p>
+    <div class="step-loss-actions">
+      <button type="button" data-testid="step-loss-save" @click="emit('save')">{{ label('Сохранить STEP', 'Save STEP') }}</button>
+      <button type="button" @click="emit('close')">{{ label('Отмена', 'Cancel') }}</button>
+    </div>
+  </Modal>
+</template>
+
+<style scoped>
+:global(.step-loss) { box-sizing: border-box; width: min(520px, 94vw); padding: 16px; }
+:global(.step-loss ul) { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
+:global(.step-loss li span) { color: var(--text-dim); overflow-wrap: anywhere; }
+:global(.step-loss-actions) { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>

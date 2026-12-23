@@ -1,9 +1,10 @@
 import { splineSelection } from '../../app/directSplineSelection'
-import { computed, ref, watch, onUnmounted, type Ref, type ShallowRef, type ComputedRef } from 'svet'
+import { computed, ref, shallowRef, watch, onUnmounted, type Ref, type ShallowRef, type ComputedRef } from 'svet'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { sourceBodyRecordOptions } from '../../kernel/sourceBodyArchive'
 import { presentKernelError } from '../../i18n/kernelErrors'
 import type { DirectBody, DirectDocument } from '../../app/directModeling'
+import type { StepLoss } from '../../kernel/stepExportLosses'
 import { download } from './helpers'
 
 export interface StepToolsOptions {
@@ -41,6 +42,8 @@ export function useSolidStepTools(context: StepToolsOptions) {
     (document.value.sourceBodies ?? []).find(record => sourceEdgeSelection.value.startsWith(record.id + ':')),
   )
   let controller: AbortController | undefined
+  /** A written STEP that waits for the user's consent to its losses. */
+  const stepQuestion = shallowRef<{ text: string; name: string; losses: readonly StepLoss[] } | null>(null)
   let sourceStepGeneration = 0
   function cancelSourceStep() {
     sourceStepGeneration++
@@ -48,6 +51,7 @@ export function useSolidStepTools(context: StepToolsOptions) {
     controller = undefined
     sourceStepWorker.cancel()
     sourceStepPending.value = false
+    stepQuestion.value = null
   }
   watch(
     () => [
@@ -115,7 +119,17 @@ export function useSolidStepTools(context: StepToolsOptions) {
     }
   }
 
-  async function runExport(name: string, run: (signal: AbortSignal) => Promise<string>) {
+  function saveQuestionedStep() {
+    const question = stepQuestion.value
+    stepQuestion.value = null
+    if (question) download(question.text, question.name, 'model/step')
+  }
+
+  async function runExport(
+    name: string,
+    run: (signal: AbortSignal) => Promise<string>,
+    lossesOf?: (text: string) => Promise<readonly StepLoss[]>,
+  ) {
     if (projectDownloadBusy.value || sourceStepPending.value || !props.open || isRestoreDisposed()) return
     cancelSourceStep()
     const generation = sourceStepGeneration
@@ -125,7 +139,10 @@ export function useSolidStepTools(context: StepToolsOptions) {
     error.value = ''
     try {
       const text = await run(controller.signal)
-      if (generation === sourceStepGeneration && props.open && !isRestoreDisposed()) download(text, name, 'model/step')
+      const losses = (await lossesOf?.(text)) ?? []
+      if (generation !== sourceStepGeneration || !props.open || isRestoreDisposed()) return
+      if (losses.length) stepQuestion.value = { text, name, losses }
+      else download(text, name, 'model/step')
     } catch (e) {
       if (generation === sourceStepGeneration)
         error.value = presentKernelError(e, label('ru', 'en') === 'ru' ? 'ru' : 'en').message
@@ -138,12 +155,16 @@ export function useSolidStepTools(context: StepToolsOptions) {
   }
   function exportStepCurrent() {
     const body = selectedBody.value,
-      units = document.value.units
+      source = document.value
     if (!body) return
-    return runExport('edited-body.step', async signal => {
-      const { exportSolidStepCurrent } = await import('../../kernel/solidStepExchange')
-      return exportSolidStepCurrent(body, units, signal)
-    })
+    return runExport(
+      'edited-body.step',
+      async signal => {
+        const { exportSolidStepCurrent } = await import('../../kernel/solidStepExchange')
+        return exportSolidStepCurrent(body, source.units, signal)
+      },
+      async () => (await import('../../kernel/stepExportLosses')).stepBodyLosses(source, body),
+    )
   }
   function exportStepSplines() {
     const snapshot = document.value,
@@ -157,10 +178,15 @@ export function useSolidStepTools(context: StepToolsOptions) {
   }
   function exportStepAssembly() {
     const source = document.value
-    return runExport('edited-scene.step', async signal => {
-      const { exportSolidStepAssembly } = await import('../../kernel/solidStepAssembly')
-      return exportSolidStepAssembly(source, signal)
-    })
+    return runExport(
+      'edited-scene.step',
+      async signal => {
+        const { exportSolidStepAssembly } = await import('../../kernel/solidStepAssembly')
+        // Drawings have no place in the assembly; the question before saving names them.
+        return exportSolidStepAssembly({ ...source, sketches: [], curves: [], surfaces: [] }, signal)
+      },
+      async text => (await import('../../kernel/stepExportLosses')).stepAssemblyLosses(source, text),
+    )
   }
   function exportStepOriginal() {
     if (restoringDraft.value) return
@@ -183,5 +209,7 @@ export function useSolidStepTools(context: StepToolsOptions) {
     exportStepSplines,
     exportStepAssembly,
     exportStepOriginal,
+    stepQuestion,
+    saveQuestionedStep,
   }
 }

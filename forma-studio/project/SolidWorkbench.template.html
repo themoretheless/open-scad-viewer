@@ -1192,4 +1192,5 @@
       {{ minkowskiProof.maximumCoordinateRoundingMm?label('Погрешность координат сетки ≤ ','Mesh coordinate error ≤ ')+formatUpperMm(minkowskiProof.maximumCoordinateRoundingMm)+' mm':label('Координаты сетки точные.','Mesh coordinates are exact.') }}
       <button @click="downloadMinkowskiProof">{{ label('Скачать сертификат','Download certificate') }}</button>
     </div>
+    <StepLossDialog v-if="stepQuestion" :losses="stepQuestion.losses" :ru="ru" @save="saveQuestionedStep" @close="stepQuestion=null" />
     <DraftConflictCopies :open="conflictCopiesOpen" :draft-key="key" :ru="ru" :restore="restoreConflictCopy" @close="conflictCopiesOpen=false" />

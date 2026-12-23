@@ -1,0 +1,101 @@
+import type { DirectBody, DirectDocument } from '../app/directModeling'
+import { quoted } from './solidStepStrings'
+
+export type StepLossKind =
+  | 'shared-definition'
+  | 'group'
+  | 'colour'
+  | 'opacity'
+  | 'surface-finish'
+  | 'group-frame'
+  | 'drawing'
+  | 'retained-data'
+  | 'history'
+export interface StepLoss {
+  readonly kind: StepLossKind
+  /** Names of the bodies, groups or drawings concerned. */
+  readonly names: readonly string[]
+}
+
+const names = (items: readonly { readonly name: string }[]) => items.map(item => item.name)
+const editable = (body: DirectBody) =>
+  Boolean(body.featureHistory || body.directJournal || body.gearRecipe || body.livePattern || body.exactFullRound)
+const isIdentity = (matrix: readonly (readonly number[])[]) =>
+  matrix.every((row, r) => row.every((value, c) => value === (r === c ? 1 : 0)))
+
+/** The losses that hold for any route, found in the document itself. */
+function finishLosses(bodies: readonly DirectBody[]): StepLoss[] {
+  return [
+    { kind: 'opacity', names: names(bodies.filter(body => (body.material?.opacity ?? 1) < 1)) },
+    {
+      kind: 'surface-finish',
+      names: names(
+        bodies.filter(({ material }) => material?.metallic !== undefined || material?.roughness !== undefined),
+      ),
+    },
+  ]
+}
+
+/**
+ * Losses worth a question before the file is saved. The history of edits never fits into STEP,
+ * so alone it asks nothing and only completes the list.
+ */
+function report(losses: readonly StepLoss[], history: readonly string[]): readonly StepLoss[] {
+  const found = losses.filter(loss => loss.names.length)
+  return found.length && history.length ? [...found, { kind: 'history', names: history }] : found
+}
+
+/** Writers code a run of letters together or one by one; both forms become the first. */
+const joined = (text: string) => text.replaceAll('\\X0\\\\X2\\', '')
+const written = (value: string) => joined(quoted(value))
+
+/** Compares the scene with the written text: the writer may fall back to independent copies. */
+export function stepAssemblyLosses(document: DirectDocument, step: string): readonly StepLoss[] {
+  const text = joined(step)
+  const definitions = new Map(
+    Array.from(
+      text.matchAll(/^#\d+=NEXT_ASSEMBLY_USAGE_OCCURRENCE\(('(?:[^']|'')*'),'(?:[^']|'')*','',#\d+,(#\d+),/gm),
+      ([, id, definition]) => [id!, definition!],
+    ),
+  )
+  const definition = (id: string) => definitions.get(written(id))
+  const groups = document.groups ?? []
+  return report(
+    [
+      {
+        kind: 'shared-definition',
+        names: names(
+          document.bodies.filter(body => body.instance && definition(body.id) !== definition(body.instance.sourceId)),
+        ),
+      },
+      {
+        kind: 'colour',
+        names: names(
+          document.bodies.filter(body => body.material && !text.includes(`COLOUR_RGB(${written(body.material.name)},`)),
+        ),
+      },
+      ...finishLosses(document.bodies),
+      { kind: 'group-frame', names: names(groups.filter(group => group.matrix && !isIdentity(group.matrix))) },
+      {
+        kind: 'drawing',
+        names: names([...document.sketches, ...(document.curves ?? []), ...(document.surfaces ?? [])]),
+      },
+      { kind: 'retained-data', names: document.interchange?.step?.retained ? ['AP242'] : [] },
+    ],
+    [...names(document.bodies.filter(editable)), ...names(groups.filter(group => group.source))],
+  )
+}
+
+/** A single body is written as bare geometry in world axes. */
+export function stepBodyLosses(document: DirectDocument, body: DirectBody): readonly StepLoss[] {
+  const linked = body.instance || document.bodies.some(other => other.instance?.sourceId === body.id)
+  return report(
+    [
+      { kind: 'shared-definition', names: linked ? [body.name] : [] },
+      { kind: 'group', names: body.group ? [body.group] : [] },
+      { kind: 'colour', names: body.material ? [body.material.name] : [] },
+      { kind: 'retained-data', names: document.interchange?.step?.retained ? ['AP242'] : [] },
+    ],
+    editable(body) ? [body.name] : [],
+  )
+}

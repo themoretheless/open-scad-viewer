@@ -46,13 +46,20 @@ export async function checkSolidPersistenceAndFillet({
     await ready()
     await waitBodies('count === value', bodiesNow)
 
-    // Assembly STEP refuses a document with sketches, in the UI language.
+    // Assembly STEP has no place for sketches: it asks before saving, and a refusal saves nothing.
+    let saved = 0
+    const countSaved = () => saved++
+    page.on('download', countSaved)
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     await page
       .locator('#solid-topbar-slot')
       .getByRole('button', { name: 'STEP сборки · тела и группы', exact: true })
       .click()
-    await page.getByText('STEP сборки переносит только тела', { exact: false }).first().waitFor()
+    await page.locator('[data-step-loss=drawing]').waitFor()
+    await page.locator('.step-loss').getByRole('button', { name: 'Отмена', exact: true }).click()
+    await page.locator('.step-loss').waitFor({ state: 'detached' })
+    assert.equal(saved, 0, 'a refused export saves no file')
+    page.off('download', countSaved)
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     await solid.locator('polygon[data-body]').first().click({ force: true })
     await page.waitForFunction(() => document.body.innerText.includes('Выбрано: 1'))
