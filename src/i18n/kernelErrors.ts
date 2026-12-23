@@ -5,6 +5,9 @@
  * of input that failed (so the UI can point at a body, face, edge, sketch, parameter field
  * or file) and a suggested next step. Texts live in `APP_STRINGS` under `kernelError.*`
  * and `kernelStep.*`; unknown codes fall back to a generic message that still shows the code.
+ *
+ * About 540 internal codes share the text of their family. Give a code its own text when an
+ * editor command starts to reach it: the family text cannot name what to change.
  */
 import { directEditErrors } from './directEditErrors'
 import { translate, type Language } from './appStrings'
