@@ -1,8 +1,9 @@
 //! A drilled hole as a saved step. It keeps its face and sizes, so it is drilled again when an earlier
 //! step moves the face or changes the thickness, and its sizes can be revised.
 use super::*;
-use brep_core::drilled_hole::{DrilledHole, HoleHead, drill_face};
-pub(super) const KEYS: &[&str] = &[
+use brep_core::drilled_hole::{DrilledHole, HoleHead, Thread, ThreadRoom, drill_face, thread_face, thread_room};
+const THREADED_KEYS: &[&str] = &[
+    "thread",
     "kind",
     "face",
     "centerMm",
@@ -15,6 +16,10 @@ pub(super) const KEYS: &[&str] = &[
     "headAngleDeg",
     "pointAngleDeg",
 ];
+/// Steps saved before threads were added have no `thread` field.
+pub(super) fn keys(edit: &Value) -> &'static [&'static str] {
+    if edit.get("thread").is_some() { THREADED_KEYS } else { &THREADED_KEYS[1..] }
+}
 
 /// Height of a cone that spans `width` on each side of its axis; zero for a flat 180 degrees.
 fn cone_height(v: &Value, key: &str, width: f64, most: f64) -> Result<f64> {
@@ -25,11 +30,28 @@ fn cone_height(v: &Value, key: &str, width: f64, most: f64) -> Result<f64> {
     Ok(if angle == 180. { 0. } else { width / (angle / 2.).to_radians().tan() })
 }
 
-pub(super) fn plan(v: &Value) -> Result<(DrilledHole, bool)> {
+pub(super) struct Plan {
+    hole: DrilledHole,
+    through: bool,
+    thread: Option<ThreadPlan>,
+}
+struct ThreadPlan {
+    thread: Thread,
+    /// The walls follow the thread; otherwise the hole is plain and carries only the designation.
+    modeled: bool,
+    /// Length of the thread; the whole hole when missing.
+    depth: Option<f64>,
+}
+
+fn positive(x: f64) -> bool {
+    x.is_finite() && x > 0. && x <= 2e6
+}
+
+pub(super) fn plan(v: &Value) -> Result<Plan> {
     let through: bool = field(v, "through")?;
     let [diameter, depth, head_diameter, head_depth] =
         [field(v, "diameterMm")?, field(v, "depthMm")?, field(v, "headDiameterMm")?, field::<f64>(v, "headDepthMm")?];
-    if [diameter, depth, head_diameter, head_depth].iter().any(|x| !(x.is_finite() && *x > 0. && *x <= 2e6)) {
+    if ![diameter, depth, head_diameter, head_depth].into_iter().all(positive) {
         return Err(input("The sizes of a hole must be positive"));
     }
     let sink = cone_height(v, "headAngleDeg", (head_diameter - diameter) / 2., 150.)?;
@@ -40,15 +62,77 @@ pub(super) fn plan(v: &Value) -> Result<(DrilledHole, bool)> {
         _ => return Err(input("Choose a hole without a head, with a counterbore or with a countersink")),
     };
     let point = cone_height(v, "pointAngleDeg", diameter / 2., 180.)?;
-    Ok((DrilledHole { diameter, depth, head, point }, through))
+    let hole = DrilledHole { diameter, depth, head, point };
+    let thread = v.get("thread").map(|t| plan_thread(t, hole, through)).transpose()?;
+    Ok(Plan { hole, through, thread })
+}
+
+fn plan_thread(v: &Value, hole: DrilledHole, through: bool) -> Result<ThreadPlan> {
+    require_exact_fields(v, &["form", "diameterMm", "pitchMm", "left", "depthMm"], "Thread")?;
+    let thread = Thread { diameter: field(v, "diameterMm")?, pitch: field(v, "pitchMm")?, left: field(v, "left")? };
+    if !positive(thread.diameter) || !positive(thread.pitch) || thread.minor() <= 0. {
+        return Err(input("A thread needs a positive pitch that fits its diameter"));
+    }
+    let depth: Option<f64> = if v["depthMm"].is_null() { None } else { Some(field(v, "depthMm")?) };
+    if depth.is_some_and(|d| !positive(d) || (!through && d > hole.depth)) {
+        return Err(input("The hole is not deep enough for its thread"));
+    }
+    let modeled = match v["form"].as_str() {
+        Some("designation") => false,
+        Some("modeled") => true,
+        _ => return Err(input("Choose a designated or a modeled thread")),
+    };
+    if modeled {
+        if hole.head.is_some() || depth.is_some() || (!through && hole.point > 0.) {
+            return Err(input("A modeled thread takes a whole hole without a head and with a flat bottom"));
+        }
+    } else {
+        // The drill leaves the crests of the thread: it is not narrower than them and cuts no root.
+        if hole.diameter < thread.minor() - 1e-9 || hole.diameter >= thread.diameter {
+            return Err(input("The drill diameter does not fit the thread"));
+        }
+        let head = match hole.head {
+            Some(HoleHead::Counterbore { diameter, .. } | HoleHead::Countersink { diameter, .. }) => diameter,
+            None => f64::INFINITY,
+        };
+        if head < thread.diameter {
+            return Err(input("The head of the hole is narrower than its thread"));
+        }
+    }
+    Ok(ThreadPlan { thread, modeled, depth })
+}
+
+fn thread_report(plan: &ThreadPlan, room: ThreadRoom, error: Option<f64>) -> Value {
+    let Thread { diameter, pitch, left } = plan.thread;
+    let hand = if left { "-LH" } else { "" };
+    json!({"designation":format!("M{diameter}\u{d7}{pitch}{hand}"),"modeled":plan.modeled,"lengthMm":room.length,
+        "turns":room.length / pitch,"minorDiameterMm":plan.thread.minor(),"minRemainingMm":room.wall,"errorUpperMm":error})
 }
 
 pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
-    let (hole, through) = plan(v)?;
-    let next = drill_face(m, bind(&m.1.faces, &v["face"])?, field(v, "centerMm")?, hole, through)?;
+    let Plan { hole, through, thread } = plan(v)?;
+    let (face, center) = (bind(&m.1.faces, &v["face"])?, field(v, "centerMm")?);
+    let whole = (!through).then_some(hole.depth);
+    let (next, thread) = match thread {
+        None => (drill_face(m, face, center, hole, through)?, None),
+        Some(plan) if plan.modeled => {
+            let built = thread_face(m, face, center, plan.thread, whole)?;
+            (built.model, Some(thread_report(&plan, built.room, Some(built.error))))
+        }
+        Some(plan) => {
+            let room = thread_room(m, face, center, plan.thread, plan.depth.or(whole))?;
+            if plan.depth.is_some_and(|d| d > room.length) {
+                return Err(input("The hole is not deep enough for its thread"));
+            }
+            (drill_face(m, face, center, hole, through)?, Some(thread_report(&plan, room, None)))
+        }
+    };
     let volume = |m: &Model| Ok::<f64, bridge_codec::Error>(brep_core::analysis::mass_properties(m, 1e-7, 2_000_000)?.signed_volume_mm3);
     let (before, after) = (volume(m)?, volume(&next)?);
-    let report = json!({"capability":"exact-drilled-hole/1","through":through,"removedMm3":before - after,
+    let mut report = json!({"capability":"exact-drilled-hole/1","through":through,"removedMm3":before - after,
         "volumeBeforeMm3":before,"volumeAfterMm3":after});
+    if let Some(thread) = thread {
+        report["thread"] = thread;
+    }
     Ok((next, report))
 }

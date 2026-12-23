@@ -12,6 +12,9 @@ use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Vertex};
 use crate::direct_edit::{cross, dot};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 
+mod threaded;
+pub use threaded::{Thread, ThreadRoom, ThreadedBody, thread_face, thread_room};
+
 type Parts = brep_topology::Model<Curve, Surface, Curve>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,6 +147,13 @@ pub fn drill(body: &Model, hole: DrilledHole, frame: [[f64; 4]; 4]) -> Result<Mo
 /// Drill into a planar face, square to it. The point is projected on the face, so the hole follows the
 /// face when the body below it changes. A through hole takes its depth from the body.
 pub fn drill_face(body: &Model, face: usize, center: [f64; 3], hole: DrilledHole, through: bool) -> Result<Model> {
+    let (frame, reach) = face_frame(body, face, center)?;
+    let hole = if through { DrilledHole { depth: reach + 1., point: 0., ..hole } } else { hole };
+    drill(body, hole, frame)
+}
+
+/// The placement of a hole that starts on a planar face under `center`, and the depth of the body there.
+fn face_frame(body: &Model, face: usize, center: [f64; 3]) -> Result<([[f64; 4]; 4], f64)> {
     let flat = body.faces.get(face).filter(|f| is_flat(&f.surface));
     let flat = flat.ok_or_else(|| refused("The hole must start on a planar face"))?;
     let reversed = body.shells.iter().flat_map(|s| &s.faces).find(|u| u.face == face).is_some_and(|u| u.reversed);
@@ -166,12 +176,9 @@ pub fn drill_face(body: &Model, face: usize, center: [f64; 3], hole: DrilledHole
     let height = dot(along(origin, center), down);
     let start: [f64; 3] = std::array::from_fn(|i| center[i] - height * down[i]);
     let frame = std::array::from_fn(|i| if i == 3 { [0., 0., 0., 1.] } else { [u[i], w[i], down[i], start[i]] });
-    if !through {
-        return drill(body, hole, frame);
-    }
     let poles = body.faces.iter().flat_map(|f| f.surface.control_points.iter().flatten());
     let reach = poles.map(|p| dot(along(start, [p[0], p[1], p[2]]), down)).fold(0., f64::max);
-    drill(body, DrilledHole { depth: reach + 1., point: 0., ..hole }, frame)
+    Ok((frame, reach))
 }
 
 fn finish(mut result: Model, sources: &[&Model]) -> Result<Model> {
@@ -234,9 +241,11 @@ fn is_flat(surface: &Surface) -> bool {
     surface.degree_u == 1 && surface.degree_v == 1 && surface.control_points.len() == 2 && surface.control_points[0].len() == 2
 }
 
-/// Put the hole into its planar face without a Boolean.
-fn insert(body: &Model, tool: &Tool) -> Result<Model> {
-    let slack = body.tolerance_mm * 4.;
+/// The planar face with the mouth and, for a through hole, the one with the exit and its depth.
+type Openings = (usize, Option<(usize, f64)>);
+
+/// Find the openings of the hole. Every other face of the body stays clear of it.
+fn openings(body: &Model, tool: &Tool, slack: f64) -> Result<Openings> {
     let mut mouth = None;
     let mut exits = vec![];
     for (index, face) in body.faces.iter().enumerate().filter(|(_, f)| is_flat(&f.surface)) {
@@ -263,6 +272,13 @@ fn insert(body: &Model, tool: &Tool) -> Result<Model> {
             return Err(refused("The hole meets another feature of the body"));
         }
     }
+    Ok((mouth, exit))
+}
+
+/// Put the hole into its planar face without a Boolean.
+fn insert(body: &Model, tool: &Tool) -> Result<Model> {
+    let slack = body.tolerance_mm * 4.;
+    let (mouth, exit) = openings(body, tool, slack)?;
     let end = exit.map_or(tool.depth, |e| e.1);
     let flat_floor = exit.is_none() && tool.point == 0.;
     let mut patches = vec![tool.barrel(end, flat_floor)?];
@@ -289,20 +305,27 @@ fn turn(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 
+/// Distances from the axis to lines that have the hull of the points behind them, seen along the axis.
+/// The largest one is the distance to the hull; a negative one means that the line does not separate.
+fn separations(points: &[[f64; 3]]) -> impl Iterator<Item = f64> + '_ {
+    let behind = |n: [f64; 2]| {
+        let length = n[0].hypot(n[1]);
+        let nearest = points.iter().map(|p| p[0] * n[0] + p[1] * n[1]).fold(f64::INFINITY, f64::min);
+        if length > 0. { nearest / length } else { f64::NEG_INFINITY }
+    };
+    // The nearest point of a hull is a corner or lies on an edge.
+    points.iter().enumerate().flat_map(move |(i, a)| {
+        let sides = points[..i].iter().flat_map(move |b| {
+            let n = [a[1] - b[1], b[0] - a[0]];
+            [behind(n), behind([-n[0], -n[1]])]
+        });
+        std::iter::once(behind([a[0], a[1]])).chain(sides)
+    })
+}
+
 /// The hull of the points, seen along the axis, stays outside the circle.
 fn hull_clears_circle(points: &[[f64; 3]], radius: f64) -> bool {
-    // Some line through a hull edge or square to the nearest corner separates the two.
-    let outside = |n: [f64; 2]| {
-        let length = n[0].hypot(n[1]);
-        length > 0. && points.iter().all(|p| p[0] * n[0] + p[1] * n[1] > radius * length)
-    };
-    points.iter().enumerate().any(|(i, a)| {
-        outside([a[0], a[1]])
-            || points[..i].iter().any(|b| {
-                let n = [a[1] - b[1], b[0] - a[0]];
-                outside(n) || outside([-n[0], -n[1]])
-            })
-    })
+    separations(points).any(|distance| distance > radius)
 }
 
 /// The disc around the axis lies inside the trimmed planar face.
@@ -330,16 +353,23 @@ fn holds_disc(model: &Model, face: &Face<Surface>, tool: &Tool, radius: f64) -> 
     Ok(true)
 }
 
-/// The convex hull of the face stays away from the cylinders around the head and around the drill.
-fn clears(model: &Model, face: &Face<Surface>, tool: &Tool, slack: f64) -> bool {
-    const MAX_POINTS: usize = 256;
+/// More points than this are not searched for a separating line.
+const MAX_POINTS: usize = 256;
+
+/// Points whose convex hull holds the face, in the frame of the hole.
+fn outline(model: &Model, face: &Face<Surface>, tool: &Tool) -> Vec<[f64; 3]> {
     let local = |p: &Vec<f64>| tool.local([p[0], p[1], p[2]]);
-    let points: Vec<_> = if is_flat(&face.surface) {
+    if is_flat(&face.surface) {
         // The surface of a planar face can reach beyond its trim; its boundary cannot.
         boundary(model, face.outer).flat_map(|e| &e.curve.control_points).map(local).collect()
     } else {
         face.surface.control_points.iter().flatten().map(local).collect()
-    };
+    }
+}
+
+/// The convex hull of the face stays away from the cylinders around the head and around the drill.
+fn clears(model: &Model, face: &Face<Surface>, tool: &Tool, slack: f64) -> bool {
+    let points = outline(model, face, tool);
     let away = |radius: f64, from: f64, to: f64| {
         points.iter().all(|p| p[2] < from - slack)
             || points.iter().all(|p| p[2] > to + slack)
@@ -448,10 +478,25 @@ fn without(host: &Model, dropped: &[bool]) -> (Parts, Vec<Option<usize>>) {
 
 /// Add the open rim whose points satisfy `on_rim` to a planar face as a hole.
 fn open_face(out: &mut Parts, shell: usize, face: usize, on_rim: impl Fn([f64; 3]) -> bool) -> Result<()> {
+    let reversed = out.shells[shell].faces.iter().find(|u| u.face == face).map(|u| u.reversed);
+    let reversed = reversed.ok_or_else(|| refused("The opened face lies in another shell"))?;
+    let surface = out.faces[face].surface.clone();
+    let wire = rim_loop(out, shell, &surface, reversed, on_rim)?;
+    out.faces[face].holes.push(wire);
+    Ok(())
+}
+
+/// Close the open rim whose points satisfy `on_rim` into a loop of a planar surface of the shell.
+fn rim_loop(
+    out: &mut Parts,
+    shell: usize,
+    surface: &Surface,
+    reversed: bool,
+    on_rim: impl Fn([f64; 3]) -> bool,
+) -> Result<usize> {
     let flipped = |out: &Parts, face: usize| out.shells[shell].faces.iter().find(|u| u.face == face).map(|u| u.reversed);
     let uses = edge_uses(out);
-    let reversed = flipped(out, face).ok_or_else(|| refused("The opened face lies in another shell"))?;
-    // Each rim edge is walked by its new neighbour one way and by the opened face the other way.
+    // Each rim edge is walked by its new neighbour one way and by the planar face the other way.
     let mut rim = vec![];
     for (index, neighbour) in out.faces.iter().enumerate() {
         for coedge in &out.loops[neighbour.outer].coedges {
@@ -472,18 +517,15 @@ fn open_face(out: &mut Parts, shell: usize, face: usize, on_rim: impl Fn([f64; 3
         let found = rim.iter().position(|&c| next.is_none_or(|v| ends(out, c)[0] == v));
         ordered.push(rim.swap_remove(found.ok_or_else(|| refused("The rim of the hole is not closed"))?));
     }
-    let surface = out.faces[face].surface.clone();
     let coedges = ordered
         .into_iter()
-        .map(|(edge, back)| Ok(Coedge::new(edge, back, flat_pcurve(&surface, &out.edges[edge].curve, back)?)))
+        .map(|(edge, back)| Ok(Coedge::new(edge, back, flat_pcurve(surface, &out.edges[edge].curve, back)?)))
         .collect::<Result<Vec<_>>>()?;
     if coedges.is_empty() {
         return Err(refused("The hole has no rim on its face"));
     }
     out.loops.push(Loop { coedges });
-    let wire = out.loops.len() - 1;
-    out.faces[face].holes.push(wire);
-    Ok(())
+    Ok(out.loops.len() - 1)
 }
 
 /// The curve in the parameters of a parallelogram, along the walk.

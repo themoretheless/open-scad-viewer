@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import {computed,watch} from 'svet'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import type {DrilledHoleEdit,HoleThread} from '../kernel/geometry/brep/directEdit'
+import {METRIC_THREADS,setThreadForm,threadHole} from '../features/directModeler/directEditForm'
+import CadQuantityInput from './CadQuantityInput.svt'
+
+const props=defineProps<{edit:DrilledHoleEdit; ru:boolean; unit:DocumentLengthUnit}>()
+const emit=defineEmits<{validity:[string,boolean]}>()
+const t=(ru:string,en:string)=>props.ru?ru:en
+const language=computed(()=>props.ru?'ru':'en')
+const valid=(key:string,ok:boolean)=>emit('validity',key,ok)
+const thread=computed(()=>props.edit.thread)
+const size=computed(()=>METRIC_THREADS.findIndex(([d,p])=>d===thread.value?.diameterMm&&p===thread.value.pitchMm))
+const chosen=(event:Event)=>(event.target as HTMLSelectElement).value
+function choose(event:Event){
+ const row=METRIC_THREADS[Number(chosen(event))]
+ if(row)threadHole(props.edit,row[0],row[1])
+}
+function partial(event:Event){
+ if(thread.value)thread.value.depthMm=(event.target as HTMLInputElement).checked?null:Math.min(props.edit.depthMm,thread.value.diameterMm)
+}
+/* A hidden field cannot keep the form invalid. */
+watch(()=>[thread.value?.form,thread.value?.depthMm===null],()=>{
+ for(const name of ['threadDiameter','threadPitch','threadDepth'])valid(name,true)
+})
+</script>
+
+<template>
+  <label>{{t('Резьба','Thread')}}
+    <select :value="thread?.form??'none'" data-testid="direct-thread-form" @change="setThreadForm(edit,chosen($event) as 'none'|HoleThread['form'])">
+      <option value="none">{{t('Нет','None')}}</option>
+      <option value="designation">{{t('Обозначение','Designation')}}</option>
+      <option value="modeled">{{t('Геометрия витков','Modeled turns')}}</option>
+    </select>
+  </label>
+  <template v-if="thread">
+    <label>{{t('Размер','Size')}}
+      <select :value="size" data-testid="direct-thread-size" @change="choose">
+        <option :value="-1" disabled>{{t('Свой','Custom')}}</option>
+        <option v-for="(row,i) in METRIC_THREADS" :key="row[0]" :value="i">M{{row[0]}} × {{row[1]}}</option>
+      </select>
+    </label>
+    <label>{{t('Номинальный диаметр','Nominal diameter')}}
+      <CadQuantityInput v-model="thread.diameterMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-diameter" @validity="valid('threadDiameter',$event)" />
+    </label>
+    <label>{{t('Шаг','Pitch')}}
+      <CadQuantityInput v-model="thread.pitchMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-pitch" @validity="valid('threadPitch',$event)" />
+    </label>
+    <label>{{t('Левая','Left-hand')}}
+      <input v-model="thread.left" type="checkbox" data-testid="direct-thread-left" />
+    </label>
+    <template v-if="thread.form==='designation'">
+      <label>{{t('На всю длину','Full length')}}
+        <input :checked="thread.depthMm===null" type="checkbox" data-testid="direct-thread-full" @change="partial" />
+      </label>
+      <label v-if="thread.depthMm!==null">{{t('Глубина резьбы','Thread depth')}}
+        <CadQuantityInput v-model="thread.depthMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-depth" @validity="valid('threadDepth',$event)" />
+      </label>
+    </template>
+  </template>
+</template>
+
+<style scoped>
+label{display:grid;gap:4px;min-width:0}
+</style>

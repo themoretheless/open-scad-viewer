@@ -64,6 +64,15 @@ const edit = z.discriminatedUnion('kind', [
     headDepthMm: positive,
     headAngleDeg: scalar.min(30).max(150),
     pointAngleDeg: scalar.min(30).max(180),
+    thread: z
+      .strictObject({
+        form: z.enum(['designation', 'modeled']),
+        diameterMm: positive,
+        pitchMm: positive,
+        left: z.boolean(),
+        depthMm: positive.nullable(),
+      })
+      .optional(),
   }),
   z.strictObject({ kind: z.literal('blend'), edges: z.array(prismFinish).min(1).max(128) }),
   z.strictObject({ kind: z.literal('recognize') }),

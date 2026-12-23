@@ -525,3 +525,63 @@ fn a_hole_is_drilled_again_when_its_body_or_its_sizes_change() {
         assert!(bridge_cad::request(submit(&four, json!({"type":"revise","id":"bore","edit":bad}))).is_err(), "{key}");
     }
 }
+
+#[test]
+fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
+    use std::f64::consts::PI;
+    let start = call(json!({"op":"brep_direct_history","action":"create",
+        "model":{"kind":"block","min":[0,0,0],"max":[30,20,10]}}));
+    let at_height = |body: &Value, z: f64| {
+        model(body).faces.iter().position(|f| f.surface.control_points.iter().flatten().all(|p| p[2] == z)).unwrap()
+    };
+    let mut lift = json!({"kind":"move","face":at_height(&start, 10.),"vectorMm":[0,0,2],"scope":"plane"});
+    let one = commit(&start, push("lift", lift.clone()));
+    lift["face"] = one["steps"][0]["edit"]["face"].clone();
+    let mut hole = drilled(at_height(&one, 12.));
+    for (key, value) in [
+        ("centerMm", json!([15, 10, 12])),
+        ("diameterMm", json!(6.8)),
+        ("head", json!("none")),
+        ("thread", json!({"form":"designation","diameterMm":8,"pitchMm":1.25,"left":false,"depthMm":10})),
+    ] {
+        hole[key] = value;
+    }
+    let two = commit(&one, push("tap", hole.clone()));
+    vol(&two, 600. * 12. - PI * 3.4 * 3.4 * 12.);
+    let thread = &two["steps"][1]["report"]["thread"];
+    assert_eq!((thread["designation"].clone(), thread["turns"].clone()), (json!("M8\u{d7}1.25"), json!(8.)));
+    assert!((field(thread, "minRemainingMm") - 2.).abs() < 1e-9, "{thread:?}");
+
+    // A thinner body no longer holds 10 mm of thread, so the change of the base is refused as a whole.
+    lift["vectorMm"] = json!([0, 0, -1]);
+    assert!(bridge_cad::request(submit(&two, json!({"type":"revise","id":"lift","edit":lift.clone()}))).is_err());
+    hole = two["steps"][1]["edit"].clone();
+    for (key, value) in [("depthMm", json!(9)), ("diameterMm", json!(6)), ("diameterMm", json!(8)), ("through", json!(false))] {
+        let mut bad = hole.clone();
+        bad[key] = value;
+        if key == "through" {
+            bad["depthMm"] = json!(8);
+        }
+        let accepted = bridge_cad::request(submit(&two, json!({"type":"revise","id":"tap","edit":bad}))).is_ok();
+        assert_eq!(accepted, key == "depthMm", "{key}");
+    }
+
+    // The same step with modeled walls, then a thicker base below it.
+    hole["thread"] = json!({"form":"modeled","diameterMm":8,"pitchMm":1.25,"left":true,"depthMm":null});
+    let three = commit(&two, json!({"type":"revise","id":"tap","edit":hole}));
+    lift["vectorMm"] = json!([0, 0, 5]);
+    let four = commit(&three, json!({"type":"revise","id":"lift","edit":lift}));
+    let (r, s) = (4_f64, 4. - 5. * 3_f64.sqrt() / 16. * 1.25);
+    let area = PI * (r * r / 8. + s * s / 4. + 5. / 24. * (r * r + r * s + s * s));
+    for (body, height) in [(&three, 12.), (&four, 15.)] {
+        let report = &body["steps"][1]["report"];
+        assert!((field(report, "removedMm3") - area * height).abs() < 1e-3 * area * height, "{report:?}");
+        assert_eq!(report["thread"]["designation"], json!("M8\u{d7}1.25-LH"));
+        assert!((field(&report["thread"], "turns") - height / 1.25).abs() < 1e-9);
+        assert!(field(&report["thread"], "errorUpperMm") < 0.01);
+    }
+}
+
+fn field(v: &Value, key: &str) -> f64 {
+    v[key].as_f64().unwrap()
+}

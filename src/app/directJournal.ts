@@ -6,6 +6,8 @@ import type {
   DirectOperation,
   DirectStep,
   DirectStock,
+  DrilledHoleEdit,
+  HoleThread,
 } from '../kernel/geometry/brep/directEdit'
 import { boreStock } from './directFeatureHistory'
 
@@ -92,6 +94,46 @@ function source(s: DirectStock) {
 const vertex = (v: unknown) => typeof v === 'string' && /^v:[a-f0-9]{32}$/.test(v)
 const edgeId = (v: unknown) => typeof v === 'string' && /^e:[0-9a-f]{32}$/.test(v)
 const sizes = (v: unknown) => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(positive)
+function holeThread(e: { thread?: HoleThread }) {
+  if (!('thread' in e)) return true
+  const t = e.thread
+  return (
+    record(t) &&
+    exact(t, 'form', 'diameterMm', 'pitchMm', 'left', 'depthMm') &&
+    ['designation', 'modeled'].includes(t.form) &&
+    typeof t.left === 'boolean' &&
+    [t.diameterMm, t.pitchMm, t.depthMm ?? 1].every(x => positive(x) && x <= 2e6) &&
+    t.pitchMm < t.diameterMm
+  )
+}
+function hole(e: DrilledHoleEdit<string>) {
+  return (
+    exact(
+      e,
+      'kind',
+      'face',
+      'centerMm',
+      'diameterMm',
+      'through',
+      'depthMm',
+      'head',
+      'headDiameterMm',
+      'headDepthMm',
+      'headAngleDeg',
+      'pointAngleDeg',
+      ...('thread' in e ? ['thread'] : []),
+    ) &&
+    holeThread(e) &&
+    vector(e.centerMm) &&
+    typeof e.through === 'boolean' &&
+    ['none', 'counterbore', 'countersink'].includes(e.head) &&
+    [e.diameterMm, e.depthMm, e.headDiameterMm, e.headDepthMm].every(x => positive(x) && x <= 2e6) &&
+    e.headAngleDeg >= 30 &&
+    e.headAngleDeg <= 150 &&
+    e.pointAngleDeg >= 30 &&
+    e.pointAngleDeg <= 180
+  )
+}
 function edit(e: DirectOperation<string>) {
   if (!e || typeof e !== 'object') return false
   if ('face' in e && !face(e.face)) return false
@@ -173,28 +215,7 @@ function edit(e: DirectOperation<string>) {
         e.jitter <= 1
       )
     case 'hole':
-      return (
-        fields(
-          'face',
-          'centerMm',
-          'diameterMm',
-          'through',
-          'depthMm',
-          'head',
-          'headDiameterMm',
-          'headDepthMm',
-          'headAngleDeg',
-          'pointAngleDeg',
-        ) &&
-        vector(e.centerMm) &&
-        typeof e.through === 'boolean' &&
-        ['none', 'counterbore', 'countersink'].includes(e.head) &&
-        [e.diameterMm, e.depthMm, e.headDiameterMm, e.headDepthMm].every(x => positive(x) && x <= 2e6) &&
-        e.headAngleDeg >= 30 &&
-        e.headAngleDeg <= 150 &&
-        e.pointAngleDeg >= 30 &&
-        e.pointAngleDeg <= 180
-      )
+      return hole(e)
     case 'blend':
       return (
         fields('edges') &&

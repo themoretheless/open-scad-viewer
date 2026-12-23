@@ -1,5 +1,6 @@
 import type { DirectBody } from '../../app/directModeling'
 import type { DirectOperation, DirectReplacement, DirectStock, DirectStep, NurbsBrep } from '../../kernel/geometry/brep'
+import type { DrilledHoleEdit, HoleThread } from '../../kernel/geometry/brep/directEdit'
 import type { SurfaceBodyWire } from '../../kernel/surfaceBodyPreview'
 
 import { isGearStock } from '../../app/directFeatureHistory'
@@ -134,6 +135,40 @@ export function nativeInterval(m: NurbsBrep, edge: number): [number, number] | n
 export function edgeMiddle(m: NurbsBrep, edge: number) {
   const [a, b] = nativeInterval(m, edge)!
   return a / 2 + b / 2
+}
+/** Coarse metric threads of ISO 261: nominal diameter and pitch. */
+export const METRIC_THREADS = [
+  [2, 0.4],
+  [2.5, 0.45],
+  [3, 0.5],
+  [4, 0.7],
+  [5, 0.8],
+  [6, 1],
+  [8, 1.25],
+  [10, 1.5],
+  [12, 1.75],
+  [16, 2],
+  [20, 2.5],
+  [24, 3],
+] as const
+/** Give the hole a thread; its drill diameter is the nominal one less the pitch. */
+export function threadHole(edit: DrilledHoleEdit, diameterMm: number, pitchMm: number) {
+  const thread = edit.thread ?? { form: 'designation', left: false, depthMm: null }
+  edit.thread = { ...thread, diameterMm, pitchMm }
+  edit.diameterMm = Number((diameterMm - pitchMm).toPrecision(12))
+}
+export function setThreadForm(edit: DrilledHoleEdit, form: 'none' | HoleThread['form']) {
+  if (form === 'none') return void delete edit.thread
+  if (!edit.thread) {
+    const [diameter, pitch] = METRIC_THREADS.filter(([d]) => d <= edit.diameterMm * 1.25).at(-1) ?? METRIC_THREADS[0]
+    threadHole(edit, diameter, pitch)
+  }
+  edit.thread!.form = form
+  if (form === 'designation') return
+  // Modeled walls take the whole hole and end on a flat floor.
+  edit.thread!.depthMm = null
+  edit.head = 'none'
+  edit.pointAngleDeg = 180
 }
 /** A through hole in the middle of the face, a quarter of the face wide. */
 export function holeEdit(m: NurbsBrep, face: number): DirectOperation {

@@ -50,6 +50,28 @@ export interface PrismRail {
   removedMm3: number
 }
 
+/** An internal metric thread. A designation leaves the drilled wall as it is; a modeled thread replaces it
+ * and takes the whole hole. */
+export interface HoleThread {
+  form: 'designation' | 'modeled'
+  /** Nominal diameter, the widest one of the thread. */
+  diameterMm: number
+  pitchMm: number
+  left: boolean
+  /** Null threads the whole length of the hole. */
+  depthMm: number | null
+}
+export interface HoleThreadReport {
+  designation: string
+  modeled: boolean
+  lengthMm: number
+  turns: number
+  minorDiameterMm: number
+  /** Lower bound of the material around the nominal cylinder. */
+  minRemainingMm: number
+  /** Distance of the modeled walls from the ideal ones. */
+  errorUpperMm: number | null
+}
 /** A hole square to a planar face. The center is projected on the face. A through hole ignores its depth
  * and point; sizes of an unused head are kept so that a later revision can switch it back on. */
 export interface DrilledHoleEdit<Ref extends string | number = string | number> {
@@ -65,6 +87,7 @@ export interface DrilledHoleEdit<Ref extends string | number = string | number> 
   headAngleDeg: number
   /** 180 leaves a flat bottom. */
   pointAngleDeg: number
+  thread?: HoleThread
 }
 
 /** Indices are accepted for a fresh selection. Saved edits use topology IDs. */
@@ -171,6 +194,7 @@ export interface DirectReport {
   capFaceIds?: [string, string]
   addedAreaMm2?: number
   removedMm3?: number
+  thread?: HoleThreadReport
   faceId?: string
   vertexId?: string
   edge?: number

@@ -15225,6 +15225,58 @@ describe('retained CAD bodies', () => {
     await apply(3)
     expect(box().faces.length).toBe(faces)
   }, 240000)
+  it('N4 candidate threads a hole as a designation, then models its turns and follows a thicker base', async () => {
+    const { ui, item, press, choose, enter, apply, current } = await directPanel()
+    const box = () => ui.doc().bodies[0]!.brep!
+    const pick = async (z: number) => {
+      const face = box().faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === z))
+      item('selection')!.props.onInput({ target: { value: String(face + 1) } })
+      await settle()
+    }
+    await choose('mode', 'block')
+    await press('preview')
+    await apply(0)
+    await choose('kind', 'offset')
+    await pick(20)
+    await enter('distance', '-10mm')
+    await press('preview')
+    await apply(1)
+    await choose('kind', 'hole')
+    await pick(10)
+    await enter('hole-diameterMm', '7mm')
+    await choose('thread-form', 'designation')
+    item('thread-full')!.props.onChange({ target: { checked: false } })
+    await settle()
+    // The thread is longer than the plate: refused without a change of the body.
+    await enter('thread-depth', '12mm')
+    await press('preview')
+    await vi.waitFor(() => expect(item('error')).toBeDefined(), { timeout: 45000 })
+    await enter('thread-depth', '5mm')
+    await press('preview')
+    await vi.waitFor(() => expect(ui.text(item('thread')!)).toContain('M8×1.25 · Turns · 4 · Length · 0.5 cm'), {
+      timeout: 45000,
+    })
+    await apply(2)
+    const plain = box().faces.length
+    expect(current()!.events[1]!.change).toMatchObject({
+      edit: { diameterMm: 6.75, thread: { form: 'designation', diameterMm: 8, pitchMm: 1.25, depthMm: 5 } },
+    })
+    await press('revise-1')
+    await choose('thread-form', 'modeled')
+    expect(item('hole-head')).toBeUndefined()
+    await press('preview')
+    await apply(3)
+    const turns = box().faces.length
+    expect(turns).toBeGreaterThan(plain + 100)
+    await press('revise-0')
+    await enter('distance', '-5mm')
+    await press('preview')
+    await apply(4)
+    expect(box().faces.length).toBeGreaterThan(turns + 50)
+    await press('undo')
+    await apply(3)
+    expect(box().faces.length).toBe(turns)
+  }, 240000)
   it('N4 candidate edits simultaneous Bernstein edge laws in document units and revises their common step', async () => {
     const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
     await choose('mode', 'block')

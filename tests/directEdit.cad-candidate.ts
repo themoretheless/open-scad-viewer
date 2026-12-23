@@ -5,10 +5,24 @@ import { mainSolidExpectation, mainSolidResult, type MainSolidResponse } from '.
 import { createMainSolidWorkerHandler } from '../src/kernel/mainSolidWorkerRuntime'
 import { directEditInWorker } from '../src/kernel/retainedCadClient'
 import type { DirectEditRequest, DirectEditPreview, EditCommand } from '../src/kernel/directEditPreview'
-import { directHistory, editBrepDirect, type DirectOperation, type DirectState } from '../src/kernel/geometry/brep'
+import {
+  analyzeNurbsBrep,
+  directHistory,
+  editBrepDirect,
+  type NurbsBrep,
+  type DirectOperation,
+  type DirectState,
+} from '../src/kernel/geometry/brep'
 import { isDirectJournal, journalSteps } from '../src/app/directJournal'
 import { parseDirectDocument, serializeDirectDocument, DirectHistory } from '../src/app/directModeling'
-import { stockOptions, initialEdit, selectedLines, canEdit } from '../src/features/directModeler/directEditForm'
+import {
+  setThreadForm,
+  stockOptions,
+  threadHole,
+  initialEdit,
+  selectedLines,
+  canEdit,
+} from '../src/features/directModeler/directEditForm'
 import { retainedFaceBinding, retainedFaceIndices } from '../src/features/directModeler/useRetainedFaceSelection'
 import { exportDirectStepV9, importDirectStepV9 } from '../src/kernel/cadNurbsStep'
 import { directBrepDigest } from '../src/core/directBrepDigest'
@@ -479,3 +493,32 @@ it('checks the seam proof, face references and undo prefix of a closed grid edit
   event.edit.faceIds[0] = event.edit.faceIds[1]!
   expect(isDirectJournal(altered)).toBe(false)
 }, 180000)
+
+it('keeps the turns of a modeled thread through the worker boundary and a STEP file', async () => {
+  const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 10] } })
+  const top = root.model.faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 10))
+  const edit = initialEdit('hole', root.model, top)
+  if (edit.kind !== 'hole') throw Error('Expected a hole')
+  threadHole(edit, 6, 1)
+  setThreadForm(edit, 'modeled')
+  const request = change(root, append('tap', edit))
+  const tapped = await execute(request)
+  const { removedMm3, thread } = tapped.steps[0]!.report!
+  expect(thread).toMatchObject({ designation: 'M6×1', modeled: true, lengthMm: 10, turns: 10, minRemainingMm: 7 })
+  const forge = (delta: object) => {
+    const report = { ...tapped.steps[0]!.report!, thread: { ...thread!, ...delta } }
+    return mainSolidResult(mainSolidExpectation({ kind: 'directHistory', request }), {
+      ...tapped,
+      steps: [{ ...tapped.steps[0]!, report }],
+    })
+  }
+  expect(forge({})).toBe(true)
+  for (const wrong of [{ turns: 9 }, { designation: 'M6×1-LH' }, { modeled: false }, { minorDiameterMm: 5 }])
+    expect(forge(wrong), JSON.stringify(wrong)).toBe(false)
+
+  const file = exportDirectStepV9(tapped.model)
+  const back = importDirectStepV9(file.text).model
+  expect(back.faces).toHaveLength(tapped.model.faces.length)
+  const volume = (model: NurbsBrep) => analyzeNurbsBrep(model).signedVolumeMm3
+  expect(volume(back)).toBeCloseTo(4000 - removedMm3!, 4)
+}, 240000)

@@ -6,6 +6,7 @@ import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
 import {edgeMiddle,faceDiagonal,holeEdit,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
 import GearToothFields from './GearToothFields.svt'
 import EdgeBlendFields from './EdgeBlendFields.svt'
+import HoleThreadFields from './HoleThreadFields.svt'
 import CadQuantityInput from './CadQuantityInput.svt'
 
 const props=defineProps<{edit:DirectOperation; model:NurbsBrep; ru:boolean; unit:DocumentLengthUnit; revising:boolean}>()
@@ -83,13 +84,13 @@ const holeSizes=computed(()=>{
  const e=props.edit
  if(e.kind!=='hole')return []
  return ([
-  ['diameterMm','Диаметр','Diameter',true],['depthMm','Глубина','Depth',!e.through],
+  ['diameterMm','Диаметр','Diameter',e.thread?.form!=='modeled'],['depthMm','Глубина','Depth',!e.through],
   ['headDiameterMm','Диаметр входа','Head diameter',e.head!=='none'],['headDepthMm','Глубина цековки','Counterbore depth',e.head==='counterbore'],
  ] as const).filter(row=>row[3])
 })
 /* A hidden field cannot keep the form invalid. */
-watch(()=>props.edit.kind==='hole'?[props.edit.head,props.edit.through]:null,()=>{
- for(const name of ['depthMm','headDiameterMm','headDepthMm','headAngleDeg','pointAngleDeg'])valid(name,true)
+watch(()=>props.edit.kind==='hole'?[props.edit.head,props.edit.through,props.edit.thread?.form]:null,()=>{
+ for(const name of ['diameterMm','depthMm','headDiameterMm','headDepthMm','headAngleDeg','pointAngleDeg'])valid(name,true)
 })
 const gridEntries=ref('')
 function readGrid(event:Event) {
@@ -165,10 +166,10 @@ watch(()=>props.edit,e=>{
       <label>{{t('Сквозное','Through')}}
         <input v-model="edit.through" type="checkbox" data-testid="direct-hole-through" />
       </label>
-      <label v-if="!edit.through">{{t('Угол дна, 180° плоское','Bottom angle, 180° is flat')}}
+      <label v-if="!edit.through&&edit.thread?.form!=='modeled'">{{t('Угол дна, 180° плоское','Bottom angle, 180° is flat')}}
         <CadQuantityInput v-model="edit.pointAngleDeg" kind="scalar" :min="30" :max="180" :locale="language" data-testid="direct-hole-point" @validity="valid('pointAngleDeg',$event)" />
       </label>
-      <label>{{t('Вход','Head')}}
+      <label v-if="edit.thread?.form!=='modeled'">{{t('Вход','Head')}}
         <select v-model="edit.head" data-testid="direct-hole-head">
           <option value="none">{{t('Без расширения','Plain')}}</option>
           <option value="counterbore">{{t('Цековка','Counterbore')}}</option>
@@ -178,6 +179,7 @@ watch(()=>props.edit,e=>{
       <label v-if="edit.head==='countersink'">{{t('Угол зенковки','Countersink angle')}}
         <CadQuantityInput v-model="edit.headAngleDeg" kind="scalar" :min="30" :max="150" :locale="language" data-testid="direct-hole-angle" @validity="valid('headAngleDeg',$event)" />
       </label>
+      <HoleThreadFields :edit="edit" :ru="ru" :unit="unit" @validity="valid" />
     </template>
     <EdgeBlendFields v-if="edit.kind==='blend'" :edges="edit.edges" :model="model" :revising="revising" :ru="ru" :unit="unit" @validity="valid"/>
     <label v-if="'face'in edit || 'edge'in edit">{{isEdge?t('Ребро','Edge'):t('Грань','Face')}} · 1–{{address.length}}
