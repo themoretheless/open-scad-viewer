@@ -6,12 +6,14 @@
 //! height `d` away from those levels therefore cuts a known number of closed
 //! curves: none beyond `R s + r`, one between a saddle and an extremum, two
 //! between the saddles. Tracing only has to find that many different loops
-//! for the answer to be complete.
+//! for the answer to be complete. Loops reaching past the finite rectangle are
+//! cut at its edges by `clip`.
 //!
 //! At a saddle level the section is singular and stays
 //! `TangencyOrMultipleRoot`, as does any plane too close to a critical level
 //! for a traced curve to be kept off the saddle. The one exception, the
 //! Villarceau pair (`d = 0`, `R s = r`), is exact: see `villarceau`.
+use super::clip::{self, Clipped};
 use super::*;
 use crate::intersection::pairs::{
     LIFT_TOLERANCE, TRACE_TOLERANCE,
@@ -60,6 +62,13 @@ impl Section<'_> {
     }
 }
 
+/// Number of polynomial spans of a clamped curve.
+fn spans(curve: &Curve) -> usize {
+    let mut knots = curve.knots.clone();
+    knots.dedup();
+    knots.len() - 1
+}
+
 /// Rectangle parameters of a point of the plane.
 fn plane_uv(plane: &CanonicalPlane, p: &[f64]) -> [f64; 2] {
     let d = sub([p[0], p[1], p[2]], plane.origin);
@@ -67,39 +76,6 @@ fn plane_uv(plane: &CanonicalPlane, p: &[f64]) -> [f64; 2] {
         dot(d, plane.u) / (plane.u_len * plane.u_len),
         dot(d, plane.v) / (plane.v_len * plane.v_len),
     ]
-}
-
-enum Placement {
-    Inside,
-    Outside,
-    Crossing,
-}
-
-/// Position of a loop against the finite rectangle. A span of a spline lies
-/// in the convex hull of `degree + 1` consecutive control points, so a loop
-/// is outside when every span is beyond some edge, also when it runs around
-/// the rectangle.
-fn placement(plane: &CanonicalPlane, arcs: &[Curve]) -> Placement {
-    let margin = [
-        2. * TRACE_TOLERANCE / plane.u_len,
-        2. * TRACE_TOLERANCE / plane.v_len,
-    ];
-    let inside = |p: &Vec<f64>| (0..2).all(|k| p[k] > margin[k] && p[k] < 1. - margin[k]);
-    let beyond = |hull: &[Vec<f64>]| {
-        (0..2).any(|k| {
-            hull.iter().all(|p| p[k] < -margin[k]) || hull.iter().all(|p| p[k] > 1. + margin[k])
-        })
-    };
-    if arcs.iter().all(|c| c.control_points.iter().all(inside)) {
-        Placement::Inside
-    } else if arcs
-        .iter()
-        .all(|c| c.control_points.windows(c.degree + 1).all(beyond))
-    {
-        Placement::Outside
-    } else {
-        Placement::Crossing
-    }
 }
 
 pub(super) fn section(
@@ -190,38 +166,43 @@ pub(super) fn section(
                 ..piece.clone()
             })
             .collect();
-        match placement(plane, &arcs) {
-            Placement::Inside => {}
-            Placement::Outside => continue,
-            Placement::Crossing => {
+        let (closed, parts) = match clip::clip(s, &l.pieces, &arcs)? {
+            Clipped::Whole => (true, vec![(l.pieces, arcs)]),
+            Clipped::Outside => continue,
+            Clipped::Arcs(parts) => (false, parts),
+            Clipped::Unresolved => {
                 report.unresolved(domain.clone(), UnresolvedReason::BoundaryCrossing);
                 continue;
             }
-        }
-        let Ok((lift, deviation)) = lift_against(
-            Other::Torus(torus),
-            s.torus_model,
-            &|_| Box::new(sheet()) as Box<dyn Implicit>,
-            &l.pieces,
-        ) else {
-            report.unresolved(domain.clone(), UnresolvedReason::UnsupportedSurface);
-            continue;
         };
-        debug_assert!(deviation <= LIFT_TOLERANCE);
-        report.components.push(PlaneTorusComponent::Traced {
-            pieces: l.pieces,
-            distance_bound: l.distance_bound,
-            spans: l.spans,
-            complete: true,
-            plane_uv: vec![PlanePatchCurve { patch: 0, arcs }],
-            torus_uv: lift
-                .into_iter()
-                .map(|(patch, arcs)| TorusPatchCurve { patch, arcs })
-                .collect(),
-            // The projection onto the plane moves a point of the piece by at
-            // most `distance_bound`, and the piece is that close to the torus.
-            lift_deviation: deviation.max(2. * l.distance_bound),
-        });
+        for (pieces, arcs) in parts {
+            let Ok((lift, deviation)) = lift_against(
+                Other::Torus(torus),
+                s.torus_model,
+                &|_| Box::new(sheet()) as Box<dyn Implicit>,
+                &pieces,
+            ) else {
+                report.unresolved(domain.clone(), UnresolvedReason::UnsupportedSurface);
+                continue;
+            };
+            debug_assert!(deviation <= LIFT_TOLERANCE);
+            report.components.push(PlaneTorusComponent::Traced {
+                spans: pieces.iter().map(spans).sum(),
+                pieces,
+                closed,
+                distance_bound: l.distance_bound,
+                complete: true,
+                plane_uv: vec![PlanePatchCurve { patch: 0, arcs }],
+                torus_uv: lift
+                    .into_iter()
+                    .map(|(patch, arcs)| TorusPatchCurve { patch, arcs })
+                    .collect(),
+                // The projection onto the plane moves a point of the piece by
+                // at most `distance_bound`, and the piece is that close to
+                // the torus.
+                lift_deviation: deviation.max(2. * l.distance_bound),
+            });
+        }
     }
     // `complete` speaks about the finite operands: a loop left unresolved
     // means the listed ones are not all of them.

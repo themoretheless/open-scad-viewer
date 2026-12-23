@@ -3,6 +3,7 @@ use crate::intersections::sphere_sphere::ARC_WEIGHT;
 use super::super::test_utils::rotated_translated;
 use super::*;
 
+mod clip;
 mod oblique;
 mod villarceau;
 

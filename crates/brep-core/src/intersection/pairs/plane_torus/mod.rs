@@ -41,8 +41,9 @@
 //!   (Cassini ovals) cut quartic loops: traced, certified within
 //!   `TRACE_TOLERANCE`, and complete by the critical levels of the height
 //!   over the torus (`oblique`). Singular levels stay
-//!   `TangencyOrMultipleRoot`; a loop reaching the edge of the finite
-//!   rectangle stays `BoundaryCrossing`. Tilts inside the
+//!   `TangencyOrMultipleRoot`; loops are cut at the edges of the finite
+//!   rectangle (`clip`), and one touching an edge or passing through a corner
+//!   stays `BoundaryCrossing`. Tilts inside the
 //!   recognition-scale band off either axial configuration report
 //!   `NearCoincidence`.
 //! The plane through the center with `R sin(tilt) == r` at pure rounding
@@ -79,6 +80,7 @@ use crate::Model;
 
 type TorusLift<'a> = dyn Fn(&CanonicalTorus, &[(f64, f64)]) -> Vec<TorusPatchCurve> + 'a;
 
+mod clip;
 mod oblique;
 mod section;
 pub use section::intersect_plane_torus;

@@ -366,12 +366,19 @@ export type PlaneTorusIntersection =
       maxSampleResidual: number
     }
   | (PlaneSupportPoint & { torusUv: PatchPointLift[] })
-  | (TracedIntersectionLoop & { planeUv: PlanePatchCurveLift[]; torusUv: TorusPatchCurveLift[] })
+  | (TracedIntersectionLoop & {
+      /** False for an arc cut at the rectangle's edges. Prior published kernels
+       * omit the field and list closed loops only. */
+      closed?: boolean
+      planeUv: PlanePatchCurveLift[]
+      torusUv: TorusPatchCurveLift[]
+    })
 /** A finite rectangle against a ring torus. Exact support gives an isolated point
  * or a double parallel with both seam charts. Other axial sections are transverse
  * parallels or meridians. Oblique and offset crossings are traced closed loops.
- * Villarceau planes give two exact circles. Other singular levels and loops
- * reaching the rectangle edge stay unresolved. */
+ * Villarceau planes give two exact circles. Every section is clipped by the
+ * rectangle. Other singular levels, and curves touching an edge or passing
+ * through a corner, stay unresolved. */
 export const intersectPlaneTorus = (
   first: NurbsBrep,
   second: NurbsBrep,

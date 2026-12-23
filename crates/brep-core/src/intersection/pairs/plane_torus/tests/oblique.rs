@@ -14,7 +14,7 @@ pub(super) fn tilted(s: f64, d: f64, size: f64) -> Model {
 
 /// Every meridian of the torus (3, 1) cut by `s y + c z = d`, solved in
 /// closed form without the tracer.
-fn meridian_roots(s: f64, d: f64) -> Vec<[f64; 3]> {
+pub(super) fn meridian_roots(s: f64, d: f64) -> Vec<[f64; 3]> {
     let c = (1. - s * s).sqrt();
     let mut out = Vec::new();
     for k in 0..360 {
@@ -133,7 +133,7 @@ fn oblique_and_offset_sections_are_traced_and_complete() {
 }
 
 #[test]
-fn clear_singular_and_clipped_sections_are_explicit() {
+fn clear_and_singular_sections_are_explicit() {
     let torus = crate::analytic::torus(3., 1.).unwrap();
     let run = |plane: &Model| intersect_plane_torus(plane, &torus, Options::default()).unwrap();
     // Beyond the support: a certified empty answer.
@@ -159,35 +159,6 @@ fn clear_singular_and_clipped_sections_are_explicit() {
     assert!(matches!(
         &report.components[..],
         [PlaneTorusComponent::Traced { complete: true, .. }]
-    ));
-    // Half of the plane, `y >= 0`: its edge cuts both loops.
-    let c = 0.96_f64.sqrt();
-    let report = run(&plane_patch(
-        [-6., 0., 0.],
-        [12., 0., 0.],
-        [0., 6. * c, -1.2],
-    ));
-    assert!(report.components.is_empty());
-    assert!(
-        report
-            .unresolved
-            .iter()
-            .all(|u| u.reason == UnresolvedReason::BoundaryCrossing)
-    );
-    assert_eq!(report.unresolved.len(), 2);
-    // The edge cuts one oval only: the other is listed, not called complete.
-    let report = run(&plane_patch([-3., 0.5, -1.5], [9., 0., 0.], [0., 0., 3.]));
-    assert_eq!(report.unresolved.len(), 1);
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::BoundaryCrossing
-    );
-    assert!(matches!(
-        &report.components[..],
-        [PlaneTorusComponent::Traced {
-            complete: false,
-            ..
-        }]
     ));
     // A small rectangle around one oval: the other one is provably outside.
     let one = plane_patch([1.5, 0.5, -1.5], [3., 0., 0.], [0., 0., 3.]);
