@@ -21,12 +21,12 @@ pub use planar_geometry::{LayerSection, MAX_LAYERS};
 
 /// Input contour vertices per section, before geometry normalization.
 pub const MAX_SECTION_POINTS: usize = 4_096;
-/// Total generated/intermediate vertices across one layer or scheduled plan.
+/// Bound on the points of the planned paths.
 pub const MAX_PLAN_POINTS: usize = 1_000_000;
 /// Upper bound on scan lines per layer, including lines with no filled spans.
 pub const MAX_HATCH_LINES: usize = 65_536;
-/// Conservative bound on geometric pair tests and hatch edge/sort work.
-pub const MAX_PLAN_WORK: usize = 64_000_000;
+/// Bound on arrangement and hatch work. One unit takes at most about 35 ns.
+pub const MAX_PLAN_WORK: usize = 1_000_000_000;
 
 #[derive(Default)]
 pub(crate) struct Budget {
@@ -57,8 +57,10 @@ impl Budget {
         Ok(())
     }
 
+    /// `rings::planar` sorts its edges, so for contours its time grows no faster
+    /// than `n * sqrt(n)`; denser input is refused by its own candidate limit.
     pub(crate) fn arrangement(&mut self, points: usize) -> Result<()> {
-        self.work(points.checked_mul(points).ok_or_else(budget_error)?)
+        self.work(points.checked_mul(points.isqrt()).ok_or_else(budget_error)?)
     }
 }
 
@@ -206,10 +208,8 @@ pub(crate) fn point_count(source: &Rings) -> usize {
 /// Subtract a band around every boundary. Direct vertex offsets can invert a
 /// consumed inset and create phantom islands; region erosion cannot do that.
 /// All input rings have already been normalized to material-left winding.
-pub(crate) fn inset_rings(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Rings> {
-    if source.is_empty() {
-        return Ok(Vec::new());
-    }
+/// Bands `distance` wide on both sides of every ring.
+pub(crate) fn stroke_bands(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Rings> {
     let mut bands = Vec::with_capacity(source.len());
     let tolerance = (distance * 0.01).min(0.01);
     let options = StrokeOptions {
@@ -221,13 +221,21 @@ pub(crate) fn inset_rings(source: &Rings, distance: f64, budget: &mut Budget) ->
         let path = BezierPath::from_polyline(ring, true)?;
         for contour in stroke::outline_stroke_tol(&path, &options, tolerance)? {
             let band = contour.to_ring(tolerance)?;
-            budget.points(band.len())?;
+            budget.work(band.len())?;
             bands.push(band);
         }
     }
+    Ok(bands)
+}
+
+pub(crate) fn inset_rings(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Rings> {
+    if source.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bands = stroke_bands(source, distance, budget)?;
     budget.arrangement(point_count(source).saturating_add(point_count(&bands)))?;
     let result = rings::planar(source, &bands, "difference")?;
-    budget.points(point_count(&result))?;
+    budget.work(point_count(&result))?;
     Ok(result)
 }
 
@@ -245,7 +253,7 @@ mod infill;
 mod thin_walls;
 
 pub use adhesion_and_support::{
-    BrimConfig, Contour, FuzzySkinConfig, RaftConfig, ShellConfig, SkirtConfig, SupportConfig,
+    BrimConfig, Contour, FuzzySkinConfig, OverhangLimit, RaftConfig, ShellConfig, SkirtConfig, SupportConfig,
     SupportPattern, TreeSupportNode,
     VariableLayerConfig, apply_fuzzy_skin_to_contour, generate_brim, generate_raft, generate_skirt,
     WidthPlan, plan_layers_with_shells, plan_layers_with_skins_and_supports,
@@ -276,7 +284,7 @@ pub fn plan_layer_with_pattern(
     require_section(section, &mut budget)?;
     budget.arrangement(point_count(&section.contours))?;
     let source = rings::nonzero(&section.contours)?;
-    budget.points(point_count(&source))?;
+    budget.work(point_count(&source))?;
     let mut paths = Vec::new();
     for wall in 0..settings.wall_count {
         let inset = (wall as f64 + 0.5) * settings.line_width_mm;
@@ -348,7 +356,7 @@ fn plan_layer_beads(
     require_section(section, budget)?;
     budget.arrangement(point_count(&section.contours))?;
     let source = rings::nonzero(&section.contours)?;
-    budget.points(point_count(&source))?;
+    budget.work(point_count(&source))?;
     let (source, beads) = match thin {
         Some(config) => {
             match thin_walls::split_thin_walls(&source, settings.line_width_mm, config, budget)? {
@@ -409,18 +417,21 @@ pub fn schedule_layers<F>(
 where
     F: FnMut(f64) -> Result<LayerSection>,
 {
-    schedule_layers_with_thin_walls(section_at, z_min, z_max, settings, None).map(|plan| plan.layers)
+    schedule_layers_with_thin_walls(section_at, z_min, z_max, settings, None, None)
+        .map(|plan| plan.layers)
 }
 
 /// Like [`schedule_layers`]; with `thin`, strips narrower than two line widths
 /// become one [`PathRole::ThinWall`] bead. In the returned table an empty list
 /// stands for the nominal width, as [`emit_job_gcode_with_widths`] expects.
+/// With `support`, every layer also gets the support of the overhangs above it.
 pub fn schedule_layers_with_thin_walls<F>(
     mut section_at: F,
     z_min: f64,
     z_max: f64,
     settings: &ToolpathSettings,
     thin: Option<&ThinWallConfig>,
+    support: Option<&SupportConfig>,
 ) -> Result<WidthPlan>
 where
     F: FnMut(f64) -> Result<LayerSection>,
@@ -428,6 +439,9 @@ where
     require_settings(settings)?;
     if let Some(config) = thin {
         config.validate(settings.line_width_mm)?;
+    }
+    if let Some(config) = support {
+        config.validate()?;
     }
     if !valid_coordinate(z_min) || !valid_coordinate(z_max) || z_max <= z_min {
         return Err(invalid(
@@ -456,10 +470,11 @@ where
         }
         heights.push(z);
     }
-    let mut layers = Vec::new();
-    let mut widths = Vec::new();
+    let mut layers = Vec::with_capacity(heights.len());
+    let mut widths = Vec::with_capacity(heights.len());
+    let mut regions = Vec::new();
     let mut budget = Budget::default();
-    for z in heights {
+    for &z in &heights {
         let section = section_at(z)?;
         if section.z_mm != z {
             return Err(invalid(
@@ -468,11 +483,27 @@ where
             ));
         }
         let (layer, table) = plan_layer_beads(&section, settings, thin, &mut budget)?;
-        if !layer.paths.is_empty() {
-            layers.push(layer);
-            widths.push(table);
+        if support.is_some() {
+            regions.push(rings::nonzero(&section.contours)?);
+        }
+        layers.push(layer);
+        widths.push(table);
+    }
+    if let Some(config) = support {
+        let regions =
+            adhesion_and_support::project_support_regions(&regions, &heights, config, &mut budget)?;
+        for ((layer, table), region) in layers.iter_mut().zip(&mut widths).zip(&regions) {
+            layer
+                .paths
+                .extend(adhesion_and_support::support_paths(region, config, &mut budget)?);
+            table.resize(layer.paths.len(), Vec::new());
         }
     }
+    let (layers, widths) = layers
+        .into_iter()
+        .zip(widths)
+        .filter(|(layer, _)| !layer.paths.is_empty())
+        .unzip();
     Ok(WidthPlan { layers, widths })
 }
 

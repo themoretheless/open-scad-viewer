@@ -167,14 +167,10 @@ pub(crate) fn emit_job_widths(
             let start = first.map(rounded_coordinate);
             if let Some(previous) = last_xy {
                 let hop = travel_xy(previous, start);
-                if hop >= job.retract_min_travel_mm && !filament_retracted {
-                    let next_e = e - job.retract_length_mm;
-                    if !next_e.is_finite() || next_e < 0.0 {
-                        return Err(invalid(
-                            "GCODE_NUMERIC",
-                            "Retract would drive absolute E below zero",
-                        ));
-                    }
+                // Before one retract length is printed there is nothing to pull
+                // back: a tiny first layer travels as the start of the job does.
+                let next_e = e - job.retract_length_mm;
+                if hop >= job.retract_min_travel_mm && !filament_retracted && next_e >= 0.0 {
                     ebuf.clear();
                     let next_units = fixed7::push_fixed7(&mut ebuf, next_e)?;
                     if next_units >= written_units {

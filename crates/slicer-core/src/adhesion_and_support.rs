@@ -10,7 +10,7 @@ use planar_geometry::{
 use crate::{
     Budget, InfillPattern, PathRole, Result, ToolpathLayer, ToolpathSettings,
     infill::{generate_cubic_infill, generate_infill, hatch_angled},
-    inset_rings, invalid, path_from_ring, point_count, require_section, require_settings,
+    inset_rings, invalid, path_from_ring, stroke_bands, point_count, require_section, require_settings,
     valid_coordinate,
     thin_walls::{ThinWallConfig, split_thin_walls},
 };
@@ -87,15 +87,45 @@ where
     Ok(heights)
 }
 
+/// How far a layer may step out past the edges of the layer below it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OverhangLimit {
+    /// The same horizontal distance for every layer.
+    Offset(f64),
+    /// The steepest self-supporting face, in degrees from vertical. The step is
+    /// the real distance between the two layers times the tangent of the angle.
+    Angle(f64),
+}
+
+impl OverhangLimit {
+    fn step_mm(self, layer_gap_mm: f64) -> f64 {
+        match self {
+            Self::Offset(mm) => mm,
+            Self::Angle(degrees) => layer_gap_mm * degrees.to_radians().tan(),
+        }
+    }
+
+    fn valid(self) -> bool {
+        match self {
+            Self::Offset(mm) => mm.is_finite() && mm >= 0.0,
+            Self::Angle(degrees) => (0.0..90.0).contains(&degrees),
+        }
+    }
+}
+
 /// Configuration for automatic overhang and support toolpath generation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SupportConfig {
-    /// Horizontal expansion threshold beyond which upper-layer material is considered an overhang.
-    pub overhang_offset_mm: f64,
+    /// Material that steps out further than this is an overhang.
+    pub limit: OverhangLimit,
     /// Line spacing for support hatching.
     pub support_spacing_mm: f64,
     /// Parallel lines or a crossed grid beneath overhangs.
     pub pattern: SupportPattern,
+    /// Horizontal clearance between the support and the part beside it.
+    pub clearance_mm: f64,
+    /// Empty layers between the top of the support and the overhang.
+    pub gap_layers: usize,
 }
 
 /// Support infill layout.
@@ -109,35 +139,45 @@ pub enum SupportPattern {
 impl Default for SupportConfig {
     fn default() -> Self {
         Self {
-            overhang_offset_mm: 0.4,
+            limit: OverhangLimit::Offset(0.4),
             support_spacing_mm: 2.5,
             pattern: SupportPattern::Lines,
+            clearance_mm: 0.0,
+            gap_layers: 0,
         }
     }
 }
 
 impl SupportConfig {
-    /// Support for faces steeper than `threshold_deg` from vertical: a layer may
-    /// step out by `layer_height * tan(threshold)` before it needs support.
+    /// Support for faces that lean further than `threshold_deg` from vertical.
     pub fn from_overhang_angle(
         threshold_deg: f64,
-        layer_height_mm: f64,
         support_spacing_mm: f64,
         pattern: SupportPattern,
     ) -> Result<Self> {
-        if !(threshold_deg.is_finite() && (0.0..90.0).contains(&threshold_deg))
-            || !(layer_height_mm.is_finite() && layer_height_mm > 0.0)
+        let config = Self {
+            limit: OverhangLimit::Angle(threshold_deg),
+            support_spacing_mm,
+            pattern,
+            ..Self::default()
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        if !self.limit.valid()
+            || !self.support_spacing_mm.is_finite()
+            || self.support_spacing_mm < gcode_core::COORDINATE_RESOLUTION_MM
+            || !(0.0..=100.0).contains(&self.clearance_mm)
+            || self.gap_layers > 64
         {
             return Err(invalid(
                 "TOOLPATH_INVALID_SETTINGS",
-                "Overhang angle must be 0..90 degrees and layer height positive",
+                "Overhang angle must be 0..90 degrees, support spacing positive and the gaps bounded",
             ));
         }
-        Ok(Self {
-            overhang_offset_mm: layer_height_mm * threshold_deg.to_radians().tan(),
-            support_spacing_mm,
-            pattern,
-        })
+        Ok(())
     }
 }
 
@@ -220,47 +260,84 @@ pub fn plan_layers_with_thin_walls(
 
 type WidthTable = Vec<Vec<Vec<f64>>>;
 
-fn project_support_regions(normalized: &[Rings], support: Option<&SupportConfig>, budget: &mut Budget) -> Result<Vec<Rings>> {
-    // Downward projection of overhanging regions for support generation
-    let mut support_regions: Vec<Rings> = vec![Vec::new(); normalized.len()];
-    if let Some(sup) = support {
-        if !sup.overhang_offset_mm.is_finite()
-            || sup.overhang_offset_mm < 0.0
-            || !sup.support_spacing_mm.is_finite()
-            || sup.support_spacing_mm < gcode_core::COORDINATE_RESOLUTION_MM
-        {
-            return Err(invalid(
-                "TOOLPATH_INVALID_SETTINGS",
-                "Invalid support configuration",
-            ));
-        }
-        let mut accumulated_overhang: Rings = Vec::new();
-        for i in (0..normalized.len()).rev() {
-            if !accumulated_overhang.is_empty() {
-                let free_support =
-                    rings::planar(&accumulated_overhang, &normalized[i], "difference")?;
-                support_regions[i] = free_support.clone();
-                accumulated_overhang = free_support;
-            }
-            if i > 0 && !normalized[i].is_empty() {
-                let unsupported = rings::planar(&normalized[i], &normalized[i - 1], "difference")?;
-                let significant = if sup.overhang_offset_mm > 1e-6 {
-                    inset_rings(&unsupported, sup.overhang_offset_mm * 0.5, budget)?
-                } else {
-                    unsupported
-                };
-                if !significant.is_empty() {
-                    accumulated_overhang = if accumulated_overhang.is_empty() {
-                        significant
-                    } else {
-                        rings::planar(&accumulated_overhang, &significant, "union")?
-                    };
-                }
-            }
-        }
+/// Move every edge of a region outward by `distance`. Corners stay sharp, so a
+/// face that leans by the limit angle ends exactly on the moved edge.
+fn grow_rings(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Rings> {
+    if source.is_empty() || distance <= 0.0 {
+        return Ok(source.clone());
     }
+    let bands = stroke_bands(source, distance, budget)?;
+    budget.arrangement(point_count(source).saturating_add(point_count(&bands)))?;
+    let result = rings::planar(source, &bands, "union")?;
+    budget.work(point_count(&result))?;
+    Ok(result)
+}
 
-    Ok(support_regions)
+/// The part of `layer` that overhangs `below`: everything outside `below` that
+/// is connected, within one step, to material more than `step` past its edges.
+fn overhang(layer: &Rings, below: &Rings, step: f64, budget: &mut Budget) -> Result<Rings> {
+    if layer.is_empty() || below.is_empty() {
+        return Ok(layer.clone());
+    }
+    // A face exactly at the limit must not leave slivers of rounding.
+    let step = step + step.mul_add(1e-6, 1e-6);
+    let beyond = rings::planar(layer, &grow_rings(below, step, budget)?, "difference")?;
+    if beyond.is_empty() {
+        return Ok(beyond);
+    }
+    let outside = rings::planar(layer, below, "difference")?;
+    rings::planar(&outside, &grow_rings(&beyond, step, budget)?, "intersection")
+}
+
+/// Support under the overhangs of every layer, projected down past the part.
+pub(crate) fn project_support_regions(
+    regions: &[Rings],
+    heights: &[f64],
+    config: &SupportConfig,
+    budget: &mut Budget,
+) -> Result<Vec<Rings>> {
+    config.validate()?;
+    let mut support = vec![Vec::new(); regions.len()];
+    let mut falling: Rings = Vec::new();
+    for i in (0..regions.len().saturating_sub(1)).rev() {
+        let above = i + 1 + config.gap_layers;
+        if above < regions.len() {
+            let step = config.limit.step_mm(heights[above] - heights[above - 1]);
+            let found = overhang(&regions[above], &regions[above - 1], step, budget)?;
+            falling = match (falling.is_empty(), found.is_empty()) {
+                (true, _) => found,
+                (_, true) => falling,
+                _ => rings::planar(&falling, &found, "union")?,
+            };
+        }
+        if falling.is_empty() {
+            continue;
+        }
+        budget.arrangement(point_count(&falling).saturating_add(point_count(&regions[i])))?;
+        let part = grow_rings(&regions[i], config.clearance_mm, budget)?;
+        support[i] = rings::planar(&falling, &part, "difference")?;
+        falling = rings::planar(&falling, &regions[i], "difference")?;
+    }
+    Ok(support)
+}
+
+/// Hatching of one support region.
+pub(crate) fn support_paths(
+    region: &Rings,
+    config: &SupportConfig,
+    budget: &mut Budget,
+) -> Result<Vec<crate::Toolpath>> {
+    if region.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut hatch = |angle| {
+        hatch_angled(region, config.support_spacing_mm, angle, PathRole::Support, budget)
+    };
+    let mut paths = hatch(0.0)?;
+    if config.pattern == SupportPattern::Grid {
+        paths.extend(hatch(std::f64::consts::FRAC_PI_2)?);
+    }
+    Ok(paths)
 }
 
 fn split_shell_interior(normalized: &[Rings], i: usize, shells: &ShellConfig, supported_interior: Rings) -> Result<(Rings, Rings)> {
@@ -345,11 +422,17 @@ fn plan_layers_core(
         require_section(sec, &mut budget)?;
         budget.arrangement(point_count(&sec.contours))?;
         let norm = rings::nonzero(&sec.contours)?;
-        budget.points(point_count(&norm))?;
+        budget.work(point_count(&norm))?;
         normalized.push(norm);
     }
 
-    let support_regions = project_support_regions(&normalized, support, &mut budget)?;
+    let support_regions = match support {
+        Some(config) => {
+            let heights: Vec<f64> = sections.iter().map(|section| section.z_mm).collect();
+            project_support_regions(&normalized, &heights, config, &mut budget)?
+        }
+        None => Vec::new(),
+    };
     let mut out_layers = Vec::with_capacity(sections.len());
     let mut out_widths = Vec::with_capacity(if thin.is_some() { sections.len() } else { 0 });
     for i in 0..sections.len() {
@@ -424,25 +507,8 @@ fn plan_layers_core(
                 }
             }
         }
-        if let Some(sup) = support
-            && !support_regions[i].is_empty()
-        {
-            paths.extend(hatch_angled(
-                &support_regions[i],
-                sup.support_spacing_mm,
-                0.0,
-                PathRole::Support,
-                &mut budget,
-            )?);
-            if sup.pattern == SupportPattern::Grid {
-                paths.extend(hatch_angled(
-                    &support_regions[i],
-                    sup.support_spacing_mm,
-                    std::f64::consts::FRAC_PI_2,
-                    PathRole::Support,
-                    &mut budget,
-                )?);
-            }
+        if let Some(config) = support {
+            paths.extend(support_paths(&support_regions[i], config, &mut budget)?);
         }
         if thin.is_some() {
             let mut layer_widths: Vec<Vec<f64>> = paths
@@ -544,13 +610,13 @@ fn outset_rings(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Ri
         let path = BezierPath::from_polyline(ring, true)?;
         for contour in stroke::outline_stroke_tol(&path, &options, tolerance)? {
             let band = contour.to_ring(tolerance)?;
-            budget.points(band.len())?;
+            budget.work(band.len())?;
             bands.push(band);
         }
     }
     budget.arrangement(point_count(source).saturating_add(point_count(&bands)))?;
     let result = rings::planar(source, &bands, "union")?;
-    budget.points(point_count(&result))?;
+    budget.work(point_count(&result))?;
     Ok(result)
 }
 

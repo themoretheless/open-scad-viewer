@@ -580,6 +580,19 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
         assert!((field(&report["thread"], "turns") - height / 1.25).abs() < 1e-9);
         assert!(field(&report["thread"], "errorUpperMm") < 0.01);
     }
+
+    // A counterbore above the turns; a countersink there is refused.
+    hole = four["steps"][1]["edit"].clone();
+    for (key, value) in [("head", json!("counterbore")), ("headDiameterMm", json!(13)), ("headDepthMm", json!(4))] {
+        hole[key] = value;
+    }
+    let five = commit(&four, json!({"type":"revise","id":"tap","edit":hole.clone()}));
+    let report = &five["steps"][1]["report"];
+    let expected = area * 11. + PI * 6.5 * 6.5 * 4.;
+    assert!((field(report, "removedMm3") - expected).abs() < 1e-3 * expected, "{report:?}");
+    assert_eq!(field(&report["thread"], "lengthMm"), 11.);
+    hole["head"] = json!("countersink");
+    assert!(bridge_cad::request(submit(&five, json!({"type":"revise","id":"tap","edit":hole}))).is_err());
 }
 
 fn field(v: &Value, key: &str) -> f64 {

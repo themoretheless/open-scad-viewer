@@ -2,8 +2,8 @@
 use crate::{Error, Mesh, Result, field, input};
 use base64::Engine;
 use slicer_core::{
-    Flavor, GcodePreview, JobProfile, MeshBody, OptimizeSettings, ThinWallConfig, ToolpathLayer,
-    ToolpathSettings, WidthPlan,
+    Flavor, GcodePreview, JobProfile, MeshBody, OptimizeSettings, SupportConfig, SupportPattern,
+    ThinWallConfig, ToolpathLayer, ToolpathSettings, WidthPlan,
 };
 use value_codec::{Value, json};
 
@@ -142,7 +142,7 @@ fn flag(v: &Value, key: &str) -> Result<bool> {
 /// the top of the slab and the section is taken through its middle, so a part
 /// standing at `zMin` is printed from one layer height above it.
 fn plan(v: &Value) -> Result<(Vec<ToolpathLayer>, ToolpathSettings, Mesh)> {
-    let (plan, settings, mesh) = plan_beads(v, None)?;
+    let (plan, settings, mesh) = plan_beads(v, None, None)?;
     Ok((plan.layers, settings, mesh))
 }
 
@@ -164,7 +164,29 @@ fn thin_walls(v: &Value) -> Result<Option<ThinWallConfig>> {
     }))
 }
 
-fn plan_beads(v: &Value, thin: Option<ThinWallConfig>) -> Result<(WidthPlan, ToolpathSettings, Mesh)> {
+/// Support under faces that lean further than `supportAngleDeg` from vertical.
+/// One empty layer and one line of clearance let it come off the part.
+fn supports(v: &Value) -> Result<Option<SupportConfig>> {
+    let Some(angle) = v.get("supportAngleDeg") else {
+        return Ok(None);
+    };
+    let angle = angle
+        .as_f64()
+        .filter(|degrees| (0.0..90.0).contains(degrees))
+        .ok_or_else(|| input("supportAngleDeg must be a number from 0 to 90 degrees"))?;
+    let line = settings(v)?.line_width_mm;
+    Ok(Some(SupportConfig {
+        clearance_mm: line,
+        gap_layers: 1,
+        ..SupportConfig::from_overhang_angle(angle, 6.0 * line, SupportPattern::Lines)?
+    }))
+}
+
+fn plan_beads(
+    v: &Value,
+    thin: Option<ThinWallConfig>,
+    support: Option<SupportConfig>,
+) -> Result<(WidthPlan, ToolpathSettings, Mesh)> {
     let settings = settings(v)?;
     let half = if flag(v, "beadLayers")? {
         settings.layer_height_mm / 2.0
@@ -206,6 +228,7 @@ fn plan_beads(v: &Value, thin: Option<ThinWallConfig>) -> Result<(WidthPlan, Too
         z_max,
         &settings,
         thin.as_ref(),
+        support.as_ref(),
     )?;
     Ok((plan, settings, mesh))
 }
@@ -374,7 +397,7 @@ fn printer(
 /// Job dialect + thick `.gcode.3mf` after optimize.
 pub(crate) fn export_job(v: &Value) -> Result<Value> {
     let packed = packed_moves(v)?;
-    let (plan, settings, mesh) = plan_beads(v, thin_walls(v)?)?;
+    let (plan, settings, mesh) = plan_beads(v, thin_walls(v)?, supports(v)?)?;
     require_extrusion(&plan.layers)?;
     let layer_count = plan.layers.len();
     let thin_wall_count = plan
@@ -382,6 +405,11 @@ pub(crate) fn export_job(v: &Value) -> Result<Value> {
         .iter()
         .flat_map(|layer| &layer.paths)
         .filter(|path| path.role == slicer_core::PathRole::ThinWall)
+        .count();
+    let support_layer_count = plan
+        .layers
+        .iter()
+        .filter(|layer| layer.paths.iter().any(|path| path.role == slicer_core::PathRole::Support))
         .count();
     let optimize = optimize_settings(v)?;
     let job = job_profile(v, &settings)?;
@@ -424,6 +452,7 @@ pub(crate) fn export_job(v: &Value) -> Result<Value> {
         "flavor": job.flavor.name(),
         "layerCount": layer_count,
         "thinWallCount": thin_wall_count,
+        "supportLayerCount": support_layer_count,
         "preview": preview_value(preview, packed),
     }))
 }
@@ -515,6 +544,38 @@ mod tests {
         let volume = |v: &Value| v["preview"]["depositedVolumeMm3"].as_f64().unwrap();
         assert!(volume(&thin) < volume(&plain));
         assert!(export_job(&request(&[("thinWalls", json!(1))])).is_err());
+    }
+
+    #[test]
+    fn support_is_printed_only_under_faces_beyond_the_asked_angle() {
+        // A block that widens by 45 degrees over 2 mm on both sides.
+        let mut v = request(&[]);
+        let mut positions = Vec::new();
+        for (z, grow) in [(0.0, 0.0), (2.0, 2.0)] {
+            for [x, y] in [[50.0 - grow, 50.0], [60.0 + grow, 50.0], [60.0 + grow, 60.0], [50.0 - grow, 60.0]] {
+                positions.extend([x, y, z]);
+            }
+        }
+        v["mesh"]["positions"] = json!(positions);
+        let indices: Vec<u64> = v["mesh"]["indices"].as_array().unwrap()[..36]
+            .iter()
+            .map(|i| i.as_u64().unwrap())
+            .collect();
+        v["mesh"]["indices"] = json!(indices);
+        v["zMax"] = json!(2.0);
+        let layers = |angle: Option<f64>| {
+            let mut v = v.clone();
+            if let Some(angle) = angle {
+                v["supportAngleDeg"] = json!(angle);
+            }
+            export_job(&v).unwrap()["supportLayerCount"].as_u64().unwrap()
+        };
+        assert_eq!(layers(None), 0);
+        assert_eq!(layers(Some(45.0)), 0);
+        assert!(layers(Some(40.0)) > 0);
+        for bad in [json!(90), json!(-1), json!("45")] {
+            assert!(export_job(&request(&[("supportAngleDeg", bad)])).is_err());
+        }
     }
 
     #[test]

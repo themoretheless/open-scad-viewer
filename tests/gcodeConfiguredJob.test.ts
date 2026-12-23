@@ -25,6 +25,41 @@ describe('configured print jobs with current WASM', () => {
           expect(result.preview.moves.filter(m => m.extruded).every(m => m.z <= 2.00001)).toBe(true)
         }
   })
+  it('slices a whole sphere and supports it from the asked angle', () => {
+    const [rings, sides, radius] = [32, 64, 20]
+    const at = (i: number, j: number) => {
+      const [a, b] = [(Math.PI * i) / rings, (2 * Math.PI * j) / sides]
+      const across = Math.sin(a) * radius
+      return [50 + across * Math.cos(b), 50 + across * Math.sin(b), radius - radius * Math.cos(a)]
+    }
+    const ring = (i: number) => Array.from({ length: sides }, (_, j) => at(i, j)).flat()
+    const ball = {
+      positions: Float64Array.from([
+        ...at(0, 0),
+        ...Array.from({ length: rings - 1 }, (_, i) => ring(i + 1)).flat(),
+        ...at(rings, 0),
+      ]),
+      indices: Uint32Array.from(
+        Array.from({ length: rings }, (_, i) =>
+          Array.from({ length: sides }, (_, j) => {
+            const v = (row: number, k: number) =>
+              row === 0 ? 0 : row === rings ? 1 + (rings - 1) * sides : 1 + (row - 1) * sides + (k % sides)
+            const [a, b, c, d] = [v(i, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j)]
+            return [...(i ? [a, b, c] : []), ...(i < rings - 1 ? [a, c, d] : [])]
+          }).flat(),
+        ).flat(),
+      ),
+    }
+    const settings = { layerHeightMm: 0.2, infillSpacingMm: 5 }
+    const plain = emitPolygonMeshGcodeJob(ball, 0, 2 * radius, settings)
+    const held = emitPolygonMeshGcodeJob(ball, 0, 2 * radius, { ...settings, supportAngleDeg: 45 })
+    expect(plain.layerCount).toBeGreaterThanOrEqual(198)
+    expect(plain.supportLayerCount).toBe(0)
+    // Faces lean more than 45 degrees below r - r / sqrt(2) = 5.86 mm.
+    expect(held.supportLayerCount).toBeGreaterThan(22)
+    expect(held.supportLayerCount).toBeLessThan(33)
+    expect(held.preview.extrusionMm).toBeGreaterThan(plain.preview.extrusionMm)
+  })
   it('transports per-tool targets and explicit unverified lines', () => {
     const result = inspectGcode(
       ';FLAVOR:Marlin\nM104 T1 S210\nT0\nM109 R180\nM207 S0.8\nG10\nG11\nG1 X10 Y0 Z0 E1 F600',
@@ -50,5 +85,7 @@ describe('configured print jobs with current WASM', () => {
     expect(() => checkGcodePreviewJob({ ...job, settings: { startTemplate: '\0' } })).toThrow()
     expect(() => checkGcodePreviewJob({ ...job, settings: { zHopMm: 101 } })).toThrow()
     expect(() => checkGcodePreviewJob({ ...job, settings: { chamberTempC: 151 } })).toThrow()
+    expect(() => checkGcodePreviewJob({ ...job, settings: { supportAngleDeg: 0 } })).not.toThrow()
+    expect(() => checkGcodePreviewJob({ ...job, settings: { supportAngleDeg: 90 } })).toThrow()
   })
 })

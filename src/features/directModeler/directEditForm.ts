@@ -165,9 +165,9 @@ export function setThreadForm(edit: DrilledHoleEdit, form: 'none' | HoleThread['
   }
   edit.thread!.form = form
   if (form === 'designation') return
-  // Modeled walls take the whole hole and end on a flat floor.
+  // Modeled walls take the whole hole below a counterbore and end on a flat floor.
   edit.thread!.depthMm = null
-  edit.head = 'none'
+  if (edit.head === 'countersink') edit.head = 'none'
   edit.pointAngleDeg = 180
 }
 /** A through hole in the middle of the face, a quarter of the face wide. */

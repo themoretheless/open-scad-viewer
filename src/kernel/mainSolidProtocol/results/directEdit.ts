@@ -177,12 +177,14 @@ function lighteningMatches(
 }
 type HoleEdit = Extract<DirectOperation<string>, { kind: 'hole' }>
 /** The section of a single thread turns along the axis and keeps its area, so its volume is known. */
-function threadMatches({ thread }: HoleEdit, r: DirectReport) {
+function threadMatches(edit: HoleEdit, r: DirectReport) {
+  const { thread } = edit
   const found = r.thread
   if (!thread || !found) return !thread && !found
   const [a, b] = [thread.diameterMm / 2, found.minorDiameterMm / 2]
   const section = Math.PI * ((a * a) / 8 + (b * b) / 4 + (5 / 24) * (a * a + a * b + b * b))
-  const volume = section * found.lengthMm
+  const head = edit.head === 'counterbore' ? (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm : 0
+  const volume = section * found.lengthMm + head
   const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y))
   return (
     found.designation === `M${thread.diameterMm}×${thread.pitchMm}${thread.left ? '-LH' : ''}` &&

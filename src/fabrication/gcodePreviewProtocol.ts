@@ -22,6 +22,8 @@ export interface GcodePreviewDocument {
   dialect: string
   /** Present for `kind: 'job'` exports (standard base64 OPC package). */
   gcode3mfBase64?: string
+  /** Layers of a job that carry support. */
+  supportLayerCount?: number
   /** False when an opened file came from another slicer and was read tolerantly. */
   native?: boolean
   generator?: string
@@ -128,6 +130,10 @@ function checkJobSettings(settings: JobSettingsInput): JobSettingsInput {
       if (value < 0 || value > (name === 'zHopMm' ? 100 : 150)) throw new Error(`${name} is out of bounds.`)
       continue
     }
+    if (name === 'supportAngleDeg') {
+      if (value < 0 || value >= 90) throw new Error('supportAngleDeg must be from 0 to 90 degrees.')
+      continue
+    }
     if (name === 'fanSpeed') {
       if (value < 0 || value > 255) throw new Error('fanSpeed must be between 0 and 255.')
       continue
@@ -166,6 +172,7 @@ export function isGcodePreviewDocument(value: unknown): value is GcodePreviewDoc
   const document = value as GcodePreviewDocument,
     preview = document.preview
   if (document.gcode3mfBase64 !== undefined && typeof document.gcode3mfBase64 !== 'string') return false
+  if (document.supportLayerCount !== undefined && !Number.isSafeInteger(document.supportLayerCount)) return false
   if (document.native !== undefined && typeof document.native !== 'boolean') return false
   if (document.generator !== undefined && typeof document.generator !== 'string') return false
   if (document.flavor !== undefined && document.flavor !== null && typeof document.flavor !== 'string') return false

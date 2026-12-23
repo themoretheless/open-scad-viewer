@@ -15263,7 +15263,12 @@ describe('retained CAD bodies', () => {
     })
     await press('revise-1')
     await choose('thread-form', 'modeled')
-    expect(item('hole-head')).toBeUndefined()
+    expect(
+      ui
+        .all(item('hole-head')!)
+        .filter(x => x.tag === 'option')
+        .map(x => x.props.value),
+    ).toEqual(['none', 'counterbore'])
     await press('preview')
     await apply(3)
     const turns = box().faces.length

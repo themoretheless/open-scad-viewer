@@ -169,6 +169,8 @@ export interface GcodeJobExportResult extends GcodeExportResult {
   /** Stored OPC `.gcode.3mf` bytes, standard base64. */
   gcode3mfBase64: string
   flavor: GcodeFlavor
+  /** Layers that carry support. */
+  supportLayerCount: number
 }
 /** Result of opening an arbitrary G-code file: preview plus what was detected. */
 export interface GcodeFirmwareState {
@@ -211,6 +213,8 @@ export interface JobSettingsInput extends ToolpathSettingsInput {
   homeAxes?: boolean | undefined
   /** Print walls thinner than two lines with one line of their own width. */
   thinWalls?: boolean | undefined
+  /** Print support under faces that lean further than this from vertical, 0 to 90 degrees. */
+  supportAngleDeg?: number | undefined
   flavor?: GcodeFlavor | undefined
   /** `gcode-core` profile whose own start and end commands go into the job. */
   printer?: string | undefined
@@ -248,6 +252,7 @@ function jobArguments(settings: JobSettingsInput): JobSettingsInput {
     fanSpeed: settings.fanSpeed,
     homeAxes: settings.homeAxes,
     ...(settings.thinWalls ? { thinWalls: true } : {}),
+    ...(settings.supportAngleDeg === undefined ? {} : { supportAngleDeg: settings.supportAngleDeg }),
     flavor: settings.flavor,
     ...(settings.printer ? { printer: settings.printer } : {}),
     simplifyToleranceMm: settings.simplifyToleranceMm,

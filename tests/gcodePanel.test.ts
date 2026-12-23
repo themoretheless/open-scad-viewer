@@ -460,6 +460,28 @@ it('sends the chosen firmware flavor with print jobs and shows it in the result'
   expect(ui.text()).toContain('open-scad-viewer/print-job 1 · klipper')
 })
 
+it('asks for support only when it is switched on, from the chosen angle', async () => {
+  const ui = await mount()
+  const box = () => ui.all().find(node => node.props['data-testid'] === 'gcode-supports')!
+  const angle = () => ui.all().find(node => node.props['data-testid'] === 'gcode-support-angle')
+  const sent = async () => {
+    await ui.click('Generate print job')
+    return service.run.mock.lastCall![0].settings
+  }
+  expect((await sent()).supportAngleDeg).toBeUndefined()
+  expect(angle()).toBeUndefined()
+  box().props.onChange({ target: { checked: true } })
+  await nextTick()
+  expect((await sent()).supportAngleDeg).toBe(45)
+  await ui.edit('Unsupported up to this angle from vertical, °', 60)
+  service.run.mockResolvedValueOnce({ ...jobResult(), supportLayerCount: 29 })
+  expect((await sent()).supportAngleDeg).toBe(60)
+  expect(ui.text()).toContain('Layers with support29')
+  box().props.onChange({ target: { checked: false } })
+  await nextTick()
+  expect((await sent()).supportAngleDeg).toBeUndefined()
+})
+
 it('opens foreign slicer files tolerantly and labels the detected generator and firmware', async () => {
   const ui = await mount({ meshes: [], selection: [], ready: false })
   service.run.mockResolvedValueOnce({

@@ -67,14 +67,14 @@ fn outset_rings(source: &Rings, distance: f64, budget: &mut Budget) -> Result<Ri
         let path = BezierPath::from_polyline(ring, true)?;
         for contour in stroke::outline_stroke_tol(&path, &options, tolerance)? {
             let band = contour.to_ring(tolerance)?;
-            budget.points(band.len())?;
+            budget.work(band.len())?;
             bands.push(band);
         }
     }
     budget.arrangement(point_count(source).saturating_add(point_count(&bands)))?;
     let bands = rings::nonzero(&bands)?;
     let result = rings::planar(source, &bands, "union")?;
-    budget.points(point_count(&result))?;
+    budget.work(point_count(&result))?;
     Ok(result)
 }
 

@@ -59,6 +59,10 @@ fn room(body: &Model, tool: &Tool) -> Result<(Openings, ThreadRoom)> {
     let length = exit.map_or(tool.depth, |e| e.1);
     let gap = |face: &Face<Surface>| {
         let points = outline(body, face, tool);
+        // The wall of a head above the thread is not beside it.
+        if points.iter().all(|p| p[2] <= body.tolerance_mm * 4.) {
+            return f64::INFINITY;
+        }
         let below = points.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min) - length;
         let beside = if points.len() <= MAX_POINTS { separations(&points).fold(0., f64::max) } else { 0. };
         below.max(beside - tool.radius).max(0.)
@@ -148,6 +152,40 @@ pub fn thread_face(body: &Model, face: usize, center: [f64; 3], thread: Thread, 
     Ok(ThreadedBody { model, room, error })
 }
 
+/// Like `thread_face`, behind a flat-bottomed head. The depth is measured from the face, head included.
+pub fn thread_head_face(
+    body: &Model,
+    face: usize,
+    center: [f64; 3],
+    thread: Thread,
+    head: (f64, f64),
+    depth: Option<f64>,
+) -> Result<ThreadedBody> {
+    let (diameter, head_depth) = head;
+    if diameter <= thread.diameter || depth.is_some_and(|depth| depth <= head_depth) {
+        return Err(invalid("A head must be wider than its thread and shallower than the hole"));
+    }
+    let pocket = DrilledHole { diameter, depth: head_depth, head: None, point: 0. };
+    let (frame, _) = face_frame(body, face, center)?;
+    let sunk = drill(body, pocket, frame)?;
+    let start: [f64; 3] = std::array::from_fn(|i| frame[i][3] + head_depth * frame[i][2]);
+    let tool = Tool::new(pocket, frame)?;
+    // The floor of the pocket is the planar face around the axis at the depth of the head.
+    let slack = sunk.tolerance_mm * 4.;
+    let mut floor = None;
+    for (index, face) in sunk.faces.iter().enumerate().filter(|(_, f)| is_flat(&f.surface)) {
+        let level = |p: &Vec<f64>| (tool.local([p[0], p[1], p[2]])[2] - head_depth).abs() <= slack;
+        if face.surface.control_points.iter().flatten().all(level) && holds_disc(&sunk, face, &tool, 0.)? {
+            floor = Some(index);
+        }
+    }
+    let floor = floor.ok_or_else(|| refused("The head must end inside the body"))?;
+    let built = thread_face(&sunk, floor, start, thread, depth.map(|depth| depth - head_depth))?;
+    let mut model = built.model;
+    model.inherit_topology_ids(&[body, &sunk]);
+    Ok(ThreadedBody { model, ..built })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +224,29 @@ mod tests {
             let below = if depth.is_some() { 10. - length } else { f64::INFINITY };
             assert!((built.room.wall - below.min(10. - thread.diameter / 2.)).abs() < 1e-9, "{:?}", built.room);
             assert!(built.model.persistent_naming_complete());
+        }
+    }
+
+    #[test]
+    fn a_modeled_thread_starts_on_the_step_of_a_counterbore() {
+        let body = plate();
+        let m8 = Thread { diameter: 8., pitch: 1.25, left: false };
+        let build = |head, depth| thread_head_face(&body, top(&body), [15., 10., 10.], m8, head, depth);
+        // The narrow head leaves a step of 0.1 mm around the thread.
+        for (head, depth) in [((13., 3.), None), ((8.2, 2.), Some(8.)), ((13., 3.), Some(9.))] {
+            let built = build(head, depth).unwrap();
+            crate::trim_sew::sew_closed_model_edges(&built.model).unwrap();
+            let length = depth.unwrap_or(10.) - head.1;
+            let expected = area(m8) * length + std::f64::consts::PI * head.0 * head.0 / 4. * head.1;
+            let removed = mass(&body) - mass(&built.model);
+            assert!((removed - expected).abs() < 2e-3 * expected, "{removed} is not {expected}");
+            assert!((built.room.length - length).abs() < 1e-12);
+            let below = depth.map_or(f64::INFINITY, |depth| 10. - depth);
+            assert!((built.room.wall - below.min(6.)).abs() < 1e-9, "{:?}", built.room);
+            assert!(built.model.persistent_naming_complete());
+        }
+        for (head, depth) in [((8., 3.), None), ((13., 3.), Some(3.)), ((13., 11.), None), ((21., 3.), None)] {
+            assert!(build(head, depth).is_err(), "{head:?}");
         }
     }
 

@@ -1,7 +1,8 @@
 use gcode_core::{PlannedLayer, PlannedPath, emit_printer_job, printer_profile};
 use slicer_core::{
-    InfillPattern, LayerSection, PathRole, ShellConfig, SupportConfig, SupportPattern,
+    InfillPattern, LayerSection, PathRole, OverhangLimit, ShellConfig, SupportConfig, SupportPattern,
     ToolpathLayer, ToolpathSettings, plan_layers_with_shells,
+    schedule_layers_with_thin_walls,
 };
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
@@ -121,8 +122,7 @@ fn support_bounds(layer: &ToolpathLayer) -> Option<[f64; 4]> {
 fn t_shape_overhang_gets_supports_beneath_the_wings_only() {
     let settings = ToolpathSettings::default();
     let support =
-        SupportConfig::from_overhang_angle(45.0, 0.2, 2.0, SupportPattern::Lines).unwrap();
-    assert!((support.overhang_offset_mm - 0.2).abs() < 1e-12);
+        SupportConfig::from_overhang_angle(45.0, 2.0, SupportPattern::Lines).unwrap();
     let planned = plan_layers_with_shells(
         &t_shape(),
         &settings,
@@ -165,9 +165,9 @@ fn gentle_slope_stays_below_angle_threshold() {
         rect(10.0 - grow, 10.0, 20.0 + grow, 20.0)
     });
     let settings = ToolpathSettings::default();
-    let strict = SupportConfig::from_overhang_angle(20.0, 0.2, 2.0, SupportPattern::Lines).unwrap();
+    let strict = SupportConfig::from_overhang_angle(20.0, 2.0, SupportPattern::Lines).unwrap();
     let lenient =
-        SupportConfig::from_overhang_angle(45.0, 0.2, 2.0, SupportPattern::Lines).unwrap();
+        SupportConfig::from_overhang_angle(45.0, 2.0, SupportPattern::Lines).unwrap();
     let plan = |cfg: &SupportConfig| {
         plan_layers_with_shells(
             &sections,
@@ -193,14 +193,14 @@ fn gentle_slope_stays_below_angle_threshold() {
     )
     .unwrap();
     assert!(strict_plan.iter().any(|l| has(l, PathRole::Support)));
-    assert!(SupportConfig::from_overhang_angle(90.0, 0.2, 2.0, SupportPattern::Lines).is_err());
+    assert!(SupportConfig::from_overhang_angle(90.0, 2.0, SupportPattern::Lines).is_err());
 }
 
 #[test]
 fn grid_support_crosses_lines() {
     let settings = ToolpathSettings::default();
-    let lines = SupportConfig::from_overhang_angle(45.0, 0.2, 2.0, SupportPattern::Lines).unwrap();
-    let grid = SupportConfig::from_overhang_angle(45.0, 0.2, 2.0, SupportPattern::Grid).unwrap();
+    let lines = SupportConfig::from_overhang_angle(45.0, 2.0, SupportPattern::Lines).unwrap();
+    let grid = SupportConfig::from_overhang_angle(45.0, 2.0, SupportPattern::Grid).unwrap();
     let plan = |cfg: &SupportConfig| {
         plan_layers_with_shells(
             &t_shape(),
@@ -267,4 +267,137 @@ fn sliced_cube_emits_for_a_concrete_printer() {
         let gcode = emit_printer_job(&layers, &[], &profile).unwrap();
         assert_eq!(gcode.matches(";LAYER:").count(), 10);
     }
+}
+
+/// A square pyramid standing on its tip: every wall leans `degrees` from vertical.
+fn leaning(degrees: f64, heights: &[f64]) -> Vec<LayerSection> {
+    heights
+        .iter()
+        .map(|&z| {
+            let half = 5.0 + z * degrees.to_radians().tan();
+            LayerSection {
+                z_mm: z,
+                contours: vec![rect(50.0 - half, 50.0 - half, 50.0 + half, 50.0 + half)],
+            }
+        })
+        .collect()
+}
+
+fn supported(sections: &[LayerSection], config: &SupportConfig) -> Vec<Option<[f64; 4]>> {
+    plan_layers_with_shells(
+        sections,
+        &ToolpathSettings::default(),
+        InfillPattern::Grid,
+        &ShellConfig::default(),
+        Some(config),
+    )
+    .unwrap()
+    .iter()
+    .map(support_bounds)
+    .collect()
+}
+
+#[test]
+fn support_starts_exactly_at_the_limit_angle_for_any_layer_height() {
+    let config = SupportConfig::from_overhang_angle(45.0, 0.5, SupportPattern::Lines).unwrap();
+    // Uneven layers: the allowed step follows the distance between the two layers.
+    let heights = [0.2, 0.3, 0.6, 0.7, 1.0, 1.1, 1.4];
+    for degrees in [0.0, 30.0, 44.9, 45.0] {
+        let found = supported(&leaning(degrees, &heights), &config);
+        assert!(found.iter().all(Option::is_none), "{degrees} degrees");
+    }
+    for degrees in [46.0, 60.0, 80.0] {
+        let found = supported(&leaning(degrees, &heights), &config);
+        assert!(found[0].is_some(), "{degrees} degrees");
+    }
+}
+
+#[test]
+fn a_ledge_wider_than_the_step_is_supported_up_to_the_wall() {
+    // 0.3 mm past the edge is beyond a 0.2 mm step but was lost while the ledge
+    // itself was narrowed from both sides by half of the step.
+    let ledge = |width: f64| {
+        stack(2, 0.2, |i| rect(10.0, 10.0, 20.0 + width * i as f64, 20.0))
+    };
+    let config = SupportConfig::from_overhang_angle(45.0, 0.05, SupportPattern::Grid).unwrap();
+    assert_eq!(supported(&ledge(0.19), &config), vec![None, None]);
+    let found = supported(&ledge(0.3), &config)[0].unwrap();
+    assert!((found[0] - 20.0).abs() < 0.06 && (found[2] - 20.3).abs() < 0.06, "{found:?}");
+}
+
+#[test]
+fn support_keeps_its_distance_from_the_part() {
+    let config = SupportConfig {
+        clearance_mm: 0.5,
+        gap_layers: 2,
+        ..SupportConfig::from_overhang_angle(45.0, 0.5, SupportPattern::Grid).unwrap()
+    };
+    let plan = plan_layers_with_shells(
+        &t_shape(),
+        &ToolpathSettings::default(),
+        InfillPattern::Grid,
+        &ShellConfig::default(),
+        Some(&config),
+    )
+    .unwrap();
+    for (i, layer) in plan.iter().enumerate() {
+        assert_eq!(has(layer, PathRole::Support), i < 8, "layer {i}");
+        for path in layer.paths.iter().filter(|p| p.role == PathRole::Support) {
+            for q in &path.points {
+                assert!(q[0] <= 17.5 + 1e-6 || q[0] >= 22.5 - 1e-6, "{q:?}");
+            }
+        }
+    }
+    for bad in [
+        SupportConfig { clearance_mm: -1.0, ..config },
+        SupportConfig { gap_layers: 65, ..config },
+        SupportConfig { limit: OverhangLimit::Offset(f64::NAN), ..config },
+    ] {
+        assert!(
+            plan_layers_with_shells(
+                &t_shape(),
+                &ToolpathSettings::default(),
+                InfillPattern::Grid,
+                &ShellConfig::default(),
+                Some(&bad),
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_whole_sphere_is_sliced_with_supports() {
+    let settings = ToolpathSettings::default();
+    let config = SupportConfig {
+        clearance_mm: 0.4,
+        gap_layers: 1,
+        ..SupportConfig::from_overhang_angle(45.0, 2.4, SupportPattern::Lines).unwrap()
+    };
+    let plan = schedule_layers_with_thin_walls(
+        |z| {
+            let r = (900.0 - (z - 30.0f64).powi(2)).max(0.01).sqrt();
+            let ring = (0..256)
+                .map(|i| (std::f64::consts::TAU * f64::from(i) / 256.0).sin_cos())
+                .map(|(sin, cos)| [50.0 + r * cos, 50.0 + r * sin])
+                .collect();
+            Ok(LayerSection { z_mm: z, contours: vec![ring] })
+        },
+        0.2,
+        59.9,
+        &settings,
+        None,
+        Some(&config),
+    )
+    .unwrap();
+    assert_eq!(plan.layers.len(), 299);
+    assert_eq!(plan.widths.len(), 299);
+    // Walls of a sphere lean less than 45 degrees above 30 - 30 / sqrt(2) mm.
+    let top = plan
+        .layers
+        .iter()
+        .filter(|layer| has(layer, PathRole::Support))
+        .map(|layer| layer.z_mm)
+        .fold(0.0, f64::max);
+    assert!((8.0..8.8).contains(&top), "{top}");
 }

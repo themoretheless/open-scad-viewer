@@ -516,9 +516,17 @@ it('keeps the turns of a modeled thread through the worker boundary and a STEP f
   for (const wrong of [{ turns: 9 }, { designation: 'M6×1-LH' }, { modeled: false }, { minorDiameterMm: 5 }])
     expect(forge(wrong), JSON.stringify(wrong)).toBe(false)
 
-  const file = exportDirectStepV9(tapped.model)
-  const back = importDirectStepV9(file.text).model
-  expect(back.faces).toHaveLength(tapped.model.faces.length)
+  const bored = await execute(
+    change(root, append('tap', { ...edit, head: 'counterbore', headDiameterMm: 11, headDepthMm: 4 })),
+  )
+  expect(bored.steps[0]!.report!.thread).toMatchObject({ lengthMm: 6, turns: 6, minRemainingMm: 7 })
   const volume = (model: NurbsBrep) => analyzeNurbsBrep(model).signedVolumeMm3
-  expect(volume(back)).toBeCloseTo(4000 - removedMm3!, 4)
+  for (const [body, removed] of [
+    [tapped, removedMm3],
+    [bored, bored.steps[0]!.report!.removedMm3],
+  ] as const) {
+    const back = importDirectStepV9(exportDirectStepV9(body.model).text).model
+    expect(back.faces).toHaveLength(body.model.faces.length)
+    expect(volume(back)).toBeCloseTo(4000 - removed!, 4)
+  }
 }, 240000)

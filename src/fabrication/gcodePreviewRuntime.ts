@@ -62,6 +62,7 @@ function executeJob(id: number, job: GcodePreviewJob): GcodePreviewResponse {
         preview: result.preview,
         dialect: result.dialect,
         gcode3mfBase64: result.gcode3mfBase64,
+        supportLayerCount: result.supportLayerCount,
         native: true,
         flavor: result.flavor,
       },

@@ -169,11 +169,11 @@ watch(()=>props.edit,e=>{
       <label v-if="!edit.through&&edit.thread?.form!=='modeled'">{{t('Угол дна, 180° плоское','Bottom angle, 180° is flat')}}
         <CadQuantityInput v-model="edit.pointAngleDeg" kind="scalar" :min="30" :max="180" :locale="language" data-testid="direct-hole-point" @validity="valid('pointAngleDeg',$event)" />
       </label>
-      <label v-if="edit.thread?.form!=='modeled'">{{t('Вход','Head')}}
+      <label>{{t('Вход','Head')}}
         <select v-model="edit.head" data-testid="direct-hole-head">
           <option value="none">{{t('Без расширения','Plain')}}</option>
           <option value="counterbore">{{t('Цековка','Counterbore')}}</option>
-          <option value="countersink">{{t('Зенковка','Countersink')}}</option>
+          <option v-if="edit.thread?.form!=='modeled'" value="countersink">{{t('Зенковка','Countersink')}}</option>
         </select>
       </label>
       <label v-if="edit.head==='countersink'">{{t('Угол зенковки','Countersink angle')}}

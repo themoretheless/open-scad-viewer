@@ -251,7 +251,7 @@ fn adaptive_heights_and_skin_support_detection_work() {
     ];
     let settings = ToolpathSettings::default();
     let support_cfg = SupportConfig {
-        overhang_offset_mm: 1.0,
+        limit: OverhangLimit::Offset(1.0),
         support_spacing_mm: 2.0,
         ..SupportConfig::default()
     };

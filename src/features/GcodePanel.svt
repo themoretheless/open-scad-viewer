@@ -38,6 +38,7 @@ const jobSettings = reactive({
   fanSpeed: 255,
   homeAxes: true,
   thinWalls: false,
+  supportAngleDeg: undefined as number | undefined,
   flavor: 'marlin' as GcodeFlavor,
 })
 const flavorOptions: { value: GcodeFlavor; ru: string; en: string }[] = [
@@ -305,6 +306,8 @@ const number = (value: number, digits = 2) => value.toLocaleString(props.locale 
     </div>
     <label><input v-model="jobSettings.homeAxes" type="checkbox">{{ label('Парковка осей (G28) в job', 'Home axes (G28) in job') }}</label>
     <label><input v-model="jobSettings.thinWalls" type="checkbox">{{ label('Тонкие стенки линией своей ширины в job', 'Thin walls with a line of their own width in job') }}</label>
+    <label><input data-testid="gcode-supports" type="checkbox" :checked="jobSettings.supportAngleDeg !== undefined" @change="jobSettings.supportAngleDeg = ($event.target as HTMLInputElement).checked ? 45 : undefined">{{ label('Поддержки под нависаниями в job', 'Support under overhangs in job') }}</label>
+    <label v-if="jobSettings.supportAngleDeg !== undefined">{{ label('Без поддержки до угла от вертикали, °', 'Unsupported up to this angle from vertical, °') }}<input data-testid="gcode-support-angle" :aria-label="label('Без поддержки до угла от вертикали, °', 'Unsupported up to this angle from vertical, °')" v-model.number="jobSettings.supportAngleDeg" type="number" min="0" max="89" step="1"></label>
     <label><input type="checkbox" v-model="jobSettings.inches"/>{{ label('Дюймы','Inches') }}</label>
 <label><input type="checkbox" v-model="jobSettings.relativeXyz"/>{{ label('Относительные XYZ','Relative XYZ') }}</label>
 <label><input type="checkbox" v-model="jobSettings.relativeE"/>{{ label('Относительная E','Relative E') }}</label>
@@ -350,6 +353,7 @@ const number = (value: number, digits = 2) => value.toLocaleString(props.locale 
       <p v-else>{{ label('В указанном диапазоне нет траекторий.', 'No toolpaths in this range.') }}</p>
       <dl class="gcode-stats">
         <dt>{{ label('Всего слоёв / перемещений', 'Total layers / moves') }}</dt><dd>{{ number(preview.layers, 0) }} / {{ number(moveCount, 0) }}</dd>
+        <template v-if="result?.supportLayerCount !== undefined && jobSettings.supportAngleDeg !== undefined"><dt>{{ label('Слоёв с поддержкой', 'Layers with support') }}</dt><dd data-testid="gcode-support-layers">{{ number(result.supportLayerCount, 0) }}</dd></template>
         <dt>{{ label('Филамент, мм', 'Filament, mm') }}</dt><dd>{{ number(preview.extrusionMm) }}</dd>
         <dt>{{ label('Объём, мм³', 'Volume, mm³') }}</dt><dd>{{ number(preview.depositedVolumeMm3) }}</dd>
         <dt>{{ label('Путь печати, мм', 'Print distance, mm') }}</dt><dd>{{ number(preview.printDistanceMm) }}</dd>

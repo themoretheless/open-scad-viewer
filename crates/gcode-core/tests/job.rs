@@ -68,3 +68,23 @@ fn thick_gcode_3mf_carries_job_mesh_and_plate_json() {
     assert!(json.contains("\"gcode_md5\""));
     assert_eq!(parse_job(&gcode).unwrap().layers, 1);
 }
+
+#[test]
+fn a_tiny_first_layer_travels_without_a_retract() {
+    let profile = JobProfile::default();
+    let square = |x: f64, side: f64| PlannedPath {
+        points: vec![[x, 0.0], [x + side, 0.0], [x + side, side], [x, side]],
+        closed: true,
+    };
+    // The first squares print less filament than one retract takes back.
+    let layers = [
+        PlannedLayer { z_mm: 0.2, paths: vec![square(0.0, 1.0), square(20.0, 1.0)] },
+        PlannedLayer { z_mm: 0.4, paths: vec![square(0.0, 20.0), square(40.0, 1.0)] },
+    ];
+    let text = emit_job(&layers, &profile).unwrap();
+    let (tiny, rest) = text.split_once(";LAYER:1").unwrap();
+    let retracts = |part: &str| part.lines().filter(|l| l.starts_with("G1 E")).count();
+    assert_eq!(retracts(tiny.split_once(";LAYER:0").unwrap().1), 0);
+    assert!(retracts(rest) >= 2);
+    assert!(parse_job(&text).unwrap().extrusion_mm > profile.retract_length_mm);
+}

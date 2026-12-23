@@ -10,10 +10,10 @@
 use crate::{Model, TopologyIds, boolean, cylinder, frustum, transform, tube};
 use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Vertex};
 use crate::direct_edit::{cross, dot};
-use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
+use nurbs_core::{Error, Result, curve::Curve, practical_operations::split_curve_at_many, surface::Surface};
 
 mod threaded;
-pub use threaded::{Thread, ThreadRoom, ThreadedBody, thread_face, thread_room};
+pub use threaded::{Thread, ThreadRoom, ThreadedBody, thread_face, thread_head_face, thread_room};
 
 type Parts = brep_topology::Model<Curve, Surface, Curve>;
 
@@ -328,14 +328,34 @@ fn hull_clears_circle(points: &[[f64; 3]], radius: f64) -> bool {
     separations(points).any(|distance| distance > radius)
 }
 
+/// A quarter of a circle halved four times leaves its hull within 0.2% of the radius.
+const ARC_HALVINGS: usize = 4;
+
+/// The curve, seen along the axis, stays outside the circle.
+fn curve_clears_circle(curve: &Curve, tool: &Tool, radius: f64, halvings: usize) -> Result<bool> {
+    let points: Vec<_> = curve.control_points.iter().map(|p| tool.local([p[0], p[1], p[2]])).collect();
+    if hull_clears_circle(&points, radius) {
+        return Ok(true);
+    }
+    if halvings == 0 || curve.degree == 1 {
+        return Ok(false);
+    }
+    let [a, b] = curve.domain();
+    for part in split_curve_at_many(curve, &[(a + b) / 2.])? {
+        if !curve_clears_circle(&part, tool, radius, halvings - 1)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The disc around the axis lies inside the trimmed planar face.
 fn holds_disc(model: &Model, face: &Face<Surface>, tool: &Tool, radius: f64) -> Result<bool> {
     for (index, wire) in std::iter::once(face.outer).chain(face.holes.iter().copied()).enumerate() {
         let mut angle = 0.;
         for coedge in &model.loops[wire].coedges {
             let edge = &model.edges[coedge.edge];
-            let points: Vec<_> = edge.curve.control_points.iter().map(|p| tool.local([p[0], p[1], p[2]])).collect();
-            if !hull_clears_circle(&points, radius) {
+            if !curve_clears_circle(&edge.curve, tool, radius, ARC_HALVINGS)? {
                 return Ok(false);
             }
             // The curve and its chord pass the axis on the same side, so the chords give the winding.
@@ -370,12 +390,15 @@ fn outline(model: &Model, face: &Face<Surface>, tool: &Tool) -> Vec<[f64; 3]> {
 /// The convex hull of the face stays away from the cylinders around the head and around the drill.
 fn clears(model: &Model, face: &Face<Surface>, tool: &Tool, slack: f64) -> bool {
     let points = outline(model, face, tool);
-    let away = |radius: f64, from: f64, to: f64| {
-        points.iter().all(|p| p[2] < from - slack)
-            || points.iter().all(|p| p[2] > to + slack)
+    // The whole mouth lies inside one planar face, so a face above it can touch its plane only elsewhere.
+    if points.iter().all(|p| p[2] <= slack) {
+        return true;
+    }
+    let away = |radius: f64, to: f64| {
+        points.iter().all(|p| p[2] > to + slack)
             || (points.len() <= MAX_POINTS && hull_clears_circle(&points, radius + slack))
     };
-    away(tool.radius, 0., tool.bottom()) && (tool.head_depth == 0. || away(tool.head_radius, 0., tool.head_depth))
+    away(tool.radius, tool.bottom()) && (tool.head_depth == 0. || away(tool.head_radius, tool.head_depth))
 }
 
 /// Remove the marked faces, add the patches and open the planar faces listed in `rims`.

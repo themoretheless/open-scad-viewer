@@ -438,9 +438,9 @@ fn dense_hatch_is_rejected_with_a_bounded_error() {
 
 #[test]
 fn schedule_shares_one_geometry_work_budget_across_layers() {
-    let contour: Vec<_> = (0..128)
+    let contour: Vec<_> = (0..4096)
         .map(|i| {
-            let angle = std::f64::consts::TAU * i as f64 / 128.0;
+            let angle = std::f64::consts::TAU * i as f64 / 4096.0;
             [10.0 * angle.cos(), 10.0 * angle.sin()]
         })
         .collect();
@@ -464,13 +464,13 @@ fn schedule_shares_one_geometry_work_budget_across_layers() {
             })
         },
         0.0,
-        20.0,
+        200.0,
         &settings,
     )
     .unwrap_err();
     assert_eq!(error.code, "TOOLPATH_WORK_LIMIT");
     assert!(
-        calls > 1 && calls < 100,
+        calls > 1 && calls < 200,
         "budget did not accumulate: {calls} calls"
     );
 }

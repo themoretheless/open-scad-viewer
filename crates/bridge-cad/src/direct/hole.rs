@@ -1,7 +1,7 @@
 //! A drilled hole as a saved step. It keeps its face and sizes, so it is drilled again when an earlier
 //! step moves the face or changes the thickness, and its sizes can be revised.
 use super::*;
-use brep_core::drilled_hole::{DrilledHole, HoleHead, Thread, ThreadRoom, drill_face, thread_face, thread_room};
+use brep_core::drilled_hole::{DrilledHole, HoleHead, Thread, ThreadRoom, drill_face, thread_face, thread_head_face, thread_room};
 const THREADED_KEYS: &[&str] = &[
     "thread",
     "kind",
@@ -83,8 +83,9 @@ fn plan_thread(v: &Value, hole: DrilledHole, through: bool) -> Result<ThreadPlan
         _ => return Err(input("Choose a designated or a modeled thread")),
     };
     if modeled {
-        if hole.head.is_some() || depth.is_some() || (!through && hole.point > 0.) {
-            return Err(input("A modeled thread takes a whole hole without a head and with a flat bottom"));
+        let sunk = matches!(hole.head, Some(HoleHead::Countersink { .. }));
+        if sunk || depth.is_some() || (!through && hole.point > 0.) {
+            return Err(input("A modeled thread takes a whole hole with a flat bottom and no countersink"));
         }
     } else {
         // The drill leaves the crests of the thread: it is not narrower than them and cuts no root.
@@ -116,7 +117,12 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
     let (next, thread) = match thread {
         None => (drill_face(m, face, center, hole, through)?, None),
         Some(plan) if plan.modeled => {
-            let built = thread_face(m, face, center, plan.thread, whole)?;
+            let built = match hole.head {
+                Some(HoleHead::Counterbore { diameter, depth }) => {
+                    thread_head_face(m, face, center, plan.thread, (diameter, depth), whole)?
+                }
+                _ => thread_face(m, face, center, plan.thread, whole)?,
+            };
             (built.model, Some(thread_report(&plan, built.room, Some(built.error))))
         }
         Some(plan) => {

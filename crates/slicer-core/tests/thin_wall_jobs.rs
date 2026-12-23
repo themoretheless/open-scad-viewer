@@ -54,6 +54,7 @@ fn reordered_ribs_keep_the_filament_of_their_own_width() {
         0.5,
         &settings,
         Some(&ThinWallConfig::for_nozzle(0.4)),
+        None,
     )
     .unwrap();
     let job = JobProfile::default();
@@ -94,6 +95,7 @@ fn a_tapered_rib_changes_width_along_its_length_after_being_turned() {
         0.3,
         &ToolpathSettings::default(),
         Some(&ThinWallConfig::for_nozzle(0.4)),
+        None,
     )
     .unwrap();
     let gcode =
@@ -126,6 +128,7 @@ fn a_part_without_thin_walls_prints_byte_for_byte_as_before() {
         1.0,
         &settings,
         Some(&ThinWallConfig::for_nozzle(0.4)),
+        None,
     )
     .unwrap();
     let before = emit_job_gcode(&plain, &job, &optimize).unwrap();
