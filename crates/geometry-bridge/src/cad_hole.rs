@@ -1,5 +1,6 @@
 //! Retained-body hole cutters and native Boolean. No mesh fallback.
 use super::{Result, Value, brep, encode, field, input};
+use brep_core::drilled_hole::{DrilledHole, HoleHead};
 use math_core::cross;
 /// Overflow-safe unit direction: divide by the largest component, then by
 /// the `hypot`-chain length. Shared with `cad_thread`.
@@ -54,24 +55,19 @@ pub fn hole(v: Value) -> Result<Value> {
             [u[i], w[i], n[i], origin[i]]
         }
     });
-    let mut cutter = brep_core::cylinder(width / 2., depth)?;
-    if mode == "counterbore" || mode == "countersink" {
-        if secondary <= width || height <= 0. || height > depth {
-            return Err(input(
-                "Counterbore diameter/depth must exceed the hole diameter and fit its depth.",
-            ));
-        }
-        let extra = if mode == "counterbore" {
-            brep_core::cylinder(secondary / 2., height)?
-        } else {
-            brep_core::frustum(secondary / 2., width / 2., height)?
-        };
-        cutter = brep_core::boolean(&cutter, &extra, "union")?;
-    } else if mode != "plain" {
-        return Err(input("Invalid hole mode."));
-    }
-    let cutter = brep_core::transform::affine(&cutter, matrix)?;
-    let result = brep_core::boolean(&model, &cutter, "difference")?;
+    let head = match mode.as_str() {
+        "plain" => None,
+        "counterbore" => Some(HoleHead::Counterbore { diameter: secondary, depth: height }),
+        "countersink" => Some(HoleHead::Countersink { diameter: secondary, depth: height }),
+        _ => return Err(input("Invalid hole mode.")),
+    };
+    // Height of the conical point of a drill below the full-diameter depth.
+    let point = match v.get("point") {
+        Some(_) => field(&v, "point")?,
+        None => 0.,
+    };
+    let hole = DrilledHole { diameter: width, depth, head, point };
+    let result = brep_core::drilled_hole::drill(&model, hole, matrix)?;
     if result.bodies.is_empty() {
         return Err(input("Hole consumed the entire body."));
     }

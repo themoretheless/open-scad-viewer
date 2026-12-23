@@ -52,6 +52,7 @@ pub use crate::features::aag_features;
 pub use crate::features::aag_fillets;
 pub use crate::features::analytic_features;
 pub use crate::features::direct_edit;
+pub use crate::features::drilled_hole;
 pub use crate::features::edge_tangency;
 pub use crate::features::feature_family;
 pub use crate::features::feature_graph;

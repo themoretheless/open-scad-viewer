@@ -4,6 +4,7 @@ pub mod aag_features;
 pub mod aag_fillets;
 pub mod analytic_features;
 pub mod direct_edit;
+pub mod drilled_hole;
 pub mod edge_partition;
 pub mod edge_tangency;
 pub mod face_replacement;
