@@ -316,6 +316,10 @@ export const ru = {
   'kernelError.curveMissing': 'Входная кривая больше не существует.',
   'kernelError.patternSource': 'Источник массива должен быть независимым телом, а не экземпляром.',
   'kernelError.pushConsumes': 'Грань сдвинута дальше, чем позволяет тело: материала не остаётся.',
+  'kernelError.holeBody': 'Отверстие строится только в точном теле B-rep.',
+  'kernelError.holeHead':
+    'Цековка не подходит к отверстию: она должна быть шире, мельче отверстия и не проходить тело насквозь.',
+  'kernelError.holePosition': 'Отверстие выходит за край выбранной грани.',
   'kernelError.splitMisses': 'Плоскость разреза не пересекает тело.',
   'kernelError.patternMember': 'Эта копия принадлежит живому массиву и строится по его параметрам.',
   'kernelError.patternArray':
@@ -428,6 +432,8 @@ export const ru = {
   'kernelStep.chooseDistinct': 'Выберите разные кривые в каждом поле.',
   'kernelStep.reselectInputs': 'Выберите входные кривые заново.',
   'kernelStep.shortenPush': 'Уменьшите расстояние.',
+  'kernelStep.fitHoleHead': 'Измените диаметр или глубину цековки.',
+  'kernelStep.moveHole': 'Сдвиньте ось или уменьшите диаметр.',
   'kernelStep.moveSplit': 'Измените положение плоскости, чтобы она прошла через тело.',
   'kernelStep.releaseCopy': 'Измените параметры массива или нажмите «Сделать независимым».',
   'kernelStep.selectSource': 'Выберите исходное тело, а не экземпляр.',

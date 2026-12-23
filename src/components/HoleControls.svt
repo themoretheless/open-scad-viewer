@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import { computed } from 'svet'
+import { lengthUnitText } from '../app/documentQuantity'
+import type { DocumentLengthUnit } from '../app/documentUnits'
+import { HOLE_DEFAULTS, type SolidHoleOptions } from '../kernel/solidHoleOptions'
+import CadQuantityInput from './CadQuantityInput.svt'
+// Loads on first use; the command options hold only the values the user changed.
+const props = defineProps<{ unit?: DocumentLengthUnit; advanced: Record<string, unknown>; locale: string; errorField: string }>()
+const emit = defineEmits<{ 'update:advanced': [Partial<SolidHoleOptions>]; validity: [string, boolean] }>()
+const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
+const hole = computed(() => {
+  const changed = Object.fromEntries(Object.keys(HOLE_DEFAULTS).filter(key => key in props.advanced).map(key => [key, props.advanced[key]]))
+  return { ...HOLE_DEFAULTS, ...changed } as SolidHoleOptions
+})
+type LengthKey = 'holeDiameter' | 'holeDepth' | 'holeHeadDiameter' | 'holeHeadDepth' | 'holeX' | 'holeY'
+const lengths = computed(() => {
+  const rows: [LengthKey, string][] = [['holeDiameter', label('Диаметр', 'Diameter')]]
+  if (!hole.value.holeThrough) rows.push(['holeDepth', label('Глубина', 'Depth')])
+  if (hole.value.holeKind === 'counterbore')
+    rows.push(['holeHeadDiameter', label('Диаметр цековки', 'Counterbore diameter')], ['holeHeadDepth', label('Глубина цековки', 'Counterbore depth')])
+  rows.push(['holeX', label('Смещение X', 'Offset X')], ['holeY', label('Смещение Y', 'Offset Y')])
+  const unit = lengthUnitText(props.unit ?? 'mm', props.locale === 'ru')
+  return rows.map(([key, text]) => [key, `${text}, ${unit}`] as const)
+})
+// A field repeats its value when it loses the focus. Passing that on would restart the preview and drop the
+// click on Apply that took the focus away.
+function update(value: Partial<SolidHoleOptions>) {
+  const changed = (Object.keys(value) as (keyof SolidHoleOptions)[]).some(key => !Object.is(value[key], hole.value[key]))
+  if (changed) emit('update:advanced', value)
+}
+</script>
+<template>
+  <label>{{ label('Вид', 'Type') }}<select :value="hole.holeKind" :aria-label="label('Вид', 'Type')" data-field="holeKind" @change="update({ holeKind: ($event.target as HTMLSelectElement).value as SolidHoleOptions['holeKind'] })"><option value="simple">{{ label('Простое', 'Plain') }}</option><option value="counterbore">{{ label('С цековкой', 'Counterbored') }}</option></select></label>
+  <label><input type="checkbox" :checked="hole.holeThrough" data-field="holeThrough" @change="update({ holeThrough: ($event.target as HTMLInputElement).checked })">{{ label('Насквозь', 'Through') }}</label>
+  <label v-for="[key, text] in lengths" :key="key">{{ text }}<CadQuantityInput :unit="unit" :model-value="hole[key]" :locale="locale" :min="key === 'holeX' || key === 'holeY' ? undefined : 0" :data-field="key" :aria-label="text" :aria-invalid="errorField === key ? 'true' : undefined" :aria-describedby="errorField === key ? 'advanced-command-error' : undefined" @update:model-value="value => update({ [key]: value })" @validity="valid => emit('validity', key, valid)" /></label>
+  <small>{{ label('Смещение от середины грани: на горизонтальной по осям X и Y, на остальных по горизонтали и вертикали.', 'Offset from the middle of the face: along X and Y on a level face, horizontally and vertically on others.') }}</small>
+</template>

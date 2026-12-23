@@ -293,6 +293,34 @@ const models = [
     },
   },
   {
+    // A counterbored through hole, 8 mm wide with a 14 × 5 mm head, 6 mm off the middle of the top face.
+    name: 'block with a counterbored hole',
+    expected: {
+      volume: 40 * 30 * 20 - PI * (49 * 5 + 16 * 15),
+      area: 2 * (40 * 30 + 40 * 20 + 30 * 20) - PI * (16 + 16) + PI * (14 * 5 + 8 * 15),
+    },
+    async build(ui, page) {
+      const block = await prism(ui, page, 40, 30, 20)
+      await ui.pick(block)
+      await ui.solid.getByRole('button', { name: 'Грани', exact: true }).click()
+      const faces = ui.solid.getByRole('combobox', { name: 'Выбрать грань', exact: true })
+      const topFace = faces.locator('option', { hasText: '· 20, 15, 20 mm' })
+      await topFace.waitFor({ state: 'attached' })
+      await faces.selectOption({ label: await topFace.textContent() })
+      await ui.edit('counterbored hole', async () => {
+        await ui.command('Отверстие')
+        await ui.solid.getByLabel('Вид', { exact: true }).selectOption('counterbore')
+        await ui.input('Диаметр, мм', '8 mm')
+        await ui.input('Диаметр цековки, мм', '14 mm')
+        await ui.input('Глубина цековки, мм', '5 mm')
+        await ui.input('Смещение X, мм', '6 mm')
+        await ui.button('Готово · Enter')
+      })
+      await page.keyboard.press('Escape')
+      return block
+    },
+  },
+  {
     name: 'swept rail surface',
     expected: {
       area: 500,

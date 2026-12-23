@@ -9903,7 +9903,7 @@ it.each(['en', 'ru'])(
       if (selection) await ui.click(selection)
       const commands = ui.commands(),
         current = commands.map(c => c.id)
-      expect(commands).toHaveLength(104)
+      expect(commands).toHaveLength(105)
       expect(commands.find(command => command.id === 'focus-scene')?.label).toBe(
         locale === 'ru' ? 'Перейти к списку объектов' : 'Focus scene objects',
       )

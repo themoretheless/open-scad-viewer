@@ -11,9 +11,11 @@ import {
 } from './geometry/brep'
 import { solidExactEdgeFeature } from './solidExactEdgeFeature'
 import { stringifyMeshJson } from '../exchange/meshJson'
+import { drillSolidHole } from './solidHole'
+import type { SolidHoleOptions } from './solidHoleOptions'
 import type { SolidBodyEditOperation } from './solidBodyEditOperation'
 export { isSolidBodyEdit, type SolidBodyEditOperation } from './solidBodyEditOperation'
-export interface SolidBodyEditOptions {
+export interface SolidBodyEditOptions extends Partial<SolidHoleOptions> {
   operation: SolidBodyEditOperation
   id: string
   face: number
@@ -47,6 +49,9 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
   switch (p.operation) {
     case 'push':
       d.bodies[index] = pushPullFace(b, p.face, p.distance)
+      break
+    case 'hole':
+      d.bodies[index] = drillSolidHole(b, p.face, p)
       break
     case 'chamfer':
     case 'edge-fillet': {

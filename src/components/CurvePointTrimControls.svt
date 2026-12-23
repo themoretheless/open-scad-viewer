@@ -6,7 +6,7 @@ interface Values {x:number;y:number;z:number;end:'start'|'end';profileGap:number
 const props=defineProps<{unit?:DocumentLengthUnit;advanced:Values;locale:string;dimension:number;pick:{radius:number}|null;cut?:number[]}>()
 const emit=defineEmits<{'update:advanced':[Partial<Values>];validity:[string,boolean];numeric:[]}>()
 const label=(ru:string,en:string)=>dimensionLabel(props.locale==='ru'?ru:en,props.unit)
-function update<K extends keyof Values>(key:K,value:Values[K]){emit('update:advanced',{[key]:value})}
+function update<K extends keyof Values>(key:K,value:Values[K]){if(!Object.is(props.advanced[key],value))emit('update:advanced',{[key]:value})}
 </script>
 <template>
                 <small>{{ label('Оранжевый — исходная кривая, зелёный — сохраняемая часть. Щёлкните по исходной кривой или задайте координаты точки разреза.','Orange is the original curve; green is the retained part. Click the original curve or enter the cut point coordinates.') }}</small>

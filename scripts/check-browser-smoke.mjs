@@ -381,7 +381,7 @@ try {
   })
 
   // The remaining nine C3 control models, each in a fresh context (scripts/browserSmokeControlModels.mjs).
-  await step('nine control models through the Solid UI', async () => {
+  await step('control models through the Solid UI', async () => {
     budgets.controlModels = await runControlModels({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,

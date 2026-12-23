@@ -321,6 +321,10 @@ export const en = {
   'kernelError.curveMissing': 'An input curve no longer exists.',
   'kernelError.patternSource': 'The pattern source must be an independent body, not an instance.',
   'kernelError.pushConsumes': 'The face is moved further than the body allows: no material is left.',
+  'kernelError.holeBody': 'A hole needs an exact B-rep body.',
+  'kernelError.holeHead':
+    'The counterbore does not fit the hole: it must be wider, shallower than the hole and end inside the body.',
+  'kernelError.holePosition': 'The hole crosses the edge of the selected face.',
   'kernelError.splitMisses': 'The split plane does not cross the body.',
   'kernelError.patternMember': 'This copy belongs to a live array and is built from its parameters.',
   'kernelError.patternArray':
@@ -431,6 +435,8 @@ export const en = {
   'kernelStep.chooseDistinct': 'Choose a different curve in each field.',
   'kernelStep.reselectInputs': 'Choose the input curves again.',
   'kernelStep.shortenPush': 'Reduce the distance.',
+  'kernelStep.fitHoleHead': 'Change the counterbore diameter or depth.',
+  'kernelStep.moveHole': 'Move the axis or reduce the diameter.',
   'kernelStep.moveSplit': 'Move the plane so that it passes through the body.',
   'kernelStep.releaseCopy': 'Change the array parameters or choose Make independent.',
   'kernelStep.selectSource': 'Select the source body, not an instance.',

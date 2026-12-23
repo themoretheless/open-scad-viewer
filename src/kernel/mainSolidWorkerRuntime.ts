@@ -345,7 +345,10 @@ async function execute(
       return preview
     }
     case 'bodyEdit': {
-      if (job.options.operation === 'shell' && job.options.shellDirection !== undefined)
+      if (
+        job.options.operation === 'hole' ||
+        (job.options.operation === 'shell' && job.options.shellDirection !== undefined)
+      )
         return (await import('./solidBodyEdit')).applySolidBodyEdit(job.document, job.options)
       const kernel = await loadSolidActions()
       let result: string

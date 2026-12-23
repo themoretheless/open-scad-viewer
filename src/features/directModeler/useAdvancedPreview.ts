@@ -190,6 +190,7 @@ export interface AdvancedPreviewOptions {
   advancedOp: Ref<
     | 'split'
     | 'push'
+    | 'hole'
     | 'shell'
     | 'curve'
     | 'transform'

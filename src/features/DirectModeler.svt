@@ -53,7 +53,7 @@ const {
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
   CurveOffsetConstructionInfo, CurveOffsetControls, CoonsPreparationControls, ShellDistanceSummary,
-  SolidVolumeWitness, SolidVolumeDistance, MaterialPathCheck, BodyArrayRoundControls, NurbsSweepRebuildControls
+  SolidVolumeWitness, SolidVolumeDistance, MaterialPathCheck, BodyArrayRoundControls, HoleControls, NurbsSweepRebuildControls
 }=createAsyncPanels()
 import {useBooleanOperations} from './directModeler/useBooleanOperations'
 import {prepareDocumentCommit} from './directModeler/prepareDocumentCommit'
@@ -496,7 +496,7 @@ function setProfileTarget(id:string){
  if(index>0){const ids=[...surfaceInputs.value];[ids[0],ids[index]]=[ids[index],ids[0]];surfaceInputs.value=ids}
 }
 const pointTrimPick=shallowRef<{point:[number,number];matrix:NurbsScreenProjection;radius:number}|null>(null)
-const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'full-round'|'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'live-pattern'|'push'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|'profile-xor'|null>(null)
+const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'full-round'|'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'live-pattern'|'push'|'hole'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|'profile-xor'|null>(null)
 const loftPreviewId=ref(''),surfaceInputs=ref<string[]>([]),surfaceReversed=ref<boolean[]>([])
 const advanced=ref({axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundSourceId:'',fullRoundSourceScaleZ:1,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
 const brepSegments=ref(4),filletSegments=ref(12)
@@ -871,7 +871,7 @@ function surfaceInputLabel(i:number) {
 const {fullRoundPick,fullRoundBinding,facePicking,retainedTargets,chooseRetainedFace,shellActive,shellOpenings,shellDirection,shellPick,startShell,toggleOpening,shellArgs}=
  useRetainedFaceSelection(selectedBody,advancedOp,advanced,camera,objectSelectable)
 function beginAdvanced(kind:typeof advancedOp.value) {
- if(['push','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
+ if(['push','hole','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
   const instance=document.value.bodies.find(body=>body.instance&&selectedIds.value.includes(body.id))
   if(instance)throw Error(label('Измените источник или отсоедините экземпляр: ','Edit the source or detach the instance: ')+instance.name)
  }
@@ -884,6 +884,7 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  }
  if(kind==='edge-fillet')loftPreviewId.value=crypto.randomUUID()
  if(kind==='nurbs-offset'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
+ if(kind==='hole')mode.value='3d'
  if(kind==='full-round'){
   fullRoundPick.value=null
   const body=selectedBody.value

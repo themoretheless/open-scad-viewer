@@ -180,6 +180,7 @@ export interface CommandPaletteOptions {
   advancedOp: Ref<
     | 'split'
     | 'push'
+    | 'hole'
     | 'shell'
     | 'curve'
     | 'transform'
@@ -804,6 +805,12 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         detail: label('Грань', 'Face'),
         enabled: !!(body && selectedFace.value),
         disabledReason: needFace,
+      }),
+      catalogCommand('hole', () => beginAdvanced('hole'), {
+        detail: label('Грань B-rep', 'B-rep face'),
+        keywords: ['drill', 'counterbore', 'сверло', 'цековка'],
+        enabled: !!(body?.brep && !body.instance && !body.livePattern && selectedFace.value),
+        disabledReason: label('Выберите плоскую грань тела B-rep', 'Select a planar face of a B-rep body'),
       }),
       catalogCommand('face-sketch', faceSketch, {
         detail: label('Грань', 'Face'),

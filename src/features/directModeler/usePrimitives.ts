@@ -18,6 +18,7 @@ export interface PrimitivesOptions {
   advancedOp: Ref<
     | 'split'
     | 'push'
+    | 'hole'
     | 'shell'
     | 'curve'
     | 'transform'

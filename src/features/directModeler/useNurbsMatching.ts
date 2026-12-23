@@ -172,6 +172,7 @@ export interface NurbsMatchingOptions {
   advancedOp: Ref<
     | 'split'
     | 'push'
+    | 'hole'
     | 'shell'
     | 'curve'
     | 'transform'
