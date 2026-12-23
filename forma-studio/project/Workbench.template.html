@@ -1,6 +1,6 @@
   <div class="app" :class="{ 'group-source-open': editorOpen && Boolean(groupEdit) }" :style="{ '--workspace-top': topbarHeight + 'px' }" @dragover.prevent @drop.prevent="handleDrop" @pointerdown.capture="closeMenusOutside" @keydown="closeMenuOnEscape" @keydown.capture="moveBetweenRegions">
     <nav ref="topbarRef" class="topbar" aria-label="Application" :inert="functionReferenceOpen">
-      <FormaRegion :source="topbarUi" :locale="lang" :state="{ workspaceModeGroupLabel: lang === 'ru' ? 'Режим работы' : 'Workspace mode', workspaceMode, modes: WORKSPACE_MODES.map(m => ({ id: m, label: workspaceModeLabel(m, lang), hint: workspaceModeHint(m, lang) })), workspaceConflict, conflictWarning: `⚠ ${t('storageConflict')}`, exportDraftLabel: t('exportDraft'), useIndexedLabel: t('useIndexed'), restoreDraftLabel: t('restoreDraft'), persistenceError: workspacePersistenceStatus === 'error', persistenceErrorTitle: storageFailureDetail || t('retrySave'), unsavedDraftLabel: `⚠ ${t('unsavedDraft')}`, editorOpen, sourceLabel: lang === 'ru' ? 'Исходный код' : 'Source', commandHelp: t('commandHelp'), commandsLabel: t('commands'), exportTitle: t('exportTitle'), exportLabel: t('export') }" @action="handleShellAction">
+      <FormaRegion :source="topbarUi" :locale="lang" :state="{ workspaceModeGroupLabel: lang === 'ru' ? 'Режим работы' : 'Workspace mode', workspaceMode, modes: WORKSPACE_MODES.map(m => ({ id: m, label: workspaceModeLabel(m, lang), hint: workspaceModeHint(m, lang) })), workspaceConflict, conflictWarning: `⚠ ${t('storageConflict')}`, exportDraftLabel: t('exportDraft'), compareDraftsLabel: t('compareDrafts'), persistenceError: workspacePersistenceStatus === 'error' && !workspaceConflict, persistenceErrorTitle: storageFailureDetail || t('retrySave'), unsavedDraftLabel: `⚠ ${t('unsavedDraft')}`, editorOpen, sourceLabel: lang === 'ru' ? 'Исходный код' : 'Source', commandHelp: t('commandHelp'), commandsLabel: t('commands'), exportTitle: t('exportTitle'), exportLabel: t('export') }" @action="handleShellAction">
         <template #fileMenu>
           <details class="menu file-menu">
             <summary class="file-chip" :title="t('fileMenu')">
@@ -13,6 +13,7 @@
               <button type="button" :disabled="savingBrowser" :title="t('saveBrowserHelp')" @click="saveBrowserDraft">{{ savingBrowser ? t('savingDraft') : t('saveBrowser') }}</button>
               <button type="button" :title="t('shareFile')" @click="shareSource">{{ t('share') }}</button>
               <button type="button" :disabled="conversionPending" :title="t('convertFileHelp')" @click="triggerConvert">{{ t('convertFile') }}</button>
+              <button type="button" @click="draftCopiesOpen = true">{{ t('draftCopies') }}</button>
               <span class="menu-status" role="status">{{ persistenceLabel }}</span>
             </div>
           </details>
@@ -400,5 +401,6 @@
     <SkadisVoronoiGenerator :open="skadisBoxOpen" :locale="lang" @close="skadisBoxOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" />
     <ExampleGallery v-if="exampleGalleryOpen" :open="exampleGalleryOpen" :examples="EXAMPLE_CATALOG" :locale="lang" @close="exampleGalleryOpen = false" @select="loadExample" @download-current="saveSource" />
     <FunctionReference :open="functionReferenceOpen" :locale="lang" :language="isRushFrontend(code) ? 'rush' : 'openscad'" :initial-query="functionReferenceQuery" @close="functionReferenceOpen = false" />
+    <DraftCopies v-if="draftCopiesOpen" :open="draftCopiesOpen" :locale="lang" :current="workspaceDocument" :conflict="workspaceConflict" :persistence="workspacePersistence" @resolve="resolveWorkspaceConflict" @restore="openDraftCopy" @close="draftCopiesOpen = false" />
     <KeyboardShortcuts v-if="shortcutHelpOpen" :open="shortcutHelpOpen" :groups="shortcutHelpGroups" :locale="lang" @close="shortcutHelpOpen = false" />
   </div>

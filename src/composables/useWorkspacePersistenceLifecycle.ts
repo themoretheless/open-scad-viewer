@@ -44,6 +44,8 @@ export interface UseWorkspacePersistenceLifecycleReturn {
   retryWorkspacePersistence: () => void
   saveBrowserDraft: () => Promise<void>
   resolveWorkspaceConflict: (preferCurrentDraft?: boolean) => Promise<void>
+  /** Opens a copy that was put aside; the open draft takes its place among the copies. */
+  openDraftCopy: (copy: WorkspaceDocumentSnapshot) => Promise<void>
   reportStorageFailure: () => void
   updateBeforeUnloadGuard: () => void
   detachBeforeUnloadGuard: () => void
@@ -270,6 +272,7 @@ export function useWorkspacePersistenceLifecycle(
       result = { saved: false }
     }
     workspaceConflict.value = workspacePersistence.hasConflict
+    if (result.copyLost) showNotice(translate('draftCopyLost'))
     const editorUnchanged =
       generation === workspaceEditGeneration &&
       workspaceDocumentsEqual(workspaceDocument.value, snapshot) &&
@@ -348,6 +351,26 @@ export function useWorkspacePersistenceLifecycle(
     markFitNextRender()
   }
 
+  async function openDraftCopy(copy: WorkspaceDocumentSnapshot) {
+    const current = workspaceDocument.value
+    if (workspacePersistence.hasConflict) return
+    if (!workspacePersistence.keepDraftCopy(current)) {
+      showNotice(translate('storageFailed'))
+      return
+    }
+    await restoreWorkspaceDocument(
+      updateWorkspaceDocument(current, {
+        source: copy.source,
+        fileName: copy.fileName,
+        parameterPresets: copy.parameterPresets,
+        projectFiles: copy.projectFiles,
+        libraryPaths: copy.libraryPaths,
+      }),
+    )
+    bumpWorkspaceEditGeneration()
+    scheduleWorkspacePersistence()
+  }
+
   function disposeWorkspacePersistenceTimer() {
     if (storageDebounce) {
       clearTimeout(storageDebounce)
@@ -374,6 +397,7 @@ export function useWorkspacePersistenceLifecycle(
     retryWorkspacePersistence,
     saveBrowserDraft,
     resolveWorkspaceConflict,
+    openDraftCopy,
     reportStorageFailure,
     updateBeforeUnloadGuard,
     detachBeforeUnloadGuard,

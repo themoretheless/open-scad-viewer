@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'svet'
+import Modal from './Modal.svt'
+import { compareDrafts } from '../app/draftComparison'
+import type { WorkspaceDocumentSnapshot } from '../app/workspaceDocument'
+import type { WorkspaceDraftCopy } from '../app/workspaceDraftCopies'
+import type { BrowserWorkspacePersistence } from '../app/workspacePersistence'
+import { translate, type Language } from '../i18n/appStrings'
+
+/** The other versions of the open draft: the saved one while the two conflict, and the copies put aside. */
+const props = defineProps<{
+  open: boolean
+  locale: Language
+  current: WorkspaceDocumentSnapshot
+  conflict: boolean
+  persistence: Pick<BrowserWorkspacePersistence, 'savedDraft' | 'draftCopies' | 'removeDraftCopy'>
+}>()
+const emit = defineEmits<{ close: []; resolve: [preferCurrent: boolean]; restore: [document: WorkspaceDocumentSnapshot] }>()
+const t = (key: string) => translate(props.locale, key)
+const saved = ref<WorkspaceDocumentSnapshot | null>(null)
+const copies = ref<readonly WorkspaceDraftCopy[]>([])
+const selected = ref('')
+watch(
+  () => [props.open, props.conflict] as const,
+  async ([open, conflict]) => {
+    if (!open) return
+    copies.value = props.persistence.draftCopies()
+    saved.value = conflict ? await props.persistence.savedDraft() : null
+    selected.value = saved.value ? 'saved' : (copies.value[0]?.id ?? '')
+  },
+  { immediate: true },
+)
+const other = computed(() =>
+  selected.value === 'saved' ? saved.value : (copies.value.find(copy => copy.id === selected.value)?.document ?? null),
+)
+const changes = computed(() => (other.value ? compareDrafts(props.current, other.value) : []))
+const when = (time: number) => new Date(time).toLocaleString(props.locale === 'ru' ? 'ru-RU' : 'en-US')
+const sign = { same: ' ', removed: '−', added: '+' } as const
+
+function choose(preferCurrent: boolean) {
+  emit('resolve', preferCurrent)
+  emit('close')
+}
+function restore() {
+  if (other.value) emit('restore', other.value)
+  emit('close')
+}
+function remove() {
+  props.persistence.removeDraftCopy(selected.value)
+  copies.value = props.persistence.draftCopies()
+  selected.value = saved.value ? 'saved' : (copies.value[0]?.id ?? '')
+}
+</script>
+
+<template>
+  <Modal
+    :open="open"
+    labelledby="draft-copies-title"
+    backdrop-class="dialog-backdrop"
+    dialog-class="dialog draft-copies"
+    @close="emit('close')"
+  >
+    <h2 id="draft-copies-title">{{ t('draftCopiesTitle') }}</h2>
+    <p v-if="!saved && !copies.length">{{ t('draftCopiesEmpty') }}</p>
+    <template v-else>
+      <label>{{ t('draftCompareWith') }}
+        <select :value="selected" data-testid="draft-copy" @change="selected = ($event.target as HTMLSelectElement).value">
+          <option v-if="saved" value="saved">{{ t('draftSavedVersion') }} · {{ when(saved.updatedAt) }}</option>
+          <option v-for="copy in copies" :key="copy.id" :value="copy.id">{{ copy.document.fileName }} · {{ when(copy.document.updatedAt) }}</option>
+        </select>
+      </label>
+      <p class="draft-legend">{{ t('draftLegend') }}</p>
+      <div class="draft-changes" tabindex="0" role="region" :aria-label="t('draftDifferences')">
+        <p v-if="!changes.length">{{ t('draftSameText') }}</p>
+        <section v-for="change in changes" :key="change.path">
+          <h3>{{ change.path }}</h3>
+          <pre><template v-for="(line, index) in change.lines" :key="index"><span v-if="line === null" class="draft-gap">⋯</span><span v-else :class="`draft-${line.kind}`">{{ sign[line.kind] }} {{ line.text }}</span></template></pre>
+        </section>
+      </div>
+      <div class="draft-actions">
+        <template v-if="selected === 'saved'">
+          <button type="button" data-testid="draft-use-saved" @click="choose(false)">{{ t('useIndexed') }}</button>
+          <button type="button" data-testid="draft-keep-current" @click="choose(true)">{{ t('restoreDraft') }}</button>
+        </template>
+        <template v-else>
+          <button type="button" data-testid="draft-restore" :disabled="conflict" @click="restore">{{ t('draftRestoreCopy') }}</button>
+          <button type="button" data-testid="draft-remove" @click="remove">{{ t('draftDeleteCopy') }}</button>
+        </template>
+      </div>
+      <p>{{ t('draftKeptNote') }}</p>
+    </template>
+    <button type="button" @click="emit('close')">{{ t('draftClose') }}</button>
+  </Modal>
+</template>
+
+<style scoped>
+:global(.draft-copies) { padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; width: min(760px, 94vw); max-height: 88vh; }
+:global(.draft-copies h3) { margin: 6px 0 2px; font-size: 13px; }
+:global(.draft-copies .draft-legend) { margin: 0; color: var(--text-dim); }
+:global(.draft-copies .draft-changes) { overflow: auto; min-height: 80px; border: 1px solid var(--border); padding: 4px 8px; }
+:global(.draft-copies pre) { margin: 0; font-family: var(--font-mono, monospace); font-size: 12px; }
+:global(.draft-copies pre span) { display: block; }
+:global(.draft-copies .draft-gap) { color: var(--text-dim); }
+:global(.draft-copies .draft-removed) { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+:global(.draft-copies .draft-added) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+:global(.draft-copies .draft-actions) { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>

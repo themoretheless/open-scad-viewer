@@ -44,6 +44,8 @@ export type {
   StoredRecovery,
 } from './workspacePersistence/types'
 
+import { keepDraftCopy, listDraftCopies, removeDraftCopy, type WorkspaceDraftCopy } from './workspaceDraftCopies'
+
 type IndexedDbState = 'ready' | 'unavailable' | 'invalid'
 
 /**
@@ -245,6 +247,25 @@ export class BrowserWorkspacePersistence {
     return this.enqueue(() => this.retryDirect(snapshot))
   }
 
+  /** The draft that other tabs see, for a comparison with the open one. */
+  async savedDraft(): Promise<WorkspaceDocumentSnapshot | null> {
+    try {
+      const saved = await this.repository.load()
+      return saved.status === 'found' ? saved.snapshot : null
+    } catch {
+      return null
+    }
+  }
+  draftCopies(): readonly WorkspaceDraftCopy[] {
+    return listDraftCopies(this.legacyStorage)
+  }
+  keepDraftCopy(document: WorkspaceDocumentSnapshot): boolean {
+    return keepDraftCopy(this.legacyStorage, document)
+  }
+  removeDraftCopy(id: string): void {
+    removeDraftCopy(this.legacyStorage, id)
+  }
+
   /** Only the conflict controls may replace a head this tab has not edited. */
   async saveCurrentDraft(document: WorkspaceDocumentSnapshot): Promise<WorkspaceRetryResult> {
     if (this.indexedDbState !== 'ready') return this.retry(document)
@@ -407,6 +428,11 @@ export class BrowserWorkspacePersistence {
     const chosen = preferCurrentDraft ? currentDocument : indexed
     if (!chosen) return { saved: false }
 
+    // The version that was not chosen is about to be replaced everywhere; put it aside.
+    const rejected = preferCurrentDraft ? indexed : currentDocument
+    const kept = !rejected || workspaceDocumentsEqual(rejected, chosen) || this.keepDraftCopy(rejected)
+    const copy = kept ? {} : ({ copyLost: true } as const)
+
     const resolvedRecovery = this.conflictingRecovery
     this.unresolvedConflict = false
     this.conflictingRecovery = null
@@ -424,13 +450,14 @@ export class BrowserWorkspacePersistence {
       // Choosing another document is an explicit lineage change. Future
       // autosaves must compare with that choice, not the rejected local draft.
       this.latestSaveRequest = chosen
-      return { saved: true, restoredDocument: chosen }
+      return { saved: true, restoredDocument: chosen, ...copy }
     } catch (error) {
       this.recordIndexedDbFailure(error)
       this.backendValue = 'localstorage'
       return {
         saved: error instanceof WorkspaceIndexedDbConflictError ? false : staged,
         ...(error instanceof WorkspaceIndexedDbConflictError ? {} : { restoredDocument: chosen }),
+        ...copy,
       }
     }
   }

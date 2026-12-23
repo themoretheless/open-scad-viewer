@@ -13,7 +13,7 @@ export interface UseShellActionsOptions {
   viewport: ReturnType<typeof useViewportDisplayControls>
   openWorkspaceMode: (mode: WorkspaceMode) => void
   saveSource: () => void
-  resolveWorkspaceConflict: (preferCurrentDraft: boolean) => Promise<unknown>
+  compareDrafts: () => void
   retryWorkspacePersistence: () => unknown
   openCommandPalette: () => void
   openExportDialog: () => void
@@ -49,7 +49,7 @@ export function useShellActions(options: UseShellActionsOptions) {
   const actions: Record<string, (args: unknown[], event?: Event) => void> = {
     openWorkspaceMode: args => options.openWorkspaceMode(args[0] as WorkspaceMode),
     saveSource: () => options.saveSource(),
-    resolveConflict: args => void options.resolveWorkspaceConflict(Boolean(args[0])),
+    compareDrafts: () => options.compareDrafts(),
     retryPersistence: () => void options.retryWorkspacePersistence(),
     toggleEditor: () => (options.editorOpen.value = !options.editorOpen.value),
     openCommandPalette: () => options.openCommandPalette(),

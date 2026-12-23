@@ -101,7 +101,7 @@ async function deleteCopy(copy: { id: string }) {
 </template>
 
 <style scoped>
-:global(.draft-conflict-copies) ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-:global(.draft-conflict-copies) li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-:global(.draft-conflict-copies) li span { flex: 1 1 12rem; }
+:global(.draft-conflict-copies ul) { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+:global(.draft-conflict-copies li) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:global(.draft-conflict-copies li span) { flex: 1 1 12rem; }
 </style>

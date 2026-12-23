@@ -1,3 +1,4 @@
+import { WORKSPACE_DRAFT_COPIES_KEY } from '../src/app/workspaceDraftCopies'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 import {
@@ -345,6 +346,29 @@ describe('IndexedDB workspace persistence', () => {
       restoredDocument: existing,
     })
     expect(repository.value).toEqual(existing)
+    expect(persistence.draftCopies().map(copy => copy.document.source)).toEqual(['shared();'])
+  })
+
+  it('puts the saved version aside when the open draft replaces it, and tells when it cannot', async () => {
+    for (const full of [false, true]) {
+      const storage = new MemoryStorage()
+      const repository = new ControlledRepository()
+      repository.value = snapshot('saved();', 41, 2, 2)
+      const persistence = new BrowserWorkspacePersistence(repository, storage)
+      const { document } = await persistence.initialize({ fallbackSource: 'fallback', importedSource: 'shared();' })
+      expect((await persistence.savedDraft())?.source).toBe('saved();')
+      const set = storage.setItem.bind(storage)
+      if (full)
+        storage.setItem = (key, value) => {
+          if (key === WORKSPACE_DRAFT_COPIES_KEY) throw new Error('quota')
+          set(key, value)
+        }
+      const result = await persistence.resolveConflict(true, document)
+      expect(result.saved).toBe(true)
+      expect(result.copyLost).toBe(full ? true : undefined)
+      expect(repository.value?.source).toBe('shared();')
+      expect(persistence.draftCopies().map(copy => copy.document.source)).toEqual(full ? [] : ['saved();'])
+    }
   })
 
   it('serializes rapid saves so the older snapshot cannot finish last', async () => {

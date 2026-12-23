@@ -385,24 +385,22 @@ it('retains all workspace primitive and Boolean actions in the default slot', ()
   }
 })
 
-it('retains draft conflict choices and save retry actions', () => {
+it('offers a comparison in a draft conflict and a retry of a failed save', () => {
   const v = mountForma(topbarUi, {
     modes: [],
     workspaceConflict: true,
     conflictWarning: 'Conflict',
     exportDraftLabel: 'Export draft',
-    useIndexedLabel: 'Use saved',
-    restoreDraftLabel: 'Keep local',
+    compareDraftsLabel: 'Compare',
     persistenceError: true,
     unsavedDraftLabel: 'Retry save',
   })
   try {
-    for (const label of ['Export draft', 'Use saved', 'Keep local', 'Retry save'])
+    for (const label of ['Export draft', 'Compare', 'Retry save'])
       v.nodes.find(n => n.tag === 'button' && textContent(n) === label)!.props.onClick({})
     expect(v.onAction.mock.calls.map(c => c.slice(0, 2))).toEqual([
       ['saveSource', []],
-      ['resolveConflict', [false]],
-      ['resolveConflict', [true]],
+      ['compareDrafts', []],
       ['retryPersistence', []],
     ])
   } finally {

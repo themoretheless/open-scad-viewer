@@ -180,9 +180,11 @@ const persistence = useWorkspacePersistenceLifecycle({
 const {
   workspacePersistenceStatus, workspaceConflict, savingBrowser, storageFailureDetail, persistenceLabel, bumpWorkspaceEditGeneration, isRestoringWorkspace,
   isSharedImportPending, applySourceChange, applyFileNameChange, markDocumentReplaced, scheduleWorkspacePersistence, flushWorkspacePersistence, handleVisibilityChange,
-  retryWorkspacePersistence, saveBrowserDraft, resolveWorkspaceConflict, reportStorageFailure, updateBeforeUnloadGuard, detachBeforeUnloadGuard,
+  retryWorkspacePersistence, saveBrowserDraft, resolveWorkspaceConflict, openDraftCopy, reportStorageFailure, updateBeforeUnloadGuard, detachBeforeUnloadGuard,
   disposeWorkspacePersistenceTimer
 } = persistence
+const DraftCopies = defineAsyncComponent(() => import('./components/DraftCopies.svt'))
+const draftCopiesOpen = ref(false)
 const FunctionReference = defineAsyncComponent(() => import('./components/FunctionReference.svt'))
 const functionReferenceOpen = ref(false)
 const functionReferenceQuery = ref('')
@@ -446,7 +448,7 @@ function handleGlobalKey(event: KeyboardEvent) {
   dispatchGlobalKey(event)
 }
 const { dockToggleRef, closeDock, handleShellAction, handleShellBinding } = useShellActions({
-  dockTab, dockOpen, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, resolveWorkspaceConflict, retryWorkspacePersistence, openCommandPalette,
+  dockTab, dockOpen, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, compareDrafts: () => (draftCopiesOpen.value = true), retryWorkspacePersistence, openCommandPalette,
   openExportDialog, renderFull: () => doRender('full'), cancelGeometryBuild, cancelSolidBuild, runGeometryAnalysis, cancelGeometryAnalysis, cancelConversion,
 })
 const shortcutPlatform = /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : 'windows-linux'

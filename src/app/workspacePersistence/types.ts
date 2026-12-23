@@ -24,6 +24,8 @@ export interface WorkspaceRetryResult {
   saved: boolean
   /** A previously unreadable IndexedDB head recovered by an explicit retry. */
   restoredDocument?: WorkspaceDocumentSnapshot
+  /** The version that was not chosen did not fit into the browser storage. */
+  copyLost?: true
 }
 
 export interface StoredRecovery {

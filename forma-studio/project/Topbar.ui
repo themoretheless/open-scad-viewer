@@ -8,8 +8,7 @@ component Topbar {
                 class: "persistence-conflict";
                 Text { text: state.conflictWarning; }
                 Button { text: state.exportDraftLabel; clicked -> actions.saveSource(); }
-                Button { text: state.useIndexedLabel; clicked -> actions.resolveConflict(false); }
-                Button { text: state.restoreDraftLabel; clicked -> actions.resolveConflict(true); }
+                Button { text: state.compareDraftsLabel; clicked -> actions.compareDrafts(); }
             }
         }
         if state.persistenceError {
