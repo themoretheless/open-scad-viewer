@@ -229,8 +229,16 @@ fn emitter_output_is_bit_identical_to_snapshot() {
     }
     let expected = std::fs::read_to_string(path)
         .expect("snapshot missing; run with UPDATE_EMITTER_SNAPSHOT=1");
-    for (a, e) in actual.lines().zip(expected.lines()) {
-        assert_eq!(a, e, "emitter snapshot mismatch");
-    }
+    let changed = actual
+        .lines()
+        .zip(expected.lines())
+        .filter(|(a, e)| a != e)
+        .map(|(a, _)| a)
+        .collect::<Vec<_>>();
+    assert!(
+        changed.is_empty(),
+        "emitter snapshot changed, now:\n{}",
+        changed.join("\n")
+    );
     assert_eq!(actual.lines().count(), expected.lines().count());
 }

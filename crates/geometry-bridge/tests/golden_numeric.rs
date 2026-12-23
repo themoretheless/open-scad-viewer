@@ -347,10 +347,11 @@ fn golden_numeric_outputs_are_bit_identical() {
         .lines()
         .zip(expected.lines())
         .filter(|(a, e)| a != e)
-        .map(|(a, _)| a.split(' ').next().unwrap().to_owned())
+        .map(|(a, _)| a)
         .collect::<Vec<_>>();
     assert!(
         changed.is_empty() && actual.lines().count() == expected.lines().count(),
-        "golden numeric outputs changed: {changed:?}"
+        "golden numeric outputs changed, now:\n{}",
+        changed.join("\n")
     );
 }
