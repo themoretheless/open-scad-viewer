@@ -19,6 +19,7 @@ const OPS: &[&str] = &[
     "mesh_hit_normal",
     "mesh_measure",
     "mesh_editor",
+    "mesh_tool",
     "mesh_world_area",
     "mesh_inspect",
     "mesh_build_surfaces",
@@ -117,6 +118,7 @@ fn handle(v: Value) -> Result<Value> {
             mesh_display::dispatch(v)
         }
         "mesh_editor" => mesh_editor::dispatch(v),
+        "mesh_tool" => mesh_tools::dispatch(v),
         "mesh_world_area" => {
             let state: [f64; 2] = field(&v, "state")?;
             let mut area = mesh_topology::measure::SurfaceArea {

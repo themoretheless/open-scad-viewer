@@ -110,6 +110,7 @@ pub mod mesh_picking;
 mod mesh_render;
 pub mod mesh_shell;
 pub mod mesh_surface_groups;
+mod mesh_tools;
 pub mod print_geometry;
 mod scene_picking;
 mod transparent_bsp;
