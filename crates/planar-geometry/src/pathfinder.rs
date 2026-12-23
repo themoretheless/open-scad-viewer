@@ -29,13 +29,6 @@ impl Compound {
     }
 }
 
-fn ring_centroid(r: &[[f64; 2]]) -> [f64; 2] {
-    let n = r.len().max(1) as f64;
-    let sx: f64 = r.iter().map(|p| p[0]).sum();
-    let sy: f64 = r.iter().map(|p| p[1]).sum();
-    [sx / n, sy / n]
-}
-
 fn ring_contains_ring(outer: &[[f64; 2]], inner: &[[f64; 2]]) -> bool {
     // Sample several vertices; require a strict majority inside the outer.
     if inner.is_empty() {
@@ -49,16 +42,15 @@ fn ring_contains_ring(outer: &[[f64; 2]], inner: &[[f64; 2]]) -> bool {
 pub fn classify_compounds(mut rings: Rings) -> Result<Vec<Compound>> {
     rings.retain(|r| r.len() >= 3 && area(r).abs() > 1e-18);
     check(rings.len() <= 512, "Too many rings for compound classify")?;
-    // Nesting depth via containment of centroids (stable for simple regions).
+    // Nesting depth: the number of rings around each ring.
     let n = rings.len();
     let mut depth = vec![0usize; n];
     for i in 0..n {
-        let c = ring_centroid(&rings[i]);
         for (j, other) in rings.iter().enumerate() {
             if i == j {
                 continue;
             }
-            if contains_point(c, other) && ring_contains_ring(other, &rings[i]) {
+            if ring_contains_ring(other, &rings[i]) {
                 depth[i] += 1;
             }
         }
@@ -464,6 +456,21 @@ mod tests {
         assert_eq!(compounds[0].holes.len(), 1);
         let a: f64 = compounds[0].rings().iter().map(|r| area(r)).sum();
         assert!((a.abs() - 12.).abs() < 1e-6 || (a - 12.).abs() < 1e-6 || (a + 12.).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_curved_slot_in_a_curved_part_is_its_hole() {
+        // Half a ring with a slot of the same shape: the centre of the slot is outside the part.
+        let half_ring = |inner: f64, outer: f64, inset: f64| -> Vec<[f64; 2]> {
+            let at = |r: f64, k: usize| {
+                let a = inset + (std::f64::consts::PI - 2. * inset) * k as f64 / 32.;
+                [r * a.cos(), r * a.sin()]
+            };
+            (0..=32).map(|k| at(outer, k)).chain((0..=32).rev().map(|k| at(inner, k))).collect()
+        };
+        let compounds = classify_compounds(vec![half_ring(8., 10., 0.), half_ring(8.5, 9.5, 0.2)]).unwrap();
+        assert_eq!(compounds.len(), 1);
+        assert_eq!(compounds[0].holes.len(), 1);
     }
 
     #[test]
