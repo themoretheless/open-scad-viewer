@@ -42,6 +42,7 @@ impl value_codec::Serialize for PlaneTorusComponent {
                 plane_uv,
                 torus_uv,
                 contact,
+                singular_points,
                 max_sample_residual,
             } => {
                 let multiplicity = contact.multiplicity();
@@ -52,7 +53,7 @@ impl value_codec::Serialize for PlaneTorusComponent {
                 };
                 value_codec::json!({"kind":"circle","contact":contact,"multiplicity":multiplicity,"curve":curve,"center":center,"radius":radius,
                 "normal":normal,"full":full,"planeUv":plane_uv,"torusUv":torus_uv,
-                "maxSampleResidual":max_sample_residual})
+                "singularPoints":singular_points,"maxSampleResidual":max_sample_residual})
             }
         }
     }

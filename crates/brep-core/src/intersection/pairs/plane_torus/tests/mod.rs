@@ -4,6 +4,7 @@ use super::super::test_utils::rotated_translated;
 use super::*;
 
 mod oblique;
+mod villarceau;
 
 /// (curve, center, radius, full, plane_uv, torus_uv, sampled) — Copy view.
 type CircleView<'a> = (

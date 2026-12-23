@@ -40,11 +40,14 @@
 //! Clearly oblique planes and clearly offset planes parallel to the axis
 //!   (Cassini ovals) cut quartic loops: traced, certified within
 //!   `TRACE_TOLERANCE`, and complete by the critical levels of the height
-//!   over the torus (`oblique`). Singular levels, the Villarceau circles
-//!   among them, stay `TangencyOrMultipleRoot`; a loop reaching the edge of
-//!   the finite rectangle stays `BoundaryCrossing`. Tilts inside the
+//!   over the torus (`oblique`). Singular levels stay
+//!   `TangencyOrMultipleRoot`; a loop reaching the edge of the finite
+//!   rectangle stays `BoundaryCrossing`. Tilts inside the
 //!   recognition-scale band off either axial configuration report
 //!   `NearCoincidence`.
+//! The plane through the center with `R sin(tilt) == r` at pure rounding
+//!   scale cuts the two Villarceau circles, exact and clipped like the axial
+//!   ones, with their crossings in `singular_points` (`villarceau`).
 //! A plane can never coincide with a curved torus patch, so `CoincidentTrim`
 //! is deliberately unused by this cell.
 //!
@@ -81,6 +84,7 @@ mod section;
 pub use section::intersect_plane_torus;
 mod tangent;
 mod torus_patch_curve;
+mod villarceau;
 #[cfg(test)]
 mod tests;
 pub use torus_patch_curve::*;

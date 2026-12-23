@@ -6,7 +6,8 @@ pub struct TorusPatchCurve {
     /// Face index in the source torus model.
     pub patch: usize,
     /// Degree-1 iso-parameter segments: iso-v lines for parallels, iso-u
-    /// lines for meridians, clipped per patch quadrant.
+    /// lines for meridians, clipped per patch quadrant. Rational quadratics
+    /// for Villarceau circles.
     pub arcs: Vec<Curve>,
 }
 
@@ -20,11 +21,12 @@ pub enum PlaneTorusComponent {
         multiplicity: u32,
         max_sample_residual: f64,
     },
-    /// Axial section: the exact circle (full, or clipped to the
+    /// Axial or Villarceau section: the exact circle (full, or clipped to the
     /// finite plane domain with exact eccentric-angle trims) plus both UV
     /// lifts. Perpendicular planes yield the parallel pair
     /// R +- sqrt(r^2 - h^2); through-axis planes yield the meridian pair of
-    /// radius r at +-R.
+    /// radius r at +-R; the Villarceau plane yields the pair of radius R
+    /// at +-r.
     Circle {
         /// Exact rational quadratic sweep: the full circle (four 90-degree
         /// arcs, weights cos(pi/4), knots 0..=4) when `full`, else the
@@ -39,6 +41,9 @@ pub enum PlaneTorusComponent {
         plane_uv: Vec<PlanePatchCurve>,
         torus_uv: Vec<TorusPatchCurve>,
         contact: Contact,
+        /// Points of this arc where the plane is tangent to the torus and
+        /// another circle crosses. Empty except for Villarceau circles.
+        singular_points: Vec<[f64; 3]>,
         /// Worst residual over curve samples against the torus implicit
         /// equation (scaled by 4(R+r)^3 to a length) and the plane equation.
         max_sample_residual: f64,
@@ -280,6 +285,7 @@ pub(super) fn circle_components(
         let max_sample_residual = circle_residuals(&curve, torus, plane, 16)?;
         Ok(PlaneTorusComponent::Circle {
             contact: Contact::Transverse,
+            singular_points: Vec::new(),
             curve,
             center,
             radius,
