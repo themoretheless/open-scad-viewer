@@ -93,6 +93,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v225: raw 24,119,328 bytes; threads of several starts and of up to 50 coils.
+  '3a44ea7caf157850592c3402799978fa8312971fe947fbfa51e25364aa75fc1d': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 241,
+    geometryChunkBytes: 8_580_000,
+    totalAssetBytes: 17_055_000,
+    rawGeometryBytes: 24_120_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v224: raw 24,118,824 bytes; plane sections of drawings, strict Booleans and mesh split.
   '23673f4d1e798c7b29062de561d838fe0e52accfb40cf649934ff772aa46cb6f': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

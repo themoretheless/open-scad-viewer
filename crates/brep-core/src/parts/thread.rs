@@ -191,7 +191,7 @@ pub use alignment::{align_patch_endpoints, align_patch_endpoints_many};
 use alignment::{BoundaryRecheckMessages, MAX_ALIGNMENT_CELLS, clamped_spatial, verify_edited_boundaries};
 
 mod sewing;
-use sewing::attach_two_edges_impl;
+use sewing::{Admission, attach_sheet_edges, attach_two_edges_impl};
 pub use sewing::{
     SharedPatchEdge, attach_patch_sheet, attach_patch_sheet_edges, attach_patch_sheet_two_edges,
     join_patch_sheets, sew_patch_boundaries, share_patch_edge,
@@ -401,7 +401,7 @@ const MAX_NETWORK_CELLS: usize = 10_000_000;
 /// Verification cells one sheet, alignment or attach step may spend.
 const MAX_STEP_CELLS: usize = 100000;
 /// Retained patches one clipped network may hold.
-const MAX_NETWORK_PATCHES: usize = 254;
+const MAX_NETWORK_PATCHES: usize = 1100;
 
 type PatchKey = (usize, usize, usize, usize);
 /// `([assembled wire, coedge], sheet coedge)` boundary correspondences.
@@ -541,6 +541,11 @@ impl NetworkAssembly<'_> {
 
     fn attach_next(&mut self) -> Result<()> {
         let (j, pairs) = self.next_neighbour()?;
+        // The last step checks the source and the result as a whole, so every sheet is covered.
+        let last = self.order.len() + 1 == self.sheets.len();
+        if last {
+            self.model.rebuild_topology_ids();
+        }
         let model = &self.model;
         let assignments: Vec<_> = pairs
             .iter()
@@ -554,8 +559,9 @@ impl NetworkAssembly<'_> {
         )?;
         self.used += aligned.verification_cells;
         self.adjustment = self.adjustment.max(aligned.max_curve_change_upper_bound);
+        let admission = if last { Admission::Caller } else { Admission::Deferred };
         let (assembled, cells) =
-            attach_patch_sheet_edges(&self.model, &aligned.model, &pairs, self.remaining())?;
+            attach_sheet_edges(&self.model, &aligned.model, &pairs, self.remaining(), admission)?;
         self.used += cells;
         self.model = assembled;
         self.order.push(j);
@@ -610,7 +616,7 @@ fn assemble_clipped_network(
     {
         return Err(Error::new(
             "BREP_THREAD_PATCH_UNRESOLVED",
-            "Network needs 1..254 retained patches without unresolved clipping",
+            "Network needs 1..1100 retained patches without unresolved clipping",
         ));
     }
     let (sheets, used, adjustment) = fit_network_sheets(

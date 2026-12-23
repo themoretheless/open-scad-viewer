@@ -15,6 +15,17 @@ pub struct SharedPatchEdge {
 mod trim_correspondence;
 use trim_correspondence::{transfer_coedge_trim, verify_coedge_use};
 
+/// Who checks the whole model around a proven seam.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Admission {
+    /// This step checks its source and its result.
+    Complete,
+    /// This step checks its source and numbers its result, the caller checks the result.
+    Caller,
+    /// A later step checks everything; the seam itself is proven now.
+    Deferred,
+}
+
 fn validate_sewn_result(result: &Model, trim_transferred: bool) -> Result<()> {
     if trim_transferred {
         // Legacy sampled validation assumes one normalized full-domain map and
@@ -36,7 +47,7 @@ pub fn sew_patch_boundaries(
     right: [usize; 2],
     max_verification_cells: usize,
 ) -> Result<(Model, SharedPatchEdge)> {
-    sew_boundaries_impl(model, left, right, max_verification_cells, true)
+    sew_boundaries_impl(model, left, right, max_verification_cells, Admission::Complete)
 }
 /// One boundary use taking part in a seam: its world curve, coedge and face
 /// surface.
@@ -197,9 +208,9 @@ pub(super) fn sew_boundaries_impl(
     left: [usize; 2],
     right: [usize; 2],
     max_verification_cells: usize,
-    validate_input: bool,
+    admission: Admission,
 ) -> Result<(Model, SharedPatchEdge)> {
-    if validate_input {
+    if admission == Admission::Complete {
         model.validate()?;
     }
     let [kept, replaced] = select_sew_uses(model, left, right)?;
@@ -221,11 +232,11 @@ pub(super) fn sew_boundaries_impl(
         }
     }
     compact_sewn_vertices(model, &mut result, vertex_map)?;
-    result.rebuild_topology_ids();
-    if validate_input {
-        result.inherit_topology_ids(&[model]);
+    if admission != Admission::Deferred {
+        result.rebuild_topology_ids();
     }
-    if validate_input {
+    if admission == Admission::Complete {
+        result.inherit_topology_ids(&[model]);
         validate_sewn_result(&result, rc.trim().is_some())?;
     }
     Ok((result, proof))
@@ -268,7 +279,7 @@ pub fn attach_patch_sheet(
         source_coedge,
         target_coedge,
         max_verification_cells,
-        true,
+        Admission::Complete,
     )
 }
 /// Attach a face along two boundaries atomically; the intermediate face fan
@@ -310,6 +321,17 @@ pub fn attach_patch_sheet_edges(
     pairs: &[([usize; 2], usize)],
     max_verification_cells: usize,
 ) -> Result<(Model, usize)> {
+    attach_sheet_edges(source, target, pairs, max_verification_cells, Admission::Caller)
+}
+
+/// `Admission::Deferred` is for the steps before the last one of a network that nobody else sees.
+pub(super) fn attach_sheet_edges(
+    source: &Model,
+    target: &Model,
+    pairs: &[([usize; 2], usize)],
+    max_verification_cells: usize,
+    admission: Admission,
+) -> Result<(Model, usize)> {
     if pairs.is_empty() || pairs.len() > 254 || max_verification_cells > 100000 {
         return Err(Error::new(
             "BREP_INVALID_THREAD_PATCH",
@@ -334,7 +356,7 @@ pub fn attach_patch_sheet_edges(
         first_source[1],
         first_target,
         max_verification_cells,
-        false,
+        admission,
     )?;
     let target_loop = source.loops.len();
     let mut used = proof.verification_cells;
@@ -344,7 +366,7 @@ pub fn attach_patch_sheet_edges(
             s,
             [target_loop, t],
             max_verification_cells - used,
-            false,
+            admission,
         )?;
         used += proof.verification_cells;
         result = next;
@@ -352,7 +374,9 @@ pub fn attach_patch_sheet_edges(
     let trim_transferred = pairs
         .iter()
         .any(|(_, coedge)| target.loops[0].coedges[*coedge].trim().is_some());
-    validate_sewn_result(&result, trim_transferred)?;
+    if admission != Admission::Deferred {
+        validate_sewn_result(&result, trim_transferred)?;
+    }
     Ok((result, used))
 }
 
@@ -368,8 +392,10 @@ fn invalid_patch(message: &'static str) -> Error {
     Error::new("BREP_INVALID_THREAD_PATCH", message)
 }
 
-fn check_attach_models(source: &Model, target: &Model) -> Result<()> {
-    source.validate()?;
+fn check_attach_models(source: &Model, target: &Model, admission: Admission) -> Result<()> {
+    if admission != Admission::Deferred {
+        source.validate()?;
+    }
     target.validate()?;
     if target.faces.len() != 1 || target.loops.len() != 1 {
         return Err(invalid_patch("Target must be a single-loop face"));
@@ -574,9 +600,9 @@ pub(super) fn attach_impl(
     source_coedge: usize,
     target_coedge: usize,
     max_verification_cells: usize,
-    validate_result: bool,
+    admission: Admission,
 ) -> Result<(Model, SharedPatchEdge)> {
-    check_attach_models(source, target)?;
+    check_attach_models(source, target, admission)?;
     let selection =
         select_attach_coedges(source, target, source_loop, source_coedge, target_coedge)?;
     let tolerance = source.tolerance_mm.min(target.tolerance_mm);
@@ -595,11 +621,11 @@ pub(super) fn attach_impl(
     let vertices = merge_attach_vertices(source, target, &mut result, se, te)?;
     let edges = merge_attach_edges(target, &mut result, &vertices, [sc.edge, tc.edge]);
     push_attach_face(target, &mut result, &edges, tc.edge, transferred_trim)?;
-    result.rebuild_topology_ids();
-    if validate_result {
-        result.inherit_topology_ids(&[source, target]);
+    if admission != Admission::Deferred {
+        result.rebuild_topology_ids();
     }
-    if validate_result {
+    if admission == Admission::Complete {
+        result.inherit_topology_ids(&[source, target]);
         validate_sewn_result(&result, tc.trim().is_some())?;
     }
     Ok((result, shared))

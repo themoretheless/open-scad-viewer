@@ -184,14 +184,17 @@ function threadMatches(edit: HoleEdit, r: DirectReport) {
   const [a, b] = [thread.diameterMm / 2, found.minorDiameterMm / 2]
   const section = Math.PI * ((a * a) / 8 + (b * b) / 4 + (5 / 24) * (a * a + a * b + b * b))
   const head = edit.head === 'counterbore' ? (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm : 0
+  const starts = thread.starts ?? 1,
+    lead = starts * thread.pitchMm
+  const step = starts === 1 ? `${thread.pitchMm}` : `Ph${Math.round(lead * 1e9) / 1e9}P${thread.pitchMm}`
   const volume = section * found.lengthMm + head
   const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y))
   return (
-    found.designation === `M${thread.diameterMm}×${thread.pitchMm}${thread.left ? '-LH' : ''}` &&
+    found.designation === `M${thread.diameterMm}×${step}${thread.left ? '-LH' : ''}` &&
     found.modeled === (thread.form === 'modeled') &&
     found.minRemainingMm >= 0 &&
     near(found.minorDiameterMm, thread.diameterMm - ((5 * Math.sqrt(3)) / 8) * thread.pitchMm) &&
-    near(found.turns, found.lengthMm / thread.pitchMm) &&
+    near(found.turns, found.lengthMm / lead) &&
     (thread.depthMm === null || found.lengthMm === thread.depthMm) &&
     (!found.modeled || Math.abs(r.removedMm3! - volume) <= 0.01 * volume)
   )

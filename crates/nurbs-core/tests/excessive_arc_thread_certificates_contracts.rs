@@ -102,7 +102,7 @@ fn complete_thread_patch_census_is_certified() {
         .is_err()
     );
     assert!(patches(Spec { starts: 0, ..spec }).is_err());
-    assert!(patches(Spec { turns: 17, ..spec }).is_err());
+    assert!(patches(Spec { turns: 65, ..spec }).is_err());
     assert!(certify_patches(spec, &source, 10).is_err());
     // An internal thread keeps the same census with the opposite clearance sign.
     let internal = patches(Spec {

@@ -70,6 +70,7 @@ const edit = z.discriminatedUnion('kind', [
         diameterMm: positive,
         pitchMm: positive,
         left: z.boolean(),
+        starts: z.number().int().min(1).max(8).optional(),
         depthMm: positive.nullable(),
       })
       .optional(),

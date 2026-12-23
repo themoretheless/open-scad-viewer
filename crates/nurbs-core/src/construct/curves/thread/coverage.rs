@@ -1,4 +1,5 @@
 //! Source-complete affine clipping and original/stored convex UV isotopy.
+use super::patches::MAX_TURNS;
 use super::*;
 use crate::{distance_bounds::Interval as I, exact_products::sum_sign};
 use std::cmp::Ordering as O;
@@ -213,7 +214,7 @@ pub fn certify_patch_trim_coverage(
         max_patches,
     } = limits;
     check(
-        (1..=8).contains(&starts) && (1..=16).contains(&turns) && lead.is_finite() && lead > 0.,
+        (1..=8).contains(&starts) && (1..=MAX_TURNS).contains(&turns) && lead.is_finite() && lead > 0.,
         "Invalid screw source census or lead",
     )?;
     let count = 20 * starts * turns;

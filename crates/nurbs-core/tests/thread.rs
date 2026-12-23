@@ -63,7 +63,7 @@ fn internal_external_clearance_and_invalid_thread_refusals() {
             ..Spec::default()
         },
         Spec {
-            turns: 17,
+            turns: 65,
             ..Spec::default()
         },
         Spec {

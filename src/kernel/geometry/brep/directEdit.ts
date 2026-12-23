@@ -58,6 +58,8 @@ export interface HoleThread {
   diameterMm: number
   pitchMm: number
   left: boolean
+  /** Helices side by side, up to 8; one when missing. The thread advances by `starts` pitches in a turn. */
+  starts?: number
   /** Null threads the whole length of the hole. */
   depthMm: number | null
 }

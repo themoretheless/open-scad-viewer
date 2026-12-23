@@ -581,6 +581,19 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
         assert!(field(&report["thread"], "errorUpperMm") < 0.01);
     }
 
+    // Two starts climb twice as fast; the ISO form names the lead and the pitch.
+    hole = four["steps"][1]["edit"].clone();
+    hole["thread"]["starts"] = json!(2);
+    let double = commit(&four, json!({"type":"revise","id":"tap","edit":hole.clone()}));
+    let report = &double["steps"][1]["report"];
+    assert!((field(report, "removedMm3") - area * 15.).abs() < 1e-3 * area * 15., "{report:?}");
+    assert_eq!(report["thread"]["designation"], json!("M8\u{d7}Ph2.5P1.25-LH"));
+    assert!((field(&report["thread"], "turns") - 6.).abs() < 1e-9);
+    for starts in [json!(0), json!(9), json!(1.5)] {
+        hole["thread"]["starts"] = starts;
+        assert!(bridge_cad::request(submit(&four, json!({"type":"revise","id":"tap","edit":hole.clone()}))).is_err());
+    }
+
     // A counterbore above the turns; a countersink there is refused.
     hole = four["steps"][1]["edit"].clone();
     for (key, value) in [("head", json!("counterbore")), ("headDiameterMm", json!(13)), ("headDepthMm", json!(4))] {

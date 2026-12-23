@@ -520,13 +520,30 @@ it('keeps the turns of a modeled thread through the worker boundary and a STEP f
     change(root, append('tap', { ...edit, head: 'counterbore', headDiameterMm: 11, headDepthMm: 4 })),
   )
   expect(bored.steps[0]!.report!.thread).toMatchObject({ lengthMm: 6, turns: 6, minRemainingMm: 7 })
+  // Two starts climb 2 mm in a turn and remove as much as one.
+  const double = await execute(change(root, append('tap', { ...edit, thread: { ...edit.thread!, starts: 2 } })))
+  expect(double.steps[0]!.report!.thread).toMatchObject({ designation: 'M6×Ph2P1', turns: 5 })
+  expect(double.steps[0]!.report!.removedMm3! / removedMm3!).toBeCloseTo(1, 4)
+
   const volume = (model: NurbsBrep) => analyzeNurbsBrep(model).signedVolumeMm3
   for (const [body, removed] of [
     [tapped, removedMm3],
+    [double, double.steps[0]!.report!.removedMm3],
     [bored, bored.steps[0]!.report!.removedMm3],
   ] as const) {
     const back = importDirectStepV9(exportDirectStepV9(body.model).text).model
     expect(back.faces).toHaveLength(body.model.faces.length)
     expect(volume(back)).toBeCloseTo(4000 - removed!, 4)
   }
+}, 240000)
+
+it('models a thread of more coils than 14', async () => {
+  const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 40] } })
+  const top = root.model.faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 40))
+  const edit = initialEdit('hole', root.model, top)
+  if (edit.kind !== 'hole') throw Error('Expected a hole')
+  threadHole(edit, 6, 1)
+  setThreadForm(edit, 'modeled')
+  const tapped = await execute(change(root, append('tap', edit)))
+  expect(tapped.steps[0]!.report!.thread).toMatchObject({ designation: 'M6×1', turns: 40, lengthMm: 40 })
 }, 240000)

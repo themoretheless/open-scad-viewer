@@ -10,12 +10,18 @@ pub struct Thread {
     pub diameter: f64,
     pub pitch: f64,
     pub left: bool,
+    /// Helices side by side; the thread advances by this many pitches in one turn.
+    pub starts: usize,
 }
 
 impl Thread {
     /// Diameter over the crests, the narrowest one of an internal thread.
     pub fn minor(&self) -> f64 {
         self.diameter - 5. * 3_f64.sqrt() / 8. * self.pitch
+    }
+    /// Advance along the axis in one turn.
+    pub fn lead(&self) -> f64 {
+        self.pitch * self.starts as f64
     }
 }
 
@@ -34,10 +40,12 @@ pub struct ThreadedBody {
     pub error: f64,
 }
 
-/// More turns than this make a body that is too heavy to edit.
+/// A thread of a hole has at most this many starts.
+const MAX_STARTS: usize = 8;
+/// More coils than this make a body that is too heavy to edit.
 const MAX_TURNS: usize = 50;
 /// Work limits of the boundary checks of the thread walls.
-const MAX_PATCHES: usize = 20 * (MAX_TURNS + 3);
+const MAX_PATCHES: usize = 20 * (MAX_TURNS + 3 * MAX_STARTS);
 const MAX_CELLS: usize = 4_000_000;
 
 fn invalid(message: &'static str) -> Error {
@@ -48,6 +56,9 @@ fn invalid(message: &'static str) -> Error {
 fn nominal(body: &Model, face: usize, center: [f64; 3], thread: Thread, depth: Option<f64>) -> Result<Tool> {
     if ![thread.diameter, thread.pitch].iter().all(|x| x.is_finite() && *x > 0.) || thread.minor() <= 0. {
         return Err(invalid("A thread needs a positive pitch that fits its diameter"));
+    }
+    if !(1..=MAX_STARTS).contains(&thread.starts) {
+        return Err(invalid("A thread has 1 to 8 starts"));
     }
     let (frame, reach) = face_frame(body, face, center)?;
     let depth = depth.unwrap_or(reach + 1.);
@@ -76,7 +87,7 @@ fn room(body: &Model, tool: &Tool) -> Result<(Openings, ThreadRoom)> {
 pub fn thread_room(body: &Model, face: usize, center: [f64; 3], thread: Thread, depth: Option<f64>) -> Result<ThreadRoom> {
     let tool = nominal(body, face, center, thread, depth)?;
     let room = room(body, &tool)?.1;
-    if room.length < thread.pitch {
+    if room.length < thread.lead() {
         return Err(invalid("A thread needs at least one full turn"));
     }
     Ok(room)
@@ -84,28 +95,29 @@ pub fn thread_room(body: &Model, face: usize, center: [f64; 3], thread: Thread, 
 
 /// Start of the thread inside its first turn. A cut close to a corner of the profile leaves slivers, and
 /// the corners of the four quarters of a turn lie sixteenths of the pitch apart.
-fn phase(turns: f64) -> f64 {
+fn phase(coils: f64) -> f64 {
     let away = |x: f64| (x - x.round()).abs();
-    let quality = |x: f64| away(x).min(away(x + 16. * turns));
+    let quality = |x: f64| away(x).min(away(x + 16. * coils));
     let steps = (1..20).map(|i| f64::from(i) / 20.);
     steps.max_by(|a, b| quality(*a).total_cmp(&quality(*b))).unwrap_or(0.5) / 16.
 }
 
 /// The walls of the thread and, for a blind hole, its flat floor, with the mouth at Z = `start`.
 fn walls(thread: Thread, length: f64, floor: bool, tolerance: f64) -> Result<(Patch, f64, f64)> {
-    let turns = length / thread.pitch;
+    let (coils, turns) = (length / thread.pitch, length / thread.lead());
     if turns < 1. {
         return Err(invalid("A thread needs at least one full turn"));
     }
-    if turns > MAX_TURNS as f64 {
+    if coils > MAX_TURNS as f64 {
         return Err(invalid("A modeled thread takes at most 50 turns; use a designation for a longer one"));
     }
-    let start = thread.pitch * (1. + phase(turns));
+    // Below the first lead every start covers the whole circle.
+    let start = thread.lead() + thread.pitch * phase(coils);
     let spec = Spec {
         diameter: thread.diameter,
         pitch: thread.pitch,
         clearance: 0.,
-        starts: 1,
+        starts: thread.starts,
         turns: turns.ceil() as usize + 2,
         kind: Kind::Internal,
         hand: if thread.left { Hand::Left } else { Hand::Right },
@@ -210,9 +222,11 @@ mod tests {
     fn a_modeled_thread_removes_its_exact_section_along_the_whole_hole() {
         let body = plate();
         for (thread, depth) in [
-            (Thread { diameter: 8., pitch: 1.25, left: false }, None),
-            (Thread { diameter: 8., pitch: 1.25, left: true }, Some(6.3)),
-            (Thread { diameter: 3., pitch: 0.5, left: false }, Some(4.)),
+            (Thread { diameter: 8., pitch: 1.25, left: false, starts: 1 }, None),
+            (Thread { diameter: 8., pitch: 1.25, left: true, starts: 1 }, Some(6.3)),
+            (Thread { diameter: 3., pitch: 0.5, left: false, starts: 1 }, Some(4.)),
+            (Thread { diameter: 8., pitch: 1.25, left: false, starts: 2 }, None),
+            (Thread { diameter: 8., pitch: 1.25, left: true, starts: 3 }, Some(6.3)),
         ] {
             let built = thread_face(&body, top(&body), [15., 10., 10.], thread, depth).unwrap();
             crate::trim_sew::sew_closed_model_edges(&built.model).unwrap();
@@ -228,9 +242,28 @@ mod tests {
     }
 
     #[test]
+    fn a_long_thread_keeps_every_turn() {
+        let body = cuboid([0.; 3], [12., 12., 60.]).unwrap();
+        let face = body.faces.iter().position(|f| f.surface.control_points.iter().flatten().all(|p| p[2] == 60.)).unwrap();
+        let build = |starts, depth| {
+            let thread = Thread { diameter: 8., pitch: 1.25, left: false, starts };
+            (thread_face(&body, face, [6., 6., 60.], thread, Some(depth)), area(thread) * depth)
+        };
+        for (starts, depth) in [(1, 21.), (2, 59.)] {
+            let (built, expected) = build(starts, depth);
+            let model = built.unwrap().model;
+            crate::trim_sew::sew_closed_model_edges(&model).unwrap();
+            let removed = mass(&body) - mass(&model);
+            assert!((removed - expected).abs() < 1e-3 * expected, "{removed} is not {expected}");
+        }
+        // A single turn of eight starts is longer than the hole.
+        assert!(build(8, 9.).0.is_err() && build(0, 9.).0.is_err() && build(9, 59.).0.is_err());
+    }
+
+    #[test]
     fn a_modeled_thread_starts_on_the_step_of_a_counterbore() {
         let body = plate();
-        let m8 = Thread { diameter: 8., pitch: 1.25, left: false };
+        let m8 = Thread { diameter: 8., pitch: 1.25, left: false, starts: 1 };
         let build = |head, depth| thread_head_face(&body, top(&body), [15., 10., 10.], m8, head, depth);
         // The narrow head leaves a step of 0.1 mm around the thread.
         for (head, depth) in [((13., 3.), None), ((8.2, 2.), Some(8.)), ((13., 3.), Some(9.))] {
@@ -252,7 +285,7 @@ mod tests {
 
     #[test]
     fn a_thread_without_room_or_turns_is_refused() {
-        let (body, m8) = (plate(), Thread { diameter: 8., pitch: 1.25, left: false });
+        let (body, m8) = (plate(), Thread { diameter: 8., pitch: 1.25, left: false, starts: 1 });
         let face = top(&body);
         let at = |x: f64, thread, depth| thread_face(&body, face, [x, 10., 10.], thread, depth);
         assert!(at(3.9, m8, None).is_err());

@@ -1,6 +1,9 @@
 //! Untrimmed helical patch construction and its authored specification.
 use super::*;
 
+/// Turns of one start. The patch budget of a certificate limits their product with the starts.
+pub(super) const MAX_TURNS: usize = 64;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     External,
@@ -69,8 +72,8 @@ pub fn patches(spec: Spec) -> Result<Patches> {
         "Thread diameter, pitch and error budget must be positive; clearance nonnegative",
     )?;
     check(
-        (1..=8).contains(&spec.starts) && (1..=16).contains(&spec.turns),
-        "Thread requires 1..8 starts and 1..16 turns",
+        (1..=8).contains(&spec.starts) && (1..=MAX_TURNS).contains(&spec.turns),
+        "Thread requires 1..8 starts and 1..64 turns",
     )?;
     let shift = if spec.kind == Kind::External {
         -spec.clearance / 2.
@@ -160,8 +163,8 @@ pub(super) fn parameters(spec: Spec) -> Result<Parameters> {
         "Thread diameter, pitch and error budget must be positive; clearance nonnegative",
     )?;
     check(
-        (1..=8).contains(&spec.starts) && (1..=16).contains(&spec.turns),
-        "Thread requires 1..8 starts and 1..16 turns",
+        (1..=8).contains(&spec.starts) && (1..=MAX_TURNS).contains(&spec.turns),
+        "Thread requires 1..8 starts and 1..64 turns",
     )?;
     let shift = if spec.kind == Kind::External {
         -spec.clearance / 2.

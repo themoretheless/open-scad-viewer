@@ -17,6 +17,12 @@ function choose(event:Event){
  const row=METRIC_THREADS[Number(chosen(event))]
  if(row)threadHole(props.edit,row[0],row[1])
 }
+function setStarts(event:Event){
+ const starts=Number(chosen(event))
+ if(!thread.value)return
+ if(starts>1)thread.value.starts=starts
+ else delete thread.value.starts
+}
 function partial(event:Event){
  if(thread.value)thread.value.depthMm=(event.target as HTMLInputElement).checked?null:Math.min(props.edit.depthMm,thread.value.diameterMm)
 }
@@ -46,6 +52,11 @@ watch(()=>[thread.value?.form,thread.value?.depthMm===null],()=>{
     </label>
     <label>{{t('Шаг','Pitch')}}
       <CadQuantityInput v-model="thread.pitchMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-pitch" @validity="valid('threadPitch',$event)" />
+    </label>
+    <label>{{t('Заходов','Starts')}}
+      <select :value="thread.starts??1" data-testid="direct-thread-starts" @change="setStarts">
+        <option v-for="n in 8" :key="n" :value="n">{{n}}</option>
+      </select>
     </label>
     <label>{{t('Левая','Left-hand')}}
       <input v-model="thread.left" type="checkbox" data-testid="direct-thread-left" />

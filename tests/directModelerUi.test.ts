@@ -15281,6 +15281,13 @@ describe('retained CAD bodies', () => {
     await press('undo')
     await apply(3)
     expect(box().faces.length).toBe(turns)
+    await press('revise-1')
+    await choose('thread-starts', '2')
+    await press('preview')
+    await vi.waitFor(() => expect(ui.text(item('thread')!)).toContain('M8×Ph2.5P1.25 · Turns · 4'), { timeout: 45000 })
+    await choose('thread-starts', '1')
+    await press('preview')
+    await vi.waitFor(() => expect(ui.text(item('thread')!)).toContain('M8×1.25 · Turns · 8'), { timeout: 45000 })
   }, 240000)
   it('N4 candidate edits simultaneous Bernstein edge laws in document units and revises their common step', async () => {
     const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()

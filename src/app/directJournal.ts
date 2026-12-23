@@ -99,7 +99,8 @@ function holeThread(e: { thread?: HoleThread }) {
   const t = e.thread
   return (
     record(t) &&
-    exact(t, 'form', 'diameterMm', 'pitchMm', 'left', 'depthMm') &&
+    exact(t, 'form', 'diameterMm', 'pitchMm', 'left', 'depthMm', ...('starts' in t ? ['starts'] : [])) &&
+    [1, 2, 3, 4, 5, 6, 7, 8].includes(t.starts ?? 1) &&
     ['designation', 'modeled'].includes(t.form) &&
     typeof t.left === 'boolean' &&
     [t.diameterMm, t.pitchMm, t.depthMm ?? 1].every(x => positive(x) && x <= 2e6) &&

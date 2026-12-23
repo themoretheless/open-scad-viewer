@@ -68,8 +68,15 @@ pub(super) fn plan(v: &Value) -> Result<Plan> {
 }
 
 fn plan_thread(v: &Value, hole: DrilledHole, through: bool) -> Result<ThreadPlan> {
-    require_exact_fields(v, &["form", "diameterMm", "pitchMm", "left", "depthMm"], "Thread")?;
-    let thread = Thread { diameter: field(v, "diameterMm")?, pitch: field(v, "pitchMm")?, left: field(v, "left")? };
+    // Steps saved before threads of several starts have no `starts` field.
+    const KEYS: &[&str] = &["starts", "form", "diameterMm", "pitchMm", "left", "depthMm"];
+    let several = v.get("starts").is_some();
+    require_exact_fields(v, if several { KEYS } else { &KEYS[1..] }, "Thread")?;
+    let starts: usize = if several { field(v, "starts")? } else { 1 };
+    if !(1..=8).contains(&starts) {
+        return Err(input("A thread has 1 to 8 starts"));
+    }
+    let thread = Thread { diameter: field(v, "diameterMm")?, pitch: field(v, "pitchMm")?, left: field(v, "left")?, starts };
     if !positive(thread.diameter) || !positive(thread.pitch) || thread.minor() <= 0. {
         return Err(input("A thread needs a positive pitch that fits its diameter"));
     }
@@ -104,10 +111,13 @@ fn plan_thread(v: &Value, hole: DrilledHole, through: bool) -> Result<ThreadPlan
 }
 
 fn thread_report(plan: &ThreadPlan, room: ThreadRoom, error: Option<f64>) -> Value {
-    let Thread { diameter, pitch, left } = plan.thread;
+    let Thread { diameter, pitch, left, starts } = plan.thread;
     let hand = if left { "-LH" } else { "" };
-    json!({"designation":format!("M{diameter}\u{d7}{pitch}{hand}"),"modeled":plan.modeled,"lengthMm":room.length,
-        "turns":room.length / pitch,"minorDiameterMm":plan.thread.minor(),"minRemainingMm":room.wall,"errorUpperMm":error})
+    // ISO 965-1 writes the lead before the pitch of a multiple-start thread.
+    let lead = (plan.thread.lead() * 1e9).round() / 1e9;
+    let step = if starts == 1 { format!("{pitch}") } else { format!("Ph{lead}P{pitch}") };
+    json!({"designation":format!("M{diameter}\u{d7}{step}{hand}"),"modeled":plan.modeled,"lengthMm":room.length,
+        "turns":room.length / plan.thread.lead(),"minorDiameterMm":plan.thread.minor(),"minRemainingMm":room.wall,"errorUpperMm":error})
 }
 
 pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
