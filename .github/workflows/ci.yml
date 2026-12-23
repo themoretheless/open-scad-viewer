@@ -400,8 +400,9 @@ jobs:
       # again before each command, despite Cargo's incremental cache.
       - run: node node_modules/typescript/bin/tsc --noEmit
       - run: node node_modules/typescript/bin/tsc --noEmit -p tsconfig.mcp.json
+      # The limit only stops a hang: 28 jobs take about 50 seconds on Node 20.
       - name: Record disposable worker memory under the Linux allocator policy
-        run: timeout 60s node --expose-gc --import tsx tests/fixtures/mcp-manifold-plan-memory-probe.ts > manifold-plan-memory.json
+        run: timeout 120s node --expose-gc --import tsx tests/fixtures/mcp-manifold-plan-memory-probe.ts > manifold-plan-memory.json
       # The MCP, OpenCLI and Code Mode suites run the native CAD helper as a child process.
       - name: Build the native CAD helper
         if: matrix.node-version == '22'
