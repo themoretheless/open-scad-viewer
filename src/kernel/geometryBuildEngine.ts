@@ -25,7 +25,10 @@ import {
 export type { ExportScenePartTrace }
 import { OpenScadProject } from '../language/openScadProject'
 import { buildBrepSemanticScene } from './brepSemanticScene'
-import { lowerOpenSCADToSemanticProgram } from '../language/semantic/semanticProgramLowerer'
+import {
+  lowerOpenSCADToSemanticProgram,
+  lowerOpenScadProjectToSemanticProgram,
+} from '../language/semantic/semanticProgramLowerer'
 import { sha256Hex } from '../core/sha256'
 
 const EXECUTION_BY_ERROR = new WeakMap<object, GeometryExecutionDescriptor>()
@@ -167,10 +170,14 @@ class BrepBackendProvider implements GeometryBackendProvider {
     request: GeometryBuildRequest,
     control: GeometryBuildControl = {},
   ): Promise<GeometryEvaluationResult> {
-    const lowered = lowerOpenSCADToSemanticProgram(source, {
-      quality: request.quality,
-      shouldAbort: control.shouldAbort,
-    })
+    const options = { quality: request.quality, shouldAbort: control.shouldAbort }
+    const { project } = request
+    const lowered = project
+      ? await lowerOpenScadProjectToSemanticProgram(geometryProjectSnapshot(source, project), {
+          ...options,
+          libraryPaths: project.libraryPaths ?? [],
+        })
+      : lowerOpenSCADToSemanticProgram(source, options)
     control.onYield?.()
     const scene = await buildBrepSemanticScene(
       lowered,
@@ -178,6 +185,12 @@ class BrepBackendProvider implements GeometryBackendProvider {
       { shouldAbort: control.shouldAbort },
     )
     control.onYield?.()
+    // Surfaces written in other files have no place in the main document.
+    if (project)
+      for (const mesh of scene.result.meshes)
+        mesh.provenance = mesh.provenance.map(run =>
+          run.source && run.source.start >= source.length ? { ...run, source: null } : run,
+        )
     return scene.result
   }
 }

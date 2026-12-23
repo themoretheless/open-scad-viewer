@@ -5,7 +5,7 @@ import {
 } from '../openscadSemanticLowerer'
 import type { EvalContext, SemanticLoweringOptions, SemanticShape } from '../openscadSemanticLowerer'
 import { compileOpenSCAD } from '../../openscadCompiler'
-import type { FunctionNode, ModuleNode, Value } from '../../openscadCompiler'
+import type { FunctionNode, ModuleNode, Statement, Value } from '../../openscadCompiler'
 import { OpenSCADParseError } from '../../openscadErrors'
 import {
   SEMANTIC_PROGRAM_CAPABILITY_GRAPH,
@@ -24,13 +24,13 @@ import { normalizeSemanticProgram, semanticSourceDescriptor } from '../semanticP
 import { parseGeometrySourceRoutingHeader } from '../../../core/geometryRouting'
 import { registerOperations } from './semanticValueType'
 
-/** @internal Use the trust-owning semanticProgramLowerer facade. */
+/** @internal Use the trust-owning semanticProgramLowerer facade; `ast` must be compiled from `source`. */
 export function lowerOpenSCADToSemanticProgramUnchecked(
   source: string,
   options: SemanticLoweringOptions = {},
+  ast: readonly Statement[] = compileOpenSCAD(source, { languageProfile: options.languageProfile }),
 ): SemanticLoweringSuccess {
   const route = parseGeometrySourceRoutingHeader(source)
-  const ast = compileOpenSCAD(source, { languageProfile: options.languageProfile })
   const modules = new Map<string, ModuleNode>()
   const functions = new Map<string, FunctionNode>()
   collectModules(ast, modules)
