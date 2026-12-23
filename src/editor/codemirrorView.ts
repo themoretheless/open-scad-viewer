@@ -333,8 +333,9 @@ export function mountCodeMirror(options: MountCodeMirrorOptions): MountedCodeMir
       selectionMatches,
       highlightDecorations,
       // No Tab binding: the app's keydown handler owns Tab / Shift+Tab indentation.
-      options.completion ? codeCompletion(completionSource(options.completion)) : [],
+      // Before any keymap: the first one decides where the handler of all of them runs.
       redoShortcut,
+      options.completion ? codeCompletion(completionSource(options.completion)) : [],
       keymap.of([...historyKeymap, ...defaultKeymap]),
       maxLength === undefined
         ? []
