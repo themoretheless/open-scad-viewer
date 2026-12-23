@@ -217,7 +217,7 @@ fn biarc_pair(
         let tstar = if lo == hi {
             lo
         } else {
-            match brent_bracketed(&condition, lo, hi, 1e-12 * d, 100) {
+            match brent_bracketed(condition, lo, hi, 1e-12 * d, 100) {
                 Ok(t) => t,
                 Err(_) => continue,
             }
@@ -317,7 +317,9 @@ fn fitting_plane(points: &[[f64; 3]]) -> [f64; 3] {
         }
     }
     let (values, vectors) = math_core::eigen(cov);
-    let k = (0..3).min_by(|&i, &j| values[i].total_cmp(&values[j])).unwrap();
+    let k = [1, 2].into_iter().fold(0, |least, i| {
+        if values[i].total_cmp(&values[least]).is_lt() { i } else { least }
+    });
     [vectors[0][k], vectors[1][k], vectors[2][k]]
 }
 

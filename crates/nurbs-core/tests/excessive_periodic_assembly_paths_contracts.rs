@@ -89,7 +89,7 @@ fn ring_strips_assemble_into_periodic_storage() {
     let opened = open_exact_periodic_surface_axis(&assembled, Axis::U, WORK).unwrap();
     assert!(opened.surface.is_some());
     // Refusals: too few strips and mismatched seam poles.
-    assert!(assemble_exact_periodic_surface_axis(&[a.clone()], Axis::U, WORK).is_err());
+    assert!(assemble_exact_periodic_surface_axis(std::slice::from_ref(&a), Axis::U, WORK).is_err());
     let mismatched = ring_strip([0., 2.], [1., 0.], 1.);
     let report = assemble_exact_periodic_surface_axis(&[a, mismatched], Axis::U, WORK).unwrap();
     assert!(report.refusal.is_some());

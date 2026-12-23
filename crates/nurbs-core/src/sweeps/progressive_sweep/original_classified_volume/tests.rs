@@ -235,7 +235,7 @@ fn closed_rational_g1_joins_do_not_acquire_g2_or_ignore_broken_motion() {
         max_sections: 129,
         max_deviation: 0.05,
     };
-    let sweep = MultiSweep::new(&profiles, &path, &scale, &twist, options.clone())
+    let sweep = MultiSweep::new(&profiles, &path, &scale, &twist, options)
         .unwrap()
         .with_frame_laws(&a, &n)
         .unwrap();

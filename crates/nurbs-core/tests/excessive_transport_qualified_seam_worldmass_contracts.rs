@@ -80,14 +80,14 @@ fn qualified_surface_intersection_handler_answers() {
     // Transverse affine graphs produce a closed/degenerate qualified branch.
     expect_reply(json!({
         "op": "inspect_surface_intersection",
-        "surface": to_value(&graph(0.)).unwrap(),
-        "target": to_value(&graph(1.)).unwrap(),
+        "surface": to_value(graph(0.)).unwrap(),
+        "target": to_value(graph(1.)).unwrap(),
     }));
     // A coincident pair stays typed.
     expect_reply(json!({
         "op": "inspect_surface_intersection",
-        "surface": to_value(&plane(0.)).unwrap(),
-        "target": to_value(&plane(0.)).unwrap(),
+        "surface": to_value(plane(0.)).unwrap(),
+        "target": to_value(plane(0.)).unwrap(),
     }));
 }
 
@@ -119,8 +119,8 @@ fn seam_requests_answer() {
     ] {
         expect_reply(json!({
             "op": op,
-            "surface": to_value(&plane(0.)).unwrap(),
-            "target": to_value(&plane(0.)).unwrap(),
+            "surface": to_value(plane(0.)).unwrap(),
+            "target": to_value(plane(0.)).unwrap(),
             "curve": to_value(&trace).unwrap(),
             "target_curve": to_value(&trace).unwrap(),
             "max_work": 1_000_000u64,
@@ -131,7 +131,7 @@ fn seam_requests_answer() {
 #[test]
 fn world_face_mass_handlers_answer() {
     let surface = plane(0.);
-    let loops = json!([to_value(&square_loop()).unwrap()]);
+    let loops = json!([to_value(square_loop()).unwrap()]);
     for op in [
         "bound_world_face_mass",
         "bound_principal_face_moments",

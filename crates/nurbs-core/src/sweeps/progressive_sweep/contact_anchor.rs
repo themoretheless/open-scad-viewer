@@ -332,7 +332,7 @@ mod tests {
                 .contact_control_value(0, [t, t], report.cells - 1)
                 .unwrap();
             assert_eq!(short.status, Status::Unresolved);
-            assert!(short.value.is_none() && short.cells <= report.cells - 1);
+            assert!(short.value.is_none() && short.cells < report.cells);
         }
         assert_eq!(trajectory.status, Status::Certified);
         let original = trajectory.jet.unwrap();
@@ -349,7 +349,7 @@ mod tests {
             .contact_control_trajectory(0, [0.25, 0.5], trajectory.cells - 1)
             .unwrap();
         assert_eq!(exhausted.status, Status::Unresolved);
-        assert!(exhausted.jet.is_none() && exhausted.cells <= trajectory.cells - 1);
+        assert!(exhausted.jet.is_none() && exhausted.cells < trajectory.cells);
         assert!(
             sweep
                 .contact_control_trajectory(2, [0.25, 0.5], 200)
@@ -366,11 +366,11 @@ mod tests {
             .contact_fit_jet([0.25, 0.5], fitted.cells - 1)
             .unwrap();
         assert_eq!(limited.status, Status::Unresolved);
-        assert!(limited.fit.is_none() && limited.cells <= fitted.cells - 1);
+        assert!(limited.fit.is_none() && limited.cells < fitted.cells);
         let short = sweep.contact_anchor_bound(report.cells - 1).unwrap();
         assert_eq!(short.status, Status::Unresolved);
         assert!(short.point.is_none() && short.coordinates.is_none());
-        assert!(short.cells <= report.cells - 1);
+        assert!(short.cells < report.cells);
         let plain = sweep.with_orientation_guide(&guide).unwrap();
         assert_eq!(
             plain.contact_anchor_bound(100).unwrap().reason,

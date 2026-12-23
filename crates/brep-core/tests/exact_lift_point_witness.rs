@@ -46,6 +46,6 @@ fn unsupported_full_lift_keeps_a_located_exact_counterexample_and_shared_work() 
     assert_eq!(witness.result.point_equality, BezierIdentity::Different);
     assert!(witness.result.work_used > 0 && witness.result.work_used <= report.work);
     let short = boundary_agreement::verify_exact(&model, report.work - 1).unwrap();
-    assert!(!short.all_equal && short.work <= report.work - 1);
+    assert!(!short.all_equal && short.work < report.work);
     assert_eq!(model, before);
 }

@@ -73,8 +73,8 @@ fn line2(a: [f64; 2], b: [f64; 2]) -> Curve {
 
 #[test]
 fn cloud_diagnostics_answer() {
-    let points = to_value(&grid_points()).unwrap();
-    let normals = to_value(&vec![[0., 0., 1.]; 25]).unwrap();
+    let points = to_value(grid_points()).unwrap();
+    let normals = to_value(vec![[0., 0., 1.]; 25]).unwrap();
     expect_reply(json!({
         "op": "detect_cloud_primitives",
         "points": points,
@@ -87,13 +87,13 @@ fn cloud_diagnostics_answer() {
     }));
     expect_reply(json!({
         "op": "orient_cloud_normals",
-        "points": to_value(&grid_points()).unwrap(),
+        "points": to_value(grid_points()).unwrap(),
         "normals": normals,
     }));
     expect_reply(json!({
         "op": "segment_point_cloud",
-        "points": to_value(&grid_points()).unwrap(),
-        "normals": to_value(&vec![[0., 0., 1.]; 25]).unwrap(),
+        "points": to_value(grid_points()).unwrap(),
+        "normals": to_value(vec![[0., 0., 1.]; 25]).unwrap(),
         "normal_angle_deg": 15.0,
         "curvature_threshold": 0.1,
         "min_region_size": 3,

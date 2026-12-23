@@ -126,7 +126,7 @@ fn actual_split_clock_images_compact_complete_original_multiplicity() {
         1_000_000,
     )
     .unwrap();
-    let graph = out.graph().expect(out.reason().unwrap_or("mapped chart"));
+    let graph = out.graph().unwrap_or_else(|| panic!("{}", out.reason().unwrap_or("mapped chart")));
     assert_eq!(graph.original_edges, 4);
     assert_eq!(graph.edges.len(), 2);
     assert!(
@@ -162,7 +162,7 @@ fn actual_split_clock_images_compact_complete_original_multiplicity() {
     )
     .unwrap();
     assert!(short.graph().is_none());
-    assert!(short.work_used() <= out.work_used() - 1);
+    assert!(short.work_used() < out.work_used());
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn opposite_nonlinear_source_images_cancel_without_duplicate_contact_rays() {
     .unwrap();
     let g = out
         .graph()
-        .expect(out.reason().unwrap_or("cancelled graph"));
+        .unwrap_or_else(|| panic!("{}", out.reason().unwrap_or("cancelled graph")));
     assert!(g.edges.is_empty());
     assert_eq!(g.cancellations.len(), 2);
     assert!(out.contact_ownership().is_none());

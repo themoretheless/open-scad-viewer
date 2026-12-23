@@ -110,7 +110,7 @@ fn join_contacts_and_differential_queries() {
     // Differential query at the cubic midpoint.
     let value = ok_value(json!({
         "op": "curve_curvature_torsion",
-        "curve": to_value(&cubic()).unwrap(),
+        "curve": to_value(cubic()).unwrap(),
         "parameter": 0.5
     }));
     assert!(value["continuity"].is_string() || value["curvatureStatus"].is_string());
@@ -124,7 +124,7 @@ fn join_contacts_and_differential_queries() {
     // Span regularity of a plane patch.
     let value = ok_value(json!({
         "op": "surface_span_regularity",
-        "surface": to_value(&plate(0.)).unwrap(),
+        "surface": to_value(plate(0.)).unwrap(),
         "max_cells": 10_000
     }));
     assert!(value["spanwiseRegular"].is_boolean());
@@ -132,7 +132,7 @@ fn join_contacts_and_differential_queries() {
     // Principal curvatures of the plane are zero with a status.
     let value = ok_value(json!({
         "op": "surface_principal_curvatures",
-        "surface": to_value(&plate(0.)).unwrap(),
+        "surface": to_value(plate(0.)).unwrap(),
         "uv": [0.5, 0.5]
     }));
     assert!(value["status"].is_string());
@@ -185,7 +185,7 @@ fn nearest_point_and_distance_queries_match_analytic_offsets() {
     let value = ok_value(json!({
         "op": "surface_distance",
         "a": to_value(&surface).unwrap(),
-        "b": to_value(&plate(1.)).unwrap(),
+        "b": to_value(plate(1.)).unwrap(),
         "toleranceMm": 1e-6,
         "maxCells": 100_000
     }));

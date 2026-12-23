@@ -89,7 +89,7 @@ fn continuous_offset_deviation_is_bounded() {
     let mismatched = expect_ok(json!({
         "op": "surface_offset_continuous_deviation",
         "source": to_value(&source).unwrap(),
-        "candidate": to_value(&plane(1.0)).unwrap(),
+        "candidate": to_value(plane(1.0)).unwrap(),
         "distance": 0.0,
         "tolerance": 1e-6,
         "maxCells": 10_000,
@@ -169,7 +169,7 @@ fn profile_compression_lanes_answer() {
         });
         if op == "compress_profile_curve" {
             request.as_object_mut().unwrap().remove("curves");
-            request["curve"] = to_value(&line2([0., 0.], [1., 0.])).unwrap();
+            request["curve"] = to_value(line2([0., 0.], [1., 0.])).unwrap();
         }
         expect_reply(request);
     }

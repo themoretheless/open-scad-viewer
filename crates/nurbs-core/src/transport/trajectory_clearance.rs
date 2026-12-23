@@ -46,7 +46,7 @@ pub(super) fn dispatch(v:&Value,op:&str)->Result<Value>{
             return with_obstacles(v, |obstacles| {
             if op == "violation_path_duration" {
                 let segment = TimedMotionSegment { curve: &curve, interval: domain, duration: field(v,"duration_s")? };
-                let report = measure_toolpath_clearance_violation_duration(segment, &obstacles, radius, field(v,"margin_mm")?, tol, budget)?;
+                let report = measure_toolpath_clearance_violation_duration(segment, obstacles, radius, field(v,"margin_mm")?, tol, budget)?;
                 return Ok(json!({"duration":report.bounds,"byObstacle":report.by_obstacle,"workUsed":report.work_obstacle_cells}));
             }
             if matches!(op,"violation_path_length" | "violation_obstacle_lengths") {
@@ -54,19 +54,19 @@ pub(super) fn dispatch(v:&Value,op:&str)->Result<Value>{
                 let length_tol = field(v,"length_tolerance_mm")?;
                 let length_budget = field(v,"max_length_cells")?;
                 if op == "violation_obstacle_lengths" {
-                    let r = measure_toolpath_violation_lengths_by_obstacle(&curve, domain, &obstacles, radius, margin, tol, length_tol, budget, length_budget)?;
+                    let r = measure_toolpath_violation_lengths_by_obstacle(&curve, domain, obstacles, radius, margin, tol, length_tol, budget, length_budget)?;
                     return Ok(json!({"length":r.union.bounds,"byObstacle":r.by_obstacle,"workUsed":r.union.work_obstacle_cells,"lengthCells":r.union.work_length_cells}));
                 }
-                let r = measure_toolpath_clearance_violation_length(&curve, domain, &obstacles, radius, margin, tol, length_tol, budget, length_budget)?;
+                let r = measure_toolpath_clearance_violation_length(&curve, domain, obstacles, radius, margin, tol, length_tol, budget, length_budget)?;
                 return Ok(json!({"length":r.bounds,"workUsed":r.work_obstacle_cells,"lengthCells":r.work_length_cells}));
             }
             if op == "minimum_mixed_gap" {
-                return Ok(minimum(measure_minimum_toolpath_clearance(&curve, domain, &obstacles, radius, tol, budget)?));
+                return Ok(minimum(measure_minimum_toolpath_clearance(&curve, domain, obstacles, radius, tol, budget)?));
             }
             let partition = if op == "mixed_margin_clearance" {
-                partition_toolpath_clearance_with_margin(&curve, domain, &obstacles, radius, field(v, "margin_mm")?, tol, budget)?
+                partition_toolpath_clearance_with_margin(&curve, domain, obstacles, radius, field(v, "margin_mm")?, tol, budget)?
             } else {
-                partition_toolpath_clearance(&curve, domain, &obstacles, radius, tol, budget)?
+                partition_toolpath_clearance(&curve, domain, obstacles, radius, tol, budget)?
             };
             Ok(partition_report(partition))
             })

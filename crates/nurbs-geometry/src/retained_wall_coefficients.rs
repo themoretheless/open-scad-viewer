@@ -114,7 +114,7 @@ pub fn contour_matches(expected:&[Curve],actual:&[Curve],reversed:&[bool],max_wo
         || actual.len()!=expected.len() || reversed.len()!=actual.len() {return (false,0);}
     let valid=|c:&Curve| {
         let n=c.control_points.len();
-        n>=2 && n<=4096 && c.degree.checked_add(1)==Some(n) && !c.periodic
+        (2..=4096).contains(&n) && c.degree.checked_add(1)==Some(n) && !c.periodic
             && c.weights.len()==n && c.knots.len()==2*n
             && c.knots.iter().enumerate().all(|(i,&k)|k==if i<n {0.}else{1.})
             && c.weights.iter().all(|w|w.is_finite()&&*w>0.)

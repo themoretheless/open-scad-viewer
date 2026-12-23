@@ -74,7 +74,7 @@ fn complete_original_roots_require_every_source_bound_trace_partition() {
     // A complete local root chart must not masquerade as whole-surface coverage.
     let first = &cover.fibers()[0];
     let partial =
-        ss::cover_mixed_fiber_box(&[first.clone()], first.domain(), CoverageLimits::default())
+        ss::cover_mixed_fiber_box(std::slice::from_ref(first), first.domain(), CoverageLimits::default())
             .unwrap()
             .into_coverage()
             .unwrap();

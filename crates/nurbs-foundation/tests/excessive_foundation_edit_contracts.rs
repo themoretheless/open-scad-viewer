@@ -18,7 +18,7 @@ use nurbs_foundation::foundation::{approximation, exact_edits, sections};
 fn clamped(p: usize, interior: &[f64], end: f64) -> Vec<f64> {
     let mut knots = vec![0.; p + 1];
     knots.extend_from_slice(interior);
-    knots.extend(std::iter::repeat(end).take(p + 1));
+    knots.extend(std::iter::repeat_n(end, p + 1));
     knots
 }
 
@@ -67,7 +67,7 @@ fn straight(p: usize, end: f64) -> Curve {
 
 fn periodic_curve() -> Curve {
     // Degree two, three period controls: [c0, c1, c2, c0, c1] over [0, 1].
-    let controls = vec![vec![0., 0., 0.], vec![1., 2., 0.], vec![2., 0., 1.]];
+    let controls = [vec![0., 0., 0.], vec![1., 2., 0.], vec![2., 0., 1.]];
     let curve = Curve {
         degree: 2,
         knots: vec![0., 0., 0., 1., 1., 1., 2., 2.],
@@ -134,7 +134,7 @@ fn compatible_sections_share_degree_domain_and_knots() {
 fn compatible_sections_refuse_wrong_counts_dimensions_and_invalid_curves() {
     let good = curve(2, &[0.5], 1., 3);
     assert!(sections::compatible(&[]).is_err());
-    assert!(sections::compatible(&[good.clone()]).is_err());
+    assert!(sections::compatible(std::slice::from_ref(&good)).is_err());
     let too_many = vec![good.clone(); 33];
     assert!(sections::compatible(&too_many).is_err());
     let planar = curve(2, &[0.5], 1., 2);
@@ -194,7 +194,7 @@ fn section_orientation_marks_anchor_forward_reversed_and_ambiguous() {
 fn section_orientation_refuses_wrong_counts_thresholds_and_dimensions() {
     let good = curve(2, &[0.5], 1., 3);
     assert!(sections::orient(&[], 0.).is_err());
-    assert!(sections::orient(&[good.clone()], 0.).is_err());
+    assert!(sections::orient(std::slice::from_ref(&good), 0.).is_err());
     assert!(sections::orient(&vec![good.clone(); 33], 0.).is_err());
     assert!(sections::orient(&[good.clone(), good.clone()], -1.).is_err());
     assert!(sections::orient(&[good.clone(), good.clone()], f64::NAN).is_err());

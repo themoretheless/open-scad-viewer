@@ -207,7 +207,7 @@ fn rational_bezier_and_composed_paths_preserve_analytic_geometry() {
     let rational = paths::bezier(controls.clone(), Some(weights.clone())).unwrap();
     for step in 0..=8 {
         let u = step as f64 / 8.;
-        let mut numerator = vec![0., 0.];
+        let mut numerator = [0., 0.];
         let mut denominator = 0.;
         for (index, point) in controls.iter().enumerate() {
             let b = bernstein(degree, index, u) * weights[index];
@@ -245,7 +245,7 @@ fn rational_bezier_and_composed_paths_preserve_analytic_geometry() {
             assert_point_close(&point, &source, 1e-12, "composed second half");
         }
     }
-    assert!(paths::compose(&[first.clone()]).is_err());
+    assert!(paths::compose(std::slice::from_ref(&first)).is_err());
     assert!(
         paths::compose(&[
             first.clone(),

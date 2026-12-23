@@ -90,8 +90,8 @@ fn main() {
         brep_core::edge_partition::contact_interval::EdgeContacts {
             source: &source,
             shell: 0,
-            request: request,
-            skin: skin,
+            request,
+            skin,
             contacts: [&contacts[0], &contacts[1]],
         },
         "automatic-r1-material",

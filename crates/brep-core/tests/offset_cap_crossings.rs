@@ -1,10 +1,7 @@
-use nurbs_core::{
-    surface::Surface,
-    surface_offset::contact_curve::chain::{
+use nurbs_core::surface_offset::contact_curve::chain::{
         self, Limits, Span,
         region::{self},
-    },
-};
+    };
 #[path = "common/unit_plane.rs"]
 mod unit_plane;
 use unit_plane::plane;

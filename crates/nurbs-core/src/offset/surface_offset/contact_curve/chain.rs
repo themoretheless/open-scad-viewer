@@ -151,11 +151,11 @@ impl Chain {
         )
     }
 }
-pub(super) fn ordered<'a>(
-    s: [&'a Surface; 2],
+pub(super) fn ordered(
+    s: [&Surface; 2],
     d: [f64; 2],
     span: Span,
-) -> ([&'a Surface; 2], [f64; 2]) {
+) -> ([&Surface; 2], [f64; 2]) {
     (
         [s[span.owner], s[1 - span.owner]],
         [d[span.owner], d[1 - span.owner]],

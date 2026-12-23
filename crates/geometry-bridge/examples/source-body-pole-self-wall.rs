@@ -62,7 +62,7 @@ fn main(){
  let args:Vec<_>=std::env::args().collect();
  let request:Value=value_codec::from_str(&std::fs::read_to_string(&args[1]).unwrap()).unwrap();
  let restored=brep_core::source_body_restore::restore(request["definition"].clone(),limits(&request["limits"]).unwrap()).unwrap();
- let body=restored.body().expect(restored.reason());
+ let body=restored.body().unwrap_or_else(|| panic!("{}", restored.reason()));
  let before=body.definition().unwrap();let mut faces=Vec::new();
  for face in [0,10]{
   let surface=body.geometry().shell().regions().unwrap()[face].loops()[0][0].surface();

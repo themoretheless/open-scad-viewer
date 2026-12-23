@@ -23,7 +23,7 @@ pub fn sweep(profile:&Curve,guide_a:&Curve,guide_b:&Curve,width:f64,axis_y:[f64;
     check(degree<=25,"Two-guide sweep product degree exceeds 25")?;
     let mut cuts:Vec<_>=a.knots.iter().chain(&b.knots).copied().filter(|x|*x>=0. && *x<=1.).collect();
     cuts.sort_by(f64::total_cmp);cuts.dedup();
-    check(cuts.len()>=2 && (cuts.len()-1)*degree+1<=32,"Two-guide sweep exceeds 32 path controls")?;
+    check(cuts.len()>=2 && (cuts.len()-1) * degree < 32,"Two-guide sweep exceeds 32 path controls")?;
     let max=profile.weights.iter().copied().fold(0.,f64::max);
     let mut points=vec![Vec::<Vec<f64>>::new();profile.control_points.len()];
     let mut weights=vec![Vec::<f64>::new();profile.control_points.len()];

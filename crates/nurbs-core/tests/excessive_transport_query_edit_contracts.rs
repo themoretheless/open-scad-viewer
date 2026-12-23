@@ -84,7 +84,7 @@ fn differential_query_handlers_publish_reports() {
     // Surface regularity and differentials.
     let regularity = expect_ok(json!({
         "op": "surface_span_regularity",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "max_cells": 10_000,
     }));
     assert!(regularity["cells"].as_u64().unwrap() >= 1);
@@ -97,7 +97,7 @@ fn differential_query_handlers_publish_reports() {
     assert!(!torsion["tangent"].is_null());
     let principal = expect_ok(json!({
         "op": "surface_principal_curvatures",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "uv": [0.5, 0.5],
         "u_side": "automatic",
         "v_side": "automatic",
@@ -106,8 +106,8 @@ fn differential_query_handlers_publish_reports() {
     // Nearest-point and distance queries.
     for request in [
         json!({"op": "curve_nearest_point", "geometry": first_value, "point": [0.5, 1.0, 0.0], "toleranceMm": 1e-6, "maxCells": 10_000}),
-        json!({"op": "surface_nearest_point", "geometry": to_value(&plane()).unwrap(), "point": [0.5, 0.5, 1.0], "toleranceMm": 1e-6, "maxCells": 10_000}),
-        json!({"op": "curve_surface_distance", "a": first_value, "b": to_value(&plane()).unwrap(), "toleranceMm": 1e-6, "maxCells": 10_000}),
+        json!({"op": "surface_nearest_point", "geometry": to_value(plane()).unwrap(), "point": [0.5, 0.5, 1.0], "toleranceMm": 1e-6, "maxCells": 10_000}),
+        json!({"op": "curve_surface_distance", "a": first_value, "b": to_value(plane()).unwrap(), "toleranceMm": 1e-6, "maxCells": 10_000}),
     ] {
         expect_reply(request);
     }

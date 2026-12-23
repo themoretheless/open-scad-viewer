@@ -311,7 +311,7 @@ mod tests {
     }
 
     /// Segment owning `u` (right-hand owner at shared knots, last at `b`).
-    fn owner<'a>(segments: &'a [BezierSegment], u: f64) -> &'a BezierSegment {
+    fn owner(segments: &[BezierSegment], u: f64) -> &BezierSegment {
         segments
             .iter()
             .find(|s| s.domain[0] <= u && u < s.domain[1])

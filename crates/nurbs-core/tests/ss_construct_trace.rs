@@ -118,7 +118,7 @@ fn adaptive_curved_curved_trace_qualifies_every_original_root_piece() {
     )
     .unwrap();
     assert!(short.trace.is_none());
-    assert!(short.cells <= built.cells - 1);
+    assert!(short.cells < built.cells);
     assert_eq!(fiber.source().first(), &a);
     assert_eq!(fiber.source().second(), &b);
 }
@@ -203,7 +203,7 @@ fn rotated_original_surfaces_and_second_support_clock_construct_the_same_root() 
                     },
                 )
                 .unwrap();
-            assert!(short.fiber().is_none() && short.report().rectangles <= used - 1);
+            assert!(short.fiber().is_none() && short.report().rectangles < used);
         }
         let fiber = fresh.into_fiber().expect("posed root fiber");
         let built = ss::construct_fiber_trace(&fiber, Default::default()).unwrap();
@@ -284,7 +284,7 @@ fn certified_unknown_box_contraction_keeps_every_free_value_and_actual_root() {
     let out = sources
         .certify_contracted(domain, ss::FiberAxis::FirstU, 100000)
         .unwrap();
-    let fiber = out.fiber().expect(out.reason());
+    let fiber = out.fiber().unwrap_or_else(|| panic!("{}", out.reason()));
     fiber.reverify().unwrap();
     assert!(out.steps() > 1 && out.rectangles() <= 100000);
     assert_eq!(out.domain()[0], domain[0]);

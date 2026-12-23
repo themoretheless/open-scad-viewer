@@ -409,7 +409,7 @@ impl FluxWork {
 fn rectangle_area(rectangle: [[f64; 2]; 2]) -> Result<Interval> {
     let width =
         |axis: usize| Interval::point(rectangle[axis][1]).sub(Interval::point(rectangle[axis][0]));
-    Ok(width(0)?.mul(width(1)?)?)
+    width(0)?.mul(width(1)?)
 }
 
 /// Bound the integral on any measurable subset by enclosing the integrals
@@ -431,7 +431,7 @@ fn masked_flux(density: [f64; 2], integral: [f64; 2], area: Interval) -> Result<
         lower = lower.max(negative.lo);
         upper = upper.min(positive.hi);
     }
-    Ok(Interval::new(lower, upper)?)
+    Interval::new(lower, upper)
 }
 
 /// A shell contact audit and a strictly positive oriented flux bound.

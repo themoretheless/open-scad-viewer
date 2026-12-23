@@ -88,7 +88,7 @@ fn all_original_source_cells_cover_different_candidate_knots() {
     )
     .unwrap();
     assert_ne!(short.decision, Decision::WithinTolerance);
-    assert!(short.cells <= r.cells - 1);
+    assert!(short.cells < r.cells);
     assert_eq!([a, b], saved);
 }
 #[test]

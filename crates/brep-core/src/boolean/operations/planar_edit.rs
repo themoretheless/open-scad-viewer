@@ -386,7 +386,7 @@ pub fn push_planar_face(model: &Model, face_id: usize, distance: f64) -> Result<
     }
     // Boolean output can partition one supporting plane into several faces.
     // Moving only one leaves the other coincident constraints clipping the cap.
-    let support = planes[selected].clone();
+    let support = planes[selected];
     for plane in &mut planes {
         if norm(sub(plane.normal, support.normal)) <= 1e-10
             && (plane.offset - support.offset).abs() <= model.tolerance_mm

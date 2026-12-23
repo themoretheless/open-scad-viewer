@@ -90,7 +90,7 @@ fn transverse_and_tangent_contacts_are_classified() {
         periodic: false,
     };
     let flat2d = {
-        let mut c = flat2d;
+        let c = flat2d;
         c.validate().unwrap();
         c
     };

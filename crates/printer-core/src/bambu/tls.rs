@@ -11,6 +11,9 @@ use rustls::crypto::CryptoProvider;
 
 /// rustls client config that accepts the printer's self-signed v1 certificate.
 pub fn lan_client_config() -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
+    // Printers on the local network speak classic TLS; the deprecation asks for post-quantum
+    // key exchange, which needs another crypto backend and no printer offers.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?

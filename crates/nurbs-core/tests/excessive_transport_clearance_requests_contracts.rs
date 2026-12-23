@@ -37,7 +37,7 @@ fn line3(a: [f64; 3], b: [f64; 3]) -> Curve {
 }
 
 fn base_curve() -> Value {
-    to_value(&line3([0., 0., 0.], [1., 0., 0.])).unwrap()
+    to_value(line3([0., 0., 0.], [1., 0., 0.])).unwrap()
 }
 
 #[test]

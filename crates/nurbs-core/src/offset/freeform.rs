@@ -178,7 +178,7 @@ impl NormalOffset {
                     .flatten()
                     .map(|x| I::new(x[0], x[1]))
                     .collect::<Result<Vec<_>>>()?;
-                let upper = box_distance(&tensor, &vec![I::point(0.); 9])?.1;
+                let upper = box_distance(&tensor, &[I::point(0.); 9])?.1;
                 let stretch = I::point(1.)
                     .sub(I::point(self.distance.abs()).mul(I::new(0., upper)?)?)?
                     .lo;

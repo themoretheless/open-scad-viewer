@@ -39,7 +39,7 @@ fn periodic_ring_surface() -> Surface {
 
 fn base() -> Value {
     json!({
-        "surface": to_value(&periodic_ring_surface()).unwrap(),
+        "surface": to_value(periodic_ring_surface()).unwrap(),
         "contours": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]],
         "contour": 0,
         "max_work": 1_000_000u64,

@@ -4360,7 +4360,7 @@ fn exact_spatial_polyline_projection_coalesces_stationary_and_shared_endpoint_mi
         }]
     );
     let singleton =
-        project_point_to_exact_spatial_polyline(&[vertex.clone()], &query, 1_000_000).unwrap();
+        project_point_to_exact_spatial_polyline(std::slice::from_ref(&vertex), &query, 1_000_000).unwrap();
     assert_eq!(
         singleton.hits,
         [SpatialPolylineProjectionHit {

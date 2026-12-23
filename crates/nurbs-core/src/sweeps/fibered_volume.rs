@@ -122,7 +122,7 @@ pub fn certify(
     )
     .map_err(|e| crate::input(e.to_string()))?;
     let leaf = |i| arena.leaf(i).unwrap();
-    let normal = std::array::from_fn(|k| leaf(k));
+    let normal = std::array::from_fn(&leaf);
     let origin_refs = std::array::from_fn(|k| leaf(3 + k));
     let world = std::array::from_fn(|i| std::array::from_fn(|j| leaf(6 + i * 3 + j)));
     let controls = (15..motion)

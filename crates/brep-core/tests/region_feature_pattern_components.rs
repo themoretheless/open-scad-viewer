@@ -103,7 +103,7 @@ fn equal_area_disjoint_bridge_feet_close_separately_and_pattern_with_original_ge
     assert_eq!(s, original);
 }
 fn rectangle(lo: f64, hi: f64, reverse: bool) -> Vec<Curve> {
-    let mut p = vec![[lo, lo], [hi, lo], [hi, hi], [lo, hi]];
+    let mut p = [[lo, lo], [hi, lo], [hi, hi], [lo, hi]];
     if reverse {
         p.reverse();
     }

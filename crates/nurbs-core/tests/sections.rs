@@ -43,7 +43,7 @@ fn compatibility_preserves_independent_curves_and_enables_loft() {
 fn compatibility_refuses_bad_sets_and_accepts_2d() {
     let c = nurbs_core::primitives::line([0.; 3], [1., 0., 0.]).unwrap();
     assert!(sections::compatible(&[]).is_err());
-    assert!(sections::compatible(&[c.clone()]).is_err());
+    assert!(sections::compatible(std::slice::from_ref(&c)).is_err());
     assert!(sections::compatible(&vec![c.clone(); 33]).is_err());
     let mut d = c.clone();
     for p in &mut d.control_points {

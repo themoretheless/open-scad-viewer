@@ -1026,7 +1026,7 @@
             short.cover.is_none()
                 && short.closing_angle.is_none()
                 && short.arc_corrected_normals.is_none()
-                && short.cells <= r.cells - 1
+                && short.cells < r.cells
         );
         assert!(
             certify_original_rmf_transport(
@@ -1113,7 +1113,7 @@
         let short =
             certify_original_rmf_transport(&path, [1., 0., 0.], 16, r.cells - 1, 100000, false)
                 .unwrap();
-        assert!(short.cover.is_none() && short.cells <= r.cells - 1);
+        assert!(short.cover.is_none() && short.cells < r.cells);
         assert!(
             certify_original_rmf_transport(&path, [1., 0., 0.], 16, 10000, r.exact_work - 1, false)
                 .unwrap()

@@ -164,7 +164,7 @@ fn projective_capped_end_caps_export_step_v6_and_source_step() {
         },
     )
     .unwrap();
-    let body = restored.body().expect(restored.reason());
+    let body = restored.body().unwrap_or_else(|| panic!("{}", restored.reason()));
     assert_eq!(brep_core::source_body_model::convert(body, 1e-7).unwrap(), model);
     let exchange = crate::source_exchange_step::prepare(
         body,

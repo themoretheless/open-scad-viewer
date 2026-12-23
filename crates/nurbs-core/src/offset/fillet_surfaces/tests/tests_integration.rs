@@ -263,7 +263,7 @@
         )
         .unwrap();
         if let Some(f) = wrong.failure {
-            assert!(f.detail.len() > 0);
+            assert!(!f.detail.is_empty());
         }
     }
 

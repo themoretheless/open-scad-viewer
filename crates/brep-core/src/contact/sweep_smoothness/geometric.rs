@@ -120,13 +120,13 @@ fn active_seam_pcurve<'a>(
     if trim.curve_parameter != [start, end] && !reverse_world {
         return Err(Error::new(
             "BREP_G2_SCOPE",
-            &format!("edge={edge}: a partial world clock cannot authorize a whole seam"),
+            format!("edge={edge}: a partial world clock cannot authorize a whole seam"),
         ));
     }
     if trim.periodic_lift != [[0; 2]; 2] {
         return Err(Error::new(
             "BREP_G2_SCOPE",
-            &format!("edge={edge}: periodic coedge lifts need a trim-aware G2 proof"),
+            format!("edge={edge}: periodic coedge lifts need a trim-aware G2 proof"),
         ));
     }
     let [a, b] = trim.pcurve_parameter;
@@ -282,7 +282,7 @@ fn inspect_manifold_seam(
         .map_err(|e| {
             Error::new(
                 "BREP_G2_GRAPH",
-                &format!("edge={edge} faces=[{a},{b}]: {e}"),
+                format!("edge={edge} faces=[{a},{b}]: {e}"),
             )
         })?;
         if proof.coefficient_work > remaining

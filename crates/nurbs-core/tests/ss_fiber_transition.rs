@@ -43,7 +43,7 @@ fn charts() -> (ss::QualifiedFiber, ss::QualifiedFiber, [[f64; 2]; 4]) {
 fn nonlinear_original_chart_transition_has_owned_reverse_coordinate_orientation() {
     let (a, b, d) = charts();
     let r = ss::qualify_fiber_transition(&a, &b, d, 100000).unwrap();
-    let proof = r.transition().expect(r.reason());
+    let proof = r.transition().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert_eq!(proof.orientation(), TransitionOrientation::Reverse);
     let images = proof.endpoint_images();

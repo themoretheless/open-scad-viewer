@@ -185,7 +185,7 @@ fn sampled_extrema_are_deterministic_and_include_endpoints() {
 
 #[test]
 fn lipschitz_samples_produce_global_enclosure_for_known_function() {
-    let range = lipschitz_sampled_bounds(|x| Ok(x), 0.0, 1.0, 3, 1.0).unwrap();
+    let range = lipschitz_sampled_bounds(Ok, 0.0, 1.0, 3, 1.0).unwrap();
     assert!(range.lo <= 0.0 && range.hi >= 1.0);
     assert!(range.lo >= -0.26 && range.hi <= 1.26);
 }

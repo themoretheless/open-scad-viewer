@@ -19,14 +19,12 @@ fn sources(parallel: bool) -> Vec<exact::Restriction> {
     } else {
         ([2., 2.], [1., 2.])
     };
-    let curves = vec![
-        line([0., 0.], [1., 0.]),
+    let curves = [line([0., 0.], [1., 0.]),
         arc,
         line([2., 1.], end),
         line(end, corner),
         line(corner, [0., 2.]),
-        line([0., 2.], [0., 0.]),
-    ];
+        line([0., 2.], [0., 0.])];
     curves
         .iter()
         .map(|c| exact::restrict_binary64(c, c.domain()).unwrap())

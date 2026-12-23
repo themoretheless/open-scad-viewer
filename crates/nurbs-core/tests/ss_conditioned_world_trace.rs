@@ -65,7 +65,7 @@ fn original_world_trace_survives_nonlinear_conditioning_and_larger_second_footpr
                 ..Default::default()
             };
             let result = ss::qualify_fiber_world_trace(&fiber, &pcurves, &curve, limits).unwrap();
-            let owner = result.trace().expect(result.reason());
+            let owner = result.trace().unwrap_or_else(|| panic!("{}", result.reason()));
             owner.reverify().unwrap();
             assert!(owner.world_error_upper() <= limits.tolerance_world);
             assert_eq!(owner.orientation(), ss::TransitionOrientation::Forward);
@@ -99,7 +99,7 @@ fn original_world_trace_survives_nonlinear_conditioning_and_larger_second_footpr
             let pcurves = [reverse(pcurves[0].clone()), reverse(pcurves[1].clone())];
             let result =
                 ss::qualify_fiber_world_trace(&fiber, &pcurves, &reverse(curve), limits).unwrap();
-            let owner = result.trace().expect(result.reason());
+            let owner = result.trace().unwrap_or_else(|| panic!("{}", result.reason()));
             assert_eq!(owner.orientation(), ss::TransitionOrientation::Reverse);
             owner.reverify().unwrap();
         }

@@ -730,7 +730,7 @@ mod tests {
         let cost = reference.used();
         let mut short = Budget::new(cost - 1).unwrap();
         assert!(build([&s[0], &s[1]], &w, &mut short).is_err());
-        assert!(short.used() <= cost - 1);
+        assert!(short.used() < cost);
         let mut exact = Budget::new(cost).unwrap();
         let owned = build([&s[0], &s[1]], &w, &mut exact).unwrap();
         assert!(owned.preview(&mut exact).is_err());

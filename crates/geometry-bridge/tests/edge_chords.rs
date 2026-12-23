@@ -184,7 +184,7 @@ fn spinner_clearance_and_volume_are_preserved_after_cutting_and_rounding() {
                 continue;
             }
             let v = |idx: usize| {
-                let i = tri[idx] as usize * 3;
+                let i = tri[idx] * 3;
                 [m.positions[i], m.positions[i + 1]]
             };
             let [x, y] = v(0);

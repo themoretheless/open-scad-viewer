@@ -268,7 +268,7 @@ mod tests {
     fn identical_authored_controls_keep_cancellation_deadline_and_positive_weight_obligations() {
         use std::sync::atomic::AtomicBool;
         use std::time::Instant;
-        let scalars = vec![0., 0., 0., 1., 1., 2., 3., 2.];
+        let scalars = [0., 0., 0., 1., 1., 2., 3., 2.];
         let source = SourceArena::authored(
             "identical-cancel",
             1,

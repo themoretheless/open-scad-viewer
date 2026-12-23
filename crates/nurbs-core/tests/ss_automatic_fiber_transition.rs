@@ -32,7 +32,7 @@ fn charts() -> (ss::QualifiedFiber, ss::QualifiedFiber) {
 fn original_nonlinear_reverse_transition_is_found_without_a_bridge_box() {
     let (a, b) = charts();
     let r = ss::discover_fiber_transition(&a, &b, Default::default()).unwrap();
-    let found = r.transition().expect(r.reason());
+    let found = r.transition().unwrap_or_else(|| panic!("{}", r.reason()));
     assert!(found.attempts().len() > 1);
     assert_eq!(
         found.rectangles(),
@@ -96,7 +96,7 @@ fn complete_mixed_parameter_components_no_longer_require_manual_bridge_specs() {
         .into_coverage()
         .unwrap();
     let r = ss::connect_mixed_fiber_cover_automatic(&cover, Default::default()).unwrap();
-    let proof = r.components().expect(r.reason());
+    let proof = r.components().unwrap_or_else(|| panic!("{}", r.reason()));
     assert_eq!(proof.proof().components(), &[vec![0, 1, 2]]);
     assert_eq!(proof.proof().transitions().len(), 2);
     assert_eq!(proof.searches().len(), 2);
@@ -166,7 +166,7 @@ fn distinct_original_components_are_separated_without_fabricated_transition_sear
         },
     )
     .unwrap();
-    let proof = r.components().expect(r.reason());
+    let proof = r.components().unwrap_or_else(|| panic!("{}", r.reason()));
     assert_eq!(proof.proof().components(), &[vec![0], vec![1]]);
     assert!(proof.searches().is_empty());
     assert_eq!(proof.proof().separations().len(), 1);
@@ -328,7 +328,7 @@ fn automatically_discovered_original_atlas_feeds_the_mixed_component_owner() {
         .into_coverage()
         .unwrap_or_else(|| panic!("{report:?}"));
     let linked = ss::connect_mixed_fiber_cover_automatic(&covered, Default::default()).unwrap();
-    let proof = linked.components().expect(linked.reason());
+    let proof = linked.components().unwrap_or_else(|| panic!("{}", linked.reason()));
     assert_eq!(proof.proof().components().len(), 2);
     proof.reverify().unwrap();
 }
@@ -351,7 +351,7 @@ fn singleton_root_connections_require_actual_source_proofs_and_are_not_oriented_
         }
     });
     let linked = ss::connect_mixed_fiber_cover(&cover, &specs, 100000).unwrap();
-    let proof = linked.components().expect(linked.reason());
+    let proof = linked.components().unwrap_or_else(|| panic!("{}", linked.reason()));
     assert_eq!(proof.components(), &[vec![0, 1, 2]]);
     assert!(proof.transitions().is_empty());
     assert_eq!(proof.point_connections().len(), 2);

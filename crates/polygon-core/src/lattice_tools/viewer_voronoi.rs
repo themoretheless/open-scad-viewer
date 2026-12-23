@@ -558,11 +558,9 @@ fn emit_local_voronoi_cells(o: &ViewerVoronoiOptions) -> Result<Vec<Vec<Pt>>> {
     } else {
         0
     };
-    let base_max_segs = if total_corners > 0 {
-        (2000 / total_corners).clamp(3, 12)
-    } else {
-        12
-    };
+    let base_max_segs = 2000_usize
+        .checked_div(total_corners)
+        .map_or(12, |segments| segments.clamp(3, 12));
     let filt_polys: Vec<Vec<Pt>> = filtered.iter().map(|(p, _)| p.clone()).collect();
     let max_segs = clamp_max_segs_for_panel(&filt_polys, base_max_segs, false);
     Ok(if o.radius > 1e-4 {

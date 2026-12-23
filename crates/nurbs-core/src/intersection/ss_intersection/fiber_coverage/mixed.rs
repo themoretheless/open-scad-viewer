@@ -518,6 +518,23 @@ pub fn cover_mixed_fiber_surfaces(
     cover_mixed_fiber_box(fibers, natural(fibers[0].source()), limits)
 }
 
+/// Exact same-XY polynomial reduction; None means the family does not apply.
+/// The returned root census still needs independent component/embedding proofs.
+pub fn cover_graph_fiber_surfaces(
+    fibers: &[QualifiedFiber],
+    limits: CoverageLimits,
+) -> Result<Option<MixedFiberCoverageResult>> {
+    graph_reduction::construct(fibers, None, limits)
+}
+
+pub(in crate::intersection::ss_intersection) fn cover_graph_fiber_box(
+    fibers: &[QualifiedFiber],
+    domain: Box4,
+    limits: CoverageLimits,
+) -> Result<Option<MixedFiberCoverageResult>> {
+    graph_reduction::construct(fibers, Some(domain), limits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,21 +637,4 @@ mod tests {
         });
         assert!(bad.reverify().is_err());
     }
-}
-
-/// Exact same-XY polynomial reduction; None means the family does not apply.
-/// The returned root census still needs independent component/embedding proofs.
-pub fn cover_graph_fiber_surfaces(
-    fibers: &[QualifiedFiber],
-    limits: CoverageLimits,
-) -> Result<Option<MixedFiberCoverageResult>> {
-    graph_reduction::construct(fibers, None, limits)
-}
-
-pub(in crate::intersection::ss_intersection) fn cover_graph_fiber_box(
-    fibers: &[QualifiedFiber],
-    domain: Box4,
-    limits: CoverageLimits,
-) -> Result<Option<MixedFiberCoverageResult>> {
-    graph_reduction::construct(fibers, Some(domain), limits)
 }

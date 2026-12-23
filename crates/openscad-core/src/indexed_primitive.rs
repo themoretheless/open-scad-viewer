@@ -245,7 +245,7 @@ pub fn indexed_policy(
         match value {
             AuthoredLimit::Missing => {}
             AuthoredLimit::Number(v)
-                if v.is_finite() && v >= 0. && v <= 9007199254740991. && v.fract() == 0. =>
+                if v.is_finite() && (0. ..=9007199254740991.).contains(&v) && v.fract() == 0. =>
             {
                 normalized[index] = v
             }

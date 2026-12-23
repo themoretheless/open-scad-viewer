@@ -196,7 +196,7 @@ fn parallel_cylinder_pairs_cover_unequal_radii_and_tangent_walls() {
     let mut larger = cylinder([0., 0., 0.]);
     larger.radius = 2.;
     // One wall inside the other: no wall intersection.
-    let inside = cylinder_cylinder(cylinder([0., 0., 0.]), larger.clone(), options()).unwrap();
+    let inside = cylinder_cylinder(cylinder([0., 0., 0.]), larger, options()).unwrap();
     assert!(matches!(inside.components[0], AnalyticSsComponent::Empty));
     // Tangent external cylinders touch along one generator.
     let mut tangent_b = cylinder([0., 0., 0.]);

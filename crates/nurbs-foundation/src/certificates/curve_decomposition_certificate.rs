@@ -152,6 +152,25 @@ pub fn inspect(
     Ok(out)
 }
 
+pub struct BatchReport {
+    pub error_upper:Option<f64>,pub products:usize,pub pairs_inspected:usize,pub reason:Option<&'static str>,
+}
+/// Complete explicitly declared pair set under one shared product budget.
+/// No omitted span, filled-region or original sweep transport claim is inferred.
+pub fn inspect_batch(pairs:&[(&Curve,usize,&Curve)],max_products:usize)->Result<BatchReport> {
+    let mut out=BatchReport {error_upper:None,products:0,pairs_inspected:0,reason:Some("work-limit")};
+    if max_products>1000000 || pairs.is_empty() || pairs.len()>2048 {return Ok(out);}
+    let mut maximum=0f64;
+    for &(original,span,retained) in pairs {
+        let r=inspect(original,span,retained,max_products-out.products)?;
+        check(r.products<=max_products-out.products,"Invalid native decomposition product accounting")?;
+        out.products+=r.products;out.pairs_inspected+=1;
+        let Some(upper)=r.error_upper else {out.reason=r.reason.or(Some("span-unproved"));return Ok(out);};
+        maximum=maximum.max(upper);
+    }
+    out.error_upper=Some(maximum);out.reason=None;Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,23 +260,4 @@ mod tests {
                 >= 0.125
         );
     }
-}
-
-pub struct BatchReport {
-    pub error_upper:Option<f64>,pub products:usize,pub pairs_inspected:usize,pub reason:Option<&'static str>,
-}
-/// Complete explicitly declared pair set under one shared product budget.
-/// No omitted span, filled-region or original sweep transport claim is inferred.
-pub fn inspect_batch(pairs:&[(&Curve,usize,&Curve)],max_products:usize)->Result<BatchReport> {
-    let mut out=BatchReport {error_upper:None,products:0,pairs_inspected:0,reason:Some("work-limit")};
-    if max_products>1000000 || pairs.is_empty() || pairs.len()>2048 {return Ok(out);}
-    let mut maximum=0f64;
-    for &(original,span,retained) in pairs {
-        let r=inspect(original,span,retained,max_products-out.products)?;
-        check(r.products<=max_products-out.products,"Invalid native decomposition product accounting")?;
-        out.products+=r.products;out.pairs_inspected+=1;
-        let Some(upper)=r.error_upper else {out.reason=r.reason.or(Some("span-unproved"));return Ok(out);};
-        maximum=maximum.max(upper);
-    }
-    out.error_upper=Some(maximum);out.reason=None;Ok(out)
 }

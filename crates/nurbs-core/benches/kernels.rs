@@ -84,7 +84,7 @@ fn main() {
     });
     let lods = median(|| {
         black_box(
-            tessellate_lods(&[s.clone()], &[], &[Orientation::Natural], &[0.5, 0.1], 100000, 1000000)
+            tessellate_lods(std::slice::from_ref(&s), &[], &[Orientation::Natural], &[0.5, 0.1], 100000, 1000000)
                 .unwrap(),
         );
     });

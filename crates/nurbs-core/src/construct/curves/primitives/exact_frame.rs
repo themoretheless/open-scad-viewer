@@ -17,7 +17,7 @@ pub(super) fn cross(a: &[Q], b: &[Q], w: &mut Work) -> PResult<Vec<Q>> {
         .map(|(i, j)| {
             let x = w.op(&a[i], &b[j], |a, b| a * b)?;
             let y = w.op(&a[j], &b[i], |a, b| a * b)?;
-            Ok(w.op(&x, &y, |a, b| a - b)?)
+            w.op(&x, &y, |a, b| a - b)
         })
         .collect()
 }

@@ -84,8 +84,8 @@ fn distances_reparameterization_and_basis_requests() {
     assert!(!curve_distance.is_null());
     let surface_distance = expect_ok(json!({
         "op": "surface_distance",
-        "a": to_value(&plane()).unwrap(),
-        "b": to_value(&plane()).unwrap(),
+        "a": to_value(plane()).unwrap(),
+        "b": to_value(plane()).unwrap(),
         "toleranceMm": 1e-6,
         "maxCells": 10_000,
     }));
@@ -148,10 +148,10 @@ fn trim_coons_and_continuity_requests() {
         "maxError": 1e-6,
     }));
     let boundaries = json!([
-        to_value(&line2([0., 0.], [1., 0.])).unwrap(),
-        to_value(&line2([1., 0.], [1., 1.])).unwrap(),
-        to_value(&line2([1., 1.], [0., 1.])).unwrap(),
-        to_value(&line2([0., 1.], [0., 0.])).unwrap(),
+        to_value(line2([0., 0.], [1., 0.])).unwrap(),
+        to_value(line2([1., 0.], [1., 1.])).unwrap(),
+        to_value(line2([1., 1.], [0., 1.])).unwrap(),
+        to_value(line2([0., 1.], [0., 0.])).unwrap(),
     ]);
     expect_reply(json!({"op": "surface_coons_patch", "boundaries": boundaries}));
     // G1 curve match between two aligned lines.
@@ -167,8 +167,8 @@ fn trim_coons_and_continuity_requests() {
     // Seam preparation and jet matching between two coplanar supports.
     let other = plane();
     for request in [
-        json!({"op": "surface_prepare_seams", "reference": to_value(&plane()).unwrap(), "edited": to_value(&other).unwrap(), "referenceBoundary": "u_start", "editedBoundary": "u_end", "maxError": 1e-6}),
-        json!({"op": "surface_match_jets", "reference": to_value(&plane()).unwrap(), "edited": to_value(&other).unwrap(), "referenceBoundary": "u_start", "editedBoundary": "u_end", "order": 1, "scale": 1.0, "maxError": 1e-6}),
+        json!({"op": "surface_prepare_seams", "reference": to_value(plane()).unwrap(), "edited": to_value(&other).unwrap(), "referenceBoundary": "u_start", "editedBoundary": "u_end", "maxError": 1e-6}),
+        json!({"op": "surface_match_jets", "reference": to_value(plane()).unwrap(), "edited": to_value(&other).unwrap(), "referenceBoundary": "u_start", "editedBoundary": "u_end", "order": 1, "scale": 1.0, "maxError": 1e-6}),
     ] {
         expect_reply(request);
     }

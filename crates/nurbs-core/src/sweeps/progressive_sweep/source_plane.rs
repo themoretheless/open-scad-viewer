@@ -99,7 +99,7 @@ mod tests {
         }
         let short = certify(&path, [1.; 3], proof.exact_work - 1).unwrap();
         assert!(!short.proved);
-        assert!(short.exact_work <= proof.exact_work - 1);
+        assert!(short.exact_work < proof.exact_work);
         let zero = certify(&path, [1.; 3], 0).unwrap();
         assert!(!zero.proved);
         assert_eq!(zero.exact_work, 0);

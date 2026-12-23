@@ -66,7 +66,7 @@ fn coordinate(p: &[Q]) -> Result<ExactPolynomial> {
             "Original canonical chart coordinate allowance exceeded",
         ));
     }
-    Ok(polynomial(&p.to_vec()))
+    Ok(polynomial(p))
 }
 fn sign(
     p: &Vec<Q>,

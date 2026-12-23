@@ -252,7 +252,7 @@ mod tests {
                 let short = sweep
                     .certify_endpoint_points(&points, proof.cells - 1)
                     .unwrap();
-                assert!(short.points.is_none() && short.cells <= proof.cells - 1);
+                assert!(short.points.is_none() && short.cells < proof.cells);
                 let empty = sweep.certify_endpoint_points(&points, 0).unwrap();
                 assert!(empty.points.is_none() && empty.cells == 0);
             }

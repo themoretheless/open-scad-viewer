@@ -160,7 +160,7 @@ fn leading_coefficient_predicates_preserve_exact_zero_prefix_and_shared_limit() 
         (0, None)
     );
     let short = initial_bezier_phase(&path, [0., 0., 1.], work - 1).unwrap();
-    assert!(short.0 <= work - 1);
+    assert!(short.0 < work);
     assert_eq!(short.1, None);
     path.control_points[3][1] = origin + 4.;
     assert_eq!(

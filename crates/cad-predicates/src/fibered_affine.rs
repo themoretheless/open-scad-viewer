@@ -244,7 +244,7 @@ mod tests {
                 .map(|i| std::array::from_fn(|j| leaf(15 + 3 * i + j)))
                 .collect::<Vec<_>>(),
             std::array::from_fn(|j| leaf(3 + j)),
-            std::array::from_fn(|j| leaf(j)),
+            std::array::from_fn(&leaf),
             std::array::from_fn(|i| std::array::from_fn(|j| leaf(6 + 3 * i + j))),
             &[(0..6)
                 .map(|i| std::array::from_fn(|j| leaf(27 + 13 * i + j)))

@@ -21,10 +21,9 @@ fn full_cover(mapping: &Value, depth: usize) -> Result<()> {
         let pieces = mapping["pieces"]
             .as_array()
             .ok_or_else(|| crate::input("Loft section mapping needs pieces"))?;
-        let first = pieces
-            .first()
-            .ok_or_else(|| crate::input("Empty loft section mapping"))?;
-        let last = pieces.last().unwrap();
+        let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
+            return Err(crate::input("Empty loft section mapping"));
+        };
         check(
             first["domain"][0].as_f64() == Some(0.)
                 && last["domain"][1].as_f64() == Some(1.)
@@ -311,7 +310,7 @@ mod tests {
         let sections = sections();
         let guide = crate::primitives::line([0.5, 0., 0.], [0.35, 0., 2.]).unwrap();
         assert!(
-            crate::loft_alignment::interpolate(&sections, &[0., 1.], &[guide.clone()], 1e-6)
+            crate::loft_alignment::interpolate(&sections, &[0., 1.], std::slice::from_ref(&guide), 1e-6)
                 .is_err()
         );
         let prepared = prepare(&sections, &[None, Some(mapping(1.))]).unwrap();
@@ -366,7 +365,7 @@ mod tests {
             {"domain":[0.,0.5],"range":[0.,0.25],"controlValues":[0.,0.25],"weights":[1.,1.]},
             {"domain":[0.5,1.],"range":[0.25,1.],"controlValues":[0.25,1.],"weights":[1.,1.]}
         ]});
-        let prepared = prepare(&[source.clone()], &[Some(map)]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&source), &[Some(map)]).unwrap();
         for i in 0..=100 {
             let u = i as f64 / 100.;
             let t = if u <= 0.5 {
@@ -388,7 +387,7 @@ mod tests {
             "controlValues":[0.,0.7,1.],"weights":[1.,1.,1.]}]});
         let nested = json!({"composition":[first,second]});
         let source = sections()[1].clone();
-        let prepared = prepare(&[source.clone()], &[Some(nested.clone())]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&source), &[Some(nested.clone())]).unwrap();
         for i in 0..=100 {
             let u = i as f64 / 100.;
             let first = 0.4 * u + 0.6 * u * u;
@@ -408,7 +407,7 @@ mod tests {
         ]});
         let outer = json!({"composition":[map.clone(),json!({"composition":[map]})]});
         let source = sections()[1].clone();
-        let prepared = prepare(&[source.clone()], &[Some(outer.clone())]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&source), &[Some(outer.clone())]).unwrap();
         for i in 0..=100 {
             let u = i as f64 / 100.;
             let direct =
@@ -432,7 +431,7 @@ mod tests {
             periodic: false,
         };
         let map = json!({"pieces":[{"domain":[0.,1.],"range":[0.,1.],"controlValues":[0.,0.25,1.],"weights":[1.,1.,1.]}]});
-        let prepared = prepare(&[section.clone()], &[Some(map)]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&section), &[Some(map)]).unwrap();
         let upper = prepared.certificates[0]["retention"]["errorUpper"]
             .as_f64()
             .unwrap();
@@ -460,7 +459,7 @@ mod tests {
             periodic: false,
         };
         let map = json!({"pieces":[{"domain":[0.,1.],"range":[0.,1.],"controlValues":[0.,0.25,1.],"weights":[1.,1.,1.]}]});
-        let prepared = prepare(&[section.clone()], &[Some(map)]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&section), &[Some(map)]).unwrap();
         let upper = prepared.certificates[0]["retention"]["errorUpper"]
             .as_f64()
             .unwrap();
@@ -490,7 +489,7 @@ mod tests {
         let map = json!({"pieces":[{"domain":[0.,1.],"range":[0.,1.],
             "controlValues":controls,"weights":vec![1.;10]}]});
         let source = sections()[0].clone();
-        let prepared = prepare(&[source.clone()], &[Some(map.clone())]).unwrap();
+        let prepared = prepare(std::slice::from_ref(&source), &[Some(map.clone())]).unwrap();
         assert_eq!(prepared.curves[0].degree, 9);
         for i in 0..=100 {
             let u = i as f64 / 100.;

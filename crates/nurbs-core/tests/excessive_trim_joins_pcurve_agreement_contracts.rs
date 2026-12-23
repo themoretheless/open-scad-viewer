@@ -113,7 +113,7 @@ fn authored_edge_and_pcurve_agreement_is_exact() {
         periodic: false,
     };
     let longer = {
-        let mut c = longer;
+        let c = longer;
         c.validate().unwrap();
         c
     };

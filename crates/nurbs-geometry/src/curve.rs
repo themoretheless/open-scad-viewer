@@ -91,6 +91,12 @@ impl CompensatedSum {
         self.sum + self.compensation
     }
 }
+
+impl Default for CompensatedSum {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 /// Accuracy evidence shared by both evaluation paths: `c·u·Σ|terms|` with
 /// `c = 2` (Neumaier) on the largest post-division coordinate magnitude, plus
 /// one `u` on the quotient itself, outward-rounded twice.

@@ -163,7 +163,7 @@ pub fn optimize_knots_report(
     let mut parameters = vec![0.];
     for pair in points.windows(2) {
         parameters.push(
-            parameters.last().unwrap() + distance(&pair[0].to_vec(), &pair[1].to_vec()),
+            parameters.last().unwrap() + distance(pair[0].as_ref(), pair[1].as_ref()),
         );
     }
     let total = *parameters.last().unwrap();

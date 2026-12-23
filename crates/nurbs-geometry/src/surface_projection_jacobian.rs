@@ -195,7 +195,7 @@ pub fn certify(surface: &Surface, axes: [usize; 2], max_work: u64) -> Result<Rep
         signs,
         opposite_v_boundary_signs,
         exact_work: work,
-        exact_reason: exact_reason.clone(),
+        exact_reason,
         reason: if orientation.is_some() {
             "strict-interior-projection-orientation"
         } else if exact_reason.is_some() {

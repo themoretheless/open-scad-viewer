@@ -304,7 +304,7 @@ fn construct(
         ));
     }
     let partition = if intersection_factors.is_empty() {
-        domains::partition(&[encoded.clone()])?
+        domains::partition(std::slice::from_ref(&encoded))?
     } else {
         domains::partition_factorized(&encoded, intersection_factors)?
     };

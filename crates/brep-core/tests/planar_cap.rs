@@ -32,7 +32,7 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
         })
         .collect();
     let report = planar_cap::build_general(
-        &[wire.clone()],
+        std::slice::from_ref(&wire),
         2.,
         1e-8,
         planar_cap::GeneralCapLimits {
@@ -48,7 +48,7 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
     assert_eq!(report.cap.unwrap().boundaries, vec![wire.clone()]);
     assert!(report.agreement_cells <= 10000);
     let sheet = planar_cap::build_sheet_general(
-        &[wire.clone()],
+        std::slice::from_ref(&wire),
         2.,
         1e-8,
         planar_cap::GeneralCapLimits {
@@ -70,7 +70,7 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
     }
     assert!(
         planar_cap::build_sheet_general(
-            &[wire.clone()],
+            std::slice::from_ref(&wire),
             2.,
             1e-8,
             planar_cap::GeneralCapLimits {
@@ -117,12 +117,10 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
 }
 fn rectangle(bounds: [f64; 4], reverse: bool) -> Vec<Curve> {
     let [a, b, c, d] = bounds;
-    let mut p = vec![
-        vec![a, c, 2.],
+    let mut p = [vec![a, c, 2.],
         vec![b, c, 2.],
         vec![b, d, 2.],
-        vec![a, d, 2.],
-    ];
+        vec![a, d, 2.]];
     if reverse {
         p.reverse();
     }

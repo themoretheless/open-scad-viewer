@@ -148,14 +148,14 @@ impl AutomaticReport {
         let distances = self
             .reversed
             .map(|r| if r { -self.distance } else { self.distance });
-        Ok(chain::build(
+        chain::build(
             self.sources.each_ref(),
             distances,
             &spans,
             tolerance_uv,
             tolerance_mm,
             limits,
-        )?)
+        )
     }
     /// Close an automatically discovered contact path on a selected original
     /// natural boundary. This returns a qualified UV Jordan region with world
@@ -175,7 +175,7 @@ impl AutomaticReport {
             return Err(refused("Choose an original source and natural boundary"));
         }
         let chain = self.fit_path(index, tolerance_uv, tolerance_mm, chain_limits)?;
-        Ok(chain.close_to_boundary(side, far_side, region_limits)?)
+        chain.close_to_boundary(side, far_side, region_limits)
     }
     pub fn complete_contact_coverage(&self) -> bool {
         self.attempts.iter().any(|a| a.covers_all_original_roots)

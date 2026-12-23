@@ -72,7 +72,7 @@ fn line2(a: [f64; 2], b: [f64; 2]) -> Curve {
 fn geodesic_tracing_answers() {
     expect_reply(json!({
         "op": "trace_geodesic",
-        "surface": to_value(&curved_patch()).unwrap(),
+        "surface": to_value(curved_patch()).unwrap(),
         "start_uv": [0.5, 0.5],
         "direction_uv": [1.0, 0.0],
         "length": 0.5,
@@ -82,7 +82,7 @@ fn geodesic_tracing_answers() {
     // Returning no field avoids the polyline reconstruction.
     expect_reply(json!({
         "op": "trace_geodesic",
-        "surface": to_value(&curved_patch()).unwrap(),
+        "surface": to_value(curved_patch()).unwrap(),
         "start_uv": [0.5, 0.5],
         "direction_uv": [0.0, 1.0],
         "length": 10.0,

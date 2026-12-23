@@ -77,7 +77,7 @@ mod tests {
         let full=inspect(&[regular.clone(),regular.clone()],1000).unwrap();
         assert!(full.spanwise_regular);assert!(full.cells>0);
         let short=inspect(&[regular.clone(),regular],full.cells-1).unwrap();
-        assert!(!short.spanwise_regular);assert!(short.cells<=full.cells-1);
+        assert!(!short.spanwise_regular);assert!(short.cells < full.cells);
         assert!(!short.unresolved_patches.is_empty());
         let folded=inspect(&[patch(true)],1000).unwrap();
         assert!(!folded.spanwise_regular);assert_eq!(folded.unresolved_patches,vec![0]);

@@ -218,7 +218,7 @@ pub(super) fn partition_prebound(
         }
     }
     let bound = super::bind_intersection_ends(
-        &model,
+        model,
         face,
         endpoints,
         &candidate,
@@ -230,7 +230,7 @@ pub(super) fn partition_prebound(
         return Err(unproven("No remaining nonlinear partition work"));
     }
     let partition = super::partition_with_budget(
-        &model,
+        model,
         face,
         endpoints,
         &[Segment {

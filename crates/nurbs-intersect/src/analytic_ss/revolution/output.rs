@@ -190,7 +190,7 @@ pub(super) fn emit(
                 };
                 parts.push(C::Point {
                     point: chart.at(0.)?,
-                    contact: contact.clone(),
+                    contact,
                 });
             }
         }

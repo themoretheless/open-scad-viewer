@@ -12,7 +12,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
     let reversed = f.reversed;
     let plans = f.plans();
     let out = region_replacement::replace_g2_network(
-        &source,
+        source,
         &plans,
         1e-8,
         [1e-7, 1e-5, 1e-4],
@@ -88,7 +88,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
     let invalid = [
         RegionPatch {
             selected: &selected[0],
-            surface: &chart,
+            surface: chart,
             loops: &loops[0],
             reversed: reversed[0],
         },
@@ -101,7 +101,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
     ];
     assert!(
         region_replacement::replace_g2_network(
-            &source,
+            source,
             &invalid,
             1e-8,
             [1e-7, 1e-5, 1e-4],
@@ -169,7 +169,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
     let kinked = [
         RegionPatch {
             selected: &selected[0],
-            surface: &chart,
+            surface: chart,
             loops: &loops[0],
             reversed: reversed[0],
         },
@@ -181,7 +181,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
         },
     ];
     let error = region_replacement::replace_g2_network(
-        &source,
+        source,
         &kinked,
         1e-8,
         [1e-7, 1e-5, 1e-4],
@@ -198,20 +198,20 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
     let overlap = [
         RegionPatch {
             selected: &selected[0],
-            surface: &chart,
+            surface: chart,
             loops: &loops[0],
             reversed: reversed[0],
         },
         RegionPatch {
             selected: &selected[0],
-            surface: &chart,
+            surface: chart,
             loops: &loops[0],
             reversed: reversed[0],
         },
     ];
     assert!(
         region_replacement::replace_g2_network(
-            &source,
+            source,
             &overlap,
             1e-8,
             [1e-7, 1e-5, 1e-4],
@@ -221,7 +221,7 @@ fn prepared_corner_sectors_replace_atomically_and_share_the_saved_diagonal() {
         .is_err()
     );
     assert!(
-        region_replacement::replace_g2_network(&source, &plans, 1e-8, [1e-7, 1e-5, 1e-4], 4, 0)
+        region_replacement::replace_g2_network(source, &plans, 1e-8, [1e-7, 1e-5, 1e-4], 4, 0)
             .is_err()
     );
     assert_eq!(source, &before);

@@ -122,7 +122,7 @@ fn intersection_measurements_answer() {
     }));
     expect_reply(json!({
         "op": "surface_ray_hits",
-        "surface": to_value(&plane(0.)).unwrap(),
+        "surface": to_value(plane(0.)).unwrap(),
         "ray_origin": [0.5, 0.5, 1.0],
         "ray_direction": [0.0, 0.0, -1.0],
         "parameter_tolerance": 1e-6,

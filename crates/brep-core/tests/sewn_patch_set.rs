@@ -264,7 +264,7 @@ fn six_patch_node_introduces_one_shared_vertex_and_six_new_g2_interfaces() {
     let uv = [0.5, 0.5];
     let p = f.chart.evaluate(uv[0], uv[1]).unwrap().point;
     let vertices = [brep_core::Vertex {
-        point: p.clone().try_into().unwrap(),
+        point: p.try_into().unwrap(),
     }];
     let center = source.vertices.len();
     let mut edges = Vec::new();
@@ -276,7 +276,7 @@ fn six_patch_node_introduces_one_shared_vertex_and_six_new_g2_interfaces() {
         let curve = curve_surface_agreement::lift(
             &pc,
             &f.chart,
-            Some([source.vertices[start].point, p.clone().try_into().unwrap()]),
+            Some([source.vertices[start].point, p.try_into().unwrap()]),
             1e-7,
             100_000,
         )

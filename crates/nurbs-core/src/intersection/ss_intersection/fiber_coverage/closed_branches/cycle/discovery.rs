@@ -265,7 +265,7 @@ pub fn order_closed_fiber_cycle(
             return Ok(cycle);
         }
     }
-    Err(crate::input(&format!(
+    Err(crate::input(format!(
         "No fully oriented original first-return cycle for branch {branch} ({count} charts, {} candidate transitions, {} rectangles)",
         w.candidates, w.used,
     )))

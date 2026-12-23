@@ -33,7 +33,7 @@ fn shared_step_points_reduce_spinner_size_and_preserve_authored_geometry() {
         helix_angle_deg:-35., herringbone:true, ..GearSpec::default() };
     let (loops,_) = profile_with_report(&spec).unwrap();
     let packed = LosslessSectorPattern::encode(&loops[0],6).unwrap();
-    let rebuilt = (0..32).map(|i| packed.sector(i).unwrap()).flatten().collect();
+    let rebuilt = (0..32).flat_map(|i| packed.sector(i).unwrap()).collect();
     let restored_loops = vec![rebuilt,loops[1].clone()];
     let (_,profile) = brep_core::gear::certify_grouped_profile_embedding(
         &restored_loops,32,6,0,1e-7,ProfileEmbeddingLimits::default()).unwrap();

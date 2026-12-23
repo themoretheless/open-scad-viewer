@@ -62,7 +62,7 @@ fn main(){
  let args:Vec<_>=std::env::args().collect();
  let request:Value=value_codec::from_str(&std::fs::read_to_string(&args[1]).unwrap()).unwrap();
  let restored=brep_core::source_body_restore::restore(request["definition"].clone(),limits(&request["limits"]).unwrap()).unwrap();
- let body=restored.body().expect(restored.reason());let before=body.definition().unwrap();let mut cases=Vec::new();
+ let body=restored.body().unwrap_or_else(|| panic!("{}", restored.reason()));let before=body.definition().unwrap();let mut cases=Vec::new();
  let cells:usize=args.get(3).map(|v|v.parse().unwrap()).unwrap_or(4096);
  let spans:usize=args.get(4).map(|v|v.parse().unwrap()).unwrap_or(100000);
  assert!((1..=100000).contains(&cells)&&(1..=100000).contains(&spans));

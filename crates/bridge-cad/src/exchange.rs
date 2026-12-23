@@ -31,7 +31,7 @@ pub fn write_assembly(a: &StepSharedAssembly, v: &Value, unit: StepUnit) -> Resu
         .iter()
         .any(|k| v.get(k).is_some());
     if !grouped {
-        return Ok(cad_step::export_step_shared_assembly_in_units(a, unit)?);
+        return cad_step::export_step_shared_assembly_in_units(a, unit);
     }
     let groups: Vec<String> = field(v, "groups")?;
     let parents: Vec<Option<usize>> = field(v, "parents")?;
@@ -59,13 +59,13 @@ pub fn write_assembly(a: &StepSharedAssembly, v: &Value, unit: StepUnit) -> Resu
     } else {
         None
     };
-    Ok(cad_step::export_grouped_step_assembly_in_units(
+    cad_step::export_grouped_step_assembly_in_units(
         a,
         &names,
         &parents,
         colours.as_deref(),
         unit,
-    )?)
+    )
 }
 
 fn iges_unit(v: &Value) -> Result<IgesUnit> {

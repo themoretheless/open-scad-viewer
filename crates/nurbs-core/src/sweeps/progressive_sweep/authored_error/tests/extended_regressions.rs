@@ -3253,7 +3253,7 @@ fn original_open_span_domain_comparison_is_exact_and_charged() {
         assert!(cells>0);
         let mut short=0;
         assert!(!original_laws_have_no_interior_knots(&sweep,[0.5,0.75],&mut short,cells-1).unwrap());
-        assert!(short<=cells-1);
+        assert!(short < cells);
         let mut inside=scale.clone();inside.knots[2]=mid.next_up();
         let sweep=Sweep::new(&profile,&path,&inside,&twist,opts).unwrap();
         assert!(!original_laws_have_no_interior_knots(&sweep,[0.5,0.75],&mut 0,10000).unwrap());

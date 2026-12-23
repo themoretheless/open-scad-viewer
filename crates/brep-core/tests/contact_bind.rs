@@ -426,7 +426,7 @@ fn automatic_binding_reuses_corner_vertices_and_handles_rational_edge_parameters
                 }
                 power = next;
             }
-            let mut square = vec![0.; 19];
+            let mut square = [0.; 19];
             for (i, &x) in power.iter().enumerate() {
                 for (j, &y) in power.iter().enumerate() {
                     square[i + j] += x * y;

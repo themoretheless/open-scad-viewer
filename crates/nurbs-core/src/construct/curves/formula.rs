@@ -275,17 +275,15 @@ mod tests {
     fn infix_text_matches_rpn_with_precedence_parentheses_and_reciprocals() {
         let p = curve(
             [-2., 3.],
-            &tokens(&vec![json!("t"), json!("-t^2+2"), json!("3*(t+1)")], false).unwrap(),
+            &tokens(&[json!("t"), json!("-t^2+2"), json!("3*(t+1)")], false).unwrap(),
         )
         .unwrap();
         let s = surface(
             [0., 1., 0., 1.],
             &tokens(
-                &vec![
-                    json!("u/(1+u*v)"),
+                &[json!("u/(1+u*v)"),
                     json!("v*(1+u*v)^-1"),
-                    json!(".5e1*(u^3-3*u*v^2)"),
-                ],
+                    json!(".5e1*(u^3-3*u*v^2)")],
                 true,
             )
             .unwrap(),
@@ -320,20 +318,20 @@ mod tests {
             "u", "t+v", "t;0", "t×t",
         ] {
             assert!(
-                tokens(&vec![json!(bad), json!(0), json!(0)], false).is_err(),
+                tokens(&[json!(bad), json!(0), json!(0)], false).is_err(),
                 "{bad}"
             );
         }
         let deep = format!("{}t{}", "(".repeat(30), ")".repeat(30));
-        assert!(tokens(&vec![json!(deep), json!(0), json!(0)], false).is_err());
+        assert!(tokens(&[json!(deep), json!(0), json!(0)], false).is_err());
         assert!(
             tokens(
-                &vec![json!("1+".repeat(40) + "1"), json!(0), json!(0)],
+                &[json!("1+".repeat(40) + "1"), json!(0), json!(0)],
                 false
             )
             .is_err()
         );
-        assert!(tokens(&vec![json!(" ".repeat(1025)), json!(0), json!(0)], false).is_err());
+        assert!(tokens(&[json!(" ".repeat(1025)), json!(0), json!(0)], false).is_err());
     }
     #[cfg(feature = "transport")]
     #[test]

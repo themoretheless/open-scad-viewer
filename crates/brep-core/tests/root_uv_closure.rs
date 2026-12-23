@@ -1291,7 +1291,7 @@ fn lifted_winding_classifies_a_face_crossing_the_periodic_seam_twice() {
         winding: Default::default(),
     };
     let empty = QualifiedRootShellPositiveFlux::from_boolean_contributions(
-        &[discarded.clone()],
+        std::slice::from_ref(&discarded),
         1e-7,
         32,
         vec![],

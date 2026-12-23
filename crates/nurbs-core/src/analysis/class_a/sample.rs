@@ -17,7 +17,7 @@ pub(super) fn sample(
         if nu > limits.max_grid_axis || nv > limits.max_grid_axis {
             return Err(resource("class_a grid axis exceeds the sampling budget"));
         }
-        if nu.checked_mul(nv).map_or(true, |c| c > limits.max_segments) {
+        if nu.checked_mul(nv).is_none_or(|c| c > limits.max_segments) {
             return Err(resource("class_a grid cell count exceeds the sampling budget"));
         }
         surface.validate()?;

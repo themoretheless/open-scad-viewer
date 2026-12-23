@@ -47,7 +47,7 @@ pub(super) fn partition(
     let mut factors: Vec<Vec<Q>> = Vec::new();
     let mut degree = 0;
     for term in terms {
-        let mut p = bi::combine_image_projections(&[term.clone()])?;
+        let mut p = bi::combine_image_projections(std::slice::from_ref(term))?;
         for previous in &factors {
             p = a::quotient(&p, &a::gcd(&p, previous)?)?;
         }

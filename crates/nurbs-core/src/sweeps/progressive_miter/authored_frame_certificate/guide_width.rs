@@ -91,7 +91,7 @@ mod tests {
         let short = certify_guide_width(&path, &guide, [0.25, 0.5], report.cells - 1).unwrap();
         assert_eq!(short.status, Status::Unresolved);
         assert!(short.value.is_none() && short.first.is_none() && short.second.is_none());
-        assert!(short.cells <= report.cells - 1);
+        assert!(short.cells < report.cells);
         let zero = certify_guide_width(&path, &path, [0.25, 0.5], 100).unwrap();
         assert_eq!(zero.status, Status::Unresolved);
         assert!(zero.value.is_none());

@@ -52,8 +52,8 @@ fn curved_original_uv_map_closes_a_literal_source_with_independent_wall_bases() 
     let c = cap(0., &m);
     let before = (s.clone(), c.clone(), m.clone());
     let result = thicken_with_maps(
-        &[s.clone()],
-        &[c.clone()],
+        std::slice::from_ref(&s),
+        std::slice::from_ref(&c),
         &[m.clone()],
         &[false],
         OffsetSettings {

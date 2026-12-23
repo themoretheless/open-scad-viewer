@@ -212,7 +212,7 @@ mod tests {
         let positive=inspect_projective_seam_collection_until_refused(&patches,&seams,2000000).unwrap();
         assert!(positive.certified && positive.seams.iter().all(|p|p.certified));
         let short=inspect_projective_seam_collection_until_refused(&patches,&seams,positive.exact_work-1).unwrap();
-        assert!(!short.certified && short.exact_work<=positive.exact_work-1);
+        assert!(!short.certified && short.exact_work < positive.exact_work);
         patches[1].control_points[1][1][2]=0.125;
         let all=inspect_projective_seam_collection_with_rational_scale_proposals(&patches,&seams,2000000).unwrap();
         let stopped=inspect_projective_seam_collection_until_refused(&patches,&seams,2000000).unwrap();

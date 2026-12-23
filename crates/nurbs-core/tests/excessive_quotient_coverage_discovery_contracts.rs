@@ -3,7 +3,7 @@
 
 use nurbs_core::intersection::ss_intersection::CoverageLimits;
 use nurbs_core::intersection::ss_intersection::{
-    FiberAxis, FiberLimits, FiberSources, QualifiedQuotientFiber, QuotientCoverageKind,
+    FiberAxis, FiberLimits, FiberSources, QualifiedQuotientFiber,
     QuotientDiscoveryLimits, cover_quotient_fiber_box, cover_quotient_fiber_surfaces,
     discover_quotient_fiber_surfaces,
 };

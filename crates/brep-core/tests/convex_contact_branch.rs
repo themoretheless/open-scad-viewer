@@ -756,7 +756,7 @@ fn contact_material_plan_rejects_missing_actual_contact_and_wrong_retained_side(
         brep_core::edge_partition::contact_interval::EdgeContacts {
             source: &source,
             shell: 0,
-            request: request,
+            request,
             skin: &skin,
             contacts: [&contacts[0], &contacts[1]],
         },
@@ -774,7 +774,7 @@ fn contact_material_plan_rejects_missing_actual_contact_and_wrong_retained_side(
         brep_core::edge_partition::contact_interval::EdgeContacts {
             source: &source,
             shell: 0,
-            request: request,
+            request,
             skin: &skin,
             contacts: [&contacts[0], &contacts[1]],
         },
@@ -1134,7 +1134,7 @@ fn endpoint_normal_witnesses_keep_source_face_roles_when_cut_order_reverses() {
             brep_core::edge_partition::contact_interval::EdgeContacts {
                 source: &source,
                 shell: 0,
-                request: request,
+                request,
                 skin: &skin,
                 contacts: [&contacts[0], &contacts[1]],
             },

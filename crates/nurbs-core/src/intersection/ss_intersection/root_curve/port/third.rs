@@ -86,8 +86,8 @@ pub fn bind_original_ss_third_port_with_phase(
             let native = &a + &width * &witness.local_bounds()[g][j] + &shift;
             local[k][j] = (native - &b) / &target_width;
             check(
-                local[k][j].numer().bits() <= limits.projection.max_coefficient_bits as u64
-                    && local[k][j].denom().bits() <= limits.projection.max_coefficient_bits as u64,
+                local[k][j].numer().bits() <= limits.projection.max_coefficient_bits
+                    && local[k][j].denom().bits() <= limits.projection.max_coefficient_bits,
                 "Triple-surface port coefficient budget exceeded",
             )?;
         }

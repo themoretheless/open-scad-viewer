@@ -71,7 +71,7 @@ fn interior_trace_blend_qualifies_on_original_supports() {
     };
     let report = g2_traces(
         [&lower, &upper],
-        [trace.clone(), other.clone()],
+        [trace, other],
         options(),
         [1e-6; 3],
         10_000,
@@ -112,7 +112,7 @@ fn interior_trace_blend_qualifies_on_original_supports() {
     assert!(
         g2_traces(
             [&lower, &upper],
-            [trace.clone(), other.clone()],
+            [trace, other],
             invalid,
             [1e-6; 3],
             10_000,
@@ -123,7 +123,7 @@ fn interior_trace_blend_qualifies_on_original_supports() {
     assert!(
         g2_traces(
             [&lower, &upper],
-            [trace.clone(), other.clone()],
+            [trace, other],
             options(),
             [1e-6; 3],
             200_000,
@@ -134,7 +134,7 @@ fn interior_trace_blend_qualifies_on_original_supports() {
     assert!(
         g2_traces(
             [&lower, &upper],
-            [trace.clone(), other.clone()],
+            [trace, other],
             options(),
             [f64::NAN; 3],
             10_000,

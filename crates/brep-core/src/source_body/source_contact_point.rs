@@ -188,7 +188,7 @@ pub fn restore(value: Value, max_mapping_cells: usize) -> Result<Report> {
             "Unsupported source point definition",
         ));
     }
-    let decode = |e: value_codec::Error| Error::new("BREP_SOURCE_POINT_DEFINITION", &e.to_string());
+    let decode = |e: value_codec::Error| Error::new("BREP_SOURCE_POINT_DEFINITION", e.to_string());
     let surface = Surface::from_value(value["surface"].clone()).map_err(decode)?;
     let boundary = Curve::from_value(value["boundary"].clone()).map_err(decode)?;
     let contact = Curve::from_value(value["contact"].clone()).map_err(decode)?;

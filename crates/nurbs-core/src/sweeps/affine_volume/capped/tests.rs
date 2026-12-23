@@ -85,9 +85,9 @@ fn check_independent_caps(a: Surface) {
     );
     assert!(run(full.cells, full.exact_work).embedding_certified);
     let short = run(full.cells - 1, full.exact_work);
-    assert!(!short.embedding_certified && short.cells <= full.cells - 1);
+    assert!(!short.embedding_certified && short.cells < full.cells);
     let short = run(full.cells, full.exact_work - 1);
-    assert!(!short.embedding_certified && short.exact_work <= full.exact_work - 1);
+    assert!(!short.embedding_certified && short.exact_work < full.exact_work);
     let r =
         jacobian_orientation_rational_caps([&a, &b], [0.; 3], &pieces, [0.5; 3], 100000).unwrap();
     assert_eq!(r.sign, Some(1));

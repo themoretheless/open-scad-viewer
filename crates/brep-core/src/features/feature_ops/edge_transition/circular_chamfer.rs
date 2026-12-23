@@ -122,17 +122,17 @@ fn projected(c: &Curve, origin: [f64; 3], n: [f64; 3], work: &mut Ledger) -> Res
         lo = lo.min(v.lo);
         hi = hi.max(v.hi);
     }
-    Ok(I::new(lo, hi)?)
+    I::new(lo, hi)
 }
 fn length(n: [f64; 3]) -> Result<I> {
     let mut sum = I::point(0.);
     for x in n {
         sum = sum.add(I::point(x).mul(I::point(x))?)?;
     }
-    Ok(I::new(
+    I::new(
         sum.lo.max(0.).sqrt().next_down().max(0.),
         sum.hi.sqrt().next_up(),
-    )?)
+    )
 }
 fn reverse_proposal(a: &Curve, b: &Curve, requested: f64) -> Result<bool> {
     let x = a.evaluate(a.domain()[0])?.point;

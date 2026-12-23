@@ -179,7 +179,7 @@ mod tests {
         }
     }
     fn rectangle(lo: [f64; 2], hi: [f64; 2], reverse: bool) -> Vec<Curve> {
-        let mut points = vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+        let mut points = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
         if reverse {
             points.reverse()
         }

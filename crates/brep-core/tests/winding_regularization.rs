@@ -2,7 +2,7 @@ use brep_core::profile_certificate::{self as profile, WindingRegularization};
 use nurbs_core::curve::Curve;
 fn rectangle(b: [f64; 4], clockwise: bool, cubic: bool) -> Vec<Curve> {
     let [x0, x1, y0, y1] = b;
-    let mut p = vec![vec![x0, y0], vec![x1, y0], vec![x1, y1], vec![x0, y1]];
+    let mut p = [vec![x0, y0], vec![x1, y0], vec![x1, y1], vec![x0, y1]];
     if clockwise {
         p.reverse();
     }

@@ -85,7 +85,7 @@ mod tests {
         assert_eq!(replay, used);
         let mut short = 0;
         assert!(!certify(&s, &mut short, used - 1).unwrap());
-        assert!(short <= used - 1);
+        assert!(short < used);
         let result = certify_chart(&s, 1000).unwrap();
         assert!(result.proven, "{result:?}");
         assert_eq!(result.reason, "global-positive-rational-product-clock");

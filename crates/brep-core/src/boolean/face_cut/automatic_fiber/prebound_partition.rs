@@ -294,7 +294,7 @@ pub(crate) fn partition_fiber_prebound(
     }
     let endpoints = [owned[0].0, owned[1].0];
     let mut partition = super::super::partition_with_budget(
-        &model,
+        model,
         face,
         endpoints,
         &path,

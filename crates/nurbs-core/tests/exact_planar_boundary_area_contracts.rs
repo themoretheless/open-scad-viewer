@@ -55,7 +55,7 @@ fn distinguishes_unsupported_rational_spans_open_loops_and_budget() {
     let arch = curve(&[[0., 0.], [1., 2.], [2., 0.]], vec![1., 2., 1.]);
     let base = curve(&[[2., 0.], [0., 0.]], vec![1., 4.]);
     assert_eq!(
-        exact_planar_boundary_area(&[arch.clone()], WORK)
+        exact_planar_boundary_area(std::slice::from_ref(&arch), WORK)
             .unwrap()
             .outcome,
         ExactPlanarAreaOutcome::UnprovedClosure

@@ -41,7 +41,7 @@ mod tests {
         assert_eq!(replay, used);
         let mut short = 0;
         assert!(!prove(&c, &mut short, used - 1).unwrap());
-        assert!(short <= used - 1);
+        assert!(short < used);
         let mut perturbed = c.clone();
         perturbed.weights[2] = perturbed.weights[2].next_up();
         assert!(!prove(&perturbed, &mut 0, 1000).unwrap());

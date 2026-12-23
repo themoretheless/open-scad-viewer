@@ -36,7 +36,7 @@ pub(in crate::profile::profile_certificate) fn compose(
 }
 pub(in crate::profile::profile_certificate) fn first_parameter(t: &Poly, k: u8) -> Poly {
     sub(
-        &vec![Q::zero(), Q::one()],
+        &[Q::zero(), Q::one()],
         &t.iter()
             .map(|q| q * Q::from_integer(k.into()))
             .collect::<Poly>(),

@@ -38,14 +38,14 @@ fn algebraic_speed_equivalence_is_used_by_boolean_and_even_odd_cancellation() {
         vec![30., 0.],
         vec![60., 1.],
     ]));
-    let area = brep_core::bezier_profile::validate_profile(&[a.clone()], 1e-7).unwrap();
+    let area = brep_core::bezier_profile::validate_profile(std::slice::from_ref(&a), 1e-7).unwrap();
     let union =
-        brep_core::bezier_profile::boolean(&[a.clone()], &[b.clone()], "union", 1e-7).unwrap();
+        brep_core::bezier_profile::boolean(std::slice::from_ref(&a), std::slice::from_ref(&b), "union", 1e-7).unwrap();
     assert!(
         (brep_core::bezier_profile::validate_profile(&union, 1e-7).unwrap() - area).abs() < 1e-6
     );
     assert!(
-        brep_core::bezier_profile::boolean(&[a.clone()], &[b.clone()], "difference", 1e-7)
+        brep_core::bezier_profile::boolean(std::slice::from_ref(&a), std::slice::from_ref(&b), "difference", 1e-7)
             .unwrap()
             .is_empty()
     );

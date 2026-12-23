@@ -116,7 +116,7 @@ fn nonlinear_rational_line_parameterization_is_proved_not_chord_fitted() {
             periodic: false,
         })
         .collect::<Vec<_>>();
-    let r = check(&[wire.clone()], &[1]);
+    let r = check(std::slice::from_ref(&wire), &[1]);
     assert_eq!(area(r.exact_regions()), Q::from_integer(4.into()));
     let mut curved = wire;
     curved[0].control_points[1][1] = f64::from_bits(1);

@@ -172,7 +172,7 @@ mod tests {
             used - 1,
         )
         .unwrap();
-        assert!(b.is_none() && spent <= used - 1);
+        assert!(b.is_none() && spent < used);
         let (spent, b) = upper(&path, [0.1, 0.3], [0.1, 0.3], [2., 2.], 0.001, false, 0).unwrap();
         assert!(b.is_none());
         assert_eq!(spent, 0);

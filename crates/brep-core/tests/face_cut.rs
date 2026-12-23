@@ -206,7 +206,7 @@ fn projected_rational_cut_builds_owned_pcurves_and_refuses_bad_lifts() {
     let (model, face, endpoints, path) = setup();
     let before = model.clone();
     let out =
-        face_cut::partition_projected(&model, face, endpoints, &[path.curve.clone()], 1e-8, 100000)
+        face_cut::partition_projected(&model, face, endpoints, std::slice::from_ref(&path.curve), 1e-8, 100000)
             .unwrap();
     assert_eq!(out.model.faces.len(), model.faces.len() + 1);
     assert_eq!(out.model.edges[out.edges[0]].curve, path.curve);
@@ -432,7 +432,7 @@ fn nonplanar_original_surface_is_partitioned_after_shared_boundary_root_cuts() {
         &model,
         target,
         [endpoints[0], endpoints[1]],
-        &[curve.clone()],
+        std::slice::from_ref(&curve),
         1e-8,
         100000,
     )

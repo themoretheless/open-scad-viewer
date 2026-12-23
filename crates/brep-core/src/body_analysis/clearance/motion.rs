@@ -281,7 +281,7 @@ pub fn translate(
                 remaining
             };
             let cell = sweep.cell(span, t, budget)?;
-            result.cells += usize::from(budget >= path.degree + 1);
+            result.cells += usize::from(budget > path.degree);
             result.work_used += cell.clearance.work_used;
             let midpoint = mid(t);
             if cell.clearance.decision == Decision::Inconclusive

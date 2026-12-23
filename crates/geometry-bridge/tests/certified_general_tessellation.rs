@@ -128,13 +128,13 @@ fn triangle_distance(p: P, a: P, b: P, c: P) -> f64 {
 /// measures the distance to the triangles emitted for the incident faces.
 fn dense_deviation(model: &Model, t: &Tessellation) -> f64 {
     let positions = &t.built.mesh.positions;
-    let vertex = |i: usize| -> P { [positions[3 * i] as f64, positions[3 * i + 1] as f64, positions[3 * i + 2] as f64] };
+    let vertex = |i: usize| -> P { [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]] };
     let triangles = |face: usize| -> Vec<[P; 3]> {
         t.face_ids
             .iter()
             .enumerate()
             .filter(|(_, f)| **f == face)
-            .map(|(k, _)| std::array::from_fn(|j| vertex(t.built.mesh.indices[3 * k + j] as usize)))
+            .map(|(k, _)| std::array::from_fn(|j| vertex(t.built.mesh.indices[3 * k + j])))
             .collect()
     };
     let distance = |p: P, tris: &[[P; 3]]| tris.iter().map(|[a, b, c]| triangle_distance(p, *a, *b, *c)).fold(f64::INFINITY, f64::min);

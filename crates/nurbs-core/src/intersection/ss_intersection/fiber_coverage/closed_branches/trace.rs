@@ -328,7 +328,7 @@ pub fn construct_closed_fiber_trace(
                     .parameter_bounds()
                     .map(|[lo, hi]| hi - lo)
             });
-            return Err(crate::input(&format!(
+            return Err(crate::input(format!(
                 "Closed junction tube exceeds tolerance on arc {i}: world={world}, UV={uv:?}, free axis={axis}, clocks={clocks:?}, port widths={port_widths:?}",
             )));
         }

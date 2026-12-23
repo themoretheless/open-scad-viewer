@@ -43,7 +43,7 @@ fn gcd(mut a: P, mut b: P, ctx: &mut PredicateContext<'_>) -> Result<P, Reason> 
     monic(a, ctx)
 }
 fn trim_t(mut a: T) -> T {
-    while a.last().is_some_and(|x| zero(x)) {
+    while a.last().is_some_and(zero) {
         a.pop();
     }
     a

@@ -129,7 +129,7 @@ fn reverse_wire(wire: &ss::OriginalSsRootWire) -> Result<ss::OriginalSsRootWire>
         .rev()
         .map(|edge| ss::OriginalSsRootEdge::new(edge.end().clone(), edge.start().clone()))
         .collect::<nurbs_core::Result<Vec<_>>>()?;
-    Ok(ss::OriginalSsRootWire::new(edges)?)
+    ss::OriginalSsRootWire::new(edges)
 }
 
 fn oriented(face: RootBrep, reversed: bool) -> Result<Arc<RootBrep>> {

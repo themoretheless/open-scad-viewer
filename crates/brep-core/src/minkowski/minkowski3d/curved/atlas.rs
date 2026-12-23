@@ -280,7 +280,7 @@ fn star_projected(
         return Err(fail("atlas vertex link is not a circle"));
     }
     for (_, _, c) in &boundary {
-        if !monotone(c, &n, work)? {
+        if !monotone(c, n, work)? {
             return Err(fail(
                 "rational atlas projected link edge regularity is unproved",
             ));
@@ -296,7 +296,7 @@ fn star_projected(
             } else {
                 None
             };
-            if !curve_pair(a, b, shared, &n, work)? {
+            if !curve_pair(a, b, shared, n, work)? {
                 return Err(fail(
                     "rational atlas projected link Jordan homotopy is unproved",
                 ));

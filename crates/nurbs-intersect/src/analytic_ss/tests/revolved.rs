@@ -191,7 +191,7 @@ fn oblique_sections_clip_to_the_actual_caps_and_keep_the_apex() {
         };
         assert_eq!(report.components.len(), parts, "{report:?}");
         audit(&report, |[x, y, z]| {
-            assert!(z >= -1e-12 && z <= 4. + 1e-12);
+            assert!((-1e-12..=4. + 1e-12).contains(&z));
             assert!((x.hypot(y) - if cone { z } else { 1. }).abs() < 1e-12);
             assert!((dot(n, [x, y, z]) - d).abs() < 1e-12);
         });

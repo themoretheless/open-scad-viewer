@@ -147,7 +147,7 @@ fn plane_zone(points: &[[f64; 3]], normal: [f64; 3]) -> f64 {
 pub fn min_zone_flatness(points: &[[f64; 3]]) -> Result<FlatnessZone> {
     check_points_3d(points, 3)?;
     let fit = point_fit_plane(points, Acceleration::Cpu)
-        .map_err(|e| crate::numeric_err(&format!("Flatness LS plane failed: {e}")))?;
+        .map_err(|e| crate::numeric_err(format!("Flatness LS plane failed: {e}")))?;
     let mut best_normal = fit.normal;
     let mut best_zone = plane_zone(points, best_normal);
     let mut iterations = 0_usize;
@@ -474,7 +474,7 @@ fn kasa_center(points: &[[f64; 2]]) -> [f64; 2] {
 pub fn min_zone_cylindricity(points: &[[f64; 3]]) -> Result<CylindricityZone> {
     check_points_3d(points, 4)?;
     let axes = point_principal_axes(points, Acceleration::Cpu)
-        .map_err(|e| crate::numeric_err(&format!("Cylindricity PCA failed: {e}")))?;
+        .map_err(|e| crate::numeric_err(format!("Cylindricity PCA failed: {e}")))?;
     let centroid = axes.moments.centroid;
     // Dominant variance direction as the cylinder axis start.
     let mut direction = unit(axes.axes[0])

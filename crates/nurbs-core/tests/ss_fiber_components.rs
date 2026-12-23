@@ -35,7 +35,7 @@ fn connected() -> (ss::QualifiedMixedFiberCoverage, Vec<FiberBridgeSpec>) {
 fn complete_curved_mixed_cover_has_one_owned_parameter_component() {
     let (cover, specs) = connected();
     let r = ss::connect_mixed_fiber_cover(&cover, &specs, 100000).unwrap();
-    let owned = r.components().expect(r.reason());
+    let owned = r.components().unwrap_or_else(|| panic!("{}", r.reason()));
     owned.reverify().unwrap();
     assert_eq!(owned.components(), &[vec![0, 1, 2]]);
     assert_eq!(owned.transitions().len(), 2);
@@ -87,7 +87,7 @@ fn actual_distinct_root_components_have_complete_cross_component_separation() {
         .into_coverage()
         .unwrap();
     let r = ss::connect_mixed_fiber_cover(&cover, &[], 100000).unwrap();
-    let owned = r.components().expect(r.reason());
+    let owned = r.components().unwrap_or_else(|| panic!("{}", r.reason()));
     owned.reverify().unwrap();
     assert_eq!(owned.components(), &[vec![0], vec![1]]);
     assert_eq!(owned.separations().len(), 1);

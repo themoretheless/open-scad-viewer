@@ -1,10 +1,7 @@
-use nurbs_core::{
-    surface::Surface,
-    surface_offset::contact_curve::chain::{
+use nurbs_core::surface_offset::contact_curve::chain::{
         self, Limits, Span,
         region::{self},
-    },
-};
+    };
 #[path = "common/unit_plane.rs"]
 mod unit_plane;
 use unit_plane::plane;
@@ -144,7 +141,7 @@ fn rational_reversed_hole_subdivision_keeps_raw_weights_and_nonunit_clock() {
     })
     .to_vec();
     let r = outer([0.1, 0.9])
-        .with_nested(&[hole.clone()], Default::default())
+        .with_nested(std::slice::from_ref(&hole), Default::default())
         .unwrap();
     let s = cap_sheet::build(
         r.cap(0.005, 1e-6, Default::default()).unwrap(),

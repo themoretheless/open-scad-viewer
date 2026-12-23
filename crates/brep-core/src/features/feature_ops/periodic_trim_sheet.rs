@@ -621,8 +621,8 @@ fn assemble_sheet(
             let (face, wire, is_hole) =
                 owner.ok_or_else(|| error("Periodic trim contour has no wire owner"))?;
             Ok(PeriodicTrimContourBinding {
-                face_id: model.1.faces[face].clone(),
-                loop_id: model.1.loops[wire].clone(),
+                face_id: model.1.faces[face],
+                loop_id: model.1.loops[wire],
                 is_hole,
             })
         })
@@ -634,7 +634,7 @@ fn assemble_sheet(
         .into_iter()
         .zip(&model.1.edges)
         .map(|(source, edge_id)| PeriodicTrimEdgeBinding {
-            edge_id: edge_id.clone(),
+            edge_id: *edge_id,
             source,
         })
         .collect();

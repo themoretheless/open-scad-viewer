@@ -27,7 +27,7 @@ fn bezier(degree: usize, controls: Vec<[f64; 3]>, weights: Vec<f64>) -> Curve {
         degree,
         knots: {
             let mut knots = vec![0.; degree + 1];
-            knots.extend(std::iter::repeat(1.).take(degree + 1));
+            knots.extend(std::iter::repeat_n(1., degree + 1));
             knots
         },
         control_points: controls.into_iter().map(|p| p.to_vec()).collect(),

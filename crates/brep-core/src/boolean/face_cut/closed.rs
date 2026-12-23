@@ -350,7 +350,7 @@ pub fn partition_closed(
     };
     let positive_ring: Vec<_> = owned.iter().map(|s| s.pcurve.clone()).collect();
     if positive.is_none()
-        || audit(&[positive_ring.clone()], tolerance_uv, &mut work, limits)? != Some(true)
+        || audit(std::slice::from_ref(&positive_ring), tolerance_uv, &mut work, limits)? != Some(true)
     {
         return Err(unproven(
             "Closed cut contour simplicity or positive orientation is unproven",

@@ -652,7 +652,7 @@ mod tests {
     }
     #[test]
     fn oblique_shared_plane_uses_checked_exact_orientation() {
-        let boundary = vec![vec![0., 0., 0.], vec![1., 0., 1.], vec![0., 1., 1.]];
+        let boundary = [vec![0., 0., 0.], vec![1., 0., 1.], vec![0., 1., 1.]];
         let wall = |sign: f64| Surface {
             degree_u: 2,
             degree_v: 1,

@@ -60,7 +60,7 @@ fn bezier_patch(controls: Vec<Vec<[f64; 3]>>) -> Surface {
     let degree_v = controls[0].len() - 1;
     let knots = |degree: usize| {
         let mut knots = vec![0.; degree + 1];
-        knots.extend(std::iter::repeat(1.).take(degree + 1));
+        knots.extend(std::iter::repeat_n(1., degree + 1));
         knots
     };
     let surface = Surface {
@@ -299,7 +299,7 @@ fn surface_projection_outside_the_affine_patch_stays_enclosed() {
     match report.status {
         ProjectionStatus::Unique => assert!(report.uniqueness_proof.is_some()),
         ProjectionStatus::IsolatedCandidate => assert_eq!(report.candidates.len(), 1),
-        _ => assert!(report.candidates.len() >= 1),
+        _ => assert!(!report.candidates.is_empty()),
     }
     assert_eq!(report.boundary_reductions.len(), 4);
 

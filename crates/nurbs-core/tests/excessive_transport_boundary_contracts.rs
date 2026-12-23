@@ -421,7 +421,7 @@ fn execute_envelope_is_typed_and_bounded() {
     // Successful envelopes always carry a value.
     let reply: Value = from_str(&execute(&request(json!({
         "op": "curve_validate",
-        "curve": to_value(&cubic()).unwrap()
+        "curve": to_value(cubic()).unwrap()
     }))))
     .unwrap();
     assert_eq!(reply["ok"].as_bool(), Some(true));

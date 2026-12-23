@@ -1,4 +1,6 @@
 use super::*;
+// A section holds a few components, so boxing the traced one would only cost an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum SurfacePlaneComponent {
     Curve {

@@ -171,7 +171,7 @@ impl<'a> Evaluator<'a> {
             .ok_or_else(|| self.error(p, "Unsupported native extrusion profile"))?;
         let profile =
             geometry_ops::profile_program::Program::from_roots(&self.profiles.borrow(), &[root])
-                .map_err(|error| self.error(p, &error.to_string()))?;
+                .map_err(|error| self.error(p, error.to_string()))?;
         self.emit_geometry(
             "linear_extrude",
             geometry_ops::solid_program::Node::ExtrudeProfile {

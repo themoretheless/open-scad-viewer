@@ -111,7 +111,7 @@ fn analytic_curve_primitives_publish_geometry() {
     assert!(payload["report"].is_object());
     // Invalid requests are typed errors.
     expect_error(
-        json!({"op": "surface_pipe", "path": to_value(&line3([0.,0.,0.],[1.,0.,0.])).unwrap(), "radius": -1.0, "normal": [0.0,0.0,1.0], "sections": 8, "max_deviation": 0.01}),
+        json!({"op": "surface_pipe", "path": to_value(line3([0.,0.,0.],[1.,0.,0.])).unwrap(), "radius": -1.0, "normal": [0.0,0.0,1.0], "sections": 8, "max_deviation": 0.01}),
     );
     expect_error(
         json!({"op": "curve_clothoid", "center": [0.0,0.0,0.0], "length": 0.0, "start_curvature": 0.0, "end_curvature": 0.0, "phase_degrees": 0.0, "max_deviation": 0.01}),

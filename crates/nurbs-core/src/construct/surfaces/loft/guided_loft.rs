@@ -644,7 +644,7 @@ mod authored_cartesian_tests {
         let (surface, _, certificates) = interpolate_cartesian_with_control_tangents(
             &sections,
             &[2., 7.],
-            &[guide.clone()],
+            std::slice::from_ref(&guide),
             &[0.],
             &controls,
             crate::construct::surfaces::gordon::CurveAudit {

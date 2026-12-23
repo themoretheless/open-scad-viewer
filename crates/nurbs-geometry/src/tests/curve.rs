@@ -59,7 +59,7 @@ fn find_span_matches_linear_scan() {
             let u = rng.range(0., 1.);
             let span = find_span(p, &c.knots, n, u).unwrap();
             let mut reference = p;
-            while reference + 1 <= n - 1 && c.knots[reference + 1] <= u {
+            while reference < n - 1 && c.knots[reference + 1] <= u {
                 reference += 1;
             }
             assert_eq!(span, reference);

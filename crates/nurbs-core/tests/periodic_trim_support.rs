@@ -604,7 +604,7 @@ fn approximate_weighted_chart_does_not_bypass_source_topology_or_budget() {
     };
     partition.pieces[0].translation[0] += 0.125;
     let r = periodic_trim::assemble_approximated_weighted_chart(
-        &[source.clone()],
+        std::slice::from_ref(&source),
         &[partition],
         [[0., 4.], [0., 1.]],
         [3.75, 0.5],
@@ -649,8 +649,8 @@ fn closed_support_seams_allow_exact_weight_gauges_but_not_nearly_matching_ratios
     }
     let r = periodic_trim::verify_surface_correspondence(
         &s,
-        &[source.clone()],
-        &[partition.clone()],
+        std::slice::from_ref(&source),
+        std::slice::from_ref(&partition),
         [[0., 4.], [0., 1.]],
         [true, false],
         limits(),

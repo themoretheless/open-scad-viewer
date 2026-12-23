@@ -39,7 +39,7 @@ fn corner_aware_chart_closure_is_all_or_nothing() {
     let corner_start = line2([0., 0.], [1., 0.5]);
     let partition = partition_of(&corner_start);
     let assembly = assemble_periodic_chart(
-        &[corner_start.clone()],
+        std::slice::from_ref(&corner_start),
         &[partition],
         CHART,
         [0.5, 0.5],

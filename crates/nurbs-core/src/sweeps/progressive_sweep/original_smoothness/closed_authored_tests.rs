@@ -104,7 +104,7 @@ fn closed_path_frames_need_exact_c3_seam_full_cover_and_planar_transport(){
         assert!(!audit(path,2,proof.cells-1,1000000).closed_source_frame_smoothness_certified);
         assert!(!audit(path,2,10000,proof.exact_work-1).closed_source_frame_smoothness_certified);
         assert!(!audit(path,2,0,1000000).closed_source_frame_smoothness_certified);
-        assert!(!audit(&path,2,10000,0).closed_source_frame_smoothness_certified);
+        assert!(!audit(path,2,10000,0).closed_source_frame_smoothness_certified);
         let mut bad=path.clone();bad.control_points[3][1]=3_f64.next_up();
         assert!(!audit(&bad,2,10000,1000000).closed_source_frame_smoothness_certified);
         assert!(audit(&bad,1,10000,1000000).closed_source_frame_smoothness_certified);
@@ -112,7 +112,7 @@ fn closed_path_frames_need_exact_c3_seam_full_cover_and_planar_transport(){
         let opposite=spatial.control_points.len()-4;spatial.control_points[opposite][2]=-1.;
         assert_eq!(audit(&spatial,2,10000,1000000).closed_source_frame_smoothness_certified,orientation==Orientation::FixedNormal);
         let mut bad_twist=twist.clone();bad_twist.control_points[2][0]=0.25_f64.next_up();
-        let damaged=Sweep::new(&profile,&path,&scale,&bad_twist,opts).unwrap();
+        let damaged=Sweep::new(&profile,path,&scale,&bad_twist,opts).unwrap();
         assert!(!damaged.certify_closed_path_frame_smoothness(2,10000,1000000).unwrap().closed_source_frame_smoothness_certified);
         assert!(damaged.certify_closed_path_frame_smoothness(1,10000,1000000).unwrap().closed_source_frame_smoothness_certified);
       }

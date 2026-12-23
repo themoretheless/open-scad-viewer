@@ -549,7 +549,7 @@ fn lifted_region_refuses_open_loop_and_partial_loop_collection() {
     use nurbs_core::periodic_trim::verify_lifted_region;
     let c = Curve::from_polyline(vec![vec![0.25, 0.25], vec![0.75, 0.75]]).unwrap();
     let p = split_candidates(&c, [[0., 1.]; 2], &[], &[[0, 0]], 1).unwrap();
-    let r = verify_lifted_region(&[c.clone()], &[p], [[0., 1.]; 2], 16, 8).unwrap();
+    let r = verify_lifted_region(std::slice::from_ref(&c), &[p], [[0., 1.]; 2], 16, 8).unwrap();
     assert!(!r.lifted_winding_preserved);
     assert_eq!(r.reason, Some("source-closure-unproven"));
     assert!(verify_lifted_region(&[c], &[], [[0., 1.]; 2], 16, 8).is_err());
@@ -770,7 +770,7 @@ fn single_seam_chart_assembly_retains_rational_circle_edges() {
         .unwrap()
         .partition
         .unwrap();
-    let r = assemble_single_seam(&[circle], &[partition.clone()], chart, 0, 16, 16, 16).unwrap();
+    let r = assemble_single_seam(&[circle], std::slice::from_ref(&partition), chart, 0, 16, 16, 16).unwrap();
     assert!(r.chart_winding_preserved, "{r:?}");
     let graph = r.graph.unwrap();
     assert_eq!(graph.edges.len(), 5);
@@ -941,8 +941,8 @@ fn two_seam_chart_fixes_full_chart_constant_and_cancels_perimeter() {
     use nurbs_core::periodic_trim::assemble_periodic_chart;
     let (c, p) = two_seam_circle(0.25, false);
     let r = assemble_periodic_chart(
-        &[c.clone()],
-        &[p.clone()],
+        std::slice::from_ref(&c),
+        std::slice::from_ref(&p),
         [[0., 1.]; 2],
         [0.5, 0.5],
         chart_limits(),
@@ -967,8 +967,8 @@ fn two_seam_chart_fixes_full_chart_constant_and_cancels_perimeter() {
     }
     assert_eq!(chart_winding(&graph, [0.5, 0.5]), 0);
     let alternative = assemble_periodic_chart(
-        &[c.clone()],
-        &[p.clone()],
+        std::slice::from_ref(&c),
+        std::slice::from_ref(&p),
         [[0., 1.]; 2],
         [0.125, 0.125],
         chart_limits(),
@@ -984,8 +984,8 @@ fn two_seam_chart_fixes_full_chart_constant_and_cancels_perimeter() {
         assert_eq!(a.source, b.source);
     }
     let limited = assemble_periodic_chart(
-        &[c.clone()],
-        &[p.clone()],
+        std::slice::from_ref(&c),
+        std::slice::from_ref(&p),
         [[0., 1.]; 2],
         [0.5, 0.5],
         nurbs_core::periodic_trim::ChartAssemblyLimits {
@@ -1098,8 +1098,8 @@ fn two_seam_chart_resolves_unique_simultaneous_corner_transition() {
     )
     .unwrap();
     let r = assemble_periodic_chart(
-        &[c.clone()],
-        &[p.clone()],
+        std::slice::from_ref(&c),
+        std::slice::from_ref(&p),
         [[0., 1.]; 2],
         [0.5, 0.5],
         chart_limits(),
@@ -1115,7 +1115,7 @@ fn two_seam_chart_resolves_unique_simultaneous_corner_transition() {
         assert_eq!(chart_winding(&graph, q), 0);
     }
     let signed = assemble_periodic_chart(
-        &[c.clone()],
+        std::slice::from_ref(&c),
         &[p],
         [[-0., 1.]; 2],
         [0.5, 0.5],

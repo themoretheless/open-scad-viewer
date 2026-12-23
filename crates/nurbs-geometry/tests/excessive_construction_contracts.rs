@@ -121,7 +121,7 @@ fn loft_and_ruled_surfaces_interpolate_their_sections() {
         );
     }
     // Refusals: section count and compatibility.
-    assert!(loft(&[first.clone()]).is_err());
+    assert!(loft(std::slice::from_ref(&first)).is_err());
     let other_degree = constrained_line([0., 0., 2.], [1., 1., 2.])
         .elevate(2)
         .unwrap();
@@ -292,7 +292,7 @@ fn revolution_keeps_the_profile_radius_and_angular_sweep() {
             let point = evaluate(&quarter, u, v);
             let angle = point[1].atan2(point[0]).to_degrees();
             assert!(
-                angle >= -1e-9 && angle <= 90. + 1e-9,
+                (-1e-9..=90. + 1e-9).contains(&angle),
                 "quarter-turn angle {angle} outside [0, 90]"
             );
         }
@@ -370,12 +370,12 @@ fn bounds_union_aggregates_and_validates_boxes() {
     assert_eq!(union.min, vec![-1., -3.]);
     assert_eq!(union.max, vec![2., 2.]);
     // A single box and a degenerate box are valid inputs.
-    assert_eq!(bounds::union(&[a.clone()]).unwrap(), a);
+    assert_eq!(bounds::union(std::slice::from_ref(&a)).unwrap(), a);
     let point = Bounds {
         min: vec![1., 1., 1.],
         max: vec![1., 1., 1.],
     };
-    assert_eq!(bounds::union(&[point.clone()]).unwrap(), point);
+    assert_eq!(bounds::union(std::slice::from_ref(&point)).unwrap(), point);
     // 3D boxes aggregate axis by axis.
     let union = bounds::union(&[
         Bounds {

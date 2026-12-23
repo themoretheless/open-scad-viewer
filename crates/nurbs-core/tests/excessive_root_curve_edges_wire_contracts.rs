@@ -107,7 +107,7 @@ fn root_edges_partition_wire_and_winding_are_typed() {
     match OriginalSsRootWire::new(vec![edge.clone()]) {
         Ok(wire) => {
             wire.reverify().unwrap();
-            assert!(wire.edges().len() >= 1);
+            assert!(!wire.edges().is_empty());
             let winding = qualify_original_ss_winding(
                 &wire,
                 0,

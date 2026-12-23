@@ -6,7 +6,7 @@ use brep_core::{
 use bridge_codec::{Result, Value, encode, field, input, json, require_exact_fields};
 
 pub(super) fn gear(v: &Value) -> Result<Model> {
-    Ok(brep_core::gear(&gear_spec(v)?)?)
+    brep_core::gear(&gear_spec(v)?)
 }
 
 pub(super) fn gear_spec(v: &Value) -> Result<GearSpec> {

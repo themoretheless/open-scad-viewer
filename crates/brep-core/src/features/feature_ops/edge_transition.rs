@@ -326,7 +326,7 @@ fn insert_four_faces(
     };
     let contour = contour.iter().map(|c| (*c).clone()).collect::<Vec<_>>();
     let trim = nurbs_core::trim_region_audit::inspect(
-        &[contour.clone()],
+        std::slice::from_ref(&contour),
         limits.tolerance_uv,
         10000,
         work.allowance(12)?,

@@ -122,7 +122,7 @@ fn arc_metrology_and_interpolation_errors_answer() {
     }));
     let area = expect_ok(json!({
         "op": "surface_area_bounds",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "tolerance_mm2": 1e-3,
         "max_cells": 10_000,
     }));
@@ -130,21 +130,21 @@ fn arc_metrology_and_interpolation_errors_answer() {
     // Surface interpolation error lanes.
     let cell = expect_ok(json!({
         "op": "surface_cell_interpolation_error",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "uv_domain": [[0.0, 1.0], [0.0, 1.0]],
         "max_cells": 4096,
     }));
     assert!(!cell["interpolationUpperMm"].is_null());
     expect_reply(json!({
         "op": "surface_triangle_interpolation_error",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "triangle_uv": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
         "vertices": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         "max_cells": 4096,
     }));
     expect_reply(json!({
         "op": "surface_grid_interpolation_error",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "u_lines": [0.0, 0.5, 1.0],
         "v_lines": [0.0, 0.5, 1.0],
         "vertices": [[0.0, 0.0, 0.0]],

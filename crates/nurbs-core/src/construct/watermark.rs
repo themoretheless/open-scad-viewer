@@ -130,7 +130,7 @@ fn ecc_encode(payload: &[u8]) -> Vec<bool> {
         let mut bits: Vec<bool> = (0..8).map(|b| byte >> b & 1 == 1).collect();
         bits.push(bits.iter().fold(false, |acc, &b| acc ^ b));
         for bit in bits {
-            out.extend(std::iter::repeat(bit).take(REPETITIONS));
+            out.extend(std::iter::repeat_n(bit, REPETITIONS));
         }
     }
     out

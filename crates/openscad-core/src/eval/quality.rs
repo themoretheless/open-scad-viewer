@@ -52,6 +52,11 @@ pub struct VoronoiCall {
     pub couple_walls: Option<Vec<f64>>,
 }
 
+/// Host tessellation of one `brep_gear(...)` call.
+pub type GearHost<'h> = dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String> + 'h;
+/// Host planar cells of one `viewer_voronoi(...)` call.
+pub type VoronoiHost<'h> = dyn Fn(&VoronoiCall) -> Result<Vec<Vec<[f64; 2]>>, String> + 'h;
+
 /// Host knobs for one evaluation. `should_abort` is the synchronous
 /// cancellation flag (TS `shouldAbort` polled at statement/loop checkpoints).
 pub struct EvaluatorOptions<'h> {
@@ -64,10 +69,10 @@ pub struct EvaluatorOptions<'h> {
     /// default here is a splitmix64 stream (seeded `rands` is exact either way).
     pub random: Option<&'h RefCell<dyn FnMut() -> f64>>,
     /// Optional host callback for `brep_gear(...)` tessellation.
-    pub external_gear: Option<&'h dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
+    pub external_gear: Option<&'h GearHost<'h>>,
     /// Optional host callback for `viewer_voronoi(...)` planar cell generation.
     pub external_voronoi:
-        Option<&'h dyn Fn(&VoronoiCall) -> Result<Vec<Vec<[f64; 2]>>, String>>,
+        Option<&'h VoronoiHost<'h>>,
     /// Host animation position exposed as `$t` (0..1).
     pub animation_time: f64,
     pub quality: Quality,
@@ -172,9 +177,9 @@ pub struct Evaluator<'a> {
     pub(super) should_abort: Option<&'a dyn Fn() -> bool>,
     pub(super) random_host: Option<&'a RefCell<dyn FnMut() -> f64>>,
     pub(super) external_gear:
-        Option<&'a dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
+        Option<&'a GearHost<'a>>,
     pub(super) external_voronoi:
-        Option<&'a dyn Fn(&VoronoiCall) -> Result<Vec<Vec<[f64; 2]>>, String>>,
+        Option<&'a VoronoiHost<'a>>,
     pub(super) animation_time: f64,
     pub(super) random_state: Cell<u64>,
 }

@@ -180,7 +180,7 @@ impl CsrBuilder {
         // are summed left to right in sorted order, so the result is
         // independent of the original insertion order.
         self.triplets
-            .sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+            .sort_by_key(|a| (a.0, a.1));
         let mut values: Vec<f64> = Vec::with_capacity(self.triplets.len());
         let mut columns: Vec<usize> = Vec::with_capacity(self.triplets.len());
         let mut row_offsets = vec![0usize; self.nrows + 1];

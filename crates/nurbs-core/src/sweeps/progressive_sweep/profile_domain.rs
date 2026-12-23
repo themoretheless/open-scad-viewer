@@ -289,7 +289,7 @@ mod tests {
         let short=sweep.certify_ideal_endpoint_planes(&[4],1e-9,10000,proof.cells-1,1000000).unwrap();assert!(short.endpoint_normals.is_none());
     }
     fn square(lo:f64,hi:f64,reverse:bool)->Vec<Curve>{
-        let mut points=vec![[lo,lo,0.],[hi,lo,0.],[hi,hi,0.],[lo,hi,0.]];
+        let mut points=[[lo,lo,0.],[hi,lo,0.],[hi,hi,0.],[lo,hi,0.]];
         if reverse {points.reverse();}
         (0..4).map(|i|crate::primitives::line(points[i],points[(i+1)%4]).unwrap()).collect()
     }

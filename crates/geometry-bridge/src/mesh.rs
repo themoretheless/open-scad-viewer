@@ -742,7 +742,7 @@ pub(crate) fn boolean_job(
         let mut checkpoint = || -> Result<()> {
             done += 1;
             progress.set(done, total as u64);
-            token.check("mesh boolean").map_err(|c| input(&c.to_string()))
+            token.check("mesh boolean").map_err(|c| input(c.to_string()))
         };
         let pairwise = |a: &Mesh, b: &Mesh| boolean(a, b, op.name());
         let result = match (op, meshes.split_first()) {

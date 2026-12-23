@@ -51,7 +51,7 @@ fn offset_square_loop() -> Curve {
 }
 
 fn base() -> Value {
-    let curve = to_value(&square_loop()).unwrap();
+    let curve = to_value(square_loop()).unwrap();
     json!({
         "curves": [curve],
         "parameter_tolerance": 1e-3,
@@ -72,8 +72,8 @@ fn with(op: &str, extra: Value) -> Value {
 
 #[test]
 fn contour_fill_and_distance_requests_publish_reports() {
-    let curve = to_value(&square_loop()).unwrap();
-    let offset_curve = to_value(&offset_square_loop()).unwrap();
+    let curve = to_value(square_loop()).unwrap();
+    let offset_curve = to_value(offset_square_loop()).unwrap();
     for request in [
         json!({"op": "orientation_winding", "curve": offset_curve, "parameter_tolerance": 1e-3, "max_cells": 10_000}),
         json!({"op": "curve_winding_at_point", "curve": curve, "point": [0.5, 0.5], "parameter_tolerance": 1e-3, "max_cells": 10_000}),

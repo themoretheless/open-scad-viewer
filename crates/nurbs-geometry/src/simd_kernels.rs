@@ -91,7 +91,7 @@ pub fn batch_basis_funs(
 ) -> Result<()> {
     let p = degree;
     check((1..=25).contains(&p), "Degree must be an integer in [1, 25]")?;
-    check(out.len() >= p + 1, "Basis output must hold degree + 1 values")?;
+    check(out.len() > p, "Basis output must hold degree + 1 values")?;
     check(
         knots.len() >= 2 * p + 2,
         "Knot vector is too short for the degree",

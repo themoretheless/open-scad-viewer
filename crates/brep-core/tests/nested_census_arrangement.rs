@@ -1792,9 +1792,9 @@ fn census_for_faces(
         .map(|wire| {
             Arc::new(
                 mixed::qualify_paired_interior_loop(
-                    &a,
+                    a,
                     aface,
-                    &b,
+                    b,
                     bface,
                     wire,
                     [[0.5; 2]; 2],

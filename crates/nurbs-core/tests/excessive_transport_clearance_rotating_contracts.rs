@@ -119,7 +119,7 @@ fn face_clearance_requests_publish_decisions() {
     expect_reply(json!({
         "op": "swept_ball_face_clearance",
         "surface": to_value(&surface).unwrap(),
-        "curve": to_value(&line3([0.2, 0.5, 1.0], [0.8, 0.5, 1.0])).unwrap(),
+        "curve": to_value(line3([0.2, 0.5, 1.0], [0.8, 0.5, 1.0])).unwrap(),
         "loops": loops,
         "radius_mm": 0.1,
         "tolerance_mm": 1e-6,

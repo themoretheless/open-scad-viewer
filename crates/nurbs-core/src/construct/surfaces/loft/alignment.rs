@@ -425,7 +425,7 @@ mod tests {
                 interpolate_with_parameter_tolerance(
                     &sections,
                     &[0., 1.],
-                    &[guide.clone()],
+                    std::slice::from_ref(&guide),
                     1e-8,
                     invalid
                 )

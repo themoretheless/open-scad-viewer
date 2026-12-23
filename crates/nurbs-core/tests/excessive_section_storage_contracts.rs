@@ -64,8 +64,8 @@ fn uv_square(offset: f64, size: f64) -> Value {
 
 fn base() -> Value {
     json!({
-        "source": to_value(&plane()).unwrap(),
-        "right": to_value(&plane()).unwrap(),
+        "source": to_value(plane()).unwrap(),
+        "right": to_value(plane()).unwrap(),
         "loops": [
             uv_square(0.0, 1.0),
             uv_square(0.5, 1.0),

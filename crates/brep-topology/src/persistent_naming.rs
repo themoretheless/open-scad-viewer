@@ -338,7 +338,9 @@ impl ChangeSet {
         while let Some(node) = ready.pop() {
             if let Some(children) = edges.get(&node) {
                 for child in children {
-                    let count = incoming.get_mut(child).expect("each edge contributes once");
+                    let Some(count) = incoming.get_mut(child) else {
+                        return Err(fail("Topology lineage names an uncounted child"));
+                    };
                     *count -= 1;
                     if *count == 0 {
                         ready.push(*child);

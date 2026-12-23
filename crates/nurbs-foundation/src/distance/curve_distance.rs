@@ -67,7 +67,7 @@ pub fn restricted_controls_between(
             q[j].copy_from_slice(&d[j]);
         }
         for r in 1..=degree {
-            let parameter = endpoints[usize::from(r - 1 >= degree - k)];
+            let parameter = endpoints[usize::from(r > degree - k)];
             for j in (r..=degree).rev() {
                 let i = span - degree + j;
                 let denominator = Interval::point(curve.knots[i + degree - r + 1])

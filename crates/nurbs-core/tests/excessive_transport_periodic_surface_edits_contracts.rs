@@ -31,7 +31,7 @@ fn surface() -> Surface {
 fn request(op: &str, extra: Value) -> Value {
     let mut value = json!({
         "op": op,
-        "surface": to_value(&surface()).unwrap(),
+        "surface": to_value(surface()).unwrap(),
         "max_work": 1_000_000u64,
     });
     for (key, item) in extra.as_object().unwrap() {

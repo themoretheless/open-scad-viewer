@@ -51,7 +51,7 @@ pub(super) fn g2_section(m: &Marcher<'_>, sample: &SpineSample) -> Result<std::r
     let curve = Curve {
         degree: 5,
         knots: vec![0.; 6].into_iter().chain(vec![1.; 6]).collect(),
-        control_points: vec![p0, p1, p2, p3, p4, p5]
+        control_points: [p0, p1, p2, p3, p4, p5]
             .iter()
             .map(|p| p.to_vec())
             .collect(),

@@ -64,8 +64,8 @@ fn vertical_plane(x: f64) -> Surface {
 fn support_plane_intersections_publish_intersection_kind() {
     let base = plane(0.);
     let configs = [
-        (to_value(&vertical_plane(0.5)).unwrap(), "line"),
-        (to_value(&plane(1.)).unwrap(), "parallel"),
+        (to_value(vertical_plane(0.5)).unwrap(), "line"),
+        (to_value(plane(1.)).unwrap(), "parallel"),
         (to_value(&base).unwrap(), "coincident"),
     ];
     for (right, expected) in configs {
@@ -119,7 +119,7 @@ fn planar_chart_operations_publish_projections() {
     expect_reply(json!({
         "op": "lift_plane_chart",
         "source": base_value,
-        "edited": to_value(&vertical_plane(0.2)).unwrap(),
+        "edited": to_value(vertical_plane(0.2)).unwrap(),
         "max_work": 100_000u64,
     }));
 }

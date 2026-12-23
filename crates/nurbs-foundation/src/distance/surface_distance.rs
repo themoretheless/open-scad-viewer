@@ -666,7 +666,7 @@ pub fn rectangle_control_query_prepared(
     };
     let pa = cached_a.patch(sa, domains[0])?;
     let pb = cached_b.patch(sb, domains[1])?;
-    let lower = patch_lower(&pa, &pb)?;
+    let lower = patch_lower(pa, pb)?;
     if lower > 0. {
         return Ok(Some((lower, [0.; 4])));
     }
@@ -680,7 +680,7 @@ pub fn rectangle_control_query_prepared(
                     continue;
                 }
                 let n = [x, y, z];
-                let gap = box_distance(&[integer_projection(&pa,n)?], &[integer_projection(&pb,n)?])?.0;
+                let gap = box_distance(&[integer_projection(pa,n)?], &[integer_projection(pb,n)?])?.0;
                 if gap > 0. {
                     let norm = ((n[0]*n[0]+n[1]*n[1]+n[2]*n[2]) as f64)
                         .sqrt()
@@ -690,7 +690,7 @@ pub fn rectangle_control_query_prepared(
             }
         }
     }
-    Ok(Some((0., projected_split_proposal(&pa, &pb, [a, b]))))
+    Ok(Some((0., projected_split_proposal(pa, pb, [a, b]))))
 }
 
 #[cfg(test)]

@@ -232,7 +232,7 @@ fn closed_section_phase_alignment_is_available_or_explicit() {
     }
     // Refusals: single section, mismatched landmarks, invalid tolerances.
     let one = nurbs_core::primitives::circle([0., 0., 0.], [0., 0., 1.], 1.).unwrap();
-    assert!(section_phase::align(&[one.clone()], &[vec![1., 0., 0.]], 1e-5, 1e-5, 100).is_err());
+    assert!(section_phase::align(std::slice::from_ref(&one), &[vec![1., 0., 0.]], 1e-5, 1e-5, 100).is_err());
     assert!(
         section_phase::align(
             &[one.clone(), one.clone()],

@@ -51,7 +51,7 @@ fn curved_rational_world_trace_has_continuous_original_root_error_and_full_clock
         ..Default::default()
     };
     let r = ss::qualify_fiber_world_trace(&fiber, &p, &world, limits).unwrap();
-    let proof = r.trace().expect(r.reason());
+    let proof = r.trace().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert!(proof.world_error_upper() <= limits.tolerance_world);
     assert_eq!(proof.orientation(), TransitionOrientation::Forward);
@@ -242,7 +242,7 @@ fn original_multispan_surface_and_authored_world_knots_preserve_full_error_cover
         ..Default::default()
     };
     let r = ss::qualify_fiber_world_trace(&f, &p, &split, limits).unwrap();
-    let proof = r.trace().expect(r.reason());
+    let proof = r.trace().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert!(proof.agreement_cells() > 2);
     assert!(proof.world_error_upper() <= limits.tolerance_world);
@@ -340,7 +340,7 @@ fn genuine_piecewise_source_curvature_has_complete_original_world_trace_cover() 
         ..Default::default()
     };
     let r = ss::qualify_fiber_world_trace(&fiber, &[first, second], &world, limits).unwrap();
-    let proof = r.trace().expect(r.reason());
+    let proof = r.trace().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert!(proof.world_error_upper() <= limits.tolerance_world);
     assert!(proof.agreement_cells() > 2);
@@ -430,7 +430,7 @@ fn second_surface_clock_and_rotated_world_frame_use_the_actual_source_operator()
         ..Default::default()
     };
     let r = ss::qualify_fiber_world_trace(&f, &[p, q], &c, limits).unwrap();
-    let proof = r.trace().expect(r.reason());
+    let proof = r.trace().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert!(proof.world_error_upper() <= limits.tolerance_world);
     assert_eq!(proof.source().free_axis(), FiberAxis::SecondU);
@@ -445,7 +445,7 @@ fn original_multispan_clock_covers_the_whole_root_and_flat_spans_are_refused() {
         ..Default::default()
     };
     let r = ss::qualify_fiber_world_trace(&fiber, &p, &world, limits).unwrap();
-    let proof = r.trace().expect(r.reason());
+    let proof = r.trace().unwrap_or_else(|| panic!("{}", r.reason()));
     proof.reverify().unwrap();
     assert_eq!(proof.orientation(), TransitionOrientation::Forward);
     assert!(proof.world_error_upper() <= limits.tolerance_world);

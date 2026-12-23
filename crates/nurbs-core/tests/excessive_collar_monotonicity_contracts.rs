@@ -60,10 +60,8 @@ fn collar_construction_and_jet_inspection_are_typed() {
     .unwrap();
     assert!(jets.coefficient_work > 0);
     for row in &jets.error_upper {
-        for entry in row {
-            if let Some(bound) = entry {
-                assert!(*bound >= 0.);
-            }
+        for bound in row.iter().flatten() {
+            assert!(*bound >= 0.);
         }
     }
     // Whole-seam G2 proof reports a typed decision and optional bounds.

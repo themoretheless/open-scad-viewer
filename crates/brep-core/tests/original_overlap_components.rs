@@ -971,7 +971,7 @@ fn original_chart_shore_census_preserves_irrational_natural_cut_and_crossing() {
         periodic: false,
     };
     let x = p::own_original_chart_events(
-        &[a.clone()],
+        std::slice::from_ref(&a),
         [[0.5, 2.], [-2., 2.]],
         [true, false],
         1e-12,
@@ -1149,7 +1149,7 @@ fn original_chart_intervals_split_mixed_shore_and_off_shore_cells() {
 fn original_periodic_views_split_every_crossed_tile_and_own_exact_transitions() {
     let a = Curve::from_polyline(vec![vec![2.25, 0.], vec![4.25, 1.]]).unwrap();
     let x = p::own_original_periodic_pieces(
-        &[a.clone()],
+        std::slice::from_ref(&a),
         [[0., 1.], [-2., 2.]],
         [true, false],
         1e-12,
@@ -1188,7 +1188,7 @@ fn original_periodic_translation_keeps_nonrepresentable_rational_offset() {
     use num_traits::ToPrimitive;
     let a = Curve::from_polyline(vec![vec![0.8, 0.], vec![0.81, 1.]]).unwrap();
     let x = p::own_original_periodic_pieces(
-        &[a.clone()],
+        std::slice::from_ref(&a),
         [[0.1, 0.3], [-2., 2.]],
         [true, false],
         1e-12,
@@ -1210,7 +1210,7 @@ fn original_periodic_translation_keeps_nonrepresentable_rational_offset() {
 fn original_periodic_corner_transitions_and_lattice_budget_are_explicit() {
     let a = Curve::from_polyline(vec![vec![-0.5, -0.5], vec![1.5, 1.5]]).unwrap();
     let x = p::own_original_periodic_pieces(
-        &[a.clone()],
+        std::slice::from_ref(&a),
         [[0., 1.], [0., 1.]],
         [true, true],
         1e-12,
@@ -1247,7 +1247,7 @@ fn original_periodic_views_keep_irrational_lattice_cuts_on_nonlinear_source() {
         periodic: false,
     };
     let x = p::own_original_periodic_pieces(
-        &[a.clone()],
+        std::slice::from_ref(&a),
         [[0., 1.], [-2., 2.]],
         [true, false],
         1e-12,
@@ -1303,7 +1303,7 @@ fn original_periodic_surface_admission_proves_actual_chart_and_surface_seams() {
     let a = Curve::from_polyline(vec![vec![9., 0.2], vec![17., 0.8]]).unwrap();
     let pieces = Arc::new(
         p::own_original_periodic_pieces(
-            &[a.clone()],
+            std::slice::from_ref(&a),
             [[0., 4.], [0., 1.]],
             [true, false],
             1e-12,
@@ -1337,7 +1337,7 @@ fn original_periodic_surface_admission_checks_actual_extrema_not_control_hull() 
     let make = |c: &Curve| {
         Arc::new(
             p::own_original_periodic_pieces(
-                &[c.clone()],
+                std::slice::from_ref(c),
                 [[0., 4.], [0., 1.]],
                 [true, false],
                 1e-12,
@@ -1455,7 +1455,7 @@ fn original_periodic_wire_joins_different_sources_exactly_modulo_period() {
         },
     ];
     let x =
-        p::own_original_periodic_wires(periodic_support(&[a.clone(), b.clone()]), &[uses.clone()])
+        p::own_original_periodic_wires(periodic_support(&[a.clone(), b.clone()]), std::slice::from_ref(&uses))
             .unwrap();
     x.reverify_source().unwrap();
     assert_eq!(x.wires()[0].homology[0].as_deref(), Some("1"));

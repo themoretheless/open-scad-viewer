@@ -372,7 +372,7 @@ pub fn intersect_surface_surface_report(
         topology_proven: false,
         components,
         unresolved,
-        boxes_visited: boxes_visited,
+        boxes_visited,
         bernstein_excluded,
         krawczyk_isolated,
         tolerance,

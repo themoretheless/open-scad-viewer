@@ -205,7 +205,7 @@ pub fn fit_branch(
                     surfaces,
                     distances,
                 },
-                super::ContactParameters { axis: axis, drive: drive, free: free, second: second, spans: limits.spans },
+                super::ContactParameters { axis, drive, free, second, spans: limits.spans },
                 tolerance_uv,
                 super::PcurveWork { max_cells: cells, refinements: limits.root_refinements, band_refinements: limits.root_refinements },
             )?;

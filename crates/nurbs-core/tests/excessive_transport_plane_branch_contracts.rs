@@ -39,7 +39,7 @@ fn periodic_ring_surface() -> Surface {
 
 fn base() -> Value {
     json!({
-        "surface": to_value(&periodic_ring_surface()).unwrap(),
+        "surface": to_value(periodic_ring_surface()).unwrap(),
         "plane_normal": [0.0, 0.0, 1.0],
         "plane_offset_mm": 0.5,
         "direction": "u",

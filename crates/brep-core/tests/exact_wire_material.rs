@@ -17,7 +17,7 @@ fn region(wires: Vec<wire::Wire>) -> nesting::Nesting {
     .unwrap()
 }
 fn rectangle(x: [f64; 2], y: [f64; 2], reverse: bool) -> wire::Wire {
-    let mut p = vec![[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
+    let mut p = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
     if reverse {
         p.reverse();
     }
@@ -98,12 +98,10 @@ fn curved_top(end: f64, middle: f64) -> nesting::Nesting {
         weights: vec![1.; 3],
         periodic: false,
     };
-    let curves = vec![
-        line([0., 0.], [1., 0.]),
+    let curves = [line([0., 0.], [1., 0.]),
         line([1., 0.], [1., end]),
         top,
-        line([0., end], [0., 0.]),
-    ];
+        line([0., end], [0., 0.])];
     let pieces = curves
         .iter()
         .map(|c| exact::restrict_binary64(c, c.domain()).unwrap())

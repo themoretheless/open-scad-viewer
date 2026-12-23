@@ -113,7 +113,7 @@ fn jets_mod(
     for k in 0..3 {
         if !divisible(
             difference(&a[0][k], &b[0][3], &a[0][3], &b[0][k], ctx)?,
-            &f,
+            f,
             ctx,
         )? {
             return Ok(false);
@@ -130,7 +130,7 @@ fn jets_mod(
             scale,
             ctx,
         )?;
-        if !divisible(p, &f, ctx)? {
+        if !divisible(p, f, ctx)? {
             return Ok(false);
         }
     }
@@ -159,7 +159,7 @@ fn jets_mod(
             &Q::zero().sub(&one(), ctx)?,
             ctx,
         )?;
-        if !divisible(p, &f, ctx)? {
+        if !divisible(p, f, ctx)? {
             return Ok(false);
         }
     }
@@ -468,10 +468,8 @@ pub(super) fn ordered_span_groups(
                 if same(&points[0][start[0]], &points[0][a], ctx)? {
                     continue;
                 }
-                let groups = vec![
-                    spans[0][start[0]..a].to_vec(),
-                    spans[1][start[1]..b].to_vec(),
-                ];
+                let groups = [spans[0][start[0]..a].to_vec(),
+                    spans[1][start[1]..b].to_vec()];
                 // Normalize the complete group, retaining each ORIGINAL knot
                 // and polynomial restriction, to avoid global-offset growth.
                 let mut local_spans = Vec::new();

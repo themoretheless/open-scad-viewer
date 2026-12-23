@@ -212,7 +212,7 @@ fn a_late_identity_budget_refusal_never_publishes_the_finished_proposal() {
     assert_eq!(limited.factor_degree, 1);
     assert_eq!(limited.refusal, Some(Refusal::ResourceLimit));
     assert_eq!(limited.curve, source);
-    assert!(limited.work_used <= full.work_used - 1);
+    assert!(limited.work_used < full.work_used);
 }
 #[test]
 fn bounded_coefficient_growth_refuses_a_valid_extreme_binary_scale_source() {

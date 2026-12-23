@@ -228,7 +228,7 @@ fn approximate_periodic_regions_keep_source_topology_and_exact_candidate_profile
         assert!(!split.approximated_events.is_empty());
         let partition = split.partition.unwrap();
         let result = regularize_approximated_periodic_winding(
-            &[source.clone()],
+            std::slice::from_ref(&source),
             &[partition],
             [[0., 1.]; 2],
             [0.875, 0.5],
@@ -289,7 +289,7 @@ fn approximate_periodic_regions_refuse_stale_source_and_incomplete_isotopy() {
     bad.pieces[0].translation[0] += 0.125;
     assert!(
         regularize_approximated_periodic_winding(
-            &[source.clone()],
+            std::slice::from_ref(&source),
             &[bad],
             [[0., 1.]; 2],
             [0.875, 0.5],
@@ -488,7 +488,7 @@ fn affine_reparameterized_copies_reach_single_candidate_region() {
         vec![0.25, 0.25],
     ])
     .unwrap();
-    let p = partitions(&[c.clone()]).pop().unwrap();
+    let p = partitions(std::slice::from_ref(&c)).pop().unwrap();
     let mut shifted = c.clone();
     for k in &mut shifted.knots {
         *k = 8. + 2. * *k;

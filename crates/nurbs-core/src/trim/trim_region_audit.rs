@@ -85,7 +85,7 @@ pub fn inspect(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,max_cells:us
 mod tests {
     use super::*;
     fn square(lo:f64,hi:f64,reverse:bool)->Vec<Curve>{
-        let mut p=vec![[lo,lo],[hi,lo],[hi,hi],[lo,hi]];if reverse{p.reverse();}
+        let mut p=[[lo,lo],[hi,lo],[hi,hi],[lo,hi]];if reverse{p.reverse();}
         (0..4).map(|i|Curve::from_polyline(vec![p[i].to_vec(),p[(i+1)%4].to_vec()]).unwrap()).collect()
     }
     fn audit(l:Vec<Vec<Curve>>)->Report{inspect(&l,1e-8,1000,10000,100000).unwrap()}
@@ -98,7 +98,7 @@ mod tests {
         let full=inspect(&loops,1e-8,100000,100000,1000000).unwrap();assert_eq!(full.valid,Some(true));
         let replay=inspect(&loops,1e-8,full.pairs,full.cells,full.domain_cells).unwrap();
         assert_eq!(replay.valid,Some(true));assert_eq!((replay.pairs,replay.cells,replay.domain_cells),(full.pairs,full.cells,full.domain_cells));
-        let short=inspect(&loops,1e-8,full.pairs,full.cells-1,full.domain_cells).unwrap();assert_eq!(short.valid,None);assert!(short.cells<=full.cells-1);
+        let short=inspect(&loops,1e-8,full.pairs,full.cells-1,full.domain_cells).unwrap();assert_eq!(short.valid,None);assert!(short.cells < full.cells);
         assert_eq!(loops,before);
     }
     #[test]

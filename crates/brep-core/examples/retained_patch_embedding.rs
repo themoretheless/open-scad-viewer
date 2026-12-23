@@ -36,7 +36,7 @@ fn main() -> std::process::ExitCode {
                     u.edge,
                     u.decision
                         .as_ref()
-                        .map(|d| (d.outcome.clone(), d.work_used))
+                        .map(|d| (d.outcome, d.work_used))
                 ))
                 .collect::<Vec<_>>()
         );
@@ -93,7 +93,7 @@ fn main() -> std::process::ExitCode {
                     u.edge,
                     u.decision
                         .as_ref()
-                        .map(|d| (d.outcome.clone(), d.work_used))
+                        .map(|d| (d.outcome, d.work_used))
                 ))
                 .collect::<Vec<_>>()
         );

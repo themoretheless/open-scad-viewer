@@ -164,7 +164,7 @@ fn quadratic_bowl_retains_mixed_and_angular_curvature_at_the_pole() {
                     (0..3)
                         .map(|j| {
                             if weighted {
-                                2f64.powi(i as i32 - j as i32)
+                                2f64.powi(i - j)
                             } else {
                                 1.
                             }

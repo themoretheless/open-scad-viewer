@@ -46,8 +46,11 @@ fn fields(doc: &Value) -> Result<usize> {
                 }
                 require_exact_fields(row, &keys, "Bore plan")?;
                 bore::plan(row)?;
-                if row.get("cutHeightMm").is_some() && !(field::<f64>(row, "cutHeightMm")? > 0.) {
-                    return Err(input("Expected positive cut height"));
+                if row.get("cutHeightMm").is_some() {
+                    let height: f64 = field(row, "cutHeightMm")?;
+                    if height.is_nan() || height <= 0. {
+                        return Err(input("Expected positive cut height"));
+                    }
                 }
             }
             _ => return Err(input("Choose a ridge or bore feature")),

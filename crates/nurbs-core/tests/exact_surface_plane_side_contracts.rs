@@ -1007,7 +1007,7 @@ fn builds_two_complementary_trim_loops_for_the_full_period() {
     ] {
         assert_eq!(curves.len(), trimmed.section.pieces.len() + 1);
         assert_eq!(exact_loop_joins(curves).unwrap(), Some(true));
-        let domain = TrimDomain::new(&[curves.clone()], 1e-8).unwrap();
+        let domain = TrimDomain::new(std::slice::from_ref(curves), 1e-8).unwrap();
         let sample = domain.classify_point(inside, 10_000).unwrap();
         assert_eq!(sample.location, Location::Inside);
         assert_eq!(sample.winding, Some(1));
@@ -1104,7 +1104,7 @@ fn certifies_projection_gap_and_refuses_a_self_crossing_cap() {
     };
     let square = polygon(&[[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]]);
     let report =
-        cap_surface_plane_section(&[square.clone()], [0., 0., 3.], 1., 1e-15, WORK).unwrap();
+        cap_surface_plane_section(std::slice::from_ref(&square), [0., 0., 3.], 1., 1e-15, WORK).unwrap();
     let cap = report.outcome.unwrap();
     let third = Q::new(1.into(), 3.into());
     assert_eq!(cap.face.projection.offset, third);

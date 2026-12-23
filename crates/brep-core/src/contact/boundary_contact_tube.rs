@@ -39,13 +39,13 @@ fn strict_trace(pc: &Curve, axis: usize, value: f64, end: usize) -> bool {
         n > 2 && pc.control_points[1..n - 1].iter().all(positive)
     }
 }
-fn covers<'a>(
-    model: &'a Model,
+fn covers(
+    model: &Model,
     face: usize,
     axis: usize,
     end: usize,
     value: f64,
-) -> Option<Vec<&'a Coedge>> {
+) -> Option<Vec<&Coedge>> {
     let f = &model.faces[face];
     let s = &f.surface;
     let domain = [

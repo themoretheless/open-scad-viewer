@@ -1,6 +1,5 @@
 use nurbs_core::{
     curve::Curve,
-    surface::Surface,
     surface_offset::contact_curve::chain::{
         self, Limits, Span,
         region::{
@@ -125,7 +124,7 @@ fn reversed_rational_hole_keeps_original_nonunit_clock_and_weights() {
     })
     .to_vec();
     let region = outer()
-        .with_nested(&[hole.clone()], Default::default())
+        .with_nested(std::slice::from_ref(&hole), Default::default())
         .unwrap();
     let cap = region.cap(0.005, 1e-6, Default::default()).unwrap();
     let s = brep_core::shell_thickness::contact_pair::cap::build(cap, Default::default()).unwrap();

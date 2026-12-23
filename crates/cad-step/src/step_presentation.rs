@@ -527,11 +527,9 @@ pub(crate) fn parse(
             }
         }
     }
-    for styles in result.face_styles.iter_mut().chain(&mut result.body_styles) {
-        if let Some(style) = styles {
-            style.layers.sort();
-            style.layers.dedup();
-        }
+    for style in result.face_styles.iter_mut().chain(&mut result.body_styles).flatten() {
+        style.layers.sort();
+        style.layers.dedup();
     }
     Ok(result)
 }

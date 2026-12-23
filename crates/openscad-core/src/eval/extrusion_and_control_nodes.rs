@@ -65,11 +65,11 @@ impl<'a> Evaluator<'a> {
                     }
                     self.arg(node, "center", -1, Value::Bool(false), &ctx)?;
                 }
-                if self.record_geometry {
-                    if let Some(values) = evaluated {
-                        let fragments = self.stable_fragment_specials(&values, &ctx)?;
-                        return self.record_stable_extrusion(sections, &values, fragments, node.p);
-                    }
+                if self.record_geometry
+                    && let Some(values) = evaluated
+                {
+                    let fragments = self.stable_fragment_specials(&values, &ctx)?;
+                    return self.record_stable_extrusion(sections, &values, fragments, node.p);
                 }
                 Ok(vec![descriptor("linear_extrude", 3)])
             }
@@ -127,7 +127,7 @@ impl<'a> Evaluator<'a> {
                             &self.profiles.borrow(),
                             &[root],
                         )
-                        .map_err(|error| self.error(node.p, &error.to_string()))?;
+                        .map_err(|error| self.error(node.p, error.to_string()))?;
                         let fragments = self.stable_fragment_specials(&values, &ctx)?;
                         return self.emit_geometry(
                             "rotate_extrude",

@@ -120,7 +120,7 @@ pub fn propose(
         };
         let mut accepted = None;
         for trial in 0..12 {
-            let factor = 2f64.powi(-(trial as i32));
+            let factor = 2f64.powi(-trial);
             let mut candidate = uv;
             candidate[0][free] += factor * step[0];
             candidate[1][0] += factor * step[1];

@@ -391,7 +391,7 @@ fn export_step_direct_impl(
     let mut text = String::with_capacity(header.len() + rows_bytes);
     text.push_str(header);
     for (index, row) in w.rows.iter().enumerate() {
-        let _ = write!(text, "#{}={row};\n", index + 1);
+        let _ = writeln!(text, "#{}={row};", index + 1);
     }
     text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     enforce_output_limit(&text)?;

@@ -182,8 +182,7 @@ pub fn decode_step_string(input: &str) -> Result<String> {
                 .map_err(|_| super::refuse("Malformed STEP one-byte escape"))?;
             output.push(char::from(byte));
             rest = &tail[2..];
-        } else if escape.starts_with("\\S\\") {
-            let tail = &escape[3..];
+        } else if let Some(tail) = escape.strip_prefix("\\S\\") {
             let character = tail.chars().next().ok_or_else(|| super::refuse("Truncated STEP \\S\\ escape"))?;
             output.push(character);
             rest = &tail[character.len_utf8()..];

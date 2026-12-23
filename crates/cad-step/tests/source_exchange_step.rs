@@ -162,7 +162,7 @@ fn export_curved_fixture(source: &str, edges: usize, output_variable: &str) {
     let mut limits = replay_body_limits();
     limits.embedding.corners = 2 * edges;
     let restored = brep_core::source_body_restore::restore(definition, limits).unwrap();
-    let body = restored.body().expect(restored.reason());
+    let body = restored.body().unwrap_or_else(|| panic!("{}", restored.reason()));
     let step = cad_step::source_exchange_step::prepare(
         body,
         1e-7,

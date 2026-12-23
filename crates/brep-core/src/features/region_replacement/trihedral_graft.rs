@@ -397,14 +397,12 @@ pub fn propose_trihedral_graft(
                 .push((mapped_edges[i][contact], source_pc.clone()));
         }
         let arc = s.patch.edges[if far == 0 { 0 } else { 2 }];
-        let segments = vec![
-            (
+        let segments = [(
                 mapped_edges[i][arc],
                 s.patch.ends[far].end_face_pcurve.clone(),
             ),
             cap_lines[0].clone(),
-            cap_lines[1].clone(),
-        ];
+            cap_lines[1].clone()];
         // A closed triangular topological ring has two incident segments at
         // its initial vertex; seed the arc explicitly, then follow the lines.
         let mut wire = vec![Coedge::new(segments[0].0, false, segments[0].1.clone())];

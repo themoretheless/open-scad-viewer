@@ -285,8 +285,8 @@ fn automatic_bridge_fills_a_missing_arc_only_after_both_root_links() {
     let a = &r.attempts[0];
     assert!(a.connected(), "{}", a.reason());
     assert!(a.request().unwrap().drive[0] < 0.2 && a.request().unwrap().drive[1] > 0.99);
-    assert!(a.path_relation().unwrap().connections.len() > 0);
-    assert!(a.endpoint_relation().unwrap().connections.len() > 0);
+    assert!(!a.path_relation().unwrap().connections.is_empty());
+    assert!(!a.endpoint_relation().unwrap().connections.is_empty());
     assert!(r.anchor_queries <= l.anchor_refinements + 1);
     r.reverify().unwrap();
     l.path_links.connection_steps = 1;

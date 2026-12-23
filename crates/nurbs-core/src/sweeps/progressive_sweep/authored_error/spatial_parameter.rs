@@ -472,7 +472,7 @@ mod tests {
             .unwrap();
         assert!(!short.report.accepted && !short.report.continuous_bound);
         assert!(short.report.continuous_error_upper.is_none());
-        assert!(short.report.error_certificate_cells <= checked.report.error_certificate_cells - 1);
+        assert!(short.report.error_certificate_cells < checked.report.error_certificate_cells);
         let zero = make(0).preview_at(65).unwrap();
         assert!(!zero.report.accepted && !zero.report.continuous_bound);
         eprintln!(
@@ -567,7 +567,7 @@ mod tests {
             .unwrap();
         assert!(!limited.report.accepted && !limited.report.continuous_bound);
         assert!(limited.report.continuous_error_upper.is_none());
-        assert!(limited.report.error_certificate_cells <= multi.report.error_certificate_cells - 1);
+        assert!(limited.report.error_certificate_cells < multi.report.error_certificate_cells);
         let short = sweep
             .rmf_spatial_patch_error_bound(129, 4096, proof.cells - 1, 1000000)
             .unwrap();

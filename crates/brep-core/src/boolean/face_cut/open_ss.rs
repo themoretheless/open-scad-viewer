@@ -81,7 +81,7 @@ pub fn partition_open_ss(
             "Paired open SS cut requires exactly one complete original component",
         ));
     }
-    let trace = ss::construct_physical_fiber_trace(&owner, 0, limits.trace)?;
+    let trace = ss::construct_physical_fiber_trace(owner, 0, limits.trace)?;
     trace.reverify()?;
     if trace.segments().is_empty() {
         return Err(unproven("Qualified open SS trace has no saved segments"));
@@ -117,7 +117,7 @@ pub fn partition_open_ss(
         {
             return Err(Error::new(
                 "BREP_FACE_CUT_INPUT",
-                &format!(
+                format!(
                     "Open SS UV endpoints must equal the existing owned boundary UVs: support {support}, trace [{:?}, {:?}], owned [{:?}, {:?}]",
                     path[0].pcurve.control_points[0],
                     path.last().unwrap().pcurve.control_points.last().unwrap(),
@@ -216,7 +216,7 @@ fn validate_saved_binding(
     {
         return Err(Error::new(
             "BREP_FACE_CUT_INPUT",
-            &format!("Open SS saved endpoints do not equal owned support {support} boundaries"),
+            format!("Open SS saved endpoints do not equal owned support {support} boundaries"),
         ));
     }
     Ok(())
@@ -268,7 +268,7 @@ fn construct_component_traces(
     let mut trace_allowance = limits.trace;
     let mut traces = Vec::with_capacity(owner.branches().len());
     for branch in 0..owner.branches().len() {
-        let trace = ss::construct_physical_fiber_trace(&owner, branch, trace_allowance)?;
+        let trace = ss::construct_physical_fiber_trace(owner, branch, trace_allowance)?;
         let remaining_cells = trace_allowance
             .max_cells
             .checked_sub(trace.cells())

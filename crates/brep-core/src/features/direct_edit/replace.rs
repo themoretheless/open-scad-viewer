@@ -141,7 +141,7 @@ fn uv_line(start: [f64; 2], end: [f64; 2], domain: [f64; 2]) -> Curve {
 /// (`project_curve_report`, nearest branch wins) + Gauss–Newton refinement
 /// to parameter precision.
 fn project_parameter(curve: &Curve, point: [f64; 3]) -> Result<f64> {
-    let report = project_curve_report(curve, &point.to_vec(), None)?;
+    let report = project_curve_report(curve, point.as_ref(), None)?;
     let best = report
         .candidates
         .iter()

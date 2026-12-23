@@ -105,7 +105,7 @@ fn structural_strip_and_grid_merges_are_all_or_nothing() {
     assert!(refused.surface.is_none());
     assert!(refused.refusal.is_some());
     // Validation contracts.
-    assert!(merge_surface_strip(&[first.clone()], Axis::U, 1_000_000).is_err());
+    assert!(merge_surface_strip(std::slice::from_ref(&first), Axis::U, 1_000_000).is_err());
     assert!(merge_surface_grid(&grid, 3, 1_000_000).is_err());
     assert!(infer_surface_grid_layout(&[], 1_000_000).is_err());
 }

@@ -72,7 +72,7 @@ fn cube(shift: f64) -> brep_core::source_volume::Body {
         let r = region::qualify_original_region(
             &cad_predicates::ToleranceContext::default_valid(),
             &surface,
-            &[wire.clone()],
+            std::slice::from_ref(&wire),
             1e-8,
             limits(),
         )
@@ -192,7 +192,7 @@ fn edge_limits() -> brep_core::source_shared_edge::ReplayLimits {
 fn source_body_replay_and_exchange_keep_native_provenance_without_wire_values() {
     let body = cube(0.);
     let replay = body.requalify(&body_limits()).unwrap();
-    let replay = replay.body().expect(replay.reason());
+    let replay = replay.body().unwrap_or_else(|| panic!("{}", replay.reason()));
     assert_eq!(
         replay.geometry().shell().vertices(),
         body.geometry().shell().vertices()
@@ -277,7 +277,7 @@ fn source_body_replay_and_exchange_keep_native_provenance_without_wire_values() 
     let volume = brep_core::source_volume::qualify(geometry, body_limits().volume).unwrap();
     let projected = volume.body.expect(volume.reason);
     let fresh = projected.requalify(&body_limits()).unwrap();
-    let fresh = fresh.body().expect(fresh.reason());
+    let fresh = fresh.body().unwrap_or_else(|| panic!("{}", fresh.reason()));
     assert_eq!(
         fresh.geometry().shell().vertices(),
         projected.geometry().shell().vertices()
@@ -417,7 +417,7 @@ fn capped_canal_body_admits_native_geometry_and_independent_volume_without_codec
         },
     )
     .unwrap();
-    let body = report.body().expect(report.reason());
+    let body = report.body().unwrap_or_else(|| panic!("{}", report.reason()));
     let mut replay_limits = body_limits();
     replay_limits.shell.driver_cells = 10000;
     replay_limits.embedding.corners = 10000;
@@ -437,7 +437,7 @@ fn capped_canal_body_admits_native_geometry_and_independent_volume_without_codec
     replay_limits.volume.cells = 50000;
     replay_limits.volume.domain_cells = 100000;
     let replay = body.requalify(&replay_limits).unwrap();
-    let replayed = replay.body().expect(replay.reason());
+    let replayed = replay.body().unwrap_or_else(|| panic!("{}", replay.reason()));
     assert_eq!(
         replayed.geometry().shell().vertices(),
         body.geometry().shell().vertices()

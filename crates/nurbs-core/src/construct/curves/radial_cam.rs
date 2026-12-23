@@ -107,7 +107,7 @@ pub fn profile(r:Request,motions:&[Motion])->Result<Report> {
             controls.extend(p.p[1..].iter().map(|v|v.to_vec()));
             if i+1<chunk.len() {knots.extend([p.cell.angle[1];3]);}
         }
-        knots.extend([chunk.last().unwrap().cell.angle[1];4]);
+        knots.extend([chunk[chunk.len()-1].cell.angle[1];4]);
         let c=Curve {degree:3,weights:vec![1.;controls.len()],knots,control_points:controls,periodic:false};c.validate()?;curves.push(c);
     }
     let error=pieces.iter().map(|p|p.cell.sampled_error).fold(0_f64,f64::max);

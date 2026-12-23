@@ -34,7 +34,7 @@ fn inverse_normalized_length_derivatives_preserve_original_domain_units() {
         contains(second[2], 0.);
         let mut short = 0;
         assert!(map.phase([s, s], &mut short, work - 1).unwrap().is_none());
-        assert!(short <= work - 1);
+        assert!(short < work);
     }
     let mut zero = 0;
     assert!(ArcMap::build(&p, &mut zero, 0).unwrap().is_none());
@@ -105,7 +105,7 @@ fn refined_original_arc_jets_remove_fictitious_bending_on_a_nonuniform_line() {
         }
         let mut short = 0;
         assert!(map.phase(station, &mut short, work - 1).unwrap().is_none());
-        assert!(short <= work - 1);
+        assert!(short < work);
     }
     assert_eq!(p, original);
 }

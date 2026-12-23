@@ -36,7 +36,7 @@ fn binary_order_membership_preserves_exact_chart_shores() {
     invalid[0][0] = f64::NAN;
     assert!(fiber.contains_original_box(invalid).is_err());
     let limited = ss::cover_quotient_fiber_surfaces(
-        &[fiber.clone()],
+        std::slice::from_ref(&fiber),
         ss::CoverageLimits {
             max_cells: 65536,
             max_depth: 64,
@@ -56,7 +56,7 @@ fn binary_order_membership_preserves_exact_chart_shores() {
             ..Default::default()
         },
     ] {
-        assert!(ss::cover_quotient_fiber_surfaces(&[fiber.clone()], limits).is_err());
+        assert!(ss::cover_quotient_fiber_surfaces(std::slice::from_ref(&fiber), limits).is_err());
         assert!(
             ss::discover_quotient_fiber_surfaces(
                 &source,

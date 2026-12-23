@@ -33,7 +33,7 @@ const IDENTITY: Matrix = [
 fn clamped(p: usize, interior: &[f64], end: f64) -> Vec<f64> {
     let mut knots = vec![0.; p + 1];
     knots.extend_from_slice(interior);
-    knots.extend(std::iter::repeat(end).take(p + 1));
+    knots.extend(std::iter::repeat_n(end, p + 1));
     knots
 }
 

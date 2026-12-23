@@ -211,15 +211,11 @@ impl Curve {
         let b = find_span(p, &self.knots, n + 1, new_knots[r])? + 1;
         let mut controls = vec![Vec::new(); n + r + 2];
         let mut knots = vec![0.; m + r + 2];
-        for j in 0..=a - p {
-            controls[j] = work.controls[j].clone();
-        }
+        controls[..=a - p].clone_from_slice(&work.controls[..=a - p]);
         for j in b - 1..=n {
             controls[j + r + 1] = work.controls[j].clone();
         }
-        for j in 0..=a {
-            knots[j] = self.knots[j];
-        }
+        knots[..=a].copy_from_slice(&self.knots[..=a]);
         for j in b + p..=m {
             knots[j + r + 1] = self.knots[j];
         }

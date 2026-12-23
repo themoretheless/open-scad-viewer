@@ -91,7 +91,7 @@ pub fn regularize_exact_periodic_contacts(
         .iter()
         .zip(&c.coefficients)
         .map(|(wire, &coefficient)| {
-            regularize_nonzero_winding(&[wire.clone()], &[coefficient], profile_tolerance)
+            regularize_nonzero_winding(std::slice::from_ref(wire), &[coefficient], profile_tolerance)
         })
         .collect::<Result<Vec<_>>>()?;
     let out = ExactPeriodicContactRegions {

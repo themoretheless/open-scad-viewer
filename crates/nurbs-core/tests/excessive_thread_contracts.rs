@@ -97,7 +97,7 @@ fn slab_trimming_retains_valid_candidates_and_pcurves() {
     assert!(thread::trim_candidates(spec, [high, low], 1e-6).is_err());
     assert!(thread::trim_candidates(spec, [low, high], 0.).is_err());
     let corner = ExactUvVertex::Corner { corner: 0 };
-    assert!(thread::pcurve_from_exact_vertices(&[corner.clone()], [0., 1., 1.], 1e-6).is_err());
+    assert!(thread::pcurve_from_exact_vertices(std::slice::from_ref(&corner), [0., 1., 1.], 1e-6).is_err());
     let edge = ExactUvVertex::EdgePlane {
         edge: 0,
         z_limit: 0.5,

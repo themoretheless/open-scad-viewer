@@ -237,7 +237,7 @@ impl Mesh {
             .collect::<Result<Vec<_>>>()?;
         for triangle in self.indices.chunks_exact(3) {
             math_core::projective::triangle_domain(std::array::from_fn(|i| {
-                projected[triangle[i] as usize]
+                projected[triangle[i]]
             }))
             .map_err(|_| error("Projective mesh triangle crosses W=0"))?;
         }

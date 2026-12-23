@@ -520,7 +520,7 @@ fn propose(model: &Model, search: &mut usize) -> Result<Vec<Proposal>> {
                     };
                     if let Some((score, cut)) = option {
                         ambiguous |= best.is_some();
-                        if best.as_ref().map_or(true, |current| score < current.0) {
+                        if best.as_ref().is_none_or(|current| score < current.0) {
                             best = Some((score, link, far, cut));
                         }
                     }

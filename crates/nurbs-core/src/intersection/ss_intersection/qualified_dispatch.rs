@@ -181,7 +181,7 @@ fn construct_closed_branches(
         });
         format!(", charts {pair:?} {first:?} {second:?}: {details}")
     }).unwrap_or_default();
-    let mut components = connection.into_components().ok_or_else(|| crate::input(&format!(
+    let mut components = connection.into_components().ok_or_else(|| crate::input(format!(
         "Closed intersection transition census remains unproved: {reason}, {searches} pair searches, {rectangles} rectangles{unresolved}",
     )))?;
     // A point bridge proves connectivity but has no open clock interval for

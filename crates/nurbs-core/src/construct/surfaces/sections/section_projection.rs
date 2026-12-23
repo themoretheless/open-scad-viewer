@@ -240,7 +240,7 @@ mod tests {
             let sections=profiles.iter().map(|profile|Sweep::new(profile,&path,&scale,&twist,options).unwrap().sections_at(17).unwrap()).collect::<Vec<_>>();
             for (station,t) in [(0,0.),(16,1.)]{
                 let original=sections.iter().map(|s|s[station].clone()).collect::<Vec<_>>();
-                let mut repaired=crate::circle_sweep_repair::repair(&[original.clone()],2_f64.powi(-40),1e-9,Some(1000000.)).unwrap().sections.unwrap();
+                let mut repaired=crate::circle_sweep_repair::repair(std::slice::from_ref(&original),2_f64.powi(-40),1e-9,Some(1000000.)).unwrap().sections.unwrap();
                 for curves in [original,repaired.remove(0)] {
                 let saved=curves.clone();let normal=path.evaluate(t).unwrap().d1.unwrap();
                 let axis=constant_vector_law([normal[0],normal[1],normal[2]]).unwrap();
@@ -285,7 +285,7 @@ mod tests {
         let axis = Curve {degree:1,knots:vec![2.,2.,5.,5.],
             control_points:vec![vec![0.,0.,1.],vec![0.,0.5,1.]],weights:vec![1.;2],periodic:false};
         let before = c.clone();
-        let r = project_authored_axis(&[c.clone()],&axis,1.,2_f64.powi(-40),1e-9,1000000).unwrap();
+        let r = project_authored_axis(std::slice::from_ref(&c),&axis,1.,2_f64.powi(-40),1e-9,1000000).unwrap();
         assert!(r.exact_planar, "{}", r.reason);
         assert!(r.displacement_upper.unwrap()<1e-9);
         let retained = &r.curves.unwrap()[0];
@@ -294,11 +294,11 @@ mod tests {
         assert_eq!(retained.weights,c.weights);
         assert_eq!(retained.control_points[0],retained.control_points[4]);
         assert_eq!(retained.control_points[1],retained.control_points[5]);
-        let flat = project(&[c.clone()],2,[0.,0.],10.,2_f64.powi(-40),1e-9,1000000).unwrap();
+        let flat = project(std::slice::from_ref(&c),2,[0.,0.],10.,2_f64.powi(-40),1e-9,1000000).unwrap();
         assert!(flat.curves.is_none() && flat.reason=="displacement-budget");
-        assert!(project_authored_axis(&[c.clone()],&axis,1.,2_f64.powi(-40),1e-9,0).unwrap().curves.is_none());
+        assert!(project_authored_axis(std::slice::from_ref(&c),&axis,1.,2_f64.powi(-40),1e-9,0).unwrap().curves.is_none());
         let mut zero = axis.clone();zero.control_points=vec![vec![0.;3];2];
-        assert!(project_authored_axis(&[c.clone()],&zero,1.,2_f64.powi(-40),1e-9,1000000).is_err());
+        assert!(project_authored_axis(std::slice::from_ref(&c),&zero,1.,2_f64.powi(-40),1e-9,1000000).is_err());
         assert_eq!(c,before);
         #[cfg(feature="transport")]
         {
@@ -319,7 +319,7 @@ mod tests {
             control_points:vec![vec![10.223606797749978,10.2,14.6],vec![9.776393202250022,10.3,14.4],vec![9.552786404500042,10.1,14.8]],
             weights:vec![1.,std::f64::consts::FRAC_1_SQRT_2,1.],periodic:false};
         let original=c.clone();
-        let r=project(&[c.clone()],1,[0.,-0.5],17.5,2_f64.powi(-40),1e-9,1000000).unwrap();
+        let r=project(std::slice::from_ref(&c),1,[0.,-0.5],17.5,2_f64.powi(-40),1e-9,1000000).unwrap();
         assert!(r.exact_planar);assert!(r.displacement_upper.unwrap()<1e-9);
         let corrected=&r.curves.unwrap()[0];
         assert_eq!(corrected.knots,c.knots);assert_eq!(corrected.weights,c.weights);
@@ -327,8 +327,8 @@ mod tests {
             let distance=a.point.iter().zip(b.point).map(|(x,y)|(x-y).powi(2)).sum::<f64>().sqrt();
             assert!(distance<=r.displacement_upper.unwrap()+1e-14);
         }
-        assert!(project(&[c.clone()],1,[0.,-0.5],17.5,2_f64.powi(-40),0.,1000000).unwrap().curves.is_none());
-        assert!(project(&[c.clone()],1,[0.,-0.5],17.5,2_f64.powi(-40),1e-9,0).unwrap().curves.is_none());
+        assert!(project(std::slice::from_ref(&c),1,[0.,-0.5],17.5,2_f64.powi(-40),0.,1000000).unwrap().curves.is_none());
+        assert!(project(std::slice::from_ref(&c),1,[0.,-0.5],17.5,2_f64.powi(-40),1e-9,0).unwrap().curves.is_none());
         assert_eq!(c,original);
     }
 }

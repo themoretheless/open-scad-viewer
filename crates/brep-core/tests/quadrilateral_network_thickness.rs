@@ -33,8 +33,8 @@ fn nonparallel_original_uv_region_closes_with_literal_source_and_replay() {
     let c = cap(0., REGION);
     let before = (s.clone(), c.clone());
     let result = thicken_with_caps(
-        &[s.clone()],
-        &[c.clone()],
+        std::slice::from_ref(&s),
+        std::slice::from_ref(&c),
         &[REGION],
         &[false],
         OffsetSettings {
@@ -50,7 +50,7 @@ fn nonparallel_original_uv_region_closes_with_literal_source_and_replay() {
     assert_eq!(result.exposed_boundaries().len(), 4);
     assert_eq!(result.model().faces[0].surface, s);
     assert_eq!(result.source_regions(), &[REGION]);
-    assert_eq!(result.cap_patches(), &[c.clone()]);
+    assert_eq!(result.cap_patches(), std::slice::from_ref(&c));
     assert!(result.mapped_normal_offset_error_upper() <= 0.002);
     assert!(result.evidence().charts_injective && result.evidence().boundary_complete);
     assert_eq!(result.model().validate().unwrap().boundary_edge_count, 0);
@@ -95,8 +95,8 @@ fn wrong_maps_changed_caps_and_incomplete_normal_budget_publish_no_skin() {
     folded[1].swap(0, 1);
     assert!(
         thicken_with_caps(
-            &[s.clone()],
-            &[c.clone()],
+            std::slice::from_ref(&s),
+            std::slice::from_ref(&c),
             &[folded],
             &[false],
             OffsetSettings {
@@ -111,8 +111,8 @@ fn wrong_maps_changed_caps_and_incomplete_normal_budget_publish_no_skin() {
     );
     assert!(
         thicken_with_caps(
-            &[s.clone()],
-            &[c.clone()],
+            std::slice::from_ref(&s),
+            std::slice::from_ref(&c),
             &[REGION],
             &[false],
             OffsetSettings {
@@ -129,7 +129,7 @@ fn wrong_maps_changed_caps_and_incomplete_normal_budget_publish_no_skin() {
     broken.control_points[1][1][2] += 0.1;
     assert!(
         thicken_with_caps(
-            &[s.clone()],
+            std::slice::from_ref(&s),
             &[broken],
             &[REGION],
             &[false],

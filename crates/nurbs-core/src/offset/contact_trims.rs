@@ -177,7 +177,7 @@ pub fn certify(
                 surfaces,
                 distances,
             },
-            uv::ContactParameters { axis: axis, drive: drive, free: free, second, spans: spans },
+            uv::ContactParameters { axis, drive, free, second, spans },
             tolerance_uv,
             limits.uv_cells - out.uv_cells,
             limits.root_refinements,
@@ -307,8 +307,8 @@ pub fn certify_with_tangency(
         )?;
     }
     let contacts = certify(
-        ContactPair { candidate: candidate, pcurves, surfaces, loops, distances },
-        ContactParameters { axis: axis, drive: drive, free: free, second, spans: spans },
+        ContactPair { candidate, pcurves, surfaces, loops, distances },
+        ContactParameters { axis, drive, free, second, spans },
         ContactTolerance { mm: tolerance_mm, uv: tolerance_uv },
         limits,
     )?;
@@ -383,7 +383,7 @@ mod tests {
         [a, b]
     }
     fn rectangle(lo: [f64; 2], hi: [f64; 2], reverse: bool) -> Vec<Curve> {
-        let mut points = vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+        let mut points = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
         if reverse {
             points.reverse();
         }
@@ -418,7 +418,7 @@ mod tests {
         limits: Limits,
     ) -> Report {
         certify(
-            ContactPair { candidate: candidate, pcurves: pc, surfaces: s, loops, distances: [0.2, 0.2] },
+            ContactPair { candidate, pcurves: pc, surfaces: s, loops, distances: [0.2, 0.2] },
             ContactParameters { axis: 0, drive: [0.35, 0.39], free: [0.25, 0.35], second: [[0.30, 0.44], [0.15, 0.25]], spans: 2 },
             ContactTolerance { mm: 1e-3, uv: 1e-6 },
             limits,
@@ -587,7 +587,7 @@ mod tests {
                 .unwrap();
             let r = certify(
                 ContactPair { candidate: &c, pcurves: [&pc[0], &pc[1]], surfaces: [&aa, &bb], loops: [&loops, &loops], distances: [0.2, 0.2] },
-                ContactParameters { axis: 1, drive: drive, free: free, second, spans: 2 },
+                ContactParameters { axis: 1, drive, free, second, spans: 2 },
                 ContactTolerance { mm: 1e-3, uv: 1e-6 },
                 limits(),
             )

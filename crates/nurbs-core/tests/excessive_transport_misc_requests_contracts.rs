@@ -124,7 +124,7 @@ fn uv_loops_and_terminal_span_edits() {
     assert!(simplified.get("retainedControls").is_some());
     let extended = expect_ok(json!({
         "op": "extend_terminal_curve",
-        "curve": to_value(&line3([0., 0., 0.], [1., 0., 0.])).unwrap(),
+        "curve": to_value(line3([0., 0., 0.], [1., 0., 0.])).unwrap(),
         "distance_mm": 0.5,
         "continuity_class": "G1",
         "source_end": "end",
@@ -132,7 +132,7 @@ fn uv_loops_and_terminal_span_edits() {
     assert!(!extended["curve"].is_null());
     let extended_surface = expect_reply(json!({
         "op": "extend_surface_boundary",
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "distance_mm": 0.5,
         "continuity_class": "G1",
         "source_edge": "u_min",
@@ -180,7 +180,7 @@ fn reconstruction_fit_and_pullback_requests() {
     let pullback = expect_reply(json!({
         "op": "pullback_curve_to_uv",
         "curve": to_value(&on_plane).unwrap(),
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "tolerance_mm": 1e-6,
         "max_segments": 32,
         "max_iterations": 32,

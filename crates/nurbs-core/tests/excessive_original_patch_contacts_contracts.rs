@@ -101,7 +101,7 @@ fn original_patch_contact_requests_validate_inputs() {
         periodic: false,
     };
     let flat = {
-        let mut c = flat;
+        let c = flat;
         c.validate().unwrap();
         c
     };

@@ -30,7 +30,7 @@ const U: f64 = f64::EPSILON;
 fn clamped_knots(p: usize, interior: &[f64], end: f64) -> Vec<f64> {
     let mut knots = vec![0.; p + 1];
     knots.extend_from_slice(interior);
-    knots.extend(std::iter::repeat(end).take(p + 1));
+    knots.extend(std::iter::repeat_n(end, p + 1));
     knots
 }
 
@@ -372,7 +372,7 @@ fn basis_matches_the_closed_form_bernstein_polynomials_and_derivatives() {
                             * u.powi(i as i32 - 2)
                             * (1. - u).powi((p - i) as i32);
                     }
-                    if i >= 1 && i <= p - 1 {
+                    if i >= 1 && i < p {
                         value -= 2.
                             * (p * (p - 1)) as f64
                             * binomial(p - 2, i - 1)
@@ -545,11 +545,9 @@ fn stack_basis_and_full_basis_agree_bit_for_bit() {
             assert_eq!(stack.derivative_status, full.derivative_status);
             assert_eq!(stack.derivative_side, full.derivative_side);
             // Outside the active window the full basis is exactly zero.
-            for i in 0..stack.base {
-                assert_eq!(full.basis[i], 0.);
-            }
-            for i in stack.base + stack.len..n {
-                assert_eq!(full.basis[i], 0.);
+            let after = &full.basis[stack.base + stack.len..n];
+            for value in full.basis[..stack.base].iter().chain(after) {
+                assert_eq!(*value, 0.);
             }
         }
     }

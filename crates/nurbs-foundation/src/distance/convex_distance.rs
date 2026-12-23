@@ -182,7 +182,7 @@ fn closest_to_origin(simplex: &[SupportPoint]) -> ([f64; 3], Vec<(usize, f64)>) 
         if s == 1 {
             let w = simplex[idx[0]].w;
             let d = norm(w);
-            let better = best.as_ref().map_or(true, |(bd, _, _)| d < *bd);
+            let better = best.as_ref().is_none_or(|(bd, _, _)| d < *bd);
             if better {
                 best = Some((d, w, vec![(idx[0], 1.)]));
             }
@@ -214,7 +214,7 @@ fn closest_to_origin(simplex: &[SupportPoint]) -> ([f64; 3], Vec<(usize, f64)>) 
             }
         }
         let d = norm(v);
-        let better = best.as_ref().map_or(true, |(bd, _, _)| d < *bd - 1e-12);
+        let better = best.as_ref().is_none_or(|(bd, _, _)| d < *bd - 1e-12);
         if better {
             best = Some((
                 d,

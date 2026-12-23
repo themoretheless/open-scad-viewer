@@ -330,13 +330,13 @@ fn engineering_profile(v: &Value, op: &str) -> Option<Result<Value>> {
 fn try_dispatch_affine_pipes_and_helicoids(v: &Value, op: &str) -> Option<Result<Value>> {
     let res = match op {
         "curve_affine" => field::<curve::Curve>(v, "curve")
-            .and_then(|c| Ok(affine::curve(&c, &field(v, "matrix")?)?))
+            .and_then(|c| affine::curve(&c, &field(v, "matrix")?))
             .and_then(encode),
         "surface_affine" => field::<surface::Surface>(v, "surface")
-            .and_then(|s| Ok(affine::surface(&s, &field(v, "matrix")?)?))
+            .and_then(|s| affine::surface(&s, &field(v, "matrix")?))
             .and_then(encode),
         "patches_affine" => field::<Vec<surface::Surface>>(v, "patches")
-            .and_then(|p| Ok(affine::patches(&p, &field(v, "matrix")?)?))
+            .and_then(|p| affine::patches(&p, &field(v, "matrix")?))
             .and_then(encode),
         "surface_circle_rectangle_transition" => handle_circle_rectangle_transition(v),
         "surface_ellipse_transition" => handle_ellipse_transition(v),

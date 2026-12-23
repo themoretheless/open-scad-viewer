@@ -111,7 +111,7 @@ fn curve_partition_and_closure_identity_are_exact() {
         periodic: false,
     };
     let multi = {
-        let mut c = multi;
+        let c = multi;
         c.validate().unwrap();
         c
     };

@@ -359,7 +359,7 @@ mod tests {
         use crate::sweeps::progressive_sweep::{MultiSweep,Options,Orientation,Spacing};
         let path=Curve{degree:3,knots:vec![0.,0.,0.,0.,0.25,0.25,0.25,0.5,0.5,0.5,0.75,0.75,0.75,1.,1.,1.,1.],
             control_points:vec![vec![3.,0.,0.],vec![3.,1.,0.125],vec![1.,3.,0.125],vec![0.,3.,0.],vec![-1.,3.,-0.125],vec![-3.,1.,-0.125],vec![-3.,0.,0.],vec![-3.,-1.,0.125],vec![-1.,-3.,0.125],vec![0.,-3.,0.],vec![1.,-3.,-0.125],vec![3.,-1.,-0.125],vec![3.,0.,0.]],weights:vec![1.;13],periodic:false};
-        let points=vec![vec![2.875,0.015625,-0.125],vec![2.875,-0.015625,0.125],vec![3.125,-0.015625,0.125],vec![3.125,0.015625,-0.125]];
+        let points=[vec![2.875,0.015625,-0.125],vec![2.875,-0.015625,0.125],vec![3.125,-0.015625,0.125],vec![3.125,0.015625,-0.125]];
         let profiles=(0..4).map(|i|crate::paths::bezier(vec![points[i].clone(),points[(i+1)%4].clone()],None).unwrap()).collect::<Vec<_>>();
         let scale=crate::paths::bezier(vec![vec![1.,0.,0.];2],None).unwrap();
         let twist=crate::paths::bezier(vec![vec![0.;3];2],None).unwrap();

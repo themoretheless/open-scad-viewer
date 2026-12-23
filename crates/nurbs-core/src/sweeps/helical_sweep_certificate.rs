@@ -70,7 +70,7 @@ pub fn certify_stored(
         "Helical certificate supports ruled or quintic V",
     )?;
     check(
-        count >= degree + 1 && (count - 1) % degree == 0 && count <= 256,
+        count > degree && (count - 1) % degree == 0 && count <= 256,
         "Invalid bounded helical span count",
     )?;
     let n = (count - 1) / degree;

@@ -84,7 +84,7 @@ pub fn compute_skadis_layout(p: &SkadisVoronoiBoxParams) -> SkadisLayoutInfo {
     }
 }
 
-fn lattice_label<'a>(mode: &'a str, ru: bool) -> &'a str {
+fn lattice_label(mode: &str, ru: bool) -> &str {
     if ru {
         match mode {
             "voronoi" => "Вороной (Rust)",
@@ -112,7 +112,7 @@ fn lattice_label<'a>(mode: &'a str, ru: bool) -> &'a str {
     }
 }
 
-fn liner_grip_label<'a>(grip: &'a str, ru: bool) -> &'a str {
+fn liner_grip_label(grip: &str, ru: bool) -> &str {
     if ru {
         match grip {
             "lip" => "бортик 45°",

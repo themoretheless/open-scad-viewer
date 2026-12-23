@@ -167,7 +167,7 @@ fn coplanar_trim_projection_area_and_exact_rays() {
     let surface = plate(0.);
     let loops = vec![square_loop()];
     let report =
-        project_coplanar_trim_loops(std::slice::from_ref(&surface), &[loops.clone()], WORK)
+        project_coplanar_trim_loops(std::slice::from_ref(&surface), std::slice::from_ref(&loops), WORK)
             .unwrap();
     let PlanarTrimOutcome::Projected(faces) = report.outcome else {
         panic!("coplanar trim must project: {:?}", report.outcome);

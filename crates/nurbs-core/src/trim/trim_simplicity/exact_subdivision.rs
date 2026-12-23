@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(c, before);
         let mut short = 0;
         assert!(!prove(&c, &mut short, cells - 1).unwrap());
-        assert!(short <= cells - 1);
+        assert!(short < cells);
         let mut folded = c.clone();
         for (p, x) in folded
             .control_points

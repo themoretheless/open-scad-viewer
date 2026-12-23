@@ -238,7 +238,6 @@ pub fn surface_patch_bounds(surface: &Surface, rectangle: [[f64; 2]; 2]) -> Resu
             .enumerate()
             .flat_map(|(i, row)| {
                 let surface = &*surface;
-                let rectangle = rectangle;
                 row.iter()
                     .enumerate()
                     .filter(move |(j, _)| {

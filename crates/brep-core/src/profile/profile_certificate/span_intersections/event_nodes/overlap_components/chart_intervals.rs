@@ -39,7 +39,7 @@ pub struct OwnedOriginalChartIntervals {
 }
 pub(super) fn rational(q: &Q) -> OriginalSourceParameter {
     OriginalSourceParameter {
-        primitive: polynomial(&vec![Q::zero(), Q::one()]),
+        primitive: polynomial(&[Q::zero(), Q::one()]),
         interval: [ratio(&Q::zero()), ratio(&Q::zero())],
         parameter: polynomial(&if q.is_zero() {
             Vec::new()

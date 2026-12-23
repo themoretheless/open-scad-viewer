@@ -542,7 +542,7 @@ fn closed_affine_laws_must_match_at_the_seam() {
     let axes = vector([1., 2., 1.], [1., 2., 1.], false);
     let center = vector([0.1, 0., 0.], [0.1, 0., 0.], false);
     let result = approximate_affine_profiles(
-        &[profile.clone()],
+        std::slice::from_ref(&profile),
         &path,
         &law(1., 1.),
         &law(0., TAU),
@@ -566,7 +566,7 @@ fn closed_affine_laws_must_match_at_the_seam() {
     ] {
         assert!(
             approximate_affine_profiles(
-                &[profile.clone()],
+                std::slice::from_ref(&profile),
                 &path,
                 &law(1., 1.),
                 &law(0., TAU),

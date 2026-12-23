@@ -112,7 +112,7 @@ pub(in crate::profile::profile_certificate) fn prove(
             }
         }
         let natural = carrier_sides::interior(
-            &vec![(net.clone(), domain.clone())],
+            &[(net.clone(), domain.clone())],
             bounds.clone(),
             refinements,
         )?;

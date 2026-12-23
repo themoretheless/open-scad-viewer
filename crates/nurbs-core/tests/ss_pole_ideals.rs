@@ -26,7 +26,7 @@ fn exact_source_pole_and_general_elimination_distinguish_a_contact_from_an_off_p
         let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
         let deflated = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
         let saturation =
-            ss::qualify_ss_pole_saturation(&deflated, &pole, Default::default()).unwrap();
+            ss::qualify_ss_pole_saturation(&deflated, pole, Default::default()).unwrap();
         saturation.reverify().unwrap();
         assert_eq!(saturation.proves_no_off_pole_roots(), !vertical);
         if vertical {

@@ -172,8 +172,11 @@ fn solve_plane(
     s.validate()?;
     let options = options.validate()?;
     p.normalized()?;
-    let n = p.normal.map(|x| q(x).expect("validated plane"));
-    let offset = q(p.offset).expect("validated plane");
+    // `normalized` above refused nonfinite planes, so every coordinate is exact.
+    let ([Some(nx), Some(ny), Some(nz)], Some(offset)) = (p.normal.map(q), q(p.offset)) else {
+        return Ok(None);
+    };
+    let n = [nx, ny, nz];
     if !eligible(s) {
         return atlas::plane(s, n, offset, options, ruled_first);
     }

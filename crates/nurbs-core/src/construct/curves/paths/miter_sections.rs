@@ -235,7 +235,7 @@ mod tests {
         )
         .unwrap();
         let result = miter_sections(
-            &[profile.clone()],
+            std::slice::from_ref(&profile),
             &[[0., 0., 0.], [0., 0., 10.], [10., 0., 10.]],
             [1., 0., 0.],
             2.,
@@ -277,10 +277,10 @@ mod tests {
     fn rejects_unbounded_corners_nonplanar_profiles_and_consumed_segments() {
         let p = crate::primitives::line([1., 0., 0.], [2., 0., 0.]).unwrap();
         let path = [[0., 0., 0.], [0., 0., 10.], [10., 0., 10.]];
-        assert!(miter_sections(&[p.clone()], &path, [1., 0., 0.], 1.1).is_err());
+        assert!(miter_sections(std::slice::from_ref(&p), &path, [1., 0., 0.], 1.1).is_err());
         assert!(
             miter_sections(
-                &[p.clone()],
+                std::slice::from_ref(&p),
                 &[[0., 0., 0.], [0., 0., 1.], [1., 0., 1.]],
                 [1., 0., 0.],
                 2.

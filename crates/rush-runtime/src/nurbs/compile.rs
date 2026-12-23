@@ -391,10 +391,9 @@ fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
         "brep_progressive_miter_sweep",
     ]
     .contains(&s(node, "op"))
+        && let Some(id) = node["orientation_guide"].as_str()
     {
-        if let Some(id) = node["orientation_guide"].as_str() {
-            refs.push(id);
-        }
+        refs.push(id);
     }
     if let Some(target) = node["target_geometry"].as_str() {
         refs.push(target);

@@ -49,17 +49,15 @@ fn exact_node_commits_rational_geometry_and_full_frozen_owner() {
         .unwrap();
     let input = constrained.evaluate(cube(), &[]).unwrap();
     let prior = constrained.retained_bytes();
-    assert!(constrained.evaluate(round(true), &[input.clone()]).is_err());
+    assert!(constrained.evaluate(round(true), std::slice::from_ref(&input)).is_err());
     assert_eq!(constrained.retained_bytes(), prior);
     assert!(constrained.commit(&[input]).is_err());
     assert_eq!(constrained.retained_bytes(), 0);
     assert!(value["model"]["vertices"][0]["point"][0][0].is_string());
     assert!(
-        value["model"]["topologyIds"]["faces"]
+        !value["model"]["topologyIds"]["faces"]
             .as_array()
-            .unwrap()
-            .len()
-            > 0
+            .unwrap().is_empty()
     );
 }
 #[test]

@@ -101,7 +101,7 @@ fn circular_profile_sector_patterns_publish_edited_sectors() {
     assert!(!repeated.is_null());
     // Compress four rotated copies back into one circular pattern.
     let arcs: Vec<Value> = (0..4)
-        .map(|i| to_value(&quarter_arc(90.0 * i as f64)).unwrap())
+        .map(|i| to_value(quarter_arc(90.0 * i as f64)).unwrap())
         .collect();
     let compressed = expect_reply(json!({
         "op": "compress_rotated_segments",

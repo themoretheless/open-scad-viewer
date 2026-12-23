@@ -101,8 +101,8 @@ fn periodic_contact_regions_and_image_owners_retain_corrected_corner_fill() {
     )
     .unwrap();
     let owner = p::regularize_linear_periodic_contacts(
-        &[source.clone()],
-        &[report.clone()],
+        std::slice::from_ref(&source),
+        std::slice::from_ref(&report),
         &[[0; 2]],
         [[0., 1.]; 2],
         [0.5, 0.5],
@@ -119,8 +119,8 @@ fn periodic_contact_regions_and_image_owners_retain_corrected_corner_fill() {
     );
     let mapped = p::regularize_multispan_periodic_winding(
         p::WindingSources {
-            sources: &[source.clone()],
-            partitions: &[report.clone()],
+            sources: std::slice::from_ref(&source),
+            partitions: std::slice::from_ref(&report),
             windings: &[[0; 2]],
         },
         [[0., 1.]; 2],

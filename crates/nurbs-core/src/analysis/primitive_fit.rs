@@ -360,7 +360,7 @@ pub fn fit_cylinder(points: &[[f64; 3]]) -> Result<CylinderFit> {
     };
     let x0 = vec![c0[0], c0[1], c0[2], best_dir[0], best_dir[1], best_dir[2], r0];
     let jac = {
-        let residual = residual.clone();
+        let residual = residual;
         move |x: &[f64]| -> Result<Vec<Vec<f64>>> {
             let base = residual(x)?;
             fd_jacobian(&residual, x, &base)
@@ -480,7 +480,7 @@ pub fn fit_cone(points: &[[f64; 3]]) -> Result<ConeFit> {
     };
     let x0 = vec![vertex0[0], vertex0[1], vertex0[2], axis[0], axis[1], axis[2], alpha0];
     let jac = {
-        let residual = residual.clone();
+        let residual = residual;
         move |x: &[f64]| -> Result<Vec<Vec<f64>>> {
             let base = residual(x)?;
             fd_jacobian(&residual, x, &base)
@@ -563,7 +563,7 @@ pub fn fit_torus(points: &[[f64; 3]]) -> Result<TorusFit> {
     };
     let x0 = vec![c0[0], c0[1], c0[2], axis0[0], axis0[1], axis0[2], r_big, r_small];
     let jac = {
-        let residual = residual.clone();
+        let residual = residual;
         move |x: &[f64]| -> Result<Vec<Vec<f64>>> {
             let base = residual(x)?;
             fd_jacobian(&residual, x, &base)

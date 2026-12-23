@@ -98,9 +98,9 @@ pub(super) fn partition_factorized(
     ];
     all.extend(factors);
     // Enforce the same total source joint-degree budget before projection.
-    algebra::joint(&[decoded.clone()])?;
+    algebra::joint(std::slice::from_ref(&decoded))?;
     let arrangement = roots::arrangement_factored_branches(&all)?;
-    complex::assemble(&[cut.clone()], &[decoded], arrangement)
+    complex::assemble(std::slice::from_ref(cut), &[decoded], arrangement)
 }
 
 /// Complete factor witness for the joint source cuts plus triangle boundary.

@@ -174,7 +174,7 @@ mod tests {
         for (actual, expected) in root.0.iter().zip([1., 0., 0.5, 0., -0.125, 0., 0.0625]) {
             assert!(actual.lo <= expected && expected <= actual.hi);
         }
-        assert!(implicit_coefficients(I::point(1.), I::new(-1., 1.).unwrap(), |u| Ok(u)).is_err());
+        assert!(implicit_coefficients(I::point(1.), I::new(-1., 1.).unwrap(), Ok).is_err());
     }
     #[test]
     fn polynomial_reciprocal_and_trig_coefficients_match_independent_series() {

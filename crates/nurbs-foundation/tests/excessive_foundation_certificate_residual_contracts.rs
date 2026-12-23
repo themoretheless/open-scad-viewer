@@ -21,7 +21,7 @@ use nurbs_foundation::surface::{Axis, Surface};
 fn clamped(degree: usize, interior: &[f64], end: f64) -> Vec<f64> {
     let mut knots = vec![0.; degree + 1];
     knots.extend_from_slice(interior);
-    knots.extend(std::iter::repeat(end).take(degree + 1));
+    knots.extend(std::iter::repeat_n(end, degree + 1));
     knots
 }
 
@@ -67,7 +67,7 @@ fn bezier_patch(controls: Vec<Vec<[f64; 3]>>) -> Surface {
     let degree_v = controls[0].len() - 1;
     let knots = |degree: usize| {
         let mut knots = vec![0.; degree + 1];
-        knots.extend(std::iter::repeat(1.).take(degree + 1));
+        knots.extend(std::iter::repeat_n(1., degree + 1));
         knots
     };
     let surface = Surface {

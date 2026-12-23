@@ -405,7 +405,7 @@ fn curved_boolean_exact(a: &Model, b: &Model, operation: &str) -> Result<Model> 
                     "Curved Boolean certificate does not permit topology change",
                 ));
             }
-            return Ok(result);
+            Ok(result)
         }
         Err(analytic_error) => tolerant_boolean_fallback(a, b, operation, analytic_error),
     }

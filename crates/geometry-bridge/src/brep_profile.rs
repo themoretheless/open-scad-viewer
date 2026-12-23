@@ -344,7 +344,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
                 "bezier" => {
                     let path=crate::path2d::authored_path(&v["path"])?;
                     let wire=brep_core::sketch::bezier_wire(path)?;
-                    brep_core::bezier_profile::orient_even_odd(&[wire.clone()],tolerance)
+                    brep_core::bezier_profile::orient_even_odd(std::slice::from_ref(&wire),tolerance)
                         .or_else(|_|brep_core::bezier_profile::normalize(&[wire],tolerance))?
                 }
                 "circle" => vec![brep_core::sketch::circle_wire(field(&v, "radius")?)?],
@@ -410,7 +410,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
         Some("brep_profile_signed_area") => {
             let wire: Vec<Curve> = field(&v, "loop")?;
             encode(if wire.iter().any(|c| brep_core::bezier_profile::requires_general(c,tolerance)) {
-                brep_core::bezier_profile::signed_area(&active_spans(&[wire.clone()],1022)?[0], tolerance)?
+                brep_core::bezier_profile::signed_area(&active_spans(std::slice::from_ref(&wire),1022)?[0], tolerance)?
             } else {
                 planar_trim::signed_area(&wire, tolerance)?
             })

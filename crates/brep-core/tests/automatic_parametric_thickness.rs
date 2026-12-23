@@ -47,7 +47,7 @@ fn automatic_cap_refines_and_closes_with_replay_and_all_work_charged() {
     let budget = P::default();
     let r = thicken_from_maps(
         MappedSources {
-            sources: &[source.clone()],
+            sources: std::slice::from_ref(&source),
             maps: &[map.clone()],
             reversed: &[false],
         },
@@ -166,8 +166,8 @@ fn degree_and_each_shared_work_budget_refuse_without_publishing_a_body() {
         assert!(
             thicken_from_maps(
                 MappedSources {
-                    sources: &[source.clone()],
-                    maps: &[map.clone()],
+                    sources: std::slice::from_ref(&source),
+                    maps: std::slice::from_ref(&map),
                     reversed: &[false],
                 },
                 0.1,

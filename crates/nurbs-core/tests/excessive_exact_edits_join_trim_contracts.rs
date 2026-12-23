@@ -144,7 +144,7 @@ fn exact_knot_insertion_preserves_the_curve_law() {
         );
     }
     // Inserting a second copy at the same parameter stays within multiplicity.
-    let twice = insert(&edited, 0.5, 1, WORK).unwrap();
+    let twice = insert(edited, 0.5, 1, WORK).unwrap();
     assert!(twice.refusal.is_none());
     assert_eq!(twice.inserted, 1);
     assert!(twice.curve.validate().is_ok());

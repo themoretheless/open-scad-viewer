@@ -672,7 +672,7 @@ fn linked_dimensions(v: &Value, bodies: &[Value], view: &str) -> Result<Vec<Valu
                         ));
                     }
                     VertexResolution::Ambiguous(candidates) => {
-                        return Err(input(&format!(
+                        return Err(input(format!(
                             "Linked dimension endpoint {} has {} surviving vertices after a split; choose a new attachment",
                             endpoint + 1,
                             candidates.len()

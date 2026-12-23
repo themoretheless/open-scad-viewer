@@ -436,7 +436,7 @@ fn rational_multi_span_profile_station_jets_keep_group_and_budget_scope() {
     let short = level
         .certify_retained_station_seams(2, proof.exact_work - 1)
         .unwrap();
-    assert!(!short.all_station_seams_certified && short.exact_work <= proof.exact_work - 1);
+    assert!(!short.all_station_seams_certified && short.exact_work < proof.exact_work);
     // A missing station chunk must not turn a partial surface group into
     // a vacuous positive audit, even when other seam predicates pass.
     let mut partial = sweep.preview_at(65).unwrap();

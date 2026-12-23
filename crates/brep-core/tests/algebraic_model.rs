@@ -202,11 +202,9 @@ fn exact_intersection_is_commutative_and_algebraic_identity_remains_edit_safe() 
 fn rational_nurbs_carriers_keep_source_weights_in_the_branch_certificate() {
     // W=1+12u-12u² has degree-four Bernstein controls [1,4,5,4,1].
     // The authored poles below represent affine X=u exactly, despite weights.
-    let height = vec![
-        vec![q(-105, 64), q(15, 2), q(-105, 8)],
+    let height = [vec![q(-105, 64), q(15, 2), q(-105, 8)],
         vec![q(15, 2)],
-        vec![q(-59, 4)],
-    ];
+        vec![q(-59, 4)]];
     let w = [q(1, 1), q(12, 1), q(-12, 1)];
     let weights = [1., 4., 5., 4., 1.];
     let x = [0., 0.0625, 0.5, 0.9375, 1.];

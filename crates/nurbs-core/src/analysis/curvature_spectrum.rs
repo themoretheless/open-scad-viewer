@@ -120,7 +120,7 @@ fn fft_inplace(a: &mut [C]) {
     for i in 0..n {
         let j = i.reverse_bits() >> (usize::BITS - bits);
         if i < j {
-            a.swap(i, j as usize);
+            a.swap(i, j);
         }
     }
     let mut len = 2;
@@ -354,7 +354,7 @@ pub fn iso_spectrum(
         total_energy += 2. * e;
         if k_lo <= k && k <= k_hi {
             band_energy += 2. * e;
-            if dominant.map_or(true, |(_, a): (usize, f64)| amplitude(k) > a) {
+            if dominant.is_none_or(|(_, a): (usize, f64)| amplitude(k) > a) {
                 dominant = Some((k, amplitude(k)));
             }
         }

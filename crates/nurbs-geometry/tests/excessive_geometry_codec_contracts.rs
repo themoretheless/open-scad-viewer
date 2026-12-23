@@ -16,7 +16,7 @@ use value_codec::{Deserialize, Serialize};
 fn clamped(degree: usize, interior: &[f64], end: f64) -> Vec<f64> {
     let mut knots = vec![0.; degree + 1];
     knots.extend_from_slice(interior);
-    knots.extend(std::iter::repeat(end).take(degree + 1));
+    knots.extend(std::iter::repeat_n(end, degree + 1));
     knots
 }
 

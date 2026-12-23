@@ -266,7 +266,7 @@ mod tests {
             )
             .unwrap();
             assert_eq!(short.status, Status::Unresolved);
-            assert!(short.value.is_none() && short.cells <= report.cells - 1);
+            assert!(short.value.is_none() && short.cells < report.cells);
         }
     }
 }

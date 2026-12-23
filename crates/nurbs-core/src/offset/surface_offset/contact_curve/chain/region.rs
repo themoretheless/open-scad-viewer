@@ -77,7 +77,7 @@ impl Region {
         &self.lifts
     }
     pub fn classify(&self, rectangle: [[f64; 2]; 2], max_cells: usize) -> Result<Classification> {
-        TrimDomain::new(&[self.uv.clone()], self.chain.tolerance_uv)?.classify(rectangle, max_cells)
+        TrimDomain::new(std::slice::from_ref(&self.uv), self.chain.tolerance_uv)?.classify(rectangle, max_cells)
     }
     pub fn reverify(&self) -> Result<()> {
         let r = with_closure(&self.chain, self.side, &self.closure, self.limits)?;

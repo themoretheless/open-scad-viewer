@@ -1,7 +1,6 @@
 use nurbs_core::{
     curve::Curve,
     intersection::{CurveSurfaceComponent, intersect_curve_surface_report},
-    surface::Surface,
 };
 #[path = "common/unit_plane.rs"]
 mod unit_plane;

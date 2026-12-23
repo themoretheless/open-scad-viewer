@@ -94,7 +94,7 @@ fn exact_restriction_and_root_partition_are_all_or_nothing() {
         periodic: false,
     };
     let child = {
-        let mut c = child;
+        let c = child;
         c.validate().unwrap();
         c
     };

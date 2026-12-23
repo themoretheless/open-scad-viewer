@@ -237,7 +237,7 @@ pub(crate) fn relative_floor(tolerance: f64, span: f64) -> f64 {
 /// to step over exact endpoint zeros.
 pub(crate) fn bernstein_end_sign(coefficients: &[f64], head: bool) -> i8 {
     for step in 1..=8 {
-        let t = 2_f64.powi(-(step as i32) * 4);
+        let t = 2_f64.powi(-step * 4);
         let t = if head { t } else { 1. - t };
         let value = bernstein_value(coefficients, t);
         if value != 0. {

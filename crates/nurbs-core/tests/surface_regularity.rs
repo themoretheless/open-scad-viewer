@@ -169,7 +169,7 @@ fn curved_normal_cover_refuses_one_short_cell_budget_on_non_dyadic_domains() {
     assert!(report.spanwise_regular && report.cells > 1, "{report:?}");
     let short = inspect(&s, report.cells - 1).unwrap();
     assert!(!short.spanwise_regular && !short.unresolved.is_empty());
-    assert!(short.cells <= report.cells - 1);
+    assert!(short.cells < report.cells);
     for c in short.unresolved {
         assert!(
             c.domain[0][0] >= 0.1

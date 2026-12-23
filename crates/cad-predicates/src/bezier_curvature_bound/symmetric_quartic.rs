@@ -97,10 +97,10 @@ fn inequality(
 ) -> Result<P, Reason> {
     let lhs = mul(
         &vec![k.mul(k, ctx)?],
-        &mul(&square(&speed, ctx)?, &speed, ctx)?,
+        &mul(&square(speed, ctx)?, speed, ctx)?,
         ctx,
     )?;
-    let rhs = scaled(&mul(&square(&w, ctx)?, &square(&det, ctx)?, ctx)?, 2, ctx)?;
+    let rhs = scaled(&mul(&square(w, ctx)?, &square(det, ctx)?, ctx)?, 2, ctx)?;
     add(&lhs, &rhs, true, ctx)
 }
 #[cfg(test)]

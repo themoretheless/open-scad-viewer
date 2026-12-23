@@ -212,10 +212,10 @@ fn coaxial(
     if lo >= hi {
         return Err(invalid("Distinct cone caps cannot be stored"));
     }
-    return checked_report(vec![C::CoincidentBand {
+    checked_report(vec![C::CoincidentBand {
         origin: a.apex,
         axis,
         heights: [lo, hi],
         radii: [slope * lo, slope * hi],
-    }]);
+    }])
 }

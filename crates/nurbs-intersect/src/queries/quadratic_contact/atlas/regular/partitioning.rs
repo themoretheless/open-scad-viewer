@@ -9,7 +9,7 @@ fn transpose(net: &[Poly]) -> Vec<Poly> {
 fn split(mut p: Poly) -> [Poly; 2] {
     let two = int(2);
     let mut left = vec![p[0].clone()];
-    let mut right = vec![p.last().unwrap().clone()];
+    let mut right = vec![p[p.len() - 1].clone()];
     for n in (1..p.len()).rev() {
         for i in 0..n {
             p[i] = (&p[i] + &p[i + 1]) / &two;

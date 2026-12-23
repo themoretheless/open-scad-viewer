@@ -3,7 +3,7 @@ type U=P<1>;
 pub(super) fn poly(c:&[Q],w:&mut Work)->Result<U> {
     let mut p=U::default();for (i,v) in c.iter().enumerate() {p.insert([i],v.clone(),w)?;}Ok(p)
 }
-fn reduce(p:U,m:&U,w:&mut Work)->Result<U> {groebner::normal_form(&p,&[m.clone()],[0],w)}
+fn reduce(p:U,m:&U,w:&mut Work)->Result<U> {groebner::normal_form(&p,std::slice::from_ref(m),[0],w)}
 #[derive(Clone)]
 pub(super) struct Rat {pub n:U,d:U}
 impl Rat {

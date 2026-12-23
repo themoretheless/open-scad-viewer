@@ -105,7 +105,7 @@ impl LatticeParams {
 
 /// Bounds of a flat `positions` array (xyz triples).
 pub(super) fn mesh_bounds(mesh: &Mesh) -> Result<([f64; 3], [f64; 3])> {
-    let (min, max) = polygon_core::scene_flatten::bounds(&[mesh.positions.clone()])?;
+    let (min, max) = polygon_core::scene_flatten::bounds(std::slice::from_ref(&mesh.positions))?;
     if !(0..3).all(|k| min[k].is_finite() && max[k].is_finite() && max[k] >= min[k]) {
         return Err(input("Lattice body needs finite bounds."));
     }

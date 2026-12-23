@@ -38,7 +38,7 @@ fn plane() -> Surface {
 
 fn base() -> Value {
     json!({
-        "surface": to_value(&plane()).unwrap(),
+        "surface": to_value(plane()).unwrap(),
         "knot_span": [0.0, 1.0],
         "gap_level_per_mm2": 0.0,
         "direction": "u",
@@ -105,7 +105,7 @@ fn gap_contour_request_handlers_answer_on_a_plane() {
     expect_reply(with(
         "surface_gap_pair_distance",
         json!({
-            "target": to_value(&plane()).unwrap(),
+            "target": to_value(plane()).unwrap(),
             "target_transverse": [0.2, 0.5, 0.8],
             "target_knot_span": [0.0, 1.0],
             "target_direction": "u",

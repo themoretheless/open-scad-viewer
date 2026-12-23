@@ -680,7 +680,7 @@ mod tests {
             periodic: false,
         };
         let r = replace_boundary_arc(
-            &[outer.clone()],
+            std::slice::from_ref(&outer),
             LoopArc {
                 loop_index: 0,
                 start: 0,
@@ -724,7 +724,7 @@ mod tests {
             connector(vec![0.5, 0.5], points[2].clone()),
         ];
         let r = replace_boundary_path(
-            &[outer.clone()],
+            std::slice::from_ref(&outer),
             LoopArc {
                 loop_index: 0,
                 start: 0,

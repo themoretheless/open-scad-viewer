@@ -94,7 +94,7 @@ fn xy_embedding_lifts_controls_to_the_authored_height() {
     assert_eq!(
         error_code(json!({
             "op": "embed_xy_curve",
-            "curve": to_value(&line3([0., 0., 0.], [1., 0., 0.])).unwrap(),
+            "curve": to_value(line3([0., 0., 0.], [1., 0., 0.])).unwrap(),
             "height": 1.
         })),
         "NURBS_INVALID_INPUT"
@@ -139,7 +139,7 @@ fn planar_knot_miter_and_surface_offset_publish_geometry() {
     // Surface offset through the transport publishes the offset surface.
     let value = ok_value(json!({
         "op": "offset_nurbs_surface",
-        "surface": to_value(&plate()).unwrap(),
+        "surface": to_value(plate()).unwrap(),
         "distance": 0.25,
         "tolerance_mm": 1e-4
     }));
@@ -152,7 +152,7 @@ fn planar_knot_miter_and_surface_offset_publish_geometry() {
     assert_eq!(
         error_code(json!({
             "op": "offset_nurbs_surface",
-            "surface": to_value(&plate()).unwrap(),
+            "surface": to_value(plate()).unwrap(),
             "distance": 0.25,
             "tolerance_mm": 0.
         })),
@@ -256,7 +256,7 @@ fn bounded_chord_and_mesh_requests_return_consistent_payloads() {
     // Surface mesh payload keeps parallel positions/uv and valid indices.
     let value = ok_value(json!({
         "op": "bounded_surface_mesh",
-        "surface": to_value(&plate()).unwrap(),
+        "surface": to_value(plate()).unwrap(),
         "tolerance_mm": 1.0,
         "max_cells": 10_000
     }));
@@ -274,7 +274,7 @@ fn bounded_chord_and_mesh_requests_return_consistent_payloads() {
     assert_eq!(
         error_code(json!({
             "op": "bounded_surface_mesh",
-            "surface": to_value(&plate()).unwrap(),
+            "surface": to_value(plate()).unwrap(),
             "tolerance_mm": 0.,
             "max_cells": 10
         })),

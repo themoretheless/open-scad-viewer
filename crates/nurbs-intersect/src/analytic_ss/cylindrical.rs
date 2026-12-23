@@ -162,10 +162,10 @@ pub fn cylinder_sphere(
                     });
                 }
             }
-            if let [C::Circle { center: a, .. }, C::Circle { center: b, .. }] = parts.as_slice() {
-                if a == b {
-                    return Err(invalid("Distinct coaxial circles collapse at this scale"));
-                }
+            if let [C::Circle { center: a, .. }, C::Circle { center: b, .. }] = parts.as_slice()
+                && a == b
+            {
+                return Err(invalid("Distinct coaxial circles collapse at this scale"));
             }
         }
     } else {

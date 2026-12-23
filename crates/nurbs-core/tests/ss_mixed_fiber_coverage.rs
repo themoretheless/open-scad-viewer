@@ -130,7 +130,7 @@ fn reordered_overlapping_axes_and_exact_shared_work_remain_source_owned() {
     )
     .unwrap();
     assert!(short.coverage().is_none());
-    assert!(short.report().rectangles <= work - 1);
+    assert!(short.report().rectangles < work);
 }
 #[test]
 fn a_missing_distinct_original_root_branch_never_inherits_complete_mixed_cover() {
