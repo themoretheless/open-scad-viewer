@@ -65,6 +65,9 @@ fn inputs(op: &Value) -> Result<Vec<String>> {
     if k == "lighten" {
         lighten::plan(op)?;
     }
+    if k == "hole" {
+        hole::plan(op)?;
+    }
     if k == "blend" {
         ids.extend(blend::inputs(op)?);
     }
@@ -125,6 +128,10 @@ impl Plan {
         g.validate_order(g.order())?;
         Ok(g)
     }
+    /// Every step in order: its ID and its edit.
+    pub(super) fn edits(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.steps.iter().map(|s| (s.id.as_str(), &s.edit))
+    }
     pub(super) fn apply(&mut self, change: &Value) -> Result<()> {
         let id = id_of(change)?;
         let check = |extra: &[&str]| {
@@ -156,10 +163,14 @@ impl Plan {
                 })
             }
             Some("revise") => {
-                check(&["edit"])?;
+                let moved = change.get("dependents");
+                check(if moved.is_some() { &["edit", "dependents"] } else { &["edit"] })?;
                 inputs(&change["edit"])?;
                 let i = pos()?;
                 self.steps[i].edit = change["edit"].clone();
+                if moved.is_some() {
+                    self.rebind(i, &field::<Vec<Value>>(change, "dependents")?)?;
+                }
             }
             Some("suppress") => {
                 check(&["suppressed"])?;
@@ -181,6 +192,24 @@ impl Plan {
             _ => return Err(input("Choose append, revise, suppress, reorder or remove")),
         }
         self.graph()?;
+        Ok(())
+    }
+
+    /// Give later steps the new names of what they start from; nothing else about them may change.
+    fn rebind(&mut self, revised: usize, moved: &[Value]) -> Result<()> {
+        let mut from = revised + 1;
+        for row in moved {
+            require_exact_fields(row, &["id", "edit"], "Rebound direct step")?;
+            let found = self.steps[from..].iter().position(|s| row["id"].as_str() == Some(&s.id));
+            let i = from + found.ok_or_else(|| input("A rebound step must follow the revised one"))?;
+            let old = inputs(&self.steps[i].edit)?;
+            let new = inputs(&row["edit"])?;
+            if old.len() != new.len() || row["edit"]["kind"] != self.steps[i].edit["kind"] {
+                return Err(input("A rebound step may only change its references"));
+            }
+            self.steps[i].edit = row["edit"].clone();
+            from = i + 1;
+        }
         Ok(())
     }
 

@@ -142,8 +142,8 @@ for (const name of [
   'ellipse-transition-surface',
   'circle-rectangle-transition',
 ]) {
-  // These four authored-body cases recompute native whole-shell proofs on hosted CPUs.
-  const proofTimeout = name === 'authored-progressive-hollow-body' ? 120000 : undefined
+  // These bodies recompute native whole-shell proofs on hosted CPUs.
+  const proofTimeout = /^(authored|closed)-progressive-hollow-body$/.test(name) ? 120000 : undefined
   for (const format of ['obj', 'ply'] as const) {
     it(
       `round-trips the ${name} display mesh through ${format}`,

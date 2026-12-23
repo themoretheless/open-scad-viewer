@@ -3,7 +3,7 @@ import {computed,ref,toRaw,watch} from 'svet'
 import type {DocumentLengthUnit} from '../app/documentUnits'
 import type {DirectOperation,DirectReplacement,NurbsBrep} from '../kernel/geometry/brep'
 import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
-import {edgeMiddle,faceDiagonal,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
+import {edgeMiddle,faceDiagonal,holeEdit,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
 import GearToothFields from './GearToothFields.svt'
 import EdgeBlendFields from './EdgeBlendFields.svt'
 import CadQuantityInput from './CadQuantityInput.svt'
@@ -28,6 +28,7 @@ function select(event:Event){
  if('face'in edit)edit.face=n
  if('edge'in edit)edit.edge=n
  if(edit.kind==='split-face')edit.vertices=faceDiagonal(props.model,n)
+ if(edit.kind==='hole'){const next=holeEdit(props.model,n);if(next.kind==='hole')edit.centerMm=next.centerMm}
  if(edit.kind==='split-edge')edit.parameter=edgeMiddle(props.model,n)
  if(edit.kind==='join-edges')edit.vertex=Math.max(...props.model.edges[n]!.vertices)
 }
@@ -77,6 +78,18 @@ const patterns = [
 ] as const
 watch(()=>props.edit.kind==='lighten' && props.edit.pattern==='web',active=>{
  if(!active){valid('jitter',true);valid('seed',true)}
+})
+const holeSizes=computed(()=>{
+ const e=props.edit
+ if(e.kind!=='hole')return []
+ return ([
+  ['diameterMm','Диаметр','Diameter',true],['depthMm','Глубина','Depth',!e.through],
+  ['headDiameterMm','Диаметр входа','Head diameter',e.head!=='none'],['headDepthMm','Глубина цековки','Counterbore depth',e.head==='counterbore'],
+ ] as const).filter(row=>row[3])
+})
+/* A hidden field cannot keep the form invalid. */
+watch(()=>props.edit.kind==='hole'?[props.edit.head,props.edit.through]:null,()=>{
+ for(const name of ['depthMm','headDiameterMm','headDepthMm','headAngleDeg','pointAngleDeg'])valid(name,true)
 })
 const gridEntries=ref('')
 function readGrid(event:Event) {
@@ -141,6 +154,30 @@ watch(()=>props.edit,e=>{
         <small v-else>{{gridEntries}}</small>
       </label>
       <small>{{t('Укажите от 2 до 64 смежных участков через запятую. Можно задать диапазон 1–4. Каждая группа должна образовать прямоугольную сетку без изломов.','Choose 2 to 64 adjacent patches. Separate numbers with commas or enter a range such as 1–4. Each group must form a rectangular grid without creases.')}}</small>
+    </template>
+    <template v-if="edit.kind==='hole'">
+      <label v-for="(name,i) in ['X','Y','Z']" :key="name">{{t('Центр','Center')}} {{name}}
+        <CadQuantityInput v-model="edit.centerMm[i]" :locale="language" :unit="unit" :data-testid="'direct-hole-center-'+i" @validity="valid('center'+i,$event)" />
+      </label>
+      <label v-for="row in holeSizes" :key="row[0]">{{t(row[1],row[2])}}
+        <CadQuantityInput v-model="edit[row[0]]" :min="1e-6" :locale="language" :unit="unit" :data-testid="'direct-hole-'+row[0]" @validity="valid(row[0],$event)" />
+      </label>
+      <label>{{t('Сквозное','Through')}}
+        <input v-model="edit.through" type="checkbox" data-testid="direct-hole-through" />
+      </label>
+      <label v-if="!edit.through">{{t('Угол дна, 180° плоское','Bottom angle, 180° is flat')}}
+        <CadQuantityInput v-model="edit.pointAngleDeg" kind="scalar" :min="30" :max="180" :locale="language" data-testid="direct-hole-point" @validity="valid('pointAngleDeg',$event)" />
+      </label>
+      <label>{{t('Вход','Head')}}
+        <select v-model="edit.head" data-testid="direct-hole-head">
+          <option value="none">{{t('Без расширения','Plain')}}</option>
+          <option value="counterbore">{{t('Цековка','Counterbore')}}</option>
+          <option value="countersink">{{t('Зенковка','Countersink')}}</option>
+        </select>
+      </label>
+      <label v-if="edit.head==='countersink'">{{t('Угол зенковки','Countersink angle')}}
+        <CadQuantityInput v-model="edit.headAngleDeg" kind="scalar" :min="30" :max="150" :locale="language" data-testid="direct-hole-angle" @validity="valid('headAngleDeg',$event)" />
+      </label>
     </template>
     <EdgeBlendFields v-if="edit.kind==='blend'" :edges="edit.edges" :model="model" :revising="revising" :ru="ru" :unit="unit" @validity="valid"/>
     <label v-if="'face'in edit || 'edge'in edit">{{isEdge?t('Ребро','Edge'):t('Грань','Face')}} · 1–{{address.length}}

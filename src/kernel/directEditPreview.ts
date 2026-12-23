@@ -11,7 +11,6 @@ import type { BrepMesh, NurbsBrep } from './geometry/brep/core'
 import { solidFeatureDisplay, type SurfaceBodyWire } from './surfaceBodyPreview'
 import { assertBrepMeshBounds } from './brepMeshBounds'
 import { isDirectJournal, priorEditKey } from '../app/directJournal'
-import { cadCandidateActive } from './cadCandidate'
 
 export type EditCommand =
   | DirectTransition
@@ -54,7 +53,6 @@ function stateFor(req: DirectEditRequest): [DirectState, DirectReport | null] {
 }
 
 export function directEditPreview(request: DirectEditRequest): DirectEditPreview {
-  if (!cadCandidateActive) throw Error('Direct editing requires the CAD candidate.')
   const [state, analysis] = stateFor(request)
   const targetId = request.action === 'edit' ? request.id : null
   const prior = request.action === 'edit' ? priorEditKey(request.model, request.journal) : null

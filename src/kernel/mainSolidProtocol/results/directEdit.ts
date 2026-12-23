@@ -8,6 +8,10 @@ import { toothMatches } from './gearTooth'
 import { closedModel, previewMesh } from './retainedCad'
 
 function changeMatches(change: DirectChange, record: DirectChange<string>, model: NurbsBrep) {
+  if (change.type === 'revise' && record.type === 'revise') {
+    const { dependents, ...own } = record
+    return same(change, own) && (dependents === undefined || Array.isArray(dependents))
+  }
   if (change.type !== 'append') return same(change, record)
   if (record.type !== 'append' || record.id !== change.id || !record.dependsOn || !change.edit) return false
   const edit = { ...change.edit }
@@ -171,7 +175,22 @@ function lighteningMatches(
     })
   )
 }
+function holeMatches(edit: Extract<DirectOperation<string>, { kind: 'hole' }>, r: DirectReport) {
+  const { removedMm3: removed, volumeBeforeMm3: before, volumeAfterMm3: after } = r
+  return (
+    r.capability === 'exact-drilled-hole/1' &&
+    r.through === edit.through &&
+    r.rails === undefined &&
+    r.minRemainingMm === undefined &&
+    !!before &&
+    !!after &&
+    !!removed &&
+    removed > 0 &&
+    Math.abs(before - after - removed) <= 1e-7 * Math.max(before, 1)
+  )
+}
 function blendMatches(edit: DirectOperation<string>, r: DirectReport, model?: NurbsBrep) {
+  if (edit.kind === 'hole') return holeMatches(edit, r)
   if (edit.kind === 'lighten') return lighteningMatches(edit, r, model)
   if (
     [r.cutCount, r.skipped, r.through, r.closedCavities, r.depthMm, r.addedAreaMm2, r.capFaceIds].some(

@@ -1,4 +1,3 @@
-import { cadCandidateActive } from '../../cadCandidate'
 import type { EdgeSampling } from './edgeChords'
 import type { AuditedBrepFeature } from './edgeFeatures'
 import { transferNativeCapSelection } from '../../sweep/construction/nativeCapSelections'
@@ -362,8 +361,6 @@ export * from './boolean'
 export * from './edgeFeatures'
 export const inspectNurbsBrep = (model: NurbsBrep): BrepReport => callGeometryRust('brep_nurbs_inspect', { model })
 export function tessellateNurbsBrep(model: NurbsBrep, segments = 4, edgeToleranceMm?: number): BrepMesh {
-  if (edgeToleranceMm !== undefined && !cadCandidateActive)
-    throw Error('Verified edge sampling requires the CAD candidate.')
   const args = edgeToleranceMm === undefined ? { model, segments } : { model, segments, edgeToleranceMm }
   const mesh = normalizePolygonMesh(callGeometryRust<BrepMesh>('brep_nurbs_tessellate', args))
   if (edgeToleranceMm !== undefined && mesh.edgeSampling?.requestedToleranceMm !== edgeToleranceMm)

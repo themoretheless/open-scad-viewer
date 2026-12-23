@@ -6,7 +6,6 @@ import type { SubdivisionCage } from './subdivision'
 import type { SdfField } from './sdf'
 import type { NurbsBrep } from './brep'
 import type { NurbsMesh, PatchResolution } from './tessellation'
-import { cadCandidateActive } from '../cadCandidate'
 import type { NurbsSurface } from '../nurbsSurface'
 export interface SampledDeviation {
   sampledMaxMm: number
@@ -48,10 +47,6 @@ export function tessellateNurbsPatches(
   segments: PatchResolution = 2,
   charts = false,
 ): NurbsMesh & { faceIds: number[] } {
-  // The frozen module only understands a square grid. For automatic
-  // previews its legacy policy stays within the same total mesh budget.
-  if (!cadCandidateActive && segments === 'auto')
-    segments = Math.min(16, Math.floor(Math.sqrt(5000 / Math.max(1, patches.patches.length))))
   const result = normalizePolygonMesh(
     callGeometryRust<NurbsMesh & { faceIds: number[] }>('nurbs_patches_tessellate', {
       patches,

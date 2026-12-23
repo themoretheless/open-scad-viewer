@@ -1,4 +1,3 @@
-import { cadCandidateActive } from './cadCandidate'
 import { normalizePolygonMesh } from './geometry/polygon'
 import { callGeometryRust } from './geometry/kernel'
 import type { DirectBody } from '../app/directModeling'
@@ -74,7 +73,6 @@ function admission(b: DirectBody, o: LighteningOptions) {
   if (b.livePattern || b.exactFullRound || b.featureHistory || b.instance)
     throw Error('Detach instances or edit the retained feature before lightening.')
   if (b.directJournal && !b.brep) throw Error('Direct history requires its exact B-rep.')
-  if (b.brep && !cadCandidateActive) throw Error('Exact B-rep lightening requires the CAD candidate.')
   if (b.brep && isSpatialPattern(o.pattern)) throw Error('Select a planar pattern for an exact B-rep.')
 }
 
@@ -91,8 +89,6 @@ export function lightenSolids(bodies: DirectBody[], o: LighteningOptions): Direc
   validate(o)
   if (!bodies.length || new Set(bodies.map(b => b.id)).size !== bodies.length) throw Error('Select distinct bodies.')
   for (const body of bodies) admission(body, o)
-  // Older release artifacts only implement the mesh-only single body contract.
-  if (!cadCandidateActive) return bodies.map(body => lightenSolid(body, o))
   const next = callGeometryRust<DirectBody[]>('cad_lightening', { ...o, bodies })
   if (
     !Array.isArray(next) ||

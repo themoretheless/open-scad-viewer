@@ -11,7 +11,6 @@ import {
   thickenSurface,
 } from '../src/kernel/geometry/brep'
 import { retainedFaceBinding, retainedFaceIndices } from '../src/features/directModeler/useRetainedFaceSelection'
-import { cadCandidateActive } from '../src/kernel/cadCandidate'
 import { xySurface } from './helpers/cadKernelFixtures'
 import { exportSolidStepCurrent } from '../src/kernel/solidStepExchange'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
@@ -50,7 +49,6 @@ function example() {
 }
 
 it('preserves original openings across triangle order and rejects missing or ambiguous mesh identities', () => {
-  expect(cadCandidateActive).toBe(true)
   const { body, mesh } = example()
   const ids = mesh.topologyFaceIds!
   const binding = retainedFaceBinding(body)

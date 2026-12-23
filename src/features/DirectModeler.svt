@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useSurfaceBody } from './directModeler/useSurfaceBody'
-import { cadCandidateActive } from '../kernel/cadCandidate'
 import { useRetainedFaceSelection } from './directModeler/useRetainedFaceSelection'
 import { isTrackpadPan } from '../render/cameraGestures'
 import FormaRegion from '../components/FormaRegion.svt'
@@ -877,7 +876,7 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  }
  boxSelect.value=false
  cancelCommand(); advancedOp.value=kind
- if(kind==='shell'&&cadCandidateActive&&selectedBody.value?.brep){
+ if(kind==='shell'&&selectedBody.value?.brep){
   const faces=openingFaces.value.length?openingFaces.value:[faceIndex.value]
   startShell(isTopologyReadyFor(selectedBody.value)?faces.map(i=>topology.value.faces[i]?.triangles??[]):[])
   mode.value='3d'

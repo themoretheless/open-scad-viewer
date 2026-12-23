@@ -6,6 +6,7 @@ use plan::{Plan, Revision};
 mod digest;
 mod placement;
 mod plan;
+mod rebind;
 
 const FORMAT: &str = "direct-brep/1";
 const MAX_EVENTS: usize = 64;
@@ -130,10 +131,24 @@ impl Journal {
         if self.cursor >= MAX_EVENTS {
             return Err(input("The direct journal has reached 64 events"));
         }
-        let change = state.normalize(change)?;
+        if change.get("dependents").is_some() {
+            return Err(input("The kernel finds the steps that a revision moves"));
+        }
+        let mut change = state.normalize(change)?;
+        let before = self.plan()?;
         let mut plan = self.plan()?;
         plan.apply(&change)?;
-        let next = self.rebuild(&plan)?;
+        let next = match self.rebuild(&plan) {
+            Err(error) if error.code == "BREP_DIRECT_SELECTION_STALE" && change["type"].as_str() == Some("revise") => {
+                // Report the lost selection itself when the revised body has no counterpart for it.
+                let moved = rebind::dependents(&before, state, &self.stock, &change).map_err(|_| error)?;
+                change["dependents"] = json!(moved);
+                plan = before;
+                plan.apply(&change)?;
+                self.rebuild(&plan)?
+            }
+            result => result?,
+        };
         let digest = digest::hash(&self.fingerprint("digest", &self.root), &change, &next.hash)?;
         self.events.truncate(self.cursor);
         self.events

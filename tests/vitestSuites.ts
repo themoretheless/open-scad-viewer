@@ -32,6 +32,8 @@ export const HEAVY_UI_SUITES = ['tests/directModelerUi.test.ts']
  * Essential when touching `brep-core`, `nurbs-core`, `rush-*` or solid modeling, optional for ordinary edits.
  */
 export const HEAVY_CAD_SUITES = [
+  // Retained B-rep suites. `npm run test:cad-candidate` runs the same files on kernels that are not published yet.
+  'tests/!(runtimePreview).cad-candidate.ts',
   'tests/bezierRegionCertificates.test.ts',
   'tests/boxBend.test.ts',
   'tests/boxFloorAndHooks.test.ts',

@@ -172,6 +172,29 @@ function edit(e: DirectOperation<string>) {
         e.jitter >= 0 &&
         e.jitter <= 1
       )
+    case 'hole':
+      return (
+        fields(
+          'face',
+          'centerMm',
+          'diameterMm',
+          'through',
+          'depthMm',
+          'head',
+          'headDiameterMm',
+          'headDepthMm',
+          'headAngleDeg',
+          'pointAngleDeg',
+        ) &&
+        vector(e.centerMm) &&
+        typeof e.through === 'boolean' &&
+        ['none', 'counterbore', 'countersink'].includes(e.head) &&
+        [e.diameterMm, e.depthMm, e.headDiameterMm, e.headDepthMm].every(x => positive(x) && x <= 2e6) &&
+        e.headAngleDeg >= 30 &&
+        e.headAngleDeg <= 150 &&
+        e.pointAngleDeg >= 30 &&
+        e.pointAngleDeg <= 180
+      )
     case 'blend':
       return (
         fields('edges') &&
@@ -261,6 +284,20 @@ function edit(e: DirectOperation<string>) {
 
 type Step = Pick<DirectStep, 'edit' | 'id' | 'dependsOn' | 'suppressed'>
 
+/** Later steps get new names of what they start from, in the order of the steps. */
+function rebind(plan: Step[], revised: number, moved: unknown) {
+  if (!Array.isArray(moved)) return false
+  let from = revised + 1
+  for (const row of moved as { id: string; edit: DirectOperation<string> }[]) {
+    if (!record(row) || !exact(row, 'id', 'edit') || !edit(row.edit)) return false
+    const i = plan.findIndex((s, k) => k >= from && s.id === row.id)
+    if (i < 0 || plan[i]!.edit.kind !== row.edit.kind) return false
+    plan[i]!.edit = row.edit
+    from = i + 1
+  }
+  return true
+}
+
 function advance(plan: Step[], c: DirectChange<string>) {
   if (!c || !id(c.id)) return false
   const i = plan.findIndex(s => s.id === c.id)
@@ -288,9 +325,9 @@ function advance(plan: Step[], c: DirectChange<string>) {
       s.suppressed = c.suppressed
       return true
     case 'revise':
-      if (!exact(c, 'type', 'id', 'edit') || !edit(c.edit)) return false
+      if (!exact(c, 'type', 'id', 'edit', ...('dependents' in c ? ['dependents'] : [])) || !edit(c.edit)) return false
       s.edit = c.edit
-      return true
+      return !('dependents' in c) || rebind(plan, i, c.dependents)
     case 'reorder': {
       if (!exact(c, 'type', 'id', 'index') || !Number.isSafeInteger(c.index) || c.index < 0 || c.index >= plan.length)
         return false

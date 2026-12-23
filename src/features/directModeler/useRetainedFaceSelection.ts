@@ -1,7 +1,6 @@
 import { computed, ref, watch, type Ref } from 'svet'
 import type { DirectBody } from '../../app/directModeling'
 import { createDirectProjector, type OrbitCamera } from '../../app/directModelingTools'
-import { cadCandidateActive } from '../../kernel/cadCandidate'
 
 const roundKeys = ['fullRoundFaceA', 'fullRoundFaceB', 'fullRoundFaceC'] as const
 type Key = (typeof roundKeys)[number]
@@ -46,7 +45,7 @@ export function useRetainedFaceSelection<T extends Record<Key, number>>(
   const shellDirection = ref<'inward' | 'outward'>('inward')
   const shellOpenings = ref<number[]>([])
   const shellPick = ref(false)
-  const shellActive = computed(() => cadCandidateActive && advancedOp.value === 'shell' && !!selectedBody.value?.brep)
+  const shellActive = computed(() => advancedOp.value === 'shell' && !!selectedBody.value?.brep)
   const binding = computed(() => {
     const body = selectedBody.value
     if ((advancedOp.value !== 'full-round' && !shellActive.value) || !body || !objectSelectable(body.id)) return null

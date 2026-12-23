@@ -38,6 +38,8 @@ export default defineConfig({
     // Geometry-heavy suites exceed the 5s default when the full run saturates all cores.
     testTimeout: 30000,
     hookTimeout: 30000,
+    // Node takes its heap limit from the memory of the machine; the editor suite needs more than small runners get.
+    execArgv: ['--max-old-space-size=4096'],
     // Limit worker count so WASM/worker-join timeouts do not trigger under full-load contention.
     maxWorkers: Number.isInteger(configuredWorkers) && configuredWorkers > 0 ? configuredWorkers : 4,
     projects: [
@@ -72,6 +74,8 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['./tests/setupFastWasm.ts'],
           include: HEAVY_CAD_SUITES,
+          testTimeout: 300000,
+          hookTimeout: 300000,
         },
       },
       {

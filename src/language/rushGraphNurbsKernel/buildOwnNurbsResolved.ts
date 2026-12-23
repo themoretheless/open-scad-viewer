@@ -10,7 +10,6 @@ import { packNativeGeometrySnapshot } from '../../kernel/nativeGeometrySnapshot'
 import type { StationResolver, Value } from '../rushGraphNurbsKernel'
 import { createOwnNurbsResolver } from './createOwnNurbsResolver'
 import type { BodyResolver, Mesh, MiterResolver, OwnNurbsRequest, SweepResolver } from '../rushGraphNurbsKernel'
-import { cadCandidateActive } from '../../kernel/cadCandidate'
 import { exportStepSplines, type StepSplineSet } from '../../kernel/cadStepSplines'
 import { exportDirectStepV9 } from '../../kernel/cadNurbsStep'
 import { evaluateNurbsCurve, nurbsCurveBounds } from '../../kernel/nurbsCurve'
@@ -142,10 +141,7 @@ function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
     if (root.kind === 'brep') {
       inspectNurbsBrep(root.data)
       text = root.stepText ?? exportDirectStepV9(root.data).text
-    } else if (
-      (cadCandidateActive || request.prepareSplineStep) &&
-      (root.kind === 'curve' || root.kind === 'surface' || root.kind === 'patches')
-    ) {
+    } else if (root.kind === 'curve' || root.kind === 'surface' || root.kind === 'patches') {
       const geometry: StepSplineSet =
         root.kind === 'curve'
           ? { kind: 'curves', curves: [root.data] }
@@ -153,9 +149,7 @@ function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
       if (request.prepareSplineStep) return { ...base, stepSplines: geometry }
       text = exportStepSplines(geometry).text
     } else {
-      throw new Error(
-        'STEP export requires an exact B-rep root or, with the CAD candidate, a NURBS curve or surface root.',
-      )
+      throw new Error('STEP export requires an exact B-rep, NURBS curve or NURBS surface root.')
     }
     if (new TextEncoder().encode(text).byteLength > 4 * 1024 * 1024) throw new Error('STEP export exceeds 4 MiB.')
     return { ...base, artifact: { format: 'step', mime_type: 'model/step', extension: 'step', text } }
@@ -369,7 +363,7 @@ export function buildOwnNurbsResolved(
     evaluations,
   }
   if (request.action === 'export') {
-    if (request.format === 'step' && (cadCandidateActive || request.prepareSplineStep)) {
+    if (request.format === 'step') {
       // Only a terminal display operation can be removed. A trimmed chart
       // cannot be represented by exporting its whole underlying basis.
       const last = nodes.get(compiled.document.root)!

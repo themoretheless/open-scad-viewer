@@ -1,6 +1,5 @@
 import { callGeometryRust } from './geometry/kernel'
 import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
-import { cadCandidateActive } from './cadCandidate'
 import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
 import type { RoutedStepImport, StepRoute } from './cadStepRouting'
 import { uncheckedStepConformance } from './cadStepConformance'
@@ -37,7 +36,6 @@ interface ImportedGeometry {
 /** Called after Part 21 size checks. The native reader is authoritative for
  * schema selection. No AP242 relationship document is built from AP203/214. */
 export function importProtocolGeometry(text: string, route: GeometryRoute): RoutedStepImport {
-  if (!cadCandidateActive) throw Error('Retained AP203 and AP214 geometry requires the CAD candidate.')
   const { model, report } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
     format: 'step',
     text,

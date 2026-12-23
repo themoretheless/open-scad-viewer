@@ -2,7 +2,7 @@ import { setImmediate as realSetImmediate } from 'node:timers'
 import { sketchCurveConstraintResidual } from '../src/app/sketchCurveConstraints'
 import { createSolidNurbsCurve } from '../src/kernel/solidNurbs'
 import { createRenderer, h, nextTick, shallowReactive, shallowRef } from 'svet'
-import { it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { IDBFactory } from 'fake-indexeddb'
@@ -14597,7 +14597,7 @@ it('N5 sketch dimension labels show the document unit', async () => {
   expect(ui.all(svg).some(n => n.tag === 'text' && ui.text(n) === '2.50 cm')).toBe(true)
 })
 
-if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+describe('retained CAD bodies', () => {
   const roof = (name: string, z: number) => ({
     id: name,
     name,
@@ -14804,9 +14804,9 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     await ui.click('↷')
     expect(ui.doc().bodies.find(b => b.id === original.id)).toEqual(hollow)
   })
-}
+})
 
-if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+describe('retained CAD bodies', () => {
   it('N4 candidate previews and resets an annotated AP242 copy without changing the active bodies', async () => {
     await import('../src/components/StepPmiPanel.svt')
     resetWorkers()
@@ -14853,9 +14853,9 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     expect(ui.all(find('projection')!).some(n => n.tag === 'polyline')).toBe(false)
     expect(ui.doc()).toEqual(before)
   }, 90000)
-}
+})
 
-if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+describe('retained CAD bodies', () => {
   it('N4 candidate reopens a blend revision, blocks stale previews and commits a single undo step', async () => {
     await import('../src/components/RetainedFeaturePanel.svt')
     resetWorkers()
@@ -14921,9 +14921,9 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     expect(item('next')!.props.disabled).toBeFalsy()
     expect(item('apply')).toBeUndefined()
   }, 240000)
-}
+})
 
-if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+describe('retained CAD bodies', () => {
   it('N4 candidate cancels a pending bore and revises the two mouths independently', async () => {
     await import('../src/components/RetainedFeaturePanel.svt')
     const client = await import('../src/kernel/retainedCadClient')
@@ -14989,9 +14989,9 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     ])
     expect(ui.doc().bodies[0]!.id).toBe(first.id)
   }, 240000)
-}
+})
 
-if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
+describe('retained CAD bodies', () => {
   async function directPanel() {
     await import('../src/components/DirectEditPanel.svt')
     resetWorkers()
@@ -15174,6 +15174,55 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     await apply(1)
     expect(ui.doc().bodies[0]!.brep!.bodies[0]!.innerShells.length).toBe(0)
   }, 240000)
+  it('N4 candidate drills a hole, moves the face below it and then changes the hole itself', async () => {
+    const { ui, item, press, choose, enter, apply, current } = await directPanel()
+    const box = () => ui.doc().bodies[0]!.brep!
+    await choose('mode', 'block')
+    await press('preview')
+    await apply(0)
+    const top = box().faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 20))
+    await choose('kind', 'offset')
+    await enter('selection', String(top + 1))
+    await enter('distance', '5mm')
+    await press('preview')
+    await apply(1)
+    await choose('kind', 'hole')
+    const raised = box().faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 25))
+    await enter('selection', String(raised + 1))
+    await enter('hole-diameterMm', '-1mm')
+    expect(item('preview')!.props.disabled).toBe(true)
+    await enter('hole-diameterMm', '0.8cm')
+    await choose('hole-head', 'countersink')
+    await enter('hole-headDiameterMm', '14mm')
+    await press('preview')
+    await apply(2)
+    expect(current()!.events[1]!.change).toMatchObject({
+      edit: {
+        kind: 'hole',
+        through: true,
+        head: 'countersink',
+        diameterMm: 8,
+        headDiameterMm: 14,
+        centerMm: [20, 15, 25],
+      },
+    })
+    const faces = box().faces.length
+    await press('revise-0')
+    await enter('distance', '10mm')
+    await press('preview')
+    await apply(3)
+    expect(box().faces.length).toBe(faces)
+    expect(Math.max(...box().vertices.map(v => v.point[2]))).toBeCloseTo(30, 9)
+    expect(current()!.events[2]!.change).toMatchObject({ type: 'revise', dependents: [{ id: 'op2' }] })
+    await press('revise-1')
+    await choose('hole-head', 'none')
+    await press('preview')
+    await apply(4)
+    expect(box().faces.length).toBeLessThan(faces)
+    await press('undo')
+    await apply(3)
+    expect(box().faces.length).toBe(faces)
+  }, 240000)
   it('N4 candidate edits simultaneous Bernstein edge laws in document units and revises their common step', async () => {
     const { ui, item, press, choose, enter, wait, apply, current } = await directPanel()
     await choose('mode', 'block')
@@ -15288,4 +15337,4 @@ if (import.meta.env.OSV_CAD_CANDIDATE_ACTIVE) {
     await apply(3)
     expect(ui.doc().bodies[0]!.brep!.edges.length).toBe(13)
   }, 240000)
-}
+})

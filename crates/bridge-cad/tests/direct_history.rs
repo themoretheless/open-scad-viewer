@@ -485,3 +485,43 @@ fn flank_history_rejects_stale_recipes_and_recovers_the_actual_body() {
     stale["current"] = branch["model"].clone();
     assert!(bridge_cad::request(stale).is_err());
 }
+
+/// A countersunk through hole in the middle of the top of a 40 x 30 x 20 block.
+fn drilled(face: usize) -> Value {
+    json!({"kind":"hole","face":face,"centerMm":[20,15,20],"diameterMm":8,"through":true,"depthMm":12,
+        "head":"countersink","headDiameterMm":14,"headDepthMm":3,"headAngleDeg":90,"pointAngleDeg":118})
+}
+
+#[test]
+fn a_hole_is_drilled_again_when_its_body_or_its_sizes_change() {
+    use std::f64::consts::PI;
+    let start = call(json!({"op":"brep_direct_history","action":"create",
+        "model":{"kind":"block","min":[0,0,0],"max":[40,30,20]}}));
+    let top = model(&start).faces.iter().position(|f| f.surface.control_points.iter().flatten().all(|p| p[2] == 20.)).unwrap();
+    let mut lift = json!({"kind":"move","face":top,"vectorMm":[0,0,5],"scope":"plane"});
+    let one = commit(&start, push("lift", lift.clone()));
+    lift["face"] = one["steps"][0]["edit"]["face"].clone();
+    let raised = model(&one);
+    let top = raised.faces.iter().position(|f| f.surface.control_points.iter().flatten().all(|p| p[2] == 25.)).unwrap();
+    let mut hole = drilled(top);
+    let two = commit(&one, push("bore", hole.clone()));
+    // The countersink is 3 mm high and removes 31 pi per millimetre.
+    vol(&two, 1200. * 25. - PI * (31. * 3. + 16. * 22.));
+    // A thicker block: the same hole goes through all of it.
+    lift["vectorMm"] = json!([0, 0, 10]);
+    let three = commit(&two, json!({"type":"revise","id":"lift","edit":lift}));
+    vol(&three, 1200. * 30. - PI * (31. * 3. + 16. * 27.));
+    hole = three["steps"][1]["edit"].clone();
+    for (key, value) in [("through", json!(false)), ("head", json!("none")), ("pointAngleDeg", json!(90))] {
+        hole[key] = value;
+    }
+    let four = commit(&three, json!({"type":"revise","id":"bore","edit":hole}));
+    vol(&four, 1200. * 30. - PI * (16. * 12. + 16. * 4. / 3.));
+    assert_eq!(four["steps"][1]["report"]["through"], json!(false));
+    vol(&commit(&four, json!({"type":"suppress","id":"bore","suppressed":true})), 1200. * 30.);
+    for (key, value) in [("diameterMm", json!(0)), ("pointAngleDeg", json!(5)), ("head", json!("slot")), ("diameterMm", json!(60))] {
+        let mut bad = hole.clone();
+        bad[key] = value;
+        assert!(bridge_cad::request(submit(&four, json!({"type":"revise","id":"bore","edit":bad}))).is_err(), "{key}");
+    }
+}

@@ -50,6 +50,23 @@ export interface PrismRail {
   removedMm3: number
 }
 
+/** A hole square to a planar face. The center is projected on the face. A through hole ignores its depth
+ * and point; sizes of an unused head are kept so that a later revision can switch it back on. */
+export interface DrilledHoleEdit<Ref extends string | number = string | number> {
+  kind: 'hole'
+  face: Ref
+  centerMm: Vec3
+  diameterMm: number
+  through: boolean
+  depthMm: number
+  head: 'none' | 'counterbore' | 'countersink'
+  headDiameterMm: number
+  headDepthMm: number
+  headAngleDeg: number
+  /** 180 leaves a flat bottom. */
+  pointAngleDeg: number
+}
+
 /** Indices are accepted for a fresh selection. Saved edits use topology IDs. */
 export type DirectOperation<Ref extends string | number = string | number> =
   | { kind: 'recognize' }
@@ -83,6 +100,7 @@ export type DirectOperation<Ref extends string | number = string | number> =
       offsetMm: [number, number]
       preserveTangents: boolean
     }
+  | DrilledHoleEdit<Ref>
   | { kind: 'blend'; edges: PrismFinish<Ref>[] }
   | { kind: 'fillet'; edge: Ref; radiusMm: number }
   | { kind: 'chamfer'; edge: Ref; distanceMm: number }
@@ -176,9 +194,14 @@ export interface DirectReport {
   [key: string]: unknown
 }
 
+export interface ReboundStep {
+  id: string
+  edit: DirectOperation<string>
+}
 export type DirectChange<Ref extends string | number = string | number> =
   | { type: 'append'; id: string; edit: DirectOperation<Ref>; dependsOn?: string[] }
-  | { type: 'revise'; id: string; edit: DirectOperation<string> }
+  /** The kernel adds `dependents`: later steps moved to the new names of the faces and edges they start from. */
+  | { type: 'revise'; id: string; edit: DirectOperation<string>; dependents?: ReboundStep[] }
   | { type: 'suppress'; id: string; suppressed: boolean }
   | { type: 'remove'; id: string }
   | { type: 'reorder'; id: string; index: number }

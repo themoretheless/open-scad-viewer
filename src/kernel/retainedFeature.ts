@@ -1,6 +1,6 @@
 import type { BrepMesh, NurbsBrep } from './geometry/brep/core'
-import { boreDisplayTolerance, finishBore, type FinishedBoreReport } from './geometry/brep/boreFinish'
-import { ridgeCorner, type RidgeReport } from './geometry/brep/ridgeCorner'
+import { boreDisplayTolerance, type FinishedBoreReport } from './geometry/brep/boreFinish'
+import type { RidgeReport } from './geometry/brep/ridgeCorner'
 import {
   isFeatureHistory,
   placementScale,
@@ -8,7 +8,6 @@ import {
   type DirectFeatureHistory,
 } from '../app/directFeatureHistory'
 import { featureHistory } from './geometry/brep/featureHistory'
-import { cadCandidateActive } from './cadCandidate'
 import { solidFeatureDisplay, type SurfaceBodyWire } from './surfaceBodyPreview'
 import { assertBrepMeshBounds } from './brepMeshBounds'
 
@@ -33,28 +32,19 @@ export type RetainedFeaturePreview = FeatureGeometry & {
 
 function rebuild(h: DirectFeatureHistory, verifyAll = false): FeatureGeometry {
   if (!isFeatureHistory(h)) throw Error('Invalid feature history.')
-  if (cadCandidateActive) {
-    const { document, model, report, reportFrame, checkedRevisions } = featureHistory({
-      action: verifyAll ? 'verify' : 'replay',
-      document: h,
-    })
-    if (
-      !sameFeatureData(h, document) ||
-      reportFrame !== 'local' ||
-      checkedRevisions !== (verifyAll ? h.revisions.length : 1)
-    )
-      throw Error('The rebuilt feature history differs from the request.')
-    if (h.kind === 'ridge' && 'roofFaces' in report) return { kind: h.kind, model, report }
-    if (h.kind === 'bore' && 'wallFaces' in report) return { kind: h.kind, model, report }
-    throw Error('Unexpected feature report.')
-  }
-  if (h.placement) throw Error('Reopening a placed B-rep feature requires the CAD candidate.')
-  if (h.kind === 'ridge') {
-    const { model, report } = ridgeCorner({ action: 'round', stock: h.stock, plan: h.revisions[h.cursor]! })
-    return { kind: h.kind, model, report }
-  }
-  const { model, report } = finishBore(h.stock, h.revisions[h.cursor]!)
-  return { kind: h.kind, model, report }
+  const { document, model, report, reportFrame, checkedRevisions } = featureHistory({
+    action: verifyAll ? 'verify' : 'replay',
+    document: h,
+  })
+  if (
+    !sameFeatureData(h, document) ||
+    reportFrame !== 'local' ||
+    checkedRevisions !== (verifyAll ? h.revisions.length : 1)
+  )
+    throw Error('The rebuilt feature history differs from the request.')
+  if (h.kind === 'ridge' && 'roofFaces' in report) return { kind: h.kind, model, report }
+  if (h.kind === 'bore' && 'wallFaces' in report) return { kind: h.kind, model, report }
+  throw Error('Unexpected feature report.')
 }
 
 /** Imported recipes never supply an output body, cached measurements or

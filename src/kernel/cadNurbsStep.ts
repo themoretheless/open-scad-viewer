@@ -8,8 +8,6 @@
  */
 import { callGeometryRust as callGeometryKernel } from './geometry/kernel'
 import type { DocumentLengthUnit } from '../app/documentUnits'
-import { cadCandidateActive } from './cadCandidate'
-import { stepExportUnits, stepModelInUnits, stepPlacementInUnits } from './stepExportUnits'
 import { preflightStepInput } from '../language/parserInputBudgets'
 
 function callGeometryRust<T>(operation: string, payload: Record<string, unknown>): T {
@@ -277,15 +275,7 @@ export interface DirectStepV9Import extends Omit<DirectStepV8Import, 'certificat
 }
 /** Append-only retained geometry-product closure. */
 export function exportDirectStepV9(model: NurbsBrep, units: DocumentLengthUnit = 'mm'): DirectStepV9Export {
-  // Convert before computing the STEP history digest. Only the pinned legacy
-  // kernel requires the millimetre writer compatibility path below.
-  if (cadCandidateActive) return callGeometryRust('brep_nurbs_export_step_v9', { model, units })
-  const result = callGeometryRust<DirectStepV9Export>('brep_nurbs_export_step_v9', {
-    model: stepModelInUnits(model, units),
-  })
-  if (units === 'mm') return result
-  const { text, extraEntities } = stepExportUnits(result.text, units)
-  return { ...result, text, reachableCount: result.reachableCount + extraEntities }
+  return callGeometryRust('brep_nurbs_export_step_v9', { model, units })
 }
 /** Export authored local solids once each, keeping their assembly-space placements. */
 export function exportSharedStepAssembly(
@@ -298,21 +288,12 @@ export function exportSharedStepAssembly(
   },
   units: DocumentLengthUnit = 'mm',
 ): string {
-  const op = 'brep_nurbs_export_shared_step'
-  if (cadCandidateActive)
-    return callGeometryRust<{ text: string }>(op, { definitions, occurrences, ...hierarchy, units }).text
-  const { text } = callGeometryRust<{ text: string }>(op, {
-    definitions: definitions.map(model => stepModelInUnits(model, units)),
-    occurrences:
-      units === 'mm'
-        ? occurrences
-        : occurrences.map(o => ({
-            ...o,
-            transform: stepPlacementInUnits(o.transform, units, definitions[o.definition]?.toleranceMm ?? 0),
-          })),
+  return callGeometryRust<{ text: string }>('brep_nurbs_export_shared_step', {
+    definitions,
+    occurrences,
     ...hierarchy,
-  })
-  return stepExportUnits(text, units).text
+    units,
+  }).text
 }
 export function importDirectStepV9(text: string): DirectStepV9Import {
   if (STEP_V9_REFUSE_RE.test(text)) {

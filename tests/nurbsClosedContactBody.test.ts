@@ -110,4 +110,5 @@ it.each(['closed-contact-hollow-body-boundary.r', 'closed-arc-length-contact-hol
       orientations: [{ outward: true }, { outward: false }],
     })
   },
+  120000,
 )

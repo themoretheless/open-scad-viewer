@@ -49,7 +49,7 @@ export default defineConfig({
           if (nurbsNodes.test(id)) return 'worker-nurbs-nodes'
           // The assembly exporter and the modeler worker use the same STEP
           // writer. Keep its unit conversion and record encoding together.
-          if (/src[\\/]kernel[\\/](cadNurbsStep|stepExportUnits)\.ts$/.test(id)) return 'worker-step-exchange'
+          if (/src[\\/]kernel[\\/]cadNurbsStep\.ts$/.test(id)) return 'worker-step-exchange'
           // Share decoder code on disk; each worker still owns its runtime state.
           if (/src[\\/]kernel[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id))
             return 'worker-wasm-packing'

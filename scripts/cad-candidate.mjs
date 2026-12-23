@@ -28,7 +28,7 @@ function stage(source, kind, limit, pack) {
 }
 
 export function stageCadCandidate(source = process.env.OSV_CAD_CANDIDATE || directory + '/geometry-candidate.wasm') {
-  return stage(source, 'geometry', 20, packGeometryKernel)
+  return stage(source, 'geometry', 24, packGeometryKernel)
 }
 
 export function stageLanguageCandidate(
@@ -57,7 +57,7 @@ export function cadCandidatePlugin({ browserPreview = false } = {}) {
         preview.__OSV_BROWSER_CAD_PREVIEW_SHA256__ = JSON.stringify(createHash('sha256').update(geometry).digest('hex'))
       }
       return {
-        define: { ...preview, __OSV_STAGED_CAD_KERNELS__: 'true', 'import.meta.env.OSV_CAD_CANDIDATE_ACTIVE': 'true' },
+        define: { ...preview },
       }
     },
     configResolved(config) {

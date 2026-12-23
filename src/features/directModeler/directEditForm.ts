@@ -30,6 +30,7 @@ export type StockKind = keyof typeof stockOptions
 export const editKinds = [
   'offset',
   'move',
+  'hole',
   'replace',
   'tweak',
   'blend',
@@ -67,6 +68,7 @@ export function nameEdit(k: DirectOperation['kind'], ru: boolean) {
     offset: ['Сместить грань', 'Offset face'],
     replace: ['Заменить поверхность', 'Replace surface'],
     tweak: ['Повернуть грань', 'Rotate face'],
+    hole: ['Отверстие', 'Hole'],
     tooth: ['Профиль зуба', 'Gear tooth profile'],
     lighten: ['Облегчить деталь', 'Lighten solid'],
     blend: ['Переходы на рёбрах', 'Edge blends'],
@@ -132,6 +134,29 @@ export function nativeInterval(m: NurbsBrep, edge: number): [number, number] | n
 export function edgeMiddle(m: NurbsBrep, edge: number) {
   const [a, b] = nativeInterval(m, edge)!
   return a / 2 + b / 2
+}
+/** A through hole in the middle of the face, a quarter of the face wide. */
+export function holeEdit(m: NurbsBrep, face: number): DirectOperation {
+  const points = outerVertices(m, face).map(v => m.vertices[v]!.point)
+  const span = [0, 1, 2].map(i => {
+    const values = points.map(p => p[i]!)
+    return [Math.min(...values), Math.max(...values)] as const
+  })
+  const sides = span.map(([a, b]) => b - a).filter(x => x > m.toleranceMm)
+  const diameterMm = Number((Math.min(...sides, 40) / 4).toPrecision(2))
+  return {
+    kind: 'hole',
+    face,
+    centerMm: span.map(([a, b]) => a / 2 + b / 2) as [number, number, number],
+    diameterMm,
+    through: true,
+    depthMm: diameterMm * 2,
+    head: 'none',
+    headDiameterMm: diameterMm * 2,
+    headDepthMm: diameterMm,
+    headAngleDeg: 90,
+    pointAngleDeg: 118,
+  }
 }
 function toothEdit(m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
   const source = body?.directJournal?.source
@@ -208,6 +233,8 @@ export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: D
       return { kind, face, scope: plane ? 'plane' : 'carrier', vectorMm: [0, 0, 1] }
     case 'tweak':
       return { kind, face, origin: [0, 0, 0], axis: [0, 1, 0], angleDeg: 5 }
+    case 'hole':
+      return holeEdit(m, face)
     case 'tooth':
       return toothEdit(m, face, body)
     case 'lighten':

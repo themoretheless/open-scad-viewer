@@ -6,7 +6,7 @@ import { normalizePolygonMesh, type PolygonMesh } from '../kernel/geometry/polyg
 import type { DirectBody } from './directModeling'
 import type { Vec3, SketchPlane } from './directSketchGeometry'
 import { callGeometryRust } from '../kernel/geometry/kernel'
-import { expectIndependentGeometry, requireHistoryPlacement } from './directHistoryGuards'
+import { expectIndependentGeometry } from './directHistoryGuards'
 export interface SolidFace {
   triangles: number[]
   normal: Vec3
@@ -38,8 +38,7 @@ const typedBody = <T extends DirectBody>(body: T): T => {
 function requireIndependentBodies(bodies: readonly DirectBody[], placement = false) {
   const instance = bodies.find(body => body.instance)
   if (instance) throw Error('Edit the source or detach the instance: ' + instance.name)
-  if (placement) requireHistoryPlacement(bodies)
-  else bodies.forEach(expectIndependentGeometry)
+  if (!placement) bodies.forEach(expectIndependentGeometry)
 }
 export function solidTopology(mesh: PolygonMesh): { faces: SolidFace[]; edges: SolidEdge[] } {
   return callGeometryRust('cad_mesh_topology', { mesh })
@@ -160,7 +159,6 @@ export function transformSelection(
       ),
   }
   const idSet = selected
-  requireHistoryPlacement(source.bodies)
   const result = callGeometryRust<import('./directModeling').DirectDocument>('cad_transform_selection', {
     document: source,
     ids,

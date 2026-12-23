@@ -1,10 +1,9 @@
 import type { DirectStepLod0Import, DirectStepLod0Shell } from '../kernel/cadStepReplica'
 import { MAX_BODY_MESH_COMPONENTS } from '../core/directDocumentLimits'
-import { cadCandidateActive } from '../kernel/cadCandidate'
 import { sha256Hex } from '../core/sha256'
 import { storageGet, storageKeys, storageRemove, storageSet } from '../core/safeStorage'
 
-const INDEX_KEY = 'open-scad-viewer.step-lod0-index-v2.' + (cadCandidateActive ? 'candidate' : 'published')
+const INDEX_KEY = 'open-scad-viewer.step-lod0-index-v2.published'
 const ENTRY_PREFIX = 'open-scad-viewer.step-lod0-v1.'
 export const MAX_LOD0_MEMORY_BYTES = 32 * 1024 * 1024
 export const MAX_LOD0_DURABLE_BYTES = 4 * 1024 * 1024

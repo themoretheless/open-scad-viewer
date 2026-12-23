@@ -1,7 +1,6 @@
 import type { BrepGearSpec, BrepMesh, NurbsBrep } from './core'
 import type { BoreTube } from './boreFinish'
 import { callGeometryRust } from '../kernel'
-import { cadCandidateActive } from '../../cadCandidate'
 
 export interface EdgeSampling {
   edgeIds: string[]
@@ -29,7 +28,6 @@ export function edgeChords(
   edgeToleranceMm: number,
   options: EdgeChordOptions = {},
 ): EdgeChordReport {
-  if (!cadCandidateActive) throw Error('Verified edge sampling requires the CAD candidate.')
   return callGeometryRust('brep_edge_chords', { ...options, model, edgeToleranceMm })
 }
 

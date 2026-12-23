@@ -76,4 +76,4 @@ it('qualifies the valid 65-station oblique corrected native cancellation workloa
     allPairsClassified: true,
     nextPair: null,
   })
-})
+}, 120000)

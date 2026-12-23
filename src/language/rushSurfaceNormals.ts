@@ -1,5 +1,4 @@
-import { cadCandidateActive } from '../kernel/cadCandidate'
-import { createNurbsSurfaceEvaluator, type NurbsSurface } from '../kernel/nurbsSurface'
+import type { NurbsSurface } from '../kernel/nurbsSurface'
 import { evaluateNurbsDerivatives, type ChartSample } from '../kernel/geometry/nurbsDerivatives'
 import { tessellateNurbsSurface, type NurbsMesh, type NurbsPatchChart } from '../kernel/geometry/tessellation'
 
@@ -41,23 +40,12 @@ function chart(knots: number[], degree: number, welded: boolean, first: number[]
     const knot = corner.get(x)
     if (knot === undefined) return { value: x, code: 0 }
     const side: Limit = toward < 0 ? 'left' : 'right'
-    // The pinned evaluator has no explicit side selection at C0 knots.
-    // Its preview alone uses a nearby interior normal on that same span.
-    if (!cadCandidateActive) return { value: knot + toward * 1e-7, code: toward < 0 ? 1 : 2 }
     return { value: knot, side, code: toward < 0 ? 1 : 2 }
   }
   return { resolve, pole }
 }
 
 function normalSamples(surface: NurbsSurface, samples: ChartSample[]) {
-  if (!cadCandidateActive) {
-    const evaluator = createNurbsSurfaceEvaluator(surface)
-    try {
-      return samples.map(({ u, v }) => evaluator(u, v).normal)
-    } finally {
-      evaluator.dispose()
-    }
-  }
   const output: (Vec | null)[] = []
   for (let i = 0; i < samples.length; i += 4096) {
     output.push(...evaluateNurbsDerivatives({ kind: 'normals', surface, samples: samples.slice(i, i + 4096) }).values)

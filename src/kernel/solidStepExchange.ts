@@ -1,4 +1,3 @@
-import { cadCandidateActive } from './cadCandidate'
 import { stepExport } from './retainedCadClient'
 import type { DocumentLengthUnit } from '../app/documentUnits'
 import { importStepForWorkbench, exportRetainedStepForWorkbench } from './cadStepRouting'
@@ -18,14 +17,12 @@ export async function prepareSolidStepImport(
   const snapshot = structuredClone(current)
   await warmGeometryKernel()
   signal?.throwIfAborted()
-  if (cadCandidateActive) {
-    const { splineFamily, appendStepSplines } = await import('./solidStepSplines')
-    const family = splineFamily(text)
-    signal?.throwIfAborted()
-    if (family) {
-      onSpline?.()
-      return appendStepSplines(snapshot, text, family, signal)
-    }
+  const { splineFamily, appendStepSplines } = await import('./solidStepSplines')
+  const family = splineFamily(text)
+  signal?.throwIfAborted()
+  if (family) {
+    onSpline?.()
+    return appendStepSplines(snapshot, text, family, signal)
   }
   const imported = importStepForWorkbench(text)
   const document = parseDirectDocument(

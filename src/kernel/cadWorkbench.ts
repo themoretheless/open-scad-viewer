@@ -1,5 +1,5 @@
 import { lightenSolids, type LighteningOptions } from './solidLightening'
-import { expectIndependentGeometry, requireHistoryPlacement } from '../app/directHistoryGuards'
+import { expectIndependentGeometry } from '../app/directHistoryGuards'
 import { textureSurface, type SurfaceTextureOptions } from './surfaceTexture'
 import type { DirectDocument, DirectBody, DirectSketch } from '../app/directModeling'
 import { normalizePolygonMesh, type PolygonMesh } from './geometry/polygon'
@@ -79,8 +79,6 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
     const idx = indexById.get(b.id)
     if (idx !== undefined) d.bodies[idx] = b
   }
-  if (['mirror', 'align', 'distribute', 'joint', 'resize', 'pattern'].includes(o.action))
-    requireHistoryPlacement(selected)
   if (['union', 'difference', 'intersection', 'draft'].includes(o.action)) selected.forEach(expectIndependentGeometry)
   if (selected[0] && ['thread', 'hole'].includes(o.action)) expectIndependentGeometry(selected[0])
   if (o.action === 'mirror') {

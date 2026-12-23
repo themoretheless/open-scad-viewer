@@ -9,6 +9,7 @@
 //! cylinders are cut, and then the faces of that pocket are exchanged for the conical ones.
 use crate::{Model, TopologyIds, boolean, cylinder, frustum, transform, tube};
 use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Vertex};
+use crate::direct_edit::{cross, dot};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 
 type Parts = brep_topology::Model<Curve, Surface, Curve>;
@@ -138,6 +139,39 @@ pub fn drill(body: &Model, hole: DrilledHole, frame: [[f64; 4]; 4]) -> Result<Mo
         Err(error) if error.code == REFUSED => cut_and_exchange(body, &tool),
         result => result,
     }
+}
+
+/// Drill into a planar face, square to it. The point is projected on the face, so the hole follows the
+/// face when the body below it changes. A through hole takes its depth from the body.
+pub fn drill_face(body: &Model, face: usize, center: [f64; 3], hole: DrilledHole, through: bool) -> Result<Model> {
+    let flat = body.faces.get(face).filter(|f| is_flat(&f.surface));
+    let flat = flat.ok_or_else(|| refused("The hole must start on a planar face"))?;
+    let reversed = body.shells.iter().flat_map(|s| &s.faces).find(|u| u.face == face).is_some_and(|u| u.reversed);
+    let corner = |i: usize, j: usize| {
+        let p = &flat.surface.control_points[i][j];
+        [p[0], p[1], p[2]]
+    };
+    let along = |a: [f64; 3], b: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| b[i] - a[i]);
+    let origin = corner(0, 0);
+    let side = along(origin, corner(1, 0));
+    let normal = cross(side, along(origin, corner(0, 1)));
+    let (length, area) = (dot(side, side).sqrt(), dot(normal, normal).sqrt());
+    if length == 0. || area == 0. || !center.iter().all(|x| x.is_finite()) {
+        return Err(refused("The hole must start on a planar face"));
+    }
+    let u = side.map(|x| x / length);
+    // The surface normal of a face that is not reversed points out of the body.
+    let down = normal.map(|x| if reversed { x / area } else { -x / area });
+    let w = cross(down, u);
+    let height = dot(along(origin, center), down);
+    let start: [f64; 3] = std::array::from_fn(|i| center[i] - height * down[i]);
+    let frame = std::array::from_fn(|i| if i == 3 { [0., 0., 0., 1.] } else { [u[i], w[i], down[i], start[i]] });
+    if !through {
+        return drill(body, hole, frame);
+    }
+    let poles = body.faces.iter().flat_map(|f| f.surface.control_points.iter().flatten());
+    let reach = poles.map(|p| dot(along(start, [p[0], p[1], p[2]]), down)).fold(0., f64::max);
+    drill(body, DrilledHole { depth: reach + 1., point: 0., ..hole }, frame)
 }
 
 fn finish(mut result: Model, sources: &[&Model]) -> Result<Model> {
@@ -459,7 +493,6 @@ fn flat_pcurve(surface: &Surface, curve: &Curve, back: bool) -> Result<Curve> {
         [p[0], p[1], p[2]]
     };
     let minus = |a: [f64; 3], b: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| a[i] - b[i]);
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let origin = corner(0, 0);
     let (e, f) = (minus(corner(1, 0), origin), minus(corner(0, 1), origin));
     let skew = minus(minus(corner(1, 1), corner(1, 0)), f);
@@ -596,6 +629,27 @@ mod tests {
             std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| turn[i][k] * DOWN[k][j]).sum()));
         let tilted = drill(&transform::affine(&plate(), turn).unwrap(), hole(6., sink, 1.), frame).unwrap();
         close(mass(&plate()) - mass(&tilted), single + PI * 4. * 5. + frustum_volume(2., 0., 1.));
+    }
+
+    #[test]
+    fn a_face_gives_the_direction_and_the_depth_of_a_hole() {
+        let body = plate();
+        let small = |depth| hole(depth, Some(HoleHead::Countersink { diameter: 6., depth: 1. }), 0.);
+        for face in 0..6 {
+            let points = body.faces[face].surface.control_points.concat();
+            let center: [f64; 3] = std::array::from_fn(|i| points.iter().map(|p| p[i]).sum::<f64>() / 4.);
+            let long = if (center[2] - 5.).abs() < 1e-9 { 20. } else { 10. };
+            // Only the plane of the face matters, not how far from it the point is.
+            let above = std::array::from_fn(|i| center[i] + (center[i] - [10., 10., 5.][i]) * 0.3);
+            let blind = drill_face(&body, face, above, small(5.), false).unwrap();
+            close(mass(&body) - mass(&blind), frustum_volume(3., 2., 1.) + PI * 4. * 4.);
+            let through = drill_face(&body, face, center, small(5.), true).unwrap();
+            close(mass(&body) - mass(&through), frustum_volume(3., 2., 1.) + PI * 4. * (long - 1.));
+            assert!(blind.persistent_naming_complete() && through.persistent_naming_complete());
+        }
+        assert!(drill_face(&body, 6, [10.; 3], small(5.), false).is_err());
+        let round = cylinder(5., 10.).unwrap();
+        assert!(drill_face(&round, 0, [5., 0., 5.], small(3.), false).is_err());
     }
 
     #[test]

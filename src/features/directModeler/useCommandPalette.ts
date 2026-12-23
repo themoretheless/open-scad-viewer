@@ -1,4 +1,3 @@
-import { cadCandidateActive } from '../../kernel/cadCandidate'
 import catalog from '../../../forma-studio/project/solid-commands.json'
 import type { DirectExtrusionOperation } from '../../app/directExtrusion'
 import { storageGet, storageSet } from '../../core/safeStorage'
@@ -824,14 +823,10 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         disabledReason: label('Выберите эскиз или грань тела', 'Select a sketch or a body face'),
       }),
       catalogCommand('shell', () => beginAdvanced('shell'), {
-        detail:
-          cadCandidateActive && body?.brep
-            ? label('Грани B-rep или замкнутая полость', 'B-rep faces or closed cavity')
-            : label('Грань', 'Face'),
-        enabled: !!(
-          body &&
-          (selectedFace.value || (cadCandidateActive && body.brep && !body.instance && !body.livePattern))
-        ),
+        detail: body?.brep
+          ? label('Грани B-rep или замкнутая полость', 'B-rep faces or closed cavity')
+          : label('Грань', 'Face'),
+        enabled: !!(body && (selectedFace.value || (body.brep && !body.instance && !body.livePattern))),
         disabledReason: needFace,
       }),
       catalogCommand('chamfer', () => beginAdvanced('chamfer'), {
