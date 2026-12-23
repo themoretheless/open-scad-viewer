@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import Ajv2020 from 'ajv/dist/2020'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server'
@@ -48,14 +48,19 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
 
   beforeAll(async () => {
     nativeSockDir = mkdtempSync(join(tmpdir(), 'osv-native-'))
-    const sockPath = join(nativeSockDir, 'native.sock')
+    // Windows has no file sockets for `net`: it listens on named pipes only.
+    const sockPath =
+      process.platform === 'win32' ? `\\\\.\\pipe\\${basename(nativeSockDir)}` : join(nativeSockDir, 'native.sock')
     nativeSockServer = createServer(socket => {
       socket.once('data', () => {
         socket.write(JSON.stringify({ result: { ok: true } }) + '\n')
         socket.end()
       })
     })
-    await new Promise<void>(resolve => nativeSockServer.listen(sockPath, resolve))
+    await new Promise<void>((resolve, reject) => {
+      nativeSockServer.once('error', reject)
+      nativeSockServer.listen(sockPath, resolve)
+    })
     process.env.OPENSCAD_NATIVE_EDITOR_SOCK = sockPath
 
     await warmGeometryKernel()
