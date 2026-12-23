@@ -135,6 +135,7 @@ export const en = {
   draftDeleteCopy: 'Delete the copy',
   draftKeptNote: 'The version you do not choose stays in this list. The last five are kept.',
   draftCopyLost: 'The version you did not choose did not fit into the browser storage.',
+  completions: 'Name suggestions',
   draftClose: 'Close',
   exportDraft: 'Download open draft',
   gpuLost: 'WebGPU restarted; restoring the scene…',

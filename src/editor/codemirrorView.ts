@@ -24,6 +24,8 @@ import { tags } from '@lezer/highlight'
 import { editorBlocks, type EditorBlock } from '../language/editorBlocks'
 import type { EditorCompositionPhase } from './EditorAdapter'
 import type { CodeMirrorEngine } from './codemirrorAdapter'
+import { codeCompletion, type CompletionSource } from './codemirrorCompletion'
+import { completeAt, type CompletionProject } from '../language/editorCompletion'
 import { coreExtensions, createEngineCore, highlightsField, isProgrammatic } from './codemirrorCore'
 
 /**
@@ -263,8 +265,21 @@ export interface MountCodeMirrorOptions {
   onChange(text: string, user: boolean): void
   /** Selection moved or the editor gained focus. */
   onSelection?(): void
+  completion?: EditorCompletionOptions
   extensions?: Extension[]
 }
+
+export interface EditorCompletionOptions {
+  /** Other files of the project the document belongs to. */
+  project(): CompletionProject | null
+  locale(): 'ru' | 'en'
+  label(): string
+}
+const completionSource = ({ project, locale, label }: EditorCompletionOptions): CompletionSource => ({
+  complete: (source, offset, explicit) => completeAt(source, offset, project(), explicit),
+  describe: item => item.summary?.[locale()] ?? '',
+  label,
+})
 
 export interface MountedCodeMirror extends CodeMirrorEngine {
   view: EditorView
@@ -318,6 +333,7 @@ export function mountCodeMirror(options: MountCodeMirrorOptions): MountedCodeMir
       selectionMatches,
       highlightDecorations,
       // No Tab binding: the app's keydown handler owns Tab / Shift+Tab indentation.
+      options.completion ? codeCompletion(completionSource(options.completion)) : [],
       redoShortcut,
       keymap.of([...historyKeymap, ...defaultKeymap]),
       maxLength === undefined

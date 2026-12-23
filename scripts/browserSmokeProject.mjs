@@ -43,6 +43,18 @@ export async function projectBuildsAndPersists({ browser, origin, errors }) {
     }
     await built()
 
+    // The main document is offered the names of the library it includes.
+    const main = page.locator('.code-editor .cm-content')
+    await main.press('ControlOrMeta+End')
+    await main.pressSequentially('\npar')
+    const offered = page.locator('.cm-completion li')
+    await offered.filter({ hasText: /^part$/ }).waitFor()
+    assert.match(await page.locator('.cm-completion-note').innerText(), /part\(\) · lib\.scad/)
+    await main.press('Enter')
+    assert.match(await main.innerText(), /\npart\s*$/)
+    await main.fill(SOURCE)
+    assert.equal(await offered.count(), 0, 'the list closes')
+
     // A mistake in the library is shown there, not in the main document.
     await page.getByTestId('project-tab-lib.scad').click()
     const library = page.getByTestId('project-source').locator('.cm-content')

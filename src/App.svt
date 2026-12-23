@@ -122,6 +122,10 @@ const codeMirrorHostRef = ref<HTMLDivElement | null>(null)
 const editorEngine = resolveEditorEngine(typeof location === 'undefined' ? '' : location.search, storageGet('scad-editor-engine'))
 const codeMirror = useCodeMirrorEditor({
   host: codeMirrorHostRef, code, ariaLabel: () => t('editor'), maxLength: MAX_WORKSPACE_SOURCE_LENGTH,
+  completion: {
+    project: () => ({ path: fileName.value, files: projectFiles.files.value, libraryPaths: projectFiles.libraryPaths.value }),
+    locale: () => lang.value, label: () => t('completions'),
+  },
   onUserEdit: () => handleEditorInput(), onSelection: () => syncSourceHighlightFromEditor(), onKeydown: event => handleEditorKey(event)
 })
 /** All editor reads and writes go through this engine-neutral adapter (ROADMAP P4). */

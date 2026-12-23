@@ -15,6 +15,7 @@ import type { WorkspaceProjectFile } from '../app/workspaceDocument'
 const props = defineProps<{
   locale: Language
   mainFileName: string
+  mainSource?: string
   files: readonly WorkspaceProjectFile[]
   activePath: string | null
   activeSource: string
@@ -47,6 +48,18 @@ const codeMirror = useCodeMirrorEditor({
   ariaLabel: () => t('projectFileEditor', { path: props.activePath ?? '' }),
   maxLength: MAX_WORKSPACE_SOURCE_LENGTH,
   onUserEdit: () => emit('update-source', source.value),
+  completion: {
+    project: () =>
+      props.activePath === null
+        ? null
+        : {
+            path: props.activePath,
+            files: [{ path: props.mainFileName, source: props.mainSource ?? '' }, ...props.files],
+            libraryPaths: props.libraryPaths,
+          },
+    locale: () => props.locale,
+    label: () => t('completions'),
+  },
   onSelection: () => {},
   onKeydown: () => {},
 })

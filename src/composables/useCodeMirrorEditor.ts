@@ -1,6 +1,6 @@
 import { onUnmounted, shallowRef, watch, type Ref } from 'svet'
 import type { CodeMirrorEngine } from '../editor/codemirrorAdapter'
-import type { MountedCodeMirror } from '../editor/codemirrorView'
+import type { EditorCompletionOptions, MountedCodeMirror } from '../editor/codemirrorView'
 
 export interface UseCodeMirrorEditorOptions {
   /** Host element the view mounts into; null when the textarea fallback is active. */
@@ -10,6 +10,7 @@ export interface UseCodeMirrorEditorOptions {
   maxLength: number
   /** A user edit (typing, paste, IME commit, native undo) changed the document. */
   onUserEdit(): void
+  completion?: EditorCompletionOptions
   onSelection(): void
   onKeydown(event: KeyboardEvent): void
 }
@@ -51,6 +52,7 @@ export function useCodeMirrorEditor(options: UseCodeMirrorEditorOptions) {
         text: options.code.value,
         ariaLabel: options.ariaLabel(),
         maxLength: options.maxLength,
+        ...(options.completion ? { completion: options.completion } : {}),
         onChange(text, user) {
           options.code.value = text
           if (user) options.onUserEdit()
