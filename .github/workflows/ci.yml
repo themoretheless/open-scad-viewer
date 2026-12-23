@@ -589,7 +589,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # The suite takes hosted Windows more than 80 minutes on one machine.
+        include:
+          - { os: macos-latest, shard: 1/1 }
+          - { os: windows-latest, shard: 1/2 }
+          - { os: windows-latest, shard: 2/2 }
     steps:
       # Generated artifacts and frozen source digests compare repository bytes.
       - name: Preserve repository bytes and long paths on Windows
@@ -627,7 +631,7 @@ jobs:
       - run: npm run build:cad-kernel
       # Hosted Windows runs the heaviest native sweep/NURBS cases in 31-36 s,
       # past the 30 s config default; explicit per-test timeouts still apply.
-      - run: node node_modules/vitest/vitest.mjs run --maxWorkers 2 --testTimeout 90000
+      - run: node node_modules/vitest/vitest.mjs run --maxWorkers 2 --testTimeout 90000 --shard ${{ matrix.shard }}
         env:
           VITEST_MAX_WORKERS: '2'
       # verify-dist stays in `check`: its byte budgets are calibrated on the
