@@ -2,7 +2,7 @@ parity/RUSH_GRAPH_ASSEMBLY_EXAMPLE	ok	2149	91c185e55ab69df5
 parity/RUSH_GRAPH_EXAMPLE	ok	1072	fc2042f65a75e554
 parity/RUSH_GRAPH_FUNCTIONAL_EXAMPLE	ok	1973	ccad8d1ba0fdd262
 parity/RUSH_GRAPH_LOFT_EXAMPLE	ok	848	d35876570f1f103c
-parity/RUSH_GRAPH_SKETCH_EXAMPLE	ok	2445	47e8d0d90f02c11c
+parity/RUSH_GRAPH_SKETCH_EXAMPLE	ok	2441	2bca9b99d3d402bb
 parity/RUSH_GRAPH_UNITS_EXAMPLE	ok	1155	930d472c8ce7085e
 parity/union	ok	770	e8f9869aa8c95097
 parity/intersection	ok	784	645eed690f705793
@@ -40,12 +40,12 @@ parity/assemblyrevolute	ok	3565	0bb5f70e15df4db6
 parity/assemblyslider	ok	3548	7a106e00c0be9b57
 parity/nested_assembly	ok	4459	a6c2a0da7b5e8cd9
 parity/sketch_underconstrained	ok	1313	b4022e616922674a
-parity/sketch_inconsistent	err	683	bbb25874c02f4bb8
+parity/sketch_inconsistent	err	683	5a4d41e8459045aa
 parity/sketch_not_converged	err	561	d1751a276ee7e8cd
-parity/sketch_parallel	ok	1712	25dd0dfca05eaf6c
-parity/sketch_perpendicular	ok	1711	f126658aafae56fa
-parity/sketch_equal_length	ok	1714	79e2832835f59886
-parity/sketch_coincident	ok	1572	4de320a07d571e0b
+parity/sketch_parallel	ok	1704	bf881d3c70187684
+parity/sketch_perpendicular	ok	1707	6c8c4118424f6a40
+parity/sketch_equal_length	ok	1712	3a3f840641955792
+parity/sketch_coincident	ok	1572	92681e498aa9b953
 parity/box_zero	err	98	e9a622d7d512b9e4
 parity/negative_sphere	err	88	c6821142e0c08f12
 parity/bad_torus	err	104	0d50ec1d07c2bc8b
