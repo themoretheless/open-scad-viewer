@@ -1,8 +1,8 @@
-//! Vertex-normal offset and shell (thickening) with honest refusals.
+//! Offset and shell (thickening) with honest refusals.
 //!
-//! Each vertex moves along its angle-weighted normal by `distance` (positive
-//! outward). This is not an exact Minkowski offset: distances at sharp
-//! features are not uniform. The result is accepted only when every triangle
+//! Each vertex moves so that the planes of its faces move by `distance` (positive outward): edges and
+//! corners keep their shape and a wall keeps its thickness next to them. Where the planes around a
+//! vertex admit no such point, the nearest one in the least-squares sense is taken. The result is accepted only when every triangle
 //! keeps its orientation and stays non-degenerate and the exact
 //! self-intersection test of `manifold-core` finds nothing; otherwise a typed
 //! [`OffsetError`] is returned. [`shell`] combines the original surface with
@@ -121,7 +121,69 @@ fn self_check(positions: &[f64], indices: &[usize]) -> Result<(), OffsetError> {
     Ok(())
 }
 
-/// Offset a closed outward-oriented manifold by `distance` along vertex normals.
+/// Directions whose share of the normals is below this part of the largest one count as flat.
+const FLAT_SHARE: f64 = 1e-3;
+
+/// Eigenvalues and unit eigenvectors of a symmetric matrix by cyclic Jacobi rotations.
+fn eigen_symmetric(mut a: [P; 3]) -> [(f64, P); 3] {
+    let mut v: [P; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    for _ in 0..16 {
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            if a[i][j] == 0.0 {
+                continue;
+            }
+            let (sin, cos) = (0.5 * (2.0 * a[i][j]).atan2(a[j][j] - a[i][i])).sin_cos();
+            for row in &mut a {
+                (row[i], row[j]) = (cos * row[i] - sin * row[j], sin * row[i] + cos * row[j]);
+            }
+            for k in 0..3 {
+                (a[i][k], a[j][k]) = (cos * a[i][k] - sin * a[j][k], sin * a[i][k] + cos * a[j][k]);
+                (v[i][k], v[j][k]) = (cos * v[i][k] - sin * v[j][k], sin * v[i][k] + cos * v[j][k]);
+            }
+        }
+    }
+    [0, 1, 2].map(|k| (a[k][k], v[k]))
+}
+
+/// Displacement of every vertex that moves the planes of its faces by one, in the least-squares sense.
+fn unit_displacements(positions: &[f64], indices: &[usize]) -> Vec<P> {
+    let normals = vertex_normals(positions, indices);
+    let mut sums = vec![([[0.0; 3]; 3], [0.0; 3]); normals.len()];
+    let mut faces = vec![Vec::new(); normals.len()];
+    for t in indices.chunks(3) {
+        let p: [P; 3] = [t[0], t[1], t[2]].map(|i| point(positions, i));
+        let n = tri_normal(p[0], p[1], p[2]);
+        let len = norm(n);
+        if len == 0.0 {
+            continue;
+        }
+        let n = scale(n, 1.0 / len);
+        for k in 0..3 {
+            let (e1, e2) = (sub(p[(k + 1) % 3], p[k]), sub(p[(k + 2) % 3], p[k]));
+            let angle = norm(cross(e1, e2)).atan2(dot(e1, e2));
+            let (matrix, vector) = &mut sums[t[k]];
+            for (row, x) in matrix.iter_mut().zip(n) {
+                *row = add(*row, scale(n, angle * x));
+            }
+            *vector = add(*vector, scale(n, angle));
+            faces[t[k]].push(n);
+        }
+    }
+    let solve = |((matrix, vector), normal): (([P; 3], P), P)| {
+        let eigen = eigen_symmetric(matrix);
+        let largest = eigen.iter().fold(0.0, |most: f64, pair| most.max(pair.0));
+        let kept = eigen.iter().filter(|(value, _)| *value > FLAT_SHARE * largest);
+        let moved = kept.fold([0.0; 3], |sum, (value, axis)| add(sum, scale(*axis, dot(*axis, vector) / value)));
+        (moved, normal)
+    };
+    // The planes of a needle or of a twisted saddle may leave a face behind: the plain normal serves there.
+    let choose = |((moved, normal), faces): ((P, P), Vec<P>)| {
+        if faces.iter().all(|n| dot(*n, moved) > 0.5) { moved } else { normal }
+    };
+    sums.into_iter().zip(normals).map(solve).zip(faces).map(choose).collect()
+}
+
+/// Offset a closed outward-oriented manifold by moving the planes of its faces by `distance`.
 /// Returns new positions with the input `indices` unchanged.
 pub fn offset(
     positions: &[f64],
@@ -129,9 +191,9 @@ pub fn offset(
     distance: f64,
 ) -> Result<Vec<f64>, OffsetError> {
     admit(positions, indices, distance)?;
-    let normals = vertex_normals(positions, indices);
+    let moves = unit_displacements(positions, indices);
     let out: Vec<f64> = (0..positions.len() / 3)
-        .flat_map(|i| add(point(positions, i), scale(normals[i], distance)))
+        .flat_map(|i| add(point(positions, i), scale(moves[i], distance)))
         .collect();
     let mut flipped = Vec::new();
     for (f, t) in indices.chunks(3).enumerate() {
@@ -216,11 +278,34 @@ mod tests {
         let v0 = volume(&p, &t);
         let grown = offset(&p, &t, 1.0).unwrap();
         let ratio = volume(&grown, &t) / v0;
-        assert!((ratio - (6.0f64 / 5.0).powi(3)).abs() < 1e-3, "{ratio}");
+        // The faces of the inscribed polyhedron lie a little under the sphere and move by the whole distance.
+        let height = |f: &[usize]| {
+            let corner = point(&p, f[0]);
+            let normal = tri_normal(corner, point(&p, f[1]), point(&p, f[2]));
+            (norm(normal), dot(corner, normal))
+        };
+        let (area, moment) = t.chunks(3).map(height).fold((0., 0.), |sum, x| (sum.0 + x.0, sum.1 + x.1));
+        let radius = moment / area;
+        assert!((4.97..5.0).contains(&radius));
+        assert!((ratio - (1.0 + 1.0 / radius).powi(3)).abs() < 1e-3, "{ratio}");
         let shrunk = offset(&p, &t, -2.0).unwrap();
         let ratio = volume(&shrunk, &t) / v0;
-        assert!((ratio - (3.0f64 / 5.0).powi(3)).abs() < 1e-3, "{ratio}");
+        assert!((ratio - (1.0 - 2.0 / radius).powi(3)).abs() < 1e-3, "{ratio}");
         assert!(manifold_core::check(&grown, &t).is_manifold());
+    }
+
+    #[test]
+    fn walls_keep_their_thickness_at_edges_and_corners() {
+        let (p, t) = cuboid([0.0; 3], [10.0, 8.0, 6.0]);
+        // Refinement adds vertices inside faces and edges.
+        for (p, t) in [(p.clone(), t.clone()), crate::transform::refine_midpoint(&p, &t, 2).unwrap()] {
+            let near = |mesh: &[f64], expected: f64| {
+                let got = volume(mesh, &t);
+                assert!((got - expected).abs() < 1e-9, "{got} vs {expected}");
+            };
+            near(&offset(&p, &t, 1.0).unwrap(), 12.0 * 10.0 * 8.0);
+            near(&offset(&p, &t, -1.0).unwrap(), 8.0 * 6.0 * 4.0);
+        }
     }
 
     #[test]
