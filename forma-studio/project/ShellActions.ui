@@ -24,7 +24,7 @@ component ShellActions {
             }
         }
         if !state.compactActions {
-            if state.generatorsLabel {
+            if state.showGenerators {
                 SurfaceBox { width: 6; height: state.height; fill: #00000000; borderWidth: 0; }
                 SolidButton { key: "shell-generators"; background: #262523; hoverBackground: #36332f; borderColor: #4a453e; hoverBorderColor: #e29a5a; color: #f0ebe3; class: "btn forma-btn"; text: state.generatorsLabel; title: state.generatorsTitle; width: state.generatorsWidth; height: state.height; clicked -> actions.openGeneratorDialog(); }
             }

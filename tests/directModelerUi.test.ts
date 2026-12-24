@@ -8540,6 +8540,48 @@ it.each(['en', 'ru'])('C9 sweep smooth: Sweep builds a new body along an arc pat
   expect(ui.doc()).toEqual(before)
 })
 
+it('C19 twists a sweep along its path and marks an angle a ring cannot take', async () => {
+  await geometryKernel.warmGeometryKernel()
+  const { circleNurbsCurve, polylineNurbsCurve } = await import('../src/kernel/nurbsConstructors')
+  const profile = polylineNurbsCurve([
+    [18, 0, -1],
+    [22, 0, -1],
+    [22, 0, 1],
+    [18, 0, 1],
+    [18, 0, -1],
+  ])
+  const seed = {
+    version: 1,
+    sketches: [],
+    bodies: [],
+    curves: [
+      { id: 'prof', name: 'Bar profile', curve: profile },
+      { id: 'ring', name: 'Ring path', curve: circleNurbsCurve([0, 0, 0], [0, 0, 1], 20) },
+    ],
+  } as unknown as DirectDocument
+  const ui = await mount({ locale: 'en' }, stringifyMeshJson(seed))
+  await ui.click('Bar profile')
+  await ui.click('Ring path', true)
+  await ui.click('Sweep')
+  await ui.click('New body')
+  const field = () => {
+    const row = ui.all().find(n => n.props['data-sweep-twist'] !== undefined)!
+    return ui.all(row).find(n => n.tag === 'input')!
+  }
+  const type = async (value: string) => {
+    field().props['onUpdate:modelValue'](value)
+    await flushClearance()
+  }
+  await type('90')
+  await commandKey(ui, 'Enter')
+  expect(ui.doc().bodies).toHaveLength(0)
+  expect(field().props['aria-invalid']).toBe(true)
+  await type('360')
+  await commandKey(ui, 'Enter')
+  expect(ui.doc().bodies).toHaveLength(1)
+  expect(ui.doc().bodies[0].brep!.faces.length).toBeGreaterThan(100)
+})
+
 it('C9 sweep smooth: a path tighter than the profile is refused with the sweep path message', async () => {
   await geometryKernel.warmGeometryKernel()
   const { circleNurbsCurve, circleNurbsArc } = await import('../src/kernel/nurbsConstructors')

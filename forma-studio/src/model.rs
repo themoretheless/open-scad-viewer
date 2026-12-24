@@ -694,6 +694,7 @@ impl Model {
                 wall_jitter: v[12],
                 wall_seed: v[13],
                 wall_height: v.get(14).copied(),
+                wall_radius: v.get(15).copied(),
             });
             generate_viewer_voronoi(&ViewerVoronoiOptions {
                 min: call.min,

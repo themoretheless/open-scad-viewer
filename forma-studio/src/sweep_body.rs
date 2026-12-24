@@ -26,7 +26,9 @@ pub use wasm_host::geometry;
 
 #[cfg(feature = "web-window")]
 mod native_sweep {
-    use crate::sweep_frames::{add, close_frames, cross, dot, frames, norm, sub, unit, Point};
+    use crate::sweep_frames::{
+        add, close_frames, cross, dot, frames, norm, sub, turn_frames, twist_step, unit, Point,
+    };
     use nurbs_geometry::curve::Curve;
     use serde_json::{json, Value};
 
@@ -52,7 +54,7 @@ mod native_sweep {
         axis[i] = 1.;
         unit(cross(t, axis))
     }
-    fn sample(path: &Curve, tolerance: f64) -> Result<Vec<Point>, String> {
+    fn sample(path: &Curve, tolerance: f64, step: f64) -> Result<Vec<Point>, String> {
         if !(1e-6..=10.).contains(&tolerance) {
             return Err("Допуск пути должен быть от 0,000001 до 10 мм".into());
         }
@@ -68,7 +70,7 @@ mod native_sweep {
                 let [(u, p), (v, q)] = [pair[0], pair[1]];
                 let mid = (u + v) * 0.5;
                 let exact = point(path, mid)?;
-                if norm(sub(exact, add(p, sub(q, p), 0.5))) > tolerance {
+                if norm(sub(exact, add(p, sub(q, p), 0.5))) > tolerance || norm(sub(q, p)) > step {
                     refined.push((mid, exact));
                 }
                 refined.push((v, q));
@@ -140,7 +142,16 @@ mod native_sweep {
         Ok(())
     }
 
-    pub fn build(profile: &Curve, path: &Curve, tolerance: f64) -> Result<Value, String> {
+    /// `twist` turns the profile about the path from start to end, in degrees.
+    pub fn build(
+        profile: &Curve,
+        path: &Curve,
+        tolerance: f64,
+        twist: f64,
+    ) -> Result<Value, String> {
+        if twist.is_nan() || twist.abs() > 3600. {
+            return Err("Закрутка должна быть от −3600° до 3600°".into());
+        }
         profile.validate().map_err(|e| e.message)?;
         path.validate().map_err(|e| e.message)?;
         let controls = &profile.control_points;
@@ -159,16 +170,34 @@ mod native_sweep {
                 return Err("Путь должен содержать две различные точки".into());
             }
             let normal = normal_axis(sub(points[1], points[0]));
+            if twist != 0. {
+                let law = |a: f64, b: f64| json!({"degree":1,"knots":[0,0,1,1],"values":[a,b],"weights":[1,1]});
+                let result = geometry(json!({"op":"brep_progressive_miter_body",
+                    "loops":[[curve_json(profile)?]],"points":points,"scale":law(1.,1.),"twist":law(0.,twist),
+                    "options":{"normal":normal,"miterLimit":4,"maxSteps":1024,"maxDeviation":tolerance}}))?;
+                return Ok(result["model"].clone());
+            }
             let result = geometry(
                 json!({"op":"brep_miter_body","loops":[[curve_json(profile)?]],"points":points,"normal":normal,"miterLimit":4,"closed":false}),
             )?;
             return Ok(result["model"].clone());
         }
-        let mut points = sample(path, tolerance)?;
+        let turn = twist.to_radians();
+        let mut points = sample(path, tolerance, f64::INFINITY)?;
         if points.len() < 2 {
             return Err("Путь слишком короткий".into());
         }
         let origin = points[0];
+        let radius = profile
+            .sample_uniform(64, false)
+            .map_err(|e| e.message)?
+            .iter()
+            .map(|p| norm(sub(lift(p), origin)))
+            .fold(0., f64::max);
+        if turn != 0. {
+            let length = points.windows(2).map(|p| norm(sub(p[1], p[0]))).sum();
+            points = sample(path, tolerance, twist_step(turn, length, radius, tolerance))?;
+        }
         let closed = path.periodic || norm(sub(origin, *points.last().unwrap())) <= tolerance;
         if closed {
             if norm(sub(origin, *points.last().unwrap())) <= tolerance {
@@ -179,12 +208,9 @@ mod native_sweep {
             }
             points.push(origin);
         }
-        let radius = profile
-            .sample_uniform(64, false)
-            .map_err(|e| e.message)?
-            .iter()
-            .map(|p| norm(sub(lift(p), origin)))
-            .fold(0., f64::max);
+        if closed && (twist / 360. - (twist / 360.).round()).abs() > 1e-9 {
+            return Err("На замкнутом пути закрутка должна быть кратна 360°".into());
+        }
         check_clearance(&points, closed, radius)?;
         let [a, b] = path.domain();
         let tangent = |u: f64, sign: f64| -> Result<Point, String> {
@@ -212,6 +238,9 @@ mod native_sweep {
         )?;
         if closed {
             close_frames(&mut basis);
+        }
+        if turn != 0. {
+            turn_frames(&mut basis, turn);
         }
         let first = basis[0];
         let mut sections = Vec::new();
@@ -321,6 +350,49 @@ mod tests {
             model.dispatch("undo", &[]).unwrap();
             assert!(std::sync::Arc::ptr_eq(&initial, &model.groups));
         }
+    }
+
+    #[test]
+    fn a_twist_turns_the_body_and_a_ring_takes_whole_turns_only() {
+        use crate::sweep_body::build;
+        use serde_json::Value;
+        let curve = |degree: usize, knots: Value, weights: Value, points: Value| {
+            value_codec::from_str::<nurbs_geometry::curve::Curve>(
+                &json!({"degree":degree,"knots":knots,"weights":weights,"controlPoints":points})
+                    .to_string(),
+            )
+            .unwrap()
+        };
+        let rectangle = |points: Value| {
+            curve(1, json!([0, 0, 1, 2, 3, 4, 4]), json!([1, 1, 1, 1, 1]), points)
+        };
+        let flat = rectangle(json!([[-2,-1,0],[2,-1,0],[2,1,0],[-2,1,0],[-2,-1,0]]));
+        let line = curve(1, json!([0, 0, 1, 1]), json!([1, 1]), json!([[0,0,0],[0,0,20]]));
+        let smooth = curve(2, json!([0,0,0,1,1,1]), json!([1,1,1]), json!([[0,0,0],[0,0,10],[0,0,20]]));
+        let angle = 0.5f64.atan() + std::f64::consts::FRAC_PI_6;
+        let (s, c) = angle.sin_cos();
+        let corner = [5f64.sqrt() * c, 5f64.sqrt() * s, 20.];
+        for path in [&line, &smooth] {
+            let brep = build(&flat, path, 0.01, 30.).unwrap();
+            let mesh = crate::nurbs::body_mesh(&brep, 4).unwrap();
+            assert!((mesh.volume().abs() / 160. - 1.).abs() < 0.01);
+            assert!(mesh.positions.chunks(3).any(|p| {
+                (0..3).map(|i| (p[i] - corner[i]).abs()).fold(0., f64::max) < 1e-9
+            }));
+        }
+        let w = std::f64::consts::FRAC_1_SQRT_2;
+        let ring = curve(
+            2,
+            json!([0,0,0,0.25,0.25,0.5,0.5,0.75,0.75,1,1,1]),
+            json!([1,w,1,w,1,w,1,w,1]),
+            json!([[20,0,0],[20,20,0],[0,20,0],[-20,20,0],[-20,0,0],[-20,-20,0],[0,-20,0],[20,-20,0],[20,0,0]]),
+        );
+        let radial = rectangle(json!([[18,0,-1],[22,0,-1],[22,0,1],[18,0,1],[18,0,-1]]));
+        let brep = build(&radial, &ring, 0.01, 360.).unwrap();
+        let object = crate::nurbs::Object::from_definition("brep", json!({"id":"r","name":"r","brep":brep})).unwrap();
+        assert!(object.retained_bytes() > 0);
+        assert!(build(&radial, &ring, 0.01, 90.).unwrap_err().contains("360°"));
+        assert!(build(&flat, &line, 0.01, f64::NAN).is_err());
     }
 
     #[test]

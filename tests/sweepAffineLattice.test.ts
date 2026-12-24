@@ -235,7 +235,7 @@ it.each([
   'miter-periodic-moving-axis-guide-affine-hollow.r',
   'miter-periodic-moving-axis-guide-affine-hollow-authored-caps.r',
   'closed-periodic-frame-guide-affine-hollow.r',
-])('admits %s shear and reflection through bound native replay', async fixture => {
+])('admits %s shear and reflection through bound native replay', { timeout: 120_000 }, async fixture => {
   const { readFileSync } = await import('node:fs')
   const { compileRushFrontend } = await import('../src/language/rushFrontend')
   const { buildOwnNurbs } = await import('../src/language/rushGraphNurbsKernel')

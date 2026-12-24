@@ -91,7 +91,12 @@ impl Object {
                         .collect::<Result<_, _>>()?,
                 )
             }
-            "brep" => Display::Body(body_mesh(&definition["brep"], 24)?),
+            // A body of many narrow walls, such as a twisted sweep, exceeds the triangle limit at
+            // full detail; the view then uses fewer segments. Export picks its own detail.
+            "brep" => Display::Body(
+                body_mesh(&definition["brep"], 24)
+                    .or_else(|error| body_mesh(&definition["brep"], 8).map_err(|_| error))?,
+            ),
             "surface" => {
                 let surface: Surface =
                     value_codec::from_str(&encoded).map_err(|e| e.to_string())?;

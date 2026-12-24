@@ -347,6 +347,9 @@ export const ru = {
   'kernelError.dimensionAnalytic': 'У дуги и окружности можно задать только радиус или диаметр.',
   'kernelError.surfaceInputs': 'Число входных кривых не подходит для этой поверхности.',
   'kernelError.sweepDeviation': 'Отклонение протяжки превышает заданный предел.',
+  'kernelError.sweepTurns':
+    'На замкнутом пути профиль может сделать только целое число оборотов, иначе его концы не сойдутся.',
+  'kernelError.sweepTwist': 'Протяжку с такой закруткой не удалось построить в пределах допуска.',
   'kernelError.sweepPath':
     'Путь протяжки не подходит: он пересекает сам себя или изгибается круче, чем радиус профиля.',
   'kernelError.profilePlane': 'Контуры профиля лежат в разных плоскостях.',
@@ -468,6 +471,8 @@ export const ru = {
   'kernelStep.selectSource': 'Выберите исходное тело, а не экземпляр.',
   'kernelStep.patternCount': 'Измените число копий или шаг.',
   'kernelStep.useRadius': 'Выберите размер радиуса или диаметра.',
+  'kernelStep.reduceTwist': 'Уменьшите закрутку или ослабьте точность гладкого пути.',
+  'kernelStep.wholeTurns': 'Введите угол, кратный 360°.',
   'kernelStep.refineSweep': 'Увеличьте число сечений или предел отклонения.',
   'kernelStep.samePlane': 'Выберите контуры в одной плоскости.',
   'kernelStep.selectTarget': 'Выберите целевое тело.',

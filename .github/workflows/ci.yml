@@ -121,6 +121,28 @@ jobs:
       # Forma packages are external dependencies; their source repository owns
       # the native and WASM lint matrices for its published packages.
 
+  # The desktop editor shares its panels and kernel crates with the web app but is not part of the crates workspace.
+  forma-native:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/forma-checkout
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-16
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            forma-studio/target
+          key: forma-native-${{ runner.os }}-${{ hashFiles('forma-studio/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Test the desktop editor
+        run: cargo test --locked --no-fail-fast --manifest-path forma-studio/Cargo.toml
+
   rust-brep-core:
     runs-on: ubuntu-latest
     timeout-minutes: 170

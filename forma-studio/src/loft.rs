@@ -105,7 +105,9 @@ impl Draft {
         }
         if let Some(settings) = self.sweep.as_mut().filter(|s| s.result != "surface") {
             let tolerance = geometry_ops::cad_quantity::parse(&settings.path_tolerance, "length")?;
-            let brep = crate::sweep_body::build(&curves[0], &curves[1], tolerance)?;
+            let twist = geometry_ops::cad_quantity::parse(&settings.twist, "angle")
+                .map_err(|_| "Введите угол закрутки в градусах")?;
+            let brep = crate::sweep_body::build(&curves[0], &curves[1], tolerance, twist)?;
             settings.combine(&brep, scene)?;
             return Object::from_definition(
                 "brep",
@@ -141,7 +143,7 @@ pub fn panel_height(model: &Model, max_height: f64) -> f64 {
         } else {
             0.
         };
-        let body_tol = if s.result != "surface" { 32. } else { 0. };
+        let body_tol = if s.result != "surface" { 64. } else { 0. };
         let framed = if s.framed {
             5. * 30. + if s.report["sampledControlDeviation"].is_f64() { 28. } else { 0. }
         } else {

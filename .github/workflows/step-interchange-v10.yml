@@ -16,6 +16,7 @@ on:
       - 'tests/qualificationStep.test.mjs'
       - 'tools/browser-qualification/**'
       - '.github/workflows/step-interchange-v10.yml'
+      - '.github/actions/forma-checkout/**'
       - '.github/actions/forma-solid/**'
   pull_request:
     paths:
@@ -32,6 +33,7 @@ on:
       - 'tests/qualificationStep.test.mjs'
       - 'tools/browser-qualification/**'
       - '.github/workflows/step-interchange-v10.yml'
+      - '.github/actions/forma-checkout/**'
       - '.github/actions/forma-solid/**'
 jobs:
   qualify:

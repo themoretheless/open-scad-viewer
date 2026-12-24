@@ -102,6 +102,7 @@ export function editSurfaceDirections(
 ): { ids: string[]; directions: boolean[] }
 
 type StationPoint = [number, number, number]
+export function sweepTwistStep(turn: number, length: number, radius: number, tolerance: number): number
 export function sweepStationFrames(
   points: readonly StationPoint[],
   initial: StationPoint,
@@ -109,6 +110,7 @@ export function sweepStationFrames(
   start?: StationPoint,
   end?: StationPoint,
   closeSeam?: boolean,
+  turn?: number,
 ): Array<{ origin: StationPoint; t: StationPoint; r: StationPoint; s: StationPoint }>
 
 export function floorGridSpacing(size: number, step: number): { fine: number; opacity: number }

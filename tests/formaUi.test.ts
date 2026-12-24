@@ -138,6 +138,11 @@ describe('Forma UI engine & open-scad-viewer declarative .ui regions', () => {
     expect(sourceBtn!.props['aria-label']).toBe('Исходный код')
     sourceBtn!.props.onClick({} as Event)
     expect(shell.onAction).toHaveBeenCalledWith('toggleEditor', [], expect.anything())
+    // The desktop asks for this button; the web shell has generator buttons of its own.
+    const buttons = ({ nodes }: { nodes: TestNode[] }) => nodes.filter(n => n.tag === 'button').length
+    const desktop = mountForma(shellActionsUi, { showGenerators: true, generatorsLabel: 'Генераторы' })
+    expect(buttons(desktop)).toBe(buttons(shell) + 1)
+    desktop.unmount()
     shell.unmount()
 
     const modeGroup = nodes.find(n => n.tag === 'div' && String(n.props.class ?? '').includes('mode-switch'))

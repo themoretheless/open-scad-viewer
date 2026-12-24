@@ -97,7 +97,10 @@ export interface SolidSurfaceBuildOptions {
   axialBody?: Omit<AxialG2BodyInputs, 'supports' | 'walls'>
   runout?: Parameters<typeof createG2WorldRunout>[3]
   /** Sweep only: close the profile into a solid and add or combine it instead of adding a surface. */
-  body?: Pick<SolidSweepBodyOptions, 'operation' | 'targetId' | 'targetIds' | 'name' | 'tessellation' | 'pathTolerance'>
+  body?: Pick<
+    SolidSweepBodyOptions,
+    'operation' | 'targetId' | 'targetIds' | 'name' | 'tessellation' | 'pathTolerance' | 'twist'
+  >
 }
 const SOLID_SURFACE_BUILDS = new Set<string>(['nurbs-loft', 'nurbs-sweep', 'nurbs-patch', 'nurbs-runout'])
 export function isSolidSurfaceBuild(kind: unknown): kind is SolidSurfaceConstruction {

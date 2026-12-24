@@ -1,0 +1,15 @@
+name: Check out the pinned Forma release beside the repository
+description: >
+  forma-studio/Cargo.toml names Forma as a sibling checkout. Cargo reads that
+  manifest even though the web build enables none of its features.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        forma="$GITHUB_WORKSPACE/../forma"
+        git init --quiet "$forma"
+        # v0.4.0
+        git -C "$forma" fetch --quiet --depth 1 https://github.com/themoretheless/forma 694053b1fbec6c7e368022bf604918ff805c1744
+        git -C "$forma" checkout --quiet --detach FETCH_HEAD

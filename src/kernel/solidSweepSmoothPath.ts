@@ -1,4 +1,4 @@
-import { sweepStationFrames } from '../forma/paletteKernel.mjs'
+import { sweepStationFrames, sweepTwistStep } from '../forma/paletteKernel.mjs'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { evaluateNurbsCurvePoints, type NurbsCurve } from './nurbsCurve'
 import { sampleCurveArrayPath } from './solidInstanceArrayCurvePath'
@@ -99,14 +99,22 @@ export function minimumPathCurvatureRadius(points: readonly Vec3[], closed = fal
  * apart along the curve than half a turn of the profile must stay more than two profile radii
  * apart, otherwise the swept tube would cut through itself. A closed path drops its repeated
  * end point. The exact end tangents are returned so the end stations stay normal to the curve.
+ * A profile turned by `twist` radians along the path gets stations close enough to keep its
+ * walls within the same tolerance.
  */
 export function sampleSweepPath(
   curve: NurbsCurve,
   profileRadius: number,
   ids: string[],
   toleranceMm = DEFAULT_SWEEP_PATH_TOLERANCE_MM,
+  twist = 0,
 ): { points: Vec3[]; closed: boolean; startTangent: Vec3; endTangent: Vec3 } {
-  const sampled = sampleCurveArrayPath(curve, toleranceMm, message => refuse(message, ids))
+  const sample = (step?: number) => sampleCurveArrayPath(curve, toleranceMm, message => refuse(message, ids), step)
+  let sampled = sample()
+  if (twist) {
+    const length = sampled.points.reduce((sum, q, i, all) => (i ? sum + len(sub(q, all[i - 1]!)) : 0), 0)
+    sampled = sample(sweepTwistStep(twist, length, profileRadius, toleranceMm))
+  }
   const closed = sampled.closed || !!curve.periodic
   const points = sampled.points.filter((q, i, all) => i === 0 || len(sub(q, all[i - 1]!)) > 1e-9)
   if (closed && points.length > 1 && len(sub(points[0]!, points.at(-1)!)) <= toleranceMm) points.pop()
@@ -164,12 +172,15 @@ const transformCurve = (curve: NurbsCurve, map: (q: Vec3) => Vec3): NurbsCurve =
  * gets planar end caps, a closed path becomes a ring whose last station repeats the first
  * (any frame holonomy of a non-planar loop is spread evenly over the stations, so the seam
  * closes without a twist jump). The profile must lie in the plane normal to the path start.
+ * `twistDegrees` turns the profile about the path in proportion to the distance travelled; a
+ * closed path takes whole turns only, otherwise its ends would not meet.
  */
 export function buildSmoothSweepToolBrep(
   profile: NurbsCurve,
   path: NurbsCurve,
   ids: [string, string],
   toleranceMm = DEFAULT_SWEEP_PATH_TOLERANCE_MM,
+  twistDegrees = 0,
 ): NurbsBrep {
   const [profileId, pathId] = ids
   const p = path.degree
@@ -181,7 +192,21 @@ export function buildSmoothSweepToolBrep(
     Array.from({ length: 64 }, (_, i) => pa + ((pb - pa) * i) / 64),
   ).map(lift)
   const profileRadius = Math.max(...samples.map(q => len(sub(q, start))))
-  const { points, closed, startTangent, endTangent } = sampleSweepPath(path, profileRadius, [pathId], toleranceMm)
+  const twist = (twistDegrees * Math.PI) / 180
+  const { points, closed, startTangent, endTangent } = sampleSweepPath(
+    path,
+    profileRadius,
+    [pathId],
+    toleranceMm,
+    twist,
+  )
+  if (closed && Math.abs(twistDegrees / 360 - Math.round(twistDegrees / 360)) > 1e-9)
+    throw new DirectInputError(
+      'DIRECT_SWEEP_TURNS',
+      'On a closed path the profile can only make whole turns: use a multiple of 360°.',
+      'sweepTwist',
+      [pathId],
+    )
   const scale = Math.max(1, profileRadius)
   if (profile.controlPoints.some(q => Math.abs(dot(sub(lift(q), start), startTangent)) > 1e-6 * scale))
     throw new DirectInputError(
@@ -200,6 +225,7 @@ export function buildSmoothSweepToolBrep(
     closed ? undefined : startTangent,
     closed ? undefined : endTangent,
     closed,
+    twist,
   )
   const f0 = frames[0]!
   const place = (f: SweepPathFrame) =>

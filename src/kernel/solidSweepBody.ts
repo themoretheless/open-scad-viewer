@@ -3,8 +3,14 @@ import { parseDirectDocument, type DirectDocument, type DirectBody } from '../ap
 import { directExtrusionTargets, type DirectExtrusionOperation } from '../app/directExtrusion'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { reverseNurbsCurve, type NurbsCurve } from './nurbsCurve'
-import { buildSmoothSweepToolBrep } from './solidSweepSmoothPath'
-import { booleanNurbsBrep, createMiterBrepProfileBody, tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { buildSmoothSweepToolBrep, DEFAULT_SWEEP_PATH_TOLERANCE_MM } from './solidSweepSmoothPath'
+import {
+  booleanNurbsBrep,
+  createMiterBrepProfileBody,
+  createProgressiveMiterBrepProfileBody,
+  tessellateNurbsBrep,
+  type NurbsBrep,
+} from './geometry/brep'
 
 /** Sweep result step (C9): keep the open surface, or close the profile into a solid and combine it. */
 export type SweepResultMode = 'surface' | DirectExtrusionOperation
@@ -20,7 +26,12 @@ export interface SolidSweepBodyOptions {
   tessellation?: number
   /** Chordal tolerance for sampling a smooth (arc, circle, spline) path, in mm. */
   pathTolerance?: number
+  /** Turn of the profile about the path from start to end, in degrees; positive is right-handed. */
+  twist?: number
 }
+
+/** Most turns one sweep may make, in degrees. */
+export const MAX_SWEEP_TWIST_DEGREES = 3600
 
 const lift = (p: readonly number[]): [number, number, number] => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0]
 const sub = (a: readonly number[], b: readonly number[]) => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!]
@@ -40,13 +51,20 @@ function curveById(document: DirectDocument, id: string, reversed: boolean): Nur
  * Solid sweep tool: the closed profile is carried along a polyline path with mitred stations
  * and capped at both ends. Arc, circle and spline paths go through `buildSmoothSweepToolBrep`.
  * The profile stays where it was drawn and must lie in the plane normal to the path start.
+ * A twisted polyline sweep is refined by the kernel until its walls are proved to stay within
+ * the path tolerance.
  */
 export function buildSweepToolBrep(
   document: DirectDocument,
-  options: Pick<SolidSweepBodyOptions, 'profileId' | 'pathId' | 'reversed' | 'pathTolerance'>,
+  options: Pick<SolidSweepBodyOptions, 'profileId' | 'pathId' | 'reversed' | 'pathTolerance' | 'twist'>,
 ): NurbsBrep {
   if (options.profileId === options.pathId)
     throw new DirectInputError('DIRECT_CURVES_DISTINCT', 'Choose distinct curves.', undefined, [options.profileId])
+  const twist = options.twist ?? 0
+  if (!(Math.abs(twist) <= MAX_SWEEP_TWIST_DEGREES))
+    throw new DirectInputError('DIRECT_SWEEP_TWIST', 'The twist must be between -3600° and 3600°.', 'sweepTwist', [
+      options.pathId,
+    ])
   const profile = curveById(document, options.profileId, !!options.reversed?.[0])
   const path = curveById(document, options.pathId, !!options.reversed?.[1])
   const ends = [profile.controlPoints[0], profile.controlPoints.at(-1)].map(p => lift(p ?? []))
@@ -57,7 +75,7 @@ export function buildSweepToolBrep(
   // C9: arc, circle and spline paths are sampled to a chordal tolerance and the profile is
   // carried along them with a rotation-minimizing frame.
   if (path.degree !== 1 || path.periodic)
-    return buildSmoothSweepToolBrep(profile, path, [options.profileId, options.pathId], options.pathTolerance)
+    return buildSmoothSweepToolBrep(profile, path, [options.profileId, options.pathId], options.pathTolerance, twist)
   const points = path.controlPoints
     .map(lift)
     .filter((p, i, all) => i === 0 || Math.hypot(...sub(p, all[i - 1]!)) > 1e-9)
@@ -73,7 +91,14 @@ export function buildSweepToolBrep(
   )
   const loop = { ...profile, controlPoints: profile.controlPoints.map(lift) }
   try {
-    return createMiterBrepProfileBody([[loop]], points, normal, 4).model
+    if (!twist) return createMiterBrepProfileBody([[loop]], points, normal, 4).model
+    const law = (from: number, to: number) => ({ degree: 1, knots: [0, 0, 1, 1], values: [from, to], weights: [1, 1] })
+    return createProgressiveMiterBrepProfileBody([[loop]], points, law(1, 1), law(0, twist), {
+      normal,
+      miterLimit: 4,
+      maxSteps: 1024,
+      maxDeviation: options.pathTolerance ?? DEFAULT_SWEEP_PATH_TOLERANCE_MM,
+    }).model
   } catch (error) {
     if (String(error).includes('normal plane'))
       throw new DirectInputError(
@@ -82,6 +107,8 @@ export function buildSweepToolBrep(
         undefined,
         [options.profileId, options.pathId],
       )
+    if (twist)
+      throw new DirectInputError('DIRECT_SWEEP_TWIST', String(error), 'sweepTwist', [options.profileId, options.pathId])
     throw error
   }
 }

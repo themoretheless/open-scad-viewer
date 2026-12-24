@@ -263,7 +263,11 @@ export function editSurfaceDirections(ids, directions, toggle) {
   }
 }
 
-export function sweepStationFrames(points, initial, closed, start, end, closeSeam) {
+/** Longest path step at which a profile turned by `turn` radians in all keeps its walls within `tolerance`. */
+export const sweepTwistStep = (turn, length, radius, tolerance) =>
+  exportsForSolid().sweep_twist_step(turn, length, radius, tolerance)
+
+export function sweepStationFrames(points, initial, closed, start, end, closeSeam, turn = 0) {
   const wasm = exportsForSolid()
   const ptr = wasm.reserve_sweep_stations(points.length)
   const input = new Float64Array(wasm.memory.buffer, ptr, 9 + points.length * 3)
@@ -272,7 +276,8 @@ export function sweepStationFrames(points, initial, closed, start, end, closeSea
   if (end) input.set(end, 6)
   for (let i = 0; i < points.length; i++) input.set(points[i], 9 + 3 * i)
   const output = wasm.transport_sweep_stations(
-    Number(closed) | (Number(!!start) << 1) | (Number(!!end) << 2) | (Number(closeSeam) << 3),
+    Number(closed) | (Number(!!start) << 1) | (Number(!!end) << 2) | (Number(!!closeSeam) << 3),
+    turn,
   )
   if (!output) throw new Error('Invalid sweep path stations.')
   const data = new Float64Array(wasm.memory.buffer, output, 12 * points.length)

@@ -79,7 +79,15 @@ export function registerNativeEditorTools(server: McpServer) {
                   : spec.type === 'sweepField'
                     ? z
                         .object({
-                          field: z.enum(['sections', 'deviation', 'pathTolerance', 'normalX', 'normalY', 'normalZ']),
+                          field: z.enum([
+                            'sections',
+                            'deviation',
+                            'pathTolerance',
+                            'twist',
+                            'normalX',
+                            'normalY',
+                            'normalZ',
+                          ]),
                           text: z.string().max(128),
                         })
                         .strict()

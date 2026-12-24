@@ -2799,7 +2799,7 @@ pub fn window_scene_with_gpu(
         "history",
         crate::project::document(files, "HistoryTools.ui", &history)?,
     )?;
-    let state = json!({"compactActions":compact_actions,"showNativeSettings":show_native_settings,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"generatorsWidth":generators_width,"generatorsLabel":model.state["generatorsLabel"],"generatorsTitle":"Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни","exportWidth":export_width,
+    let state = json!({"showGenerators":true,"compactActions":compact_actions,"showNativeSettings":show_native_settings,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"generatorsWidth":generators_width,"generatorsLabel":model.state["generatorsLabel"],"generatorsTitle":"Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни","exportWidth":export_width,
         "commandsLabel":model.state["commandsLabel"],"exportLabel":model.state["exportLabel"],"commandHelp":"Палитра команд","exportTitle":"Экспорт модели"});
     crate::project::mount(
         &mut shell,

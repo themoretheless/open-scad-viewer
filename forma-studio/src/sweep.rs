@@ -9,6 +9,8 @@ pub struct Settings {
     pub targets: Vec<String>,
     pub replacements: Vec<(String, Option<std::sync::Arc<crate::nurbs::Object>>)>,
     pub path_tolerance: String,
+    /// Turn of the profile about the path from start to end, in degrees.
+    pub twist: String,
     pub framed: bool,
     pub fields: [String; 5],
     pub report: Value,
@@ -29,6 +31,7 @@ impl Default for Settings {
             targets: Vec::new(),
             replacements: Vec::new(),
             path_tolerance: "0.01".into(),
+            twist: "0".into(),
             framed: false,
             fields: ["24", "0.01", "0", "0", "1"].map(String::from),
             report: Value::Null,
@@ -43,6 +46,14 @@ impl Settings {
                 .as_str()
                 .filter(|s| s.len() <= 128)
                 .ok_or("Некорректный допуск")?
+                .to_owned();
+            return Ok(());
+        }
+        if input["field"] == "twist" {
+            self.twist = input["text"]
+                .as_str()
+                .filter(|s| s.len() <= 128)
+                .ok_or("Некорректный угол закрутки")?
                 .to_owned();
             return Ok(());
         }
@@ -287,6 +298,8 @@ impl Settings {
             "targets": targets,
             "body": self.result != "surface",
             "tolerance": self.path_tolerance,
+            "twist": self.twist,
+            "twistLabelRuns": [{"text": "Закрутка, °", "color": "#b7b5b1"}],
             "fields": fields,
             "modes": modes,
             "framed": self.framed,

@@ -89,6 +89,15 @@ pub fn close_frames(frames: &mut [Frame]) {
         return;
     };
     let turn = dot(cross(last.r, first.r), first.t).atan2(dot(last.r, first.r));
+    turn_frames(frames, turn);
+}
+
+/// Turns the profile axes about the path by `turn` radians in all, in proportion to the
+/// distance travelled. A positive turn is right-handed about the path direction.
+pub fn turn_frames(frames: &mut [Frame], turn: f64) {
+    let Some(first) = frames.first() else {
+        return;
+    };
     let length: f64 = frames
         .windows(2)
         .map(|p| norm(sub(p[1].origin, p[0].origin)))
@@ -107,6 +116,43 @@ pub fn close_frames(frames: &mut [Frame]) {
     }
 }
 
+/// Longest path step for a profile of `radius` turned by `turn` radians over `length`: the
+/// straight wall between two stations then stays within `tolerance` of the turning point.
+pub fn twist_step(turn: f64, length: f64, radius: f64, tolerance: f64) -> f64 {
+    if turn == 0. || radius <= 0. {
+        return f64::INFINITY;
+    }
+    // The sagitta r(1 - cos(a/2)) never exceeds r a²/8, so this angle errs on the safe side.
+    let angle = (8. * tolerance / radius).sqrt();
+    length * angle.min(std::f64::consts::FRAC_PI_4) / turn.abs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_twist_turns_the_profile_in_proportion_to_the_distance_travelled() {
+        let points: Vec<Point> = [0., 1., 4., 10.].map(|z| [0., 0., z]).to_vec();
+        let mut basis = frames(&points, [1., 0., 0.], false, None, None).unwrap();
+        turn_frames(&mut basis, std::f64::consts::PI);
+        for (f, z) in basis.iter().zip([0., 1., 4., 10.]) {
+            let (s, c) = (std::f64::consts::PI * z / 10.).sin_cos();
+            assert!(norm(sub(f.r, [c, s, 0.])) < 1e-12);
+            assert!(norm(sub(f.s, [-s, c, 0.])) < 1e-12);
+        }
+    }
+
+    #[test]
+    fn the_twist_step_keeps_the_wall_within_the_tolerance() {
+        let (turn, length, radius, tolerance) = (6., 40., 3., 0.01);
+        let angle = turn * twist_step(turn, length, radius, tolerance) / length;
+        let sagitta = radius * (1. - (angle / 2.).cos());
+        assert!(sagitta <= tolerance && sagitta > 0.99 * tolerance);
+        assert!(twist_step(0., length, radius, tolerance).is_infinite());
+    }
+}
+
 #[cfg(solid_palette_kernel)]
 mod wasm {
     use super::*;
@@ -120,7 +166,16 @@ mod wasm {
         })
     }
     #[no_mangle]
-    pub extern "C" fn transport_sweep_stations(flags: u32) -> *const Point {
+    pub extern "C" fn sweep_twist_step(
+        turn: f64,
+        length: f64,
+        radius: f64,
+        tolerance: f64,
+    ) -> f64 {
+        twist_step(turn, length, radius, tolerance)
+    }
+    #[no_mangle]
+    pub extern "C" fn transport_sweep_stations(flags: u32, turn: f64) -> *const Point {
         BUFFER.with_borrow_mut(|v| {
             let result = frames(
                 &v[3..],
@@ -134,6 +189,9 @@ mod wasm {
             };
             if flags & 8 != 0 {
                 close_frames(&mut result);
+            }
+            if turn != 0. {
+                turn_frames(&mut result, turn);
             }
             v.clear();
             for f in result {

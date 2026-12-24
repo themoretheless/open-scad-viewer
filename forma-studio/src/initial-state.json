@@ -38,6 +38,7 @@
   "sourceLabel": "Исходный код",
   "commandsLabel": "Команды",
   "generatorsLabel": "Генераторы",
+  "showGenerators": true,
   "exportLabel": "Экспорт",
   "renderLabel": "Собрать",
   "autoLabel": "Авто",
