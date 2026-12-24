@@ -54,6 +54,8 @@ export interface KernelManifoldRepair {
   readonly removedIsolatedVertices: number
   /** Input vertex -> output vertex (0xffffffff = removed); `null` unless `removeIsolated`. */
   readonly vertexRemap: Uint32Array<ArrayBuffer> | null
+  /** Output triangle -> input triangle (0xffffffff = added by hole filling). */
+  readonly sourceTriangles: Uint32Array<ArrayBuffer>
 }
 
 /** Run the manifold-core manifoldness check on an uploaded mesh. Triangles
@@ -149,6 +151,9 @@ export function repairManifoldInKernel(
       vertexRemap: removeIsolated
         ? new Uint32Array(new Uint32Array(buffer, wasm.abi_array_field(handle, 4), wasm.abi_array_field(handle, 5)))
         : null,
+      sourceTriangles: new Uint32Array(
+        new Uint32Array(buffer, wasm.abi_array_field(handle, 15), wasm.abi_array_field(handle, 16)),
+      ),
       weldedVertices: wasm.abi_array_field(handle, 6),
       removedDegenerateTriangles: wasm.abi_array_field(handle, 7),
       flippedTriangles: wasm.abi_array_field(handle, 8),

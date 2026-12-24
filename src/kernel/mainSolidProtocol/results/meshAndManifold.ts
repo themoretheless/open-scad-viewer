@@ -182,6 +182,10 @@ export function validMeshImportResult(
     !(MESH_IMPORT_FORMATS as readonly string[]).includes(result.format) ||
     result.vertexCount !== vertices ||
     result.triangleCount !== triangles ||
+    !(
+      result.triangleColors === undefined ||
+      (result.triangleColors instanceof Uint32Array && result.triangleColors.length === triangles)
+    ) ||
     !isSafeNonnegativeCount(result.sourceVertexCount) ||
     result.sourceVertexCount < before.vertexCount ||
     !isSafeNonnegativeCount(result.degenerateTriangles) ||

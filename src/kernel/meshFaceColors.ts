@@ -52,6 +52,22 @@ export function faceColorIds(a: MeshObject, b: MeshObject) {
 /** Triangles that repair added have no entry in the palette and get the default colour. */
 export const colorsFromIds = (palette: readonly string[], ids: Uint32Array) => Array.from(ids, id => palette[id] ?? '')
 
+/** What an unpainted face looks like, in the form of the mesh files: `0x01RRGGBB`. */
+export const DEFAULT_FACE_COLOR = 0x1000000 | 0x5c5954
+
+/** Colours of a file, one number per triangle with 0 for none. */
+export const colorsFromFile = (colors: Uint32Array) =>
+  Array.from(colors, color => (color ? `#${(color & 0xffffff).toString(16).padStart(6, '0')}` : ''))
+
+/** The same numbers for an export, or undefined when the object is not painted. */
+export const colorsForFile = (object: MeshObject) =>
+  object.faceColors &&
+  Uint32Array.from(object.faceColors, color => (color ? 0x1000000 | Number.parseInt(color.slice(1), 16) : 0))
+
+/** Colours after a repair that says which old triangle is behind every new one. */
+export const repairedFaceColors = (colors: readonly string[], sources: Uint32Array) =>
+  Array.from(sources, source => colors[source] ?? '')
+
 /** Drop colour lists that no longer fit their mesh, so that a wrong face is never painted. Says if any was dropped. */
 export function settleFaceColors(document: MeshWorkspaceDocument): boolean {
   let dropped = false

@@ -10,7 +10,7 @@ function upload(bytes: Uint8Array): number {
 export function decodeMeshBytesInKernel(
   format: 'obj' | 'ply' | 'stl' | 'off' | 'binary-stl',
   bytes: Uint8Array,
-): { positions: Float64Array; indices: Uint32Array } {
+): { positions: Float64Array; indices: Uint32Array; colors: Uint32Array } {
   const { exports: wasm, takeResponse } = kernelRuntime()
   let ptr = 0,
     handle = 0
@@ -22,9 +22,15 @@ export function decodeMeshBytesInKernel(
     const vp = wasm.abi_array_field(handle, 0),
       vl = wasm.abi_array_field(handle, 1),
       ip = wasm.abi_array_field(handle, 2),
-      il = wasm.abi_array_field(handle, 3)
+      il = wasm.abi_array_field(handle, 3),
+      cp = wasm.abi_array_field(handle, 4),
+      cl = wasm.abi_array_field(handle, 5)
     const memory = kernelRuntime().memory.buffer
-    return { positions: new Float64Array(memory, vp, vl).slice(), indices: new Uint32Array(memory, ip, il).slice() }
+    return {
+      positions: new Float64Array(memory, vp, vl).slice(),
+      indices: new Uint32Array(memory, ip, il).slice(),
+      colors: cl ? new Uint32Array(memory, cp, cl).slice() : new Uint32Array(),
+    }
   } finally {
     if (handle) wasm.abi_array_free(handle)
     if (ptr) wasm.abi_free(ptr, bytes.length)

@@ -100,6 +100,7 @@ export function geometry3D(
   format: OpenScadImportGeometry3D['format'],
   sourceVertices: ArrayLike<number>,
   sourceTriangles: ArrayLike<number>,
+  sourceColors?: ArrayLike<number>,
 ): OpenScadImportGeometry3D {
   if (sourceVertices.length % 3 !== 0 || sourceTriangles.length % 3 !== 0) {
     return dataError('E_IMPORT_INVALID_DATA', `${format.toUpperCase()} mesh storage is inconsistent.`, format)
@@ -130,6 +131,7 @@ export function geometry3D(
     vertices[index] = stored
   }
   const triangles: number[] = []
+  const colors: number[] = []
   const validIndex = (index: number): boolean => Number.isSafeInteger(index) && index >= 0 && index < vertexCount
   for (let offset = 0; offset < sourceTriangles.length; offset += 3) {
     const a = sourceTriangles[offset]!,
@@ -138,7 +140,9 @@ export function geometry3D(
     if (!validIndex(a) || !validIndex(b) || !validIndex(c)) {
       return dataError('E_IMPORT_INVALID_DATA', `${format.toUpperCase()} triangle index is out of bounds.`, format)
     }
-    if (!triangleDegenerate(vertices, a, b, c)) triangles.push(a, b, c)
+    if (triangleDegenerate(vertices, a, b, c)) continue
+    triangles.push(a, b, c)
+    if (sourceColors) colors.push(sourceColors[offset / 3] ?? 0)
   }
   if (triangles.length === 0) {
     return dataError('E_IMPORT_EMPTY', `${format.toUpperCase()} contains no non-degenerate triangles.`, format)
@@ -149,6 +153,7 @@ export function geometry3D(
     vertices,
     triangles: Uint32Array.from(triangles),
     triangleCount: triangles.length / 3,
+    ...(sourceColors ? { triangleColors: Uint32Array.from(colors) } : {}),
   })
 }
 

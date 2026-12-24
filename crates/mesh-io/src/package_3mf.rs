@@ -32,7 +32,16 @@ fn u32_at(bytes: &mut [u8], offset: usize, value: usize) {
     bytes[offset..offset + 4].copy_from_slice(&(value as u32).to_le_bytes());
 }
 pub fn export(mesh: &MeshView<'_>, parts: &[MeshView<'_>], compressed: bool) -> Result<Vec<u8>> {
-    let model = crate::model_3mf::export(mesh, parts)?;
+    export_colored(mesh, parts, &[], compressed)
+}
+/// See [`crate::model_3mf::export_colored`].
+pub fn export_colored(
+    mesh: &MeshView<'_>,
+    parts: &[MeshView<'_>],
+    colors: &[u32],
+    compressed: bool,
+) -> Result<Vec<u8>> {
+    let model = crate::model_3mf::export_colored(mesh, parts, colors)?;
     package(&model, compressed)
 }
 fn package(model: &[u8], compressed: bool) -> Result<Vec<u8>> {

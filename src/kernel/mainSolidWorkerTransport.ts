@@ -71,6 +71,7 @@ export function prepareMainSolidTransfer(response: MainSolidResponse): {
       pushTransferView(transfer, mesh?.positions)
       pushTransferView(transfer, mesh?.indices)
     }
+    pushTransferView(transfer, result.repair?.sourceTriangles)
     for (const report of [result.before, result.after]) pushManifoldReportTransfer(transfer, report)
     return { response, transfer }
   }
@@ -95,6 +96,7 @@ export function prepareMainSolidTransfer(response: MainSolidResponse): {
       transfer: ArrayBuffer[] = []
     pushTransferView(transfer, result.positions)
     pushTransferView(transfer, result.indices)
+    pushTransferView(transfer, result.triangleColors)
     for (const report of [result.manifold.before, result.manifold.after]) pushManifoldReportTransfer(transfer, report)
     return { response, transfer }
   }

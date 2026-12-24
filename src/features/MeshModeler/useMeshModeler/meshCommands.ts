@@ -21,10 +21,13 @@ import {
   twistMesh,
 } from '../../../kernel/meshEditing'
 import {
+  colorsForFile,
+  colorsFromFile,
   colorsFromIds,
   faceColorIds,
   joinFaceColors,
   paintFaces,
+  repairedFaceColors,
   splitFaceColors,
 } from '../../../kernel/meshFaceColors'
 import { stripMeshExtension } from '../../../exchange/meshImport'
@@ -213,8 +216,8 @@ export function createMeshCommands(context: MeshCommandsContext) {
         const current = d.objects[index]
         if (!current) return
         if (result.repair) {
-          // Repair may drop and add triangles, so the old colours have no owner: an empty list is dropped with a notice.
-          d.objects[index] = { ...current, mesh: result.mesh, ...(current.faceColors ? { faceColors: [] } : {}) }
+          const colors = current.faceColors && repairedFaceColors(current.faceColors, result.repair.sourceTriangles)
+          d.objects[index] = { ...current, mesh: result.mesh, ...(colors ? { faceColors: colors } : {}) }
           context.commit(d, context.label('Починить меш (Full)', 'Repair mesh (Full)'))
           context.selectedVerts.value = []
           context.selectedFaces.value = []
@@ -429,9 +432,13 @@ export function createMeshCommands(context: MeshCommandsContext) {
             name: stripMeshExtension(fileName) || imported.format.toUpperCase(),
             mesh,
             visible: true,
+            ...(imported.triangleColors ? { faceColors: colorsFromFile(imported.triangleColors) } : {}),
           })
           context.commit(d)
           context.selection.value = id
+          context.selectedVerts.value = []
+          context.selectedFaces.value = []
+          context.selectedEdges.value = []
           context.importNotice.value = formatMeshImportNotice(imported, context.ru.value ? 'ru' : 'en')
         },
         caught => {
@@ -469,7 +476,7 @@ export function createMeshCommands(context: MeshCommandsContext) {
       name = object.name || 'mesh',
       target = context.exportFormat.value
     await context.runMeshTask(
-      { kind: 'meshExport', mesh: object.mesh, target, options: {} },
+      { kind: 'meshExport', mesh: object.mesh, target, options: { triangleColors: colorsForFile(object) } },
       artifact => {
         if (!context.props.open || context.document.value !== snapshot || context.selected.value?.id !== id) return
         downloadBytes(artifact.data, artifact.mimeType, `${name}.${artifact.extension}`)

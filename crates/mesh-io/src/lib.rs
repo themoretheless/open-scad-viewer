@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 //! Validated mesh serialization, 3MF OPC packaging and transactional scene export.
 //! Algorithms borrow buffers and do not depend on polygon-core or transport.
+pub mod color;
 pub mod dxf;
 pub mod export_file;
 pub mod export_prepare;

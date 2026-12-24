@@ -333,6 +333,11 @@ pub unsafe fn abi_manifold_repair(
         positions: out.positions,
         indices: out.indices.iter().map(|&i| i as u32).collect(),
         vertex_remap,
+        source_triangles: out
+            .source_triangles
+            .iter()
+            .map(|t| t.map_or(u32::MAX, |t| t as u32))
+            .collect(),
         stats: [
             out.report.welded_vertices as u32,
             out.report.removed_degenerate_triangles as u32,

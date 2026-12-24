@@ -30,6 +30,8 @@ type ExportMesh = NurbsMesh & {
   parts?: NurbsMesh[]
   partMeta?: readonly ExportPartMetadata[]
   title?: string
+  /** One `0x01RRGGBB` per triangle of a mesh without parts. */
+  colors?: Uint32Array
 }
 
 function escapeXml(value: string): string {

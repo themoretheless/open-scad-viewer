@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v235: raw 24,264,205 bytes; face colours in OBJ, PLY and 3MF, and through mesh repair.
+  c1715dec7322e6d48e833cd6e024a64de09135da43d61821dbc6047bc91c8c7c: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 251,
+    geometryChunkBytes: 8_625_000,
+    totalAssetBytes: 17_130_000,
+    rawGeometryBytes: 24_266_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v234: raw 24,256,320 bytes; reliefs joined with cylindrical walls.
   '0b7303b6ec224b29e61b4f9c8d86ad58277c68c69ef2637c55ebfaa8acbabd05': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

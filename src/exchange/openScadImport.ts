@@ -182,6 +182,8 @@ export interface OpenScadImportGeometry3D {
   /** Indexed triangles. */
   readonly triangles: Uint32Array
   readonly triangleCount: number
+  /** 3MF: one `0x01RRGGBB` per triangle, 0 for none. Absent when the file has no colours. */
+  readonly triangleColors?: Uint32Array
 }
 
 export type OpenScadImportGeometry = OpenScadImportGeometry2D | OpenScadImportGeometry3D
@@ -348,6 +350,7 @@ export const IDENTITY_4: Matrix4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 export interface RawMesh3D {
   readonly vertices: readonly number[]
   readonly triangles: readonly number[]
+  readonly colors?: readonly number[]
 }
 
 interface AmfInstance {

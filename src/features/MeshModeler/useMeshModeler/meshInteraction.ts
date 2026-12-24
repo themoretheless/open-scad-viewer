@@ -115,9 +115,8 @@ export function createMeshInteraction(context: MeshInteractionContext) {
     }
     const list =
       kind === 'vertex' ? context.selectedVerts : kind === 'face' ? context.selectedFaces : context.selectedEdges
-    if (!list.value.includes(id)) {
-      list.value = [...list.value, id]
-    }
+    const added = !list.value.includes(id)
+    if (added) list.value = [...list.value, id]
     const mesh = object.mesh
     const vertexIds =
       kind === 'vertex'
@@ -155,7 +154,8 @@ export function createMeshInteraction(context: MeshInteractionContext) {
       moved: false,
       svg,
     }
-    context.dragSwallowsClick = false
+    // The press has already picked the element, so its click must not toggle it back.
+    context.dragSwallowsClick = added
     ;(event.currentTarget as Element).setPointerCapture(event.pointerId)
   }
   function moveElementDrag(event: PointerEvent) {

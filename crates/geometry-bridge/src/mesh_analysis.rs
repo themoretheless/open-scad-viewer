@@ -300,9 +300,11 @@ pub enum AnalysisBuffers {
         indices: Vec<u32>,
         normals: Vec<f64>,
     },
+    /// `colors`: one per triangle of a decoded file, or empty.
     Placement {
         positions: Vec<f64>,
         indices: Vec<u32>,
+        colors: Vec<u32>,
     },
     Bvh {
         bounds: Vec<f32>,
@@ -336,10 +338,13 @@ pub enum AnalysisBuffers {
     ///  split_vertices, filled_holes, filled_triangles, mode,
     ///  removed_isolated_vertices]. `vertex_remap`: input vertex -> output
     /// vertex (`u32::MAX` = removed), empty unless isolated removal was asked.
+    /// `source_triangles` (slots 15, 16): output triangle -> input triangle
+    /// (`u32::MAX` = added by hole filling).
     ManifoldRepair {
         positions: Vec<f64>,
         indices: Vec<u32>,
         vertex_remap: Vec<u32>,
+        source_triangles: Vec<u32>,
         stats: [u32; 9],
     },
     /// manifold-core metrics: flat per-component records plus summary counts.
@@ -478,8 +483,8 @@ pub fn field(handle: usize, slot: u32) -> usize {
                 slot,
             )
             .unwrap_or(0),
-            AnalysisBuffers::Placement { positions, indices } => {
-                pair_slot(&[ptr_len(positions), ptr_len(indices)], slot).unwrap_or(0)
+            AnalysisBuffers::Placement { positions, indices, colors } => {
+                pair_slot(&[ptr_len(positions), ptr_len(indices), ptr_len(colors)], slot).unwrap_or(0)
             }
             AnalysisBuffers::Bvh {
                 bounds,
@@ -519,8 +524,13 @@ pub fn field(handle: usize, slot: u32) -> usize {
                 positions,
                 indices,
                 vertex_remap,
+                source_triangles,
                 stats,
-            } => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(vertex_remap)], stats, slot),
+            } => match slot {
+                15 => ptr_len(source_triangles)[0],
+                16 => ptr_len(source_triangles)[1],
+                _ => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(vertex_remap)], stats, slot),
+            },
             AnalysisBuffers::ManifoldMetrics {
                 component_stats,
                 component_floats,

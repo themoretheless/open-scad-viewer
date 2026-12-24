@@ -1,6 +1,7 @@
 //! Validated millimeter mesh artifacts. Serialization and numeric admission are native.
 use crate::export_file::Number;
-use crate::{MeshView, Result, check, cross, error, norm, sub};
+use crate::{MeshView, Result, check, color, cross, error, norm, sub};
+use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -17,6 +18,13 @@ impl Write for Output {
 }
 
 pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
+    export_colored(mesh, format, &[])
+}
+
+/// PLY holds a colour for every face. OBJ holds colours at vertices, so a vertex between two
+/// colours is written twice and an exact weld joins it again. The other formats ignore colours.
+pub fn export_colored(mesh: &MeshView<'_>, format: &str, colors: &[u32]) -> Result<Vec<u8>> {
+    color::admit(colors, mesh.indices.len() / 3)?;
     check(
         matches!(format, "stl" | "stl_binary" | "obj" | "ply" | "off" | "amf"),
         "Unsupported mesh export format.",
@@ -46,6 +54,9 @@ pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
     if format == "stl_binary" {
         return binary_stl(mesh);
     }
+    if format == "obj" && !colors.is_empty() {
+        return colored_obj(mesh, colors);
+    }
     let v_count = mesh.positions.len() / 3;
     let f_count = mesh.indices.len() / 3;
     let est_cap = match format {
@@ -60,7 +71,7 @@ pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
     let written = (|| -> fmt::Result {
         match format {
             "obj" => out.write_str("# RushGraph; units: millimeter\n")?,
-            "ply" => write!(out, "ply\nformat ascii 1.0\ncomment units millimeter\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar int vertex_indices\nend_header\n", mesh.positions.len()/3, mesh.indices.len()/3)?,
+            "ply" => write!(out, "ply\nformat ascii 1.0\ncomment units millimeter\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar int vertex_indices\n{}end_header\n", mesh.positions.len()/3, mesh.indices.len()/3, if colors.is_empty() { "" } else { "property uchar red\nproperty uchar green\nproperty uchar blue\n" })?,
             "off" => writeln!(out, "OFF\n{} {} 0", mesh.positions.len()/3, mesh.indices.len()/3)?,
             "amf" => out.write_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?><amf unit=\"millimeter\" version=\"1.1\"><object id=\"0\"><mesh><vertices>")?,
             _ => unreachable!(),
@@ -79,9 +90,13 @@ pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
         if format == "amf" {
             out.write_str("</vertices><volume>")?;
         }
-        for t in mesh.indices.as_chunks::<3>().0 {
+        for (id, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
             let [a, b, c] = [t[0], t[1], t[2]];
             match format {
+                "ply" if !colors.is_empty() => {
+                    let [r, g, blue] = color::channels(colors[id]);
+                    writeln!(out, "3 {a} {b} {c} {r} {g} {blue}")?
+                }
                 "obj" => writeln!(out, "f {} {} {}", a + 1, b + 1, c + 1)?,
                 "amf" => write!(
                     out,
@@ -96,6 +111,40 @@ pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
         Ok(())
     })();
     written.map_err(|_| error("Export exceeds 4 MiB or allocation failed."))?;
+    Ok(out.0)
+}
+
+fn colored_obj(mesh: &MeshView<'_>, colors: &[u32]) -> Result<Vec<u8>> {
+    let mut ids = BTreeMap::new();
+    let mut out = Output(Vec::new());
+    let mut faces = Output(Vec::new());
+    let written = (|| -> fmt::Result {
+        out.write_str("# RushGraph; units: millimeter; colours at vertices\n")?;
+        for (t, &color) in mesh.indices.as_chunks::<3>().0.iter().zip(colors) {
+            faces.write_str("f")?;
+            for &vertex in t {
+                let next = ids.len() + 1;
+                let id = *ids.entry((vertex, color)).or_insert(next);
+                if id == next {
+                    let p = &mesh.positions[vertex * 3..vertex * 3 + 3];
+                    write!(out, "v {} {} {}", Number(p[0]), Number(p[1]), Number(p[2]))?;
+                    for channel in color::channels(color) {
+                        write!(out, " {:.4}", f64::from(channel) / 255.)?;
+                    }
+                    out.write_str("\n")?;
+                }
+                write!(faces, " {id}")?;
+            }
+            faces.write_str("\n")?;
+        }
+        Ok(())
+    })();
+    written.map_err(|_| error("Export exceeds 4 MiB or allocation failed."))?;
+    check(
+        out.0.len() + faces.0.len() <= MAX_BYTES,
+        "Export exceeds 4 MiB.",
+    )?;
+    out.0.append(&mut faces.0);
     Ok(out.0)
 }
 

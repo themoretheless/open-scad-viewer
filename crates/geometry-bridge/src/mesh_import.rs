@@ -23,6 +23,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
             } else {
                 field(&v, "indices")?
             },
+            colors: if v["colors"].is_null() { Vec::new() } else { field(&v, "colors")? },
         }
     } else {
         let bytes: Vec<u8> = field(&v, "bytes")?;
@@ -38,7 +39,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
         }
     };
     if v["decodeOnly"].as_bool() == Some(true) {
-        return encode(json!({"positions":raw.positions,"indices":raw.indices}));
+        return encode(json!({"positions":raw.positions,"indices":raw.indices,"colors":raw.colors}));
     }
     let weld = if v["weld"].as_bool() == Some(false) {
         Weld::None
@@ -52,6 +53,6 @@ pub fn dispatch(v: Value) -> Result<Value> {
     };
     let imported = importer::finalize(raw, weld)?;
     encode(
-        json!({"positions":imported.mesh.positions,"indices":imported.mesh.indices,"sourceVertexCount":imported.source_vertex_count,"degenerateTriangles":imported.degenerate_triangles}),
+        json!({"positions":imported.mesh.positions,"indices":imported.mesh.indices,"colors":imported.mesh.colors,"sourceVertexCount":imported.source_vertex_count,"degenerateTriangles":imported.degenerate_triangles}),
     )
 }

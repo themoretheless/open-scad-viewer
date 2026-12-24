@@ -38,6 +38,7 @@ import {
   threeMfResourceIndexAttribute,
   unzip3mf,
 } from './unzip3mf'
+import { threeMfPalettes, threeMfTriangleColor } from './threeMfColors'
 
 /** Parse a bounded core 3MF package, including build items and component graphs. */
 export async function parseOpenScad3mfWithBudget(
@@ -74,6 +75,7 @@ export async function parseOpenScad3mfWithBudget(
   const resources = resourceElements[0]!,
     build = buildElements[0]!
   const objects = new Map<string, ThreeMfObject>()
+  const palettes = threeMfPalettes(resources)
   const resourceIds = new Set<string>()
   for (const resource of resources.children.filter(child => child.namespaceUri === THREE_MF_CORE_NAMESPACE)) {
     const rawId = attributeNs(resource, 'id', null)
@@ -109,6 +111,7 @@ export async function parseOpenScad3mfWithBudget(
         boundedCount(vertices.length / 3, OPENSCAD_IMPORT_MAX_VERTICES, '3MF object vertex count', '3mf')
       }
       const triangles: number[] = []
+      const colors: number[] = []
       for (const triangle of childElementsNs(trianglesElement, 'triangle', THREE_MF_CORE_NAMESPACE)) {
         for (const name of ['v1', 'v2', 'v3'] as const) {
           const index = threeMfResourceIndexAttribute(triangle, name)
@@ -117,9 +120,10 @@ export async function parseOpenScad3mfWithBudget(
           }
           triangles.push(index)
         }
+        colors.push(threeMfTriangleColor(palettes, object, triangle))
         boundedCount(triangles.length / 3, OPENSCAD_IMPORT_MAX_TRIANGLES, '3MF object triangle count', '3mf')
       }
-      objects.set(id, { kind: 'mesh', mesh: Object.freeze({ vertices, triangles }) })
+      objects.set(id, { kind: 'mesh', mesh: Object.freeze({ vertices, triangles, colors }) })
     } else {
       const components = childElementsNs(componentsElement!, 'component', THREE_MF_CORE_NAMESPACE).map(component => {
         return Object.freeze({
@@ -133,6 +137,7 @@ export async function parseOpenScad3mfWithBudget(
 
   const vertices: number[] = []
   const triangles: number[] = []
+  const colors: number[] = []
   let expansions = 0
   const expand = (id: string, matrix: Matrix4, stack: readonly string[]): void => {
     const object = objects.get(id)
@@ -151,6 +156,7 @@ export async function parseOpenScad3mfWithBudget(
     }
     if (object.kind === 'mesh') {
       appendRawMesh(vertices, triangles, object.mesh, matrix, '3mf')
+      for (const color of object.mesh.colors ?? []) colors.push(color)
       return
     }
     if (stack.length >= OPENSCAD_IMPORT_MAX_XML_DEPTH) {
@@ -175,7 +181,7 @@ export async function parseOpenScad3mfWithBudget(
       [],
     )
   }
-  return geometry3D('3mf', vertices, triangles)
+  return geometry3D('3mf', vertices, triangles, colors.some(Boolean) ? colors : undefined)
 }
 
 export async function parseOpenScad3mf(file: OpenScadProjectFile): Promise<OpenScadImportGeometry3D> {

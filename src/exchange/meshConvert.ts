@@ -1,8 +1,8 @@
 /**
  * Mesh file conversion: any importable mesh format → any exportable one.
  * Decoding is TypeScript (`meshImport`), serialization is the Rust kernel
- * (`meshExportFormats`). Geometry only: colours, textures, units metadata and
- * per-object identities are not carried across.
+ * (`meshExportFormats`). Geometry and triangle colours (OBJ, PLY, 3MF) go across;
+ * textures, units metadata and per-object identities do not.
  */
 import type { MeshData } from '../core/mesh'
 import type { PolygonMesh } from '../kernel/geometry/polygon'
@@ -19,6 +19,7 @@ import {
   type MeshExportFormat,
   type MeshImportFormat,
 } from './meshFormats'
+import { DEFAULT_FACE_COLOR } from '../kernel/meshFaceColors'
 import { importMeshFile, type MeshImportOptions } from './meshImport'
 
 export { isMeshExportFormat, MESH_EXPORT_FORMATS, MESH_FORMAT_LABELS, MESH_IMPORT_FORMATS, MESH_PRINTING_FORMATS }
@@ -35,6 +36,8 @@ export interface MeshExportOptions {
   readonly source?: string | undefined
   /** Optional model title stored in multi-part container metadata (e.g. 3MF Title). */
   readonly title?: string | undefined
+  /** One `0x01RRGGBB` per triangle of a single mesh, 0 for the default. 3MF, OBJ and PLY keep them. */
+  readonly triangleColors?: Uint32Array | undefined
 }
 export interface MeshConvertOptions extends MeshImportOptions, MeshExportOptions {}
 export type MeshExportArtifact = Awaited<ReturnType<typeof exportMeshFormatCompressed>>
@@ -80,6 +83,11 @@ export function polygonMeshToExportMesh(mesh: PolygonMesh): NurbsMesh {
   }
 }
 
+/** Files need a colour on every triangle, so the unpainted ones get that of the editor. */
+function solidPaint(colors: Uint32Array | undefined) {
+  return colors?.some(Boolean) ? { colors: colors.map(color => color || DEFAULT_FACE_COLOR) } : {}
+}
+
 export function convertedFileName(inputName: string, extension: string): string {
   return convertedMeshFileName(inputName, extension)
 }
@@ -122,7 +130,7 @@ export async function exportMesh(
       : undefined
   const prepared = Array.isArray(mesh)
     ? flattenExportMeshes(mesh as readonly MeshData[], traces, options.title)
-    : polygonMeshToExportMesh(mesh as PolygonMesh)
+    : { ...polygonMeshToExportMesh(mesh as PolygonMesh), ...solidPaint(options.triangleColors) }
   onProgress?.({ phase: 'export', completed: 1, total: 2 })
   return serialize(prepared)
 }
@@ -150,7 +158,8 @@ export async function convertMeshFile(
   const imported = await importMeshFile(fileName, bytes, importOptions, progress => {
     onProgress?.({ ...progress, total: 7 })
   })
-  const artifact = await exportPolygonMesh(imported, target, { compressed }, progress => {
+  const { triangleColors } = imported
+  const artifact = await exportPolygonMesh(imported, target, { compressed, triangleColors }, progress => {
     onProgress?.({ phase: progress.phase, completed: progress.completed + 5, total: 7 })
   })
   return Object.freeze({

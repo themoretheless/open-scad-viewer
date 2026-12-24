@@ -1,6 +1,6 @@
 //! 3MF model document admission and serialization, before OPC packaging.
 use crate::export_file::Number;
-use crate::{MeshView, Result, check, error};
+use crate::{MeshView, Result, check, color, error};
 use std::fmt::{self, Write};
 // The final compressed artifact has a separate 4 MiB limit. Bound the expanded
 // document without rejecting valid compressible models at that smaller limit.
@@ -17,7 +17,24 @@ impl Write for Document {
     }
 }
 pub fn export(mesh: &MeshView<'_>, parts: &[MeshView<'_>]) -> Result<Vec<u8>> {
+    export_colored(mesh, parts, &[])
+}
+
+/// `colors` paint the triangles of a single object through a core `<basematerials>` palette.
+pub fn export_colored(
+    mesh: &MeshView<'_>,
+    parts: &[MeshView<'_>],
+    colors: &[u32],
+) -> Result<Vec<u8>> {
     mesh.validate()?;
+    color::admit(colors, mesh.indices.len() / 3)?;
+    check(
+        colors.is_empty() || parts.is_empty(),
+        "3MF triangle colours need a single object.",
+    )?;
+    let mut palette: Vec<u32> = colors.to_vec();
+    palette.sort_unstable();
+    palette.dedup();
     let parts = if parts.is_empty() {
         std::slice::from_ref(mesh)
     } else {
@@ -52,11 +69,25 @@ pub fn export(mesh: &MeshView<'_>, parts: &[MeshView<'_>]) -> Result<Vec<u8>> {
     ));
     let result = (|| -> fmt::Result {
         out.write_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>")?;
+        if !palette.is_empty() {
+            out.write_str("<basematerials id=\"2\">")?;
+            for (k, color) in palette.iter().enumerate() {
+                write!(
+                    out,
+                    "<base name=\"Color {}\" displaycolor=\"#{:06X}\"/>",
+                    k + 1,
+                    color & 0xff_ffff
+                )?;
+            }
+            out.write_str("</basematerials>")?;
+        }
+        // Painted triangles need a material on the object as well; theirs goes first.
+        let object = if palette.is_empty() { "" } else { " pid=\"2\" pindex=\"0\"" };
         for (index, part) in parts.iter().enumerate() {
             let id = index + 1;
             write!(
                 out,
-                "<object id=\"{id}\" name=\"Part {id}\" type=\"model\"><mesh><vertices>"
+                "<object id=\"{id}\" name=\"Part {id}\" type=\"model\"{object}><mesh><vertices>"
             )?;
             for p in part.positions.as_chunks::<3>().0 {
                 write!(
@@ -68,12 +99,16 @@ pub fn export(mesh: &MeshView<'_>, parts: &[MeshView<'_>]) -> Result<Vec<u8>> {
                 )?;
             }
             out.write_str("</vertices><triangles>")?;
-            for t in part.indices.as_chunks::<3>().0 {
+            for (id, t) in part.indices.as_chunks::<3>().0.iter().enumerate() {
                 write!(
                     out,
-                    "<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>",
+                    "<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"",
                     t[0], t[1], t[2]
                 )?;
+                if let Some(k) = colors.get(id).and_then(|c| palette.binary_search(c).ok()) {
+                    write!(out, " pid=\"2\" p1=\"{k}\"")?;
+                }
+                out.write_str("/>")?;
             }
             out.write_str("</triangles></mesh></object>")?;
         }

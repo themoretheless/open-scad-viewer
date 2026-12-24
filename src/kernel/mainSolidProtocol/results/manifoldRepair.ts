@@ -73,6 +73,8 @@ export function validManifoldRepair(
     !repair ||
     !validRepairMesh(repair) ||
     repair.mode !== 1 ||
+    !(repair.sourceTriangles instanceof Uint32Array) ||
+    repair.sourceTriangles.length !== repair.indices.length / 3 ||
     repair.positions.length !== mesh.positions.length ||
     repair.indices.length !== mesh.indices.length ||
     repair.isManifold !== after.isManifold ||

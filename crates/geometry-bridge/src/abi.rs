@@ -317,6 +317,7 @@ pub unsafe fn abi_solid_placement(
                     mesh_analysis::store(mesh_analysis::AnalysisBuffers::Placement {
                         positions: mesh.positions,
                         indices: mesh.indices,
+                        colors: Vec::new(),
                     })
                 })
             })

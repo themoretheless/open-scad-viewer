@@ -1,5 +1,5 @@
 //! Bounded native mesh decoders and import welding.
-use crate::{Error, Result};
+use crate::{Error, Result, color};
 use std::collections::BTreeMap;
 pub const MAX_TRIANGLES: usize = 250_000;
 pub const MAX_VERTICES: usize = 750_000;
@@ -7,6 +7,8 @@ pub const MAX_VERTICES: usize = 750_000;
 pub struct RawMesh {
     pub positions: Vec<f64>,
     pub indices: Vec<usize>,
+    /// One colour per triangle in the form of [`crate::color`], or empty when the file has none.
+    pub colors: Vec<u32>,
 }
 #[derive(Clone, Debug)]
 pub struct ImportedMesh {
@@ -77,11 +79,29 @@ fn fan(indices: &mut Vec<usize>, face: &[usize]) -> Result<()> {
     }
     Ok(())
 }
+/// Three colour parts, or nothing when they are not numbers: the shape is still good.
+fn rgb(parts: &[&str]) -> Option<[f64; 3]> {
+    let part = |k: usize| parts.get(k)?.parse::<f64>().ok().filter(|x| x.is_finite());
+    Some([part(0)?, part(1)?, part(2)?])
+}
+/// Triangle colours from vertex colours, or nothing when no triangle gets one.
+fn from_vertices(indices: &[usize], vertices: &[u32]) -> Vec<u32> {
+    let colors: Vec<u32> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| color::blend(t.map(|i| vertices[i])))
+        .collect();
+    if colors.iter().any(|c| *c != 0) { colors } else { Vec::new() }
+}
 pub fn obj(bytes: &[u8]) -> Result<RawMesh> {
     let mut mesh = RawMesh {
         positions: Vec::new(),
         indices: Vec::new(),
+        colors: Vec::new(),
     };
+    // The common `v x y z r g b` extension: parts of one, or of 255 in some files.
+    let mut paint: Vec<Option<[f64; 3]>> = Vec::new();
     for line in text(bytes)?.split(['\r', '\n']) {
         let line = line.split('#').next().unwrap();
         let parts: Vec<_> = line.split_whitespace().collect();
@@ -99,6 +119,7 @@ pub fn obj(bytes: &[u8]) -> Result<RawMesh> {
                 for k in 1..4 {
                     mesh.positions.push(number(parts.get(k).copied())? / w);
                 }
+                paint.push(if parts.len() == 7 { rgb(&parts[4..]) } else { None });
             }
             Some("f") => {
                 let count = mesh.positions.len() / 3;
@@ -125,10 +146,19 @@ pub fn obj(bytes: &[u8]) -> Result<RawMesh> {
     if mesh.indices.is_empty() {
         return Err(err("EMPTY", "OBJ contains no faces."));
     }
+    let bytes = paint.iter().flatten().flatten().any(|x| *x > 1.);
+    let vertices: Vec<u32> = paint
+        .iter()
+        .map(|p| p.map_or(0, |p| color::pack(p.map(|x| if bytes { x / 255. } else { x }))))
+        .collect();
+    mesh.colors = from_vertices(&mesh.indices, &vertices);
     Ok(mesh)
 }
 pub fn finalize(mesh: RawMesh, weld: Weld) -> Result<ImportedMesh> {
-    if !mesh.positions.len().is_multiple_of(3) || !mesh.indices.len().is_multiple_of(3) {
+    if !mesh.positions.len().is_multiple_of(3)
+        || !mesh.indices.len().is_multiple_of(3)
+        || !(mesh.colors.is_empty() || mesh.colors.len() == mesh.indices.len() / 3)
+    {
         return Err(bad("Mesh storage is inconsistent."));
     }
     let count = mesh.positions.len() / 3;
@@ -174,20 +204,22 @@ pub fn finalize(mesh: RawMesh, weld: Weld) -> Result<ImportedMesh> {
         remap.push(id);
     }
     let mut indices = Vec::new();
+    let mut colors = Vec::new();
     let mut degenerate = 0;
-    for t in mesh.indices.as_chunks::<3>().0 {
+    for (id, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let [a, b, c] = t.map(|i| remap[i]);
         if a == b || b == c || c == a {
             degenerate += 1;
         } else {
             indices.extend([a, b, c]);
+            colors.extend(mesh.colors.get(id));
         }
     }
     if indices.is_empty() {
         return Err(err("EMPTY", "Input contains no usable triangles."));
     }
     Ok(ImportedMesh {
-        mesh: RawMesh { positions, indices },
+        mesh: RawMesh { positions, indices, colors },
         source_vertex_count: count,
         degenerate_triangles: degenerate,
     })
@@ -274,6 +306,21 @@ impl Reader<'_> {
             Scalar::F64 => f64::from_le_bytes(v),
         })
     }
+}
+/// Places of red, green and blue among the properties, with the value of a full channel.
+fn channels(properties: &[Property]) -> Option<[(usize, f64); 3]> {
+    let find = |name: &str| {
+        let k = properties.iter().position(|p| {
+            p.list.is_none() && (p.name == name || p.name.strip_prefix("diffuse_") == Some(name))
+        })?;
+        let top = match properties[k].item {
+            Scalar::F32 | Scalar::F64 => 1.,
+            Scalar::I16 | Scalar::U16 => 65535.,
+            _ => 255.,
+        };
+        Some((k, top))
+    };
+    Some([find("red")?, find("green")?, find("blue")?])
 }
 pub fn ply(bytes: &[u8]) -> Result<RawMesh> {
     let mut offset = 0;
@@ -381,6 +428,9 @@ pub fn ply(bytes: &[u8]) -> Result<RawMesh> {
             p.list.is_some() && ["vertex_indices", "vertex_index"].contains(&p.name.as_str())
         })
         .ok_or_else(|| bad("PLY lacks vertex_indices list."))?;
+    let paint = |e: &Element| channels(&e.properties);
+    let (vertex_paint, face_paint) = (paint(&elements[vertex]), paint(&elements[face]));
+    let mut vertex_colors = Vec::new();
     let mut reader = Reader {
         bytes,
         offset,
@@ -394,6 +444,7 @@ pub fn ply(bytes: &[u8]) -> Result<RawMesh> {
     let mut mesh = RawMesh {
         positions: Vec::new(),
         indices: Vec::new(),
+        colors: Vec::new(),
     };
     for (eid, e) in elements.iter().enumerate() {
         for _ in 0..e.count {
@@ -432,13 +483,23 @@ pub fn ply(bytes: &[u8]) -> Result<RawMesh> {
                     }
                     mesh.positions.push(v);
                 }
+                if let Some(paint) = &vertex_paint {
+                    vertex_colors.push(color::pack(paint.map(|(k, top)| values[k] / top)));
+                }
             } else if eid == face {
                 fan(&mut mesh.indices, &face_ids)?;
+                if let Some(paint) = &face_paint {
+                    let packed = color::pack(paint.map(|(k, top)| values[k] / top));
+                    mesh.colors.resize(mesh.indices.len() / 3, packed);
+                }
             }
         }
     }
     if mesh.indices.is_empty() {
         return Err(err("EMPTY", "PLY contains no faces."));
+    }
+    if face_paint.is_none() && vertex_paint.is_some() {
+        mesh.colors = from_vertices(&mesh.indices, &vertex_colors);
     }
     Ok(mesh)
 }
@@ -517,12 +578,13 @@ pub fn stl(bytes: &[u8]) -> Result<RawMesh> {
                 .map(f64::from)
                 .collect::<Vec<_>>();
             let indices = (0..positions.len() / 3).collect();
-            return Ok(RawMesh { positions, indices });
+            return Ok(RawMesh { positions, indices, colors: Vec::new() });
         }
     }
     let mut mesh = RawMesh {
         positions: Vec::new(),
         indices: Vec::new(),
+        colors: Vec::new(),
     };
     let mut state = 0;
     let mut facet = Vec::new();
@@ -682,6 +744,7 @@ pub fn off(bytes: &[u8]) -> Result<RawMesh> {
     let mut mesh = RawMesh {
         positions: Vec::new(),
         indices: Vec::new(),
+        colors: Vec::new(),
     };
     for _ in 0..count {
         let p = lines
@@ -737,6 +800,34 @@ mod tests {
         assert_eq!(m.positions, [0., 0., 0., 1., 0., 0., 0., 1., 0.]);
         assert_eq!(m.indices, [0, 1, 2]);
     }
+    const SQUARE: &str = "0 0 0\n1 0 0\n1 1 0\n0 1 0\n";
+    #[test]
+    fn obj_vertex_colours_become_triangle_colours() {
+        let v = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 1 0 1 0 0\nv 0 1 0 0 0 1\nv 0 2 0\n";
+        let m = obj(format!("{v}f 1 2 3\nf 1 3 4\nf 3 5 4\n").as_bytes()).unwrap();
+        // Two equal corners win, and a corner without a colour leaves the triangle plain.
+        assert_eq!(m.colors, [0x1ff0000, 0x1ff0000, 0]);
+        let bytes = v.replace(" 1 0 0\n", " 255 0 0\n").replace("0 1\n", "0 255\n");
+        let m = obj(format!("{bytes}f 1 2 3\n").as_bytes()).unwrap();
+        assert_eq!(m.colors, [0x1ff0000]);
+        assert!(obj(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap().colors.is_empty());
+        assert!(obj(b"v 0 0 0 a b c\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap().colors.is_empty());
+    }
+    #[test]
+    fn ply_face_colours_cover_the_whole_polygon_and_survive_welding() {
+        let head = "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n";
+        let face = "element face 2\nproperty list uchar int vertex_indices\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n";
+        let m = ply(format!("{head}{face}{SQUARE}3 0 0 1 9 9 9\n4 0 1 2 3 0 128 255\n").as_bytes()).unwrap();
+        assert_eq!(m.colors, [0x1090909, 0x10080ff, 0x10080ff]);
+        let out = finalize(m, Weld::DisplayExact).unwrap();
+        assert_eq!((out.degenerate_triangles, out.mesh.colors), (1, vec![0x10080ff; 2]));
+    }
+    #[test]
+    fn ply_vertex_colours_are_used_without_face_colours() {
+        let head = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty float red\nproperty float green\nproperty float blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n";
+        let m = ply(format!("{head}0 0 0 1 0 0\n1 0 0 0 1 0\n0 1 0 0 0 1\n3 0 1 2\n").as_bytes()).unwrap();
+        assert_eq!(m.colors, [0x1555555]);
+    }
     #[test]
     fn truncated_and_invalid_inputs_have_typed_errors() {
         assert_eq!(obj(b"v 0 0 0\n").unwrap_err().code, "MESH_IMPORT_EMPTY");
@@ -748,6 +839,7 @@ mod tests {
         let m = RawMesh {
             positions: vec![-0.5, 0., 0., 0., 0., 0., 1., 0., 0., 0., 1., 0.],
             indices: vec![0, 2, 3, 1, 2, 3],
+            colors: Vec::new(),
         };
         let out = finalize(m, Weld::Grid(1.)).unwrap();
         assert_eq!(out.mesh.positions.len(), 9);

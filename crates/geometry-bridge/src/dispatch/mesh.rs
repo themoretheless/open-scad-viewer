@@ -40,6 +40,14 @@ pub(crate) fn route(v: Value) -> Routed {
     Routed::Handled(handle(v))
 }
 
+/// One colour per triangle for an export, or none.
+fn colors(v: &Value) -> Result<Vec<u32>> {
+    if v["colors"].is_null() {
+        return Ok(Vec::new());
+    }
+    field(v, "colors")
+}
+
 fn handle(v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
         "mesh_picking" => mesh_picking::dispatch(v),
@@ -140,9 +148,10 @@ fn handle(v: Value) -> Result<Value> {
         "mesh_boundary_curves" => encode(boundary_curves(&field(&v, "mesh")?)?),
         "mesh_export_stl" => encode(field::<Mesh>(&v, "mesh")?.export_stl()?),
         "mesh_export_format" => {
-            let bytes = polygon_core::mesh_export::export(
+            let bytes = polygon_core::mesh_export::export_colored(
                 &field(&v, "mesh")?,
                 &field::<String>(&v, "format")?,
+                &colors(&v)?,
             )?;
             encode(mesh_analysis::store(
                 mesh_analysis::AnalysisBuffers::Bytes { bytes },
@@ -161,6 +170,7 @@ fn handle(v: Value) -> Result<Value> {
             let bytes = polygon_core::package_3mf::export(
                 &field(&v, "mesh")?,
                 &field::<Vec<Mesh>>(&v, "parts")?,
+                &colors(&v)?,
                 field(&v, "compressed")?,
             )?;
             encode(mesh_analysis::store(

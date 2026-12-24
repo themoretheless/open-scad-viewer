@@ -21,7 +21,7 @@ export function registerMeshConvertTool(server: McpServer) {
     'mesh_convert',
     {
       title: 'Convert a mesh file between formats',
-      description: `Convert a mesh file (${MESH_IMPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}; ASCII or binary where applicable) to ${MESH_EXPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}. Geometry only: colours, textures, units metadata and object names are dropped; vertices are welded exactly and degenerate triangles removed. 3MF/AMF/STL writers require a closed, consistently oriented mesh. Input is capped at 20 MB and 250,000 triangles; output at 4 MiB and 100,000 triangles. Returns the artifact as an embedded base64 resource plus source statistics.`,
+      description: `Convert a mesh file (${MESH_IMPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}; ASCII or binary where applicable) to ${MESH_EXPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}. Triangle colours pass between OBJ (vertex colours), PLY and 3MF; textures, units metadata and object names are dropped; vertices are welded exactly and degenerate triangles removed. 3MF/AMF/STL writers require a closed, consistently oriented mesh. Input is capped at 20 MB and 250,000 triangles; output at 4 MiB and 100,000 triangles. Returns the artifact as an embedded base64 resource plus source statistics.`,
       inputSchema: z
         .object({
           file_name: z

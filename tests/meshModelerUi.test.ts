@@ -915,3 +915,57 @@ it('paints faces, keeps the colours through a Boolean and undoes them', async ()
     app.unmount()
   }
 })
+
+it('keeps a face that was picked by one click and lets the next click take it back', async () => {
+  gate.ready = true
+  gate.promise = Promise.resolve()
+  const root = new Node('root')
+  const box = { id: 'A', name: 'A', visible: true, mesh: createBoxMesh([20, 20, 20]) }
+  const app = renderer.createApp(MeshModeler, {
+    open: true,
+    locale: 'en',
+    seedDocument: { version: 1, objects: [box] },
+  })
+  const text = (n: Node): string => n.text + n.children.map(text).join('')
+  const faces = () => all(root).filter(n => n.tag === 'polygon')
+  const picked = () => faces().filter(n => (n.props.class as string).includes('selected')).length
+  /** What the browser sends: a press, a release, and a click that the view may stop on its way down. */
+  const click = async () => {
+    const view = all(root).find(n => n.tag === 'svg' && n.props.class === 'mesh-view')!
+    const face = faces().at(-1)!
+    const stops: string[] = []
+    let phase = 'press'
+    const event = {
+      button: 0,
+      clientX: 5,
+      clientY: 5,
+      pointerId: 1,
+      currentTarget: { ownerSVGElement: {}, setPointerCapture() {} },
+      preventDefault() {},
+      stopPropagation() {
+        stops.push(phase)
+      },
+    }
+    face.props.onPointerdown(event)
+    view.props.onPointerup(event)
+    phase = 'click'
+    view.props.onClickCapture(event)
+    if (!stops.includes('click')) face.props.onClick(event)
+    await nextTick()
+  }
+  try {
+    app.mount(root)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+    const mode = all(root).find(n => n.tag === 'button' && (text(n) || n.props['aria-label']) === 'Face · 4')!
+    mode.props.onClick()
+    await nextTick()
+    await click()
+    expect(picked()).toBe(1)
+    await click()
+    expect(picked()).toBe(0)
+  } finally {
+    app.unmount()
+  }
+})

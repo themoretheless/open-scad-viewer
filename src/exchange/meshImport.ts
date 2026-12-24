@@ -12,9 +12,9 @@ import {
  * modeler, the Solid workbench and the format converter can all consume.
  *
  * STL/OFF/OBJ/PLY parsing and all welding run in the Rust mesh-io kernel.
- * AMF/3MF reuse the bounded OpenSCAD XML/ZIP decoders. File normals, colours, UVs, textures
- * and per-object identities are deliberately dropped: only positions and
- * triangle connectivity cross this boundary.
+ * AMF/3MF reuse the bounded OpenSCAD XML/ZIP decoders. Positions, triangle
+ * connectivity and one colour per triangle (OBJ, PLY, 3MF) cross this boundary;
+ * file normals, UVs, textures and per-object identities are deliberately dropped.
  */
 import { sha256Hex } from '../core/sha256'
 import {
@@ -62,7 +62,7 @@ export class MeshImportError extends Error {
 export type MeshImportRepairMode = 'none' | 'conservative' | 'full'
 export type MeshImportRepairStats = Omit<
   KernelManifoldRepair,
-  'positions' | 'indices' | 'vertexRemap' | 'removedIsolatedVertices'
+  'positions' | 'indices' | 'vertexRemap' | 'sourceTriangles' | 'removedIsolatedVertices'
 >
 
 /** Before/after topology evidence and the changes made by the selected repair. */
@@ -81,6 +81,8 @@ export interface ImportedMesh extends PolygonMesh {
   readonly sourceVertexCount: number
   /** Triangles dropped because welding collapsed them. */
   readonly degenerateTriangles: number
+  /** One `0x01RRGGBB` per triangle, 0 for none; absent when the file has no colours. */
+  readonly triangleColors?: Uint32Array<ArrayBuffer>
   readonly manifold: MeshImportManifoldAnalysis
 }
 
@@ -133,7 +135,7 @@ export async function importMeshFile(
   const raw = await decode(format, fileName, bytes)
   onProgress?.({ phase: 'finalize', completed: 1, total: 5 })
   const repair = options.repair ?? (options.weld === false ? 'none' : 'conservative')
-  return finalize(format, raw.positions, raw.indices, options.weld ?? 0, repair, onProgress)
+  return finalize(format, raw, options.weld ?? 0, repair, onProgress)
 }
 
 /** Convenience wrapper for browser `File` objects. */
@@ -147,6 +149,7 @@ export async function importMeshFromFile(
 interface RawMesh {
   positions: ArrayLike<number>
   indices: ArrayLike<number>
+  colors?: ArrayLike<number> | undefined
 }
 
 async function decode(format: MeshImportFormat, fileName: string, bytes: Uint8Array): Promise<RawMesh> {
@@ -187,7 +190,7 @@ function blobFile(path: string, data: Uint8Array): OpenScadProjectBlobFile {
 }
 
 function fromOpenScad(geometry: OpenScadImportGeometry3D): RawMesh {
-  return { positions: geometry.vertices, indices: geometry.triangles }
+  return { positions: geometry.vertices, indices: geometry.triangles, colors: geometry.triangleColors }
 }
 
 /** File decoding and welding run in mesh-io; errors retain the host API codes. */
@@ -213,20 +216,21 @@ function nativeImportCall<T>(op: string, payload: Record<string, unknown>, forma
 }
 function finalize(
   format: MeshImportFormat,
-  positions: ArrayLike<number>,
-  indices: ArrayLike<number>,
+  { positions, indices, colors }: RawMesh,
   weld: number | false,
   mode: MeshImportRepairMode,
   onProgress?: (progress: MeshImportProgress) => void,
 ): ImportedMesh {
-  const result = nativeImportCall<{
+  const { colors: importedColors, ...result } = nativeImportCall<{
     positions: number[]
     indices: number[]
+    colors: number[]
     sourceVertexCount: number
     degenerateTriangles: number
-  }>('mesh_import_finalize', { positions, indices, weld }, format)
+  }>('mesh_import_finalize', { positions, indices, weld, ...(colors?.length ? { colors } : {}) }, format)
   let finalPositions = Float64Array.from(result.positions)
   let finalIndices = Uint32Array.from(result.indices)
+  let triangleColors = Uint32Array.from(importedColors)
   onProgress?.({ phase: 'check', completed: 2, total: 5 })
   const before = checkManifoldInKernel(finalPositions, finalIndices)
   let after = before
@@ -237,6 +241,7 @@ function finalize(
     const repaired = repairManifoldInKernel(finalPositions, finalIndices, 0, mode === 'full')
     finalPositions = repaired.positions
     finalIndices = repaired.indices
+    if (triangleColors.length) triangleColors = repaired.sourceTriangles.map(source => triangleColors[source] ?? 0)
     onProgress?.({ phase: 'verify', completed: 4, total: 5 })
     after = checkManifoldInKernel(finalPositions, finalIndices)
     repair = Object.freeze({
@@ -258,6 +263,7 @@ function finalize(
     indices: finalIndices,
     triangleCount: finalIndices.length / 3,
     vertexCount: finalPositions.length / 3,
+    ...(triangleColors.some(Boolean) ? { triangleColors } : {}),
     manifold: Object.freeze({ mode, before, after, repair }),
   })
 }

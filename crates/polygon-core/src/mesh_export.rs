@@ -4,6 +4,9 @@ pub use mesh_io::mesh_export::MAX_BYTES;
 pub fn export(mesh: &Mesh, format: &str) -> Result<Vec<u8>> {
     mesh_io::export(&mesh.view(), format).map_err(crate::mesh_error)
 }
+pub fn export_colored(mesh: &Mesh, format: &str, colors: &[u32]) -> Result<Vec<u8>> {
+    mesh_io::mesh_export::export_colored(&mesh.view(), format, colors).map_err(crate::mesh_error)
+}
 pub fn export_print_mesh(mesh: &Mesh, format: &str) -> Result<Vec<u8>> {
     mesh_io::export_print_mesh(&mesh.view(), format).map_err(crate::mesh_error)
 }
@@ -40,6 +43,27 @@ mod tests {
             assert!(export(&malformed, format).is_err());
         }
         assert!(export(&mesh, "unknown").is_err());
+    }
+    #[test]
+    fn triangle_colours_survive_a_round_trip() {
+        use mesh_io::import::{Weld, finalize, obj, ply};
+        let mesh = square().thicken([0., 0., 4.]).unwrap().mesh;
+        let colors: Vec<u32> = (0..12).map(|k| [0x1ff0000, 0x10080ff, 0x1c8c8c8][k % 3]).collect();
+        for (format, read) in [("obj", obj as fn(&[u8]) -> _), ("ply", ply)] {
+            let bytes = export_colored(&mesh, format, &colors).unwrap();
+            let back = finalize(read(&bytes).unwrap(), Weld::DisplayExact).unwrap();
+            assert_eq!(back.mesh.colors, colors, "{format}");
+            assert_eq!(back.mesh.positions.len(), mesh.positions.len(), "{format}");
+        }
+        assert_eq!(export_colored(&mesh, "off", &colors).unwrap(), export(&mesh, "off").unwrap());
+        for wrong in [&colors[..11], &[0; 12]] {
+            assert!(export_colored(&mesh, "ply", wrong).is_err());
+        }
+        let bytes = crate::package_3mf::export(&mesh, &[], &colors, false).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("<basematerials id=\"2\"><base name=\"Color 1\" displaycolor=\"#0080FF\"/>"));
+        assert!(text.contains("<object id=\"1\" name=\"Part 1\" type=\"model\" pid=\"2\" pindex=\"0\">"));
+        assert_eq!(text.matches(" pid=\"2\" p1=\"2\"/>").count(), 4);
     }
     #[test]
     fn binary_stl_records_and_float32_collapse() {

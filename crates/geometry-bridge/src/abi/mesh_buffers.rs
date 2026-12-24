@@ -25,7 +25,7 @@ pub unsafe fn abi_mesh_decode(format: u32, ptr: usize, len: usize) -> u64 {
                     .map(f64::from)
                     .collect::<Vec<_>>();
                 let indices = (0..positions.len() / 3).collect();
-                import::RawMesh { positions, indices }
+                import::RawMesh { positions, indices, colors: Vec::new() }
             }
             _ => return Err(input("Unknown mesh decoder format")),
         };
@@ -38,6 +38,7 @@ pub unsafe fn abi_mesh_decode(format: u32, ptr: usize, len: usize) -> u64 {
             mesh_analysis::AnalysisBuffers::Placement {
                 positions: mesh.positions,
                 indices,
+                colors: mesh.colors,
             },
         ))
     })();
