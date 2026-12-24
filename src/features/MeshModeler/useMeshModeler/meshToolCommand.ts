@@ -49,7 +49,8 @@ export function createMeshToolCommand(context: MeshCommandsContext) {
           context.selectedFaces.value = []
           context.selectedEdges.value = []
         }
-        context.repairNotice.value = formatMeshToolNotice(request.tool, result.facts, locale)
+        context.repairNotice.value =
+          `${formatMeshToolNotice(request.tool, result.facts, locale)} ${context.repairNotice.value}`.trim()
       },
       fail,
     )

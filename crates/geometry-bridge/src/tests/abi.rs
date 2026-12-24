@@ -245,9 +245,10 @@ fn manifold_boolean_unions_overlapping_boxes() {
     let (aip, ail) = upload(&ai);
     let (bvp, bvl) = upload(&bp);
     let (bip, bil) = upload(&bi);
+    let ((af, afl), (bf, bfl)) = (upload(&[3_u32; 12]), upload(&[4_u32; 12]));
     unsafe {
         abi_manifold_boolean(
-            avp, avl, aip, ail, FMT_F64, bvp, bvl, bip, bil, FMT_F64, 0, 0.0, 1e-9, 0,
+            avp, avl, aip, ail, FMT_F64, bvp, bvl, bip, bil, FMT_F64, 0, 0.0, 1e-9, 0, af, bf,
         )
     };
     let response = unsafe { take_response() };
@@ -264,7 +265,12 @@ fn manifold_boolean_unions_overlapping_boxes() {
             1,
             "strictly manifold output"
         );
+        let ids = read_pod::<u32>(abi_array_field(handle, 14), abi_array_field(handle, 15));
+        assert_eq!(ids.len(), abi_array_field(handle, 3) / 3, "one face id per triangle");
+        assert!(ids.contains(&3) && ids.contains(&4) && ids.iter().all(|id| [3, 4].contains(id)));
         abi_array_free(handle);
+        reclaim::<u32>(af, afl);
+        reclaim::<u32>(bf, bfl);
         reclaim::<f64>(avp, avl);
         reclaim::<u32>(aip, ail);
         reclaim::<f64>(bvp, bvl);
@@ -401,7 +407,7 @@ fn manifold_abi_fuzz_rejects_bad_buffers_without_handle_leaks() {
                     2 => abi_manifold_metrics(call_vp, call_vl, call_ip, call_il, fmt),
                     _ => abi_manifold_boolean(
                         call_vp, call_vl, call_ip, call_il, fmt, call_vp, call_vl, call_ip,
-                        call_il, fmt, 0, 0.0, 1e-9, 0,
+                        call_il, fmt, 0, 0.0, 1e-9, 0, 0, 0,
                     ),
                 }
             });

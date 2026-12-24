@@ -1,0 +1,22 @@
+{
+  "schema": "runtime-direct-api-baseline/1",
+  "state": "complete",
+  "wasmSha256": "a760b09dc923c0aaf6d58fb4935e9c8f85aeb91f5564df71ffeece5607ef7781",
+  "checks": {
+    "directNodeApiPassed": 115,
+    "chromiumMainChecks": 40,
+    "chromiumIndependentWorkerChecks": 40
+  },
+  "evidence": [
+    {
+      "path": "docs/qualification/runtime-direct-api-a760b0-2026-12-24/node.json",
+      "sha256": "793e04334c13f5a9b961159a92371fa2ee4ddf5a0273dfebb862281fde516dd9"
+    },
+    {
+      "path": "docs/qualification/runtime-direct-api-a760b0-2026-12-24/report.json",
+      "sha256": "fd351eda24aea52ef54ad8b2d7e73c193a8788a7fb89d50d404bc4676b3b8a51"
+    }
+  ],
+  "scope": "Finite exact-artifact direct API baseline: 115 Node tests and 40 Chromium main/40 independent-worker embedded checks. No complete frontend, application worker protocol, global geometry, Linux or hosted CI qualification.",
+  "qualificationClaim": "finite-runtime-direct-api-only"
+}

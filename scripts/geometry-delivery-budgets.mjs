@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v233: raw 24,221,736 bytes; face ids carried through mesh Booleans.
+  a760b09dc923c0aaf6d58fb4935e9c8f85aeb91f5564df71ffeece5607ef7781: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 249,
+    geometryChunkBytes: 8_615_000,
+    totalAssetBytes: 17_125_000,
+    rawGeometryBytes: 24_223_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v232: raw 24,218,077 bytes; a sketch wrapped on a cylinder and a wall rolled out; ruled faces meshed by their turn; STEP cones with a tip shown.
   bba94a3c8a3657cb5e7a3944bdcce70ad0c4b7e0cd17fc293bc340b92c1dc97c: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

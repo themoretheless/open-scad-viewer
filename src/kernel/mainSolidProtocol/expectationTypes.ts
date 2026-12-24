@@ -130,6 +130,7 @@ export type MainSolidExpectation =
       relativeTolerance: number
       vertices: [number, number]
       triangles: [number, number]
+      faceIds?: true
     }
   | { kind: 'meshImport'; repair: MeshImportRepairMode }
   | {

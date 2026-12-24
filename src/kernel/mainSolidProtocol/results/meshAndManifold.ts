@@ -144,6 +144,9 @@ export function validMeshBooleanResult(
   const triangles = result.mesh?.indices.length / 3
   return (
     validRepairMesh(result.mesh) &&
+    (job.faceIds
+      ? result.faceIds instanceof Uint32Array && result.faceIds.length === triangles
+      : result.faceIds === undefined) &&
     !!report &&
     report.operation === job.operation &&
     arrayOf(report.operandRepaired, 2, item => typeof item === 'boolean') &&

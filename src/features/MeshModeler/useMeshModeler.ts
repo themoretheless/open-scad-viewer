@@ -1,5 +1,6 @@
 import { describeMeshTask } from './useMeshModeler/meshTaskPresentation'
 import { createMeshInteraction } from './useMeshModeler/meshInteraction'
+import { settleFaceColors } from '../../kernel/meshFaceColors'
 import { createMeshCommands } from './useMeshModeler/meshCommands'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'svet'
 import { stringifyMeshJson } from '../../exchange/meshJson'
@@ -130,6 +131,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     applySubdivide,
     applyKnife,
     applyDeleteFaces,
+    applyPaint,
     applyFlip,
     applyMerge,
     applyRepair,
@@ -463,10 +465,16 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
   }
 
   function commit(next: MeshWorkspaceDocument, operation = label('Редактирование меша', 'Edit mesh')) {
+    const dropped = settleFaceColors(next)
     history.commit(next, operation)
     document.value = history.document
     syncHistoryFlags()
     error.value = ''
+    if (dropped)
+      repairNotice.value = label(
+        'Цвета граней сняты: у меша теперь другие грани.',
+        'Face colours were removed: the mesh has other faces now.',
+      )
   }
 
   function run(fn: () => void) {
@@ -755,11 +763,18 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
   )
   // SVG uses painter order: sort all faces together so nearer objects also cover farther ones.
   const sceneFaces = computed(() => {
-    const faces: Array<{ points: string; face: number; depth: number; objectId: string }> = []
+    const faces: Array<{ points: string; face: number; depth: number; objectId: string; color: string }> = []
+    const colors = new Map(document.value.objects.map(object => [object.id, object.faceColors]))
     for (const object of scene.value) {
       const objectId = object.id
       for (const tri of object.tris) {
-        faces.push({ points: tri.points, face: tri.face, depth: tri.depth, objectId })
+        faces.push({
+          points: tri.points,
+          face: tri.face,
+          depth: tri.depth,
+          objectId,
+          color: colors.get(objectId)?.[tri.face] ?? '',
+        })
       }
     }
     return faces.sort((a, b) => a.depth - b.depth)
@@ -847,6 +862,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     applySubdivide,
     applyKnife,
     applyDeleteFaces,
+    applyPaint,
     applyFlip,
     applyMerge,
     applyRepair,

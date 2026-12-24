@@ -861,3 +861,57 @@ it('cuts, measures and refuses with the mesh tools', async () => {
     app.unmount()
   }
 })
+
+it('paints faces, keeps the colours through a Boolean and undoes them', async () => {
+  gate.ready = true
+  gate.promise = Promise.resolve()
+  const box = (id: string, at: number) => ({
+    id,
+    name: id,
+    visible: true,
+    mesh: transformMesh(createBoxMesh([20, 20, 20]), [at, at, at], 0, 1),
+  })
+  const root = new Node('root')
+  const app = renderer.createApp(MeshModeler, {
+    open: true,
+    locale: 'en',
+    seedDocument: { version: 1, objects: [box('A', 0), box('B', 10)] },
+  })
+  const text = (n: Node): string => n.text + n.children.map(text).join('')
+  const button = (name: string) =>
+    all(root).find(n => n.tag === 'button' && (text(n) || n.props['aria-label']) === name)!
+  const fills = () =>
+    new Set(
+      all(root)
+        .filter(n => n.tag === 'polygon')
+        .map(n => (n.props.style as { fill?: string } | undefined)?.fill),
+    )
+  try {
+    app.mount(root)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+    button('Properties').props.onClick()
+    button('Face · 4').props.onClick()
+    await nextTick()
+    const paint = all(root).find(n => n.tag === 'input' && n.props.type === 'color')!
+    paint.props.onChange({ target: { value: '#ff0000' } })
+    await nextTick()
+    expect(fills()).toEqual(new Set(['#ff0000', undefined]))
+    const target = all(root)
+      .filter(n => n.tag === 'select')
+      .find(n => text(n).includes('Second object'))!
+    target.props['onUpdate:modelValue'](all(target).findLast(n => n.tag === 'option')!.props.value)
+    await nextTick()
+    button('Run').props.onClick()
+    await vi.waitFor(() => expect(all(root).some(n => n.props.class === 'boolean-report')).toBe(true))
+    expect(fills()).toEqual(new Set(['#ff0000', undefined]))
+    const undo = all(root).find(n => n.props.class === 'icon mesh-undo')!
+    undo.props.onClick()
+    undo.props.onClick()
+    await nextTick()
+    expect(fills()).toEqual(new Set([undefined]))
+  } finally {
+    app.unmount()
+  }
+})

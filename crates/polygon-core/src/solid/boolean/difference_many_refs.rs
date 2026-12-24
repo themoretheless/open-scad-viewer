@@ -55,14 +55,14 @@ pub fn difference_many_refs(
 }
 
 /// Reconnect triangulated planar face boundaries after exact planar remeshing.
-pub(crate) fn stitch_mesh(mesh: &Mesh, eps: f64) -> Result<Mesh> {
+pub(crate) fn stitch_mesh(mesh: &Mesh, tags: &[u32], eps: f64) -> Result<(Mesh, Vec<u32>)> {
     let mut budget = Budget {
         stage: "stitch",
         work: 0,
         fragments: 0,
         options: Options::default(),
     };
-    let p = polygons(mesh, eps, &mut budget)?;
+    let p = polygons(mesh, tags, eps, &mut budget)?;
     stitch(p, eps, &mut budget)
 }
 

@@ -397,7 +397,8 @@ pub const BOOLEAN_STRICT: u32 = 0x100;
 /// 2 = difference, 3 = symmetric difference) with guaranteed strictly manifold output and return the
 /// result mesh plus kernel stats (`ManifoldBoolean` slots). `max_work` is the
 /// BSP work budget per kernel step; 0 selects the default budget. `op` plus
-/// [`BOOLEAN_STRICT`] refuses instead of repairing an operand or the result.
+/// [`BOOLEAN_STRICT`] refuses instead of repairing an operand or the result. `a_faces` and `b_faces`
+/// point at one u32 id per operand triangle, or are 0; the result then has the id of each triangle.
 /// # Safety
 /// All vertex/index buffers must reference live caller-owned memory; read only.
 #[allow(clippy::too_many_arguments)]
@@ -416,6 +417,8 @@ pub unsafe fn abi_manifold_boolean(
     weld_epsilon: f64,
     relative_tolerance: f64,
     max_work: u32,
+    a_faces: usize,
+    b_faces: usize,
 ) -> u64 {
     let strict = op & BOOLEAN_STRICT != 0;
     let op = match op & !BOOLEAN_STRICT {
@@ -433,11 +436,14 @@ pub unsafe fn abi_manifold_boolean(
         Ok(mesh) => mesh,
         Err(error) => return packed(geometry(Err(error))),
     };
-    let out = match manifold_ops::boolean_manifold_with_options(
-        &a_positions,
-        &a_indices,
-        &b_positions,
-        &b_indices,
+    let face_ids = [(a_faces, a_il / 3), (b_faces, b_il / 3)].map(|(at, count)| match at {
+        0 => vec![0; count],
+        _ => unsafe { read_pod::<u32>(at, count) },
+    });
+    let out = match manifold_ops::boolean_manifold_with_faces(
+        [&a_positions, &b_positions],
+        [&a_indices, &b_indices],
+        [&face_ids[0], &face_ids[1]],
         op,
         manifold_ops::BooleanOptions {
             weld_epsilon,
@@ -476,6 +482,7 @@ pub unsafe fn abi_manifold_boolean(
             out.kernel_report.input_triangles[1] as u32,
             out.output_report.is_manifold() as u32,
         ],
+        face_ids: if a_faces | b_faces == 0 { vec![] } else { out.face_ids },
     };
     packed(geometry(encode(mesh_analysis::store(buffers))))
 }

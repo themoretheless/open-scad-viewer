@@ -326,6 +326,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       relativeTolerance: job.options?.relativeTolerance ?? MANIFOLD_BOOLEAN_DEFAULT_OPTIONS.relativeTolerance,
       vertices: [job.a, job.b].map(mesh => mesh.positions.length / 3) as [number, number],
       triangles: [job.a, job.b].map(mesh => mesh.indices.length / 3) as [number, number],
+      ...(job.options?.faceIds ? { faceIds: true as const } : {}),
     }
   if (job.kind === 'meshImport')
     return { kind: job.kind, repair: job.options.repair ?? (job.options.weld === false ? 'none' : 'conservative') }

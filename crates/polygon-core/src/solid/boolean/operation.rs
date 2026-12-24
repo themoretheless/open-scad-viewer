@@ -121,9 +121,11 @@ impl Plane {
 pub(super) struct Polygon {
     pub(super) vertices: Vec<Point>,
     pub(super) plane: Plane,
+    /// Caller's id of the input face; every fragment keeps it.
+    pub(super) tag: u32,
 }
 impl Polygon {
-    pub(super) fn new(vertices: Vec<Point>, eps: f64, budget: &mut Budget) -> Result<Option<Self>> {
+    pub(super) fn new(vertices: Vec<Point>, tag: u32, eps: f64, budget: &mut Budget) -> Result<Option<Self>> {
         let mut clean = Vec::new();
         for p in vertices {
             if clean.last().is_none_or(|q| norm(sub(p, *q)) > eps) {
@@ -158,6 +160,7 @@ impl Polygon {
                 normal: scale(area, 1. / magnitude),
                 origin,
             },
+            tag,
         }))
     }
     pub(super) fn flip(&mut self) {
@@ -238,10 +241,10 @@ pub(super) fn split(plane: Plane, polygons: Vec<Polygon>, eps: f64, budget: &mut
                         b.push(point);
                     }
                 }
-                if let Some(poly) = Polygon::new(f, eps, budget)? {
+                if let Some(poly) = Polygon::new(f, p.tag, eps, budget)? {
                     out.front.push(poly);
                 }
-                if let Some(poly) = Polygon::new(b, eps, budget)? {
+                if let Some(poly) = Polygon::new(b, p.tag, eps, budget)? {
                     out.back.push(poly);
                 }
             }
@@ -425,15 +428,18 @@ pub(super) fn normalized(mesh: &Mesh, origin: Point, scale: f64) -> Result<Mesh>
     result.validate()?;
     Ok(result)
 }
-pub(super) fn polygons(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<Vec<Polygon>> {
+/// `tags` holds one id per triangle.
+pub(super) fn polygons(mesh: &Mesh, tags: &[u32], eps: f64, budget: &mut Budget) -> Result<Vec<Polygon>> {
     let polygons = mesh
         .indices
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|t| {
+        .zip(tags)
+        .map(|(t, &tag)| {
             Polygon::new(
                 vec![mesh.point(t[0])?, mesh.point(t[1])?, mesh.point(t[2])?],
+                tag,
                 eps,
                 budget,
             )?
@@ -443,7 +449,7 @@ pub(super) fn polygons(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<Vec
     merge_coplanar(polygons, eps, budget)
 }
 // Reuse planar faces instead of repeatedly splitting their triangulation edges.
-// Only adjacent, coplanar polygons whose union is convex may be merged.
+// Only adjacent, coplanar polygons with one tag whose union is convex may be merged.
 pub(super) fn merge_coplanar(polygons: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Result<Vec<Polygon>> {
     let key = |a: Point, b: Point| {
         (
@@ -476,7 +482,8 @@ pub(super) fn merge_coplanar(polygons: Vec<Polygon>, eps: f64, budget: &mut Budg
                     continue;
                 }
                 let Some(q) = slots[j].as_ref() else { continue };
-                if dot(p.plane.normal, q.plane.normal) <= 1. - 1e-10
+                if p.tag != q.tag
+                    || dot(p.plane.normal, q.plane.normal) <= 1. - 1e-10
                     || p.plane.distance(q.plane.origin).abs() >= eps
                 {
                     continue;
@@ -503,12 +510,12 @@ pub(super) fn merge_coplanar(polygons: Vec<Polygon>, eps: f64, budget: &mut Budg
                         ) >= -eps * eps
                     })
                 {
-                    pair = Some((j, v));
+                    pair = Some((j, v, p.tag));
                     break;
                 }
             }
-            let Some((j, v)) = pair else { break };
-            let Some(merged) = Polygon::new(v, eps, budget)? else {
+            let Some((j, v, tag)) = pair else { break };
+            let Some(merged) = Polygon::new(v, tag, eps, budget)? else {
                 break;
             };
             for index in [i, j] {

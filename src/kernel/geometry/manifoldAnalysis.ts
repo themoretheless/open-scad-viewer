@@ -264,12 +264,17 @@ export interface ManifoldBooleanOptions {
   readonly maxWork?: number
   /** Refuse instead of repairing an operand or welding the result. */
   readonly strict?: boolean
+  /** One id per triangle of each operand (a material, a colour, a source face) to carry into the result. */
+  readonly faceIds?: readonly [Uint32Array, Uint32Array]
 }
+
+/** Id of a result triangle that repair added; see FILLED_FACE in manifold-ops. */
+export const FILLED_FACE_ID = 0xffffffff
 
 /** Flag added to the operation tag, see BOOLEAN_STRICT in geometry-bridge. */
 const MANIFOLD_BOOLEAN_STRICT = 0x100
 
-export const MANIFOLD_BOOLEAN_DEFAULT_OPTIONS: Required<ManifoldBooleanOptions> = Object.freeze({
+export const MANIFOLD_BOOLEAN_DEFAULT_OPTIONS: Required<Omit<ManifoldBooleanOptions, 'faceIds'>> = Object.freeze({
   weldEpsilonMm: 0,
   relativeTolerance: 1e-9,
   maxWork: 8_000_000,
@@ -280,6 +285,8 @@ export const MANIFOLD_BOOLEAN_DEFAULT_OPTIONS: Required<ManifoldBooleanOptions> 
 export interface KernelManifoldBoolean {
   readonly positions: Float64Array<ArrayBuffer>
   readonly indices: Uint32Array<ArrayBuffer>
+  /** The operand id behind every triangle, when `faceIds` were given. */
+  readonly faceIds?: Uint32Array<ArrayBuffer>
   /** True when an operand needed Full pre-repair before the boolean. */
   readonly operandRepaired: readonly [boolean, boolean]
   readonly kernel: {
@@ -311,7 +318,12 @@ export function booleanManifoldInKernel(
   if (!Number.isInteger(maxWork) || maxWork < 1 || maxWork > 64_000_000) {
     throw new RangeError('maxWork must be an integer within 1..=64000000')
   }
+  const { faceIds } = options
+  if (faceIds && (faceIds[0].length * 3 !== aIndices.length || faceIds[1].length * 3 !== bIndices.length)) {
+    throw new RangeError('faceIds must hold one id per operand triangle')
+  }
   const { exports: wasm, memory, takeResponse } = manifoldRuntime()
+  const facePointers: number[] = []
   let avp = 0
   let aip = 0
   let bvp = 0
@@ -322,6 +334,8 @@ export function booleanManifoldInKernel(
     aip = copyBuffer(wasm, new Uint8Array(aIndices.buffer, aIndices.byteOffset, aIndices.byteLength))
     bvp = copyBuffer(wasm, new Uint8Array(bVertices.buffer, bVertices.byteOffset, bVertices.byteLength))
     bip = copyBuffer(wasm, new Uint8Array(bIndices.buffer, bIndices.byteOffset, bIndices.byteLength))
+    for (const ids of faceIds ?? [])
+      facePointers.push(copyBuffer(wasm, new Uint8Array(ids.buffer, ids.byteOffset, ids.byteLength)))
     handle = decodeNurbsResult<number>(
       takeResponse(
         wasm.abi_manifold_boolean(
@@ -339,6 +353,8 @@ export function booleanManifoldInKernel(
           weldEpsilonMm,
           relativeTolerance,
           maxWork,
+          facePointers[0] ?? 0,
+          facePointers[1] ?? 0,
         ),
       ),
     )
@@ -353,6 +369,13 @@ export function booleanManifoldInKernel(
       indices: new Uint32Array(
         new Uint32Array(buffer, wasm.abi_array_field(handle, 2), wasm.abi_array_field(handle, 3)),
       ),
+      ...(faceIds
+        ? {
+            faceIds: new Uint32Array(
+              new Uint32Array(buffer, wasm.abi_array_field(handle, 14), wasm.abi_array_field(handle, 15)),
+            ),
+          }
+        : {}),
       operandRepaired: [wasm.abi_array_field(handle, 7) !== 0, wasm.abi_array_field(handle, 8) !== 0],
       kernel: {
         toleranceMm: floats[0]!,
@@ -364,6 +387,7 @@ export function booleanManifoldInKernel(
     }
   } finally {
     if (handle) wasm.abi_array_free(handle)
+    facePointers.forEach((at, side) => at && wasm.abi_free(at, faceIds![side]!.byteLength))
     if (bip) wasm.abi_free(bip, bIndices.byteLength)
     if (bvp) wasm.abi_free(bvp, bVertices.byteLength)
     if (aip) wasm.abi_free(aip, aIndices.byteLength)

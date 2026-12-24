@@ -20,6 +20,13 @@ import {
   transformMesh,
   twistMesh,
 } from '../../../kernel/meshEditing'
+import {
+  colorsFromIds,
+  faceColorIds,
+  joinFaceColors,
+  paintFaces,
+  splitFaceColors,
+} from '../../../kernel/meshFaceColors'
 import { stripMeshExtension } from '../../../exchange/meshImport'
 import { manifoldPreferenceSnapshot } from '../../../kernel/manifoldPreferences'
 import { formatMeshImportNotice } from '../../../exchange/meshImportReport'
@@ -147,9 +154,22 @@ export function createMeshCommands(context: MeshCommandsContext) {
         throw new Error(context.label('Выберите грани.', 'Select faces.'))
       const d = context.history.document
       const { index, current } = selectedEntry(d)
-      d.objects[index] = { ...current, mesh: deleteFaces(current.mesh, context.selectedFaces.value) }
+      d.objects[index] = {
+        ...current,
+        mesh: deleteFaces(current.mesh, context.selectedFaces.value),
+        ...(current.faceColors ? { faceColors: splitFaceColors(current, context.selectedFaces.value)[0] } : {}),
+      }
       context.commit(d)
       context.selectedFaces.value = []
+    })
+  }
+  function applyPaint(color: string) {
+    context.run(() => {
+      if (!context.selected.value) return
+      const d = context.history.document
+      const { index, current } = selectedEntry(d)
+      d.objects[index] = paintFaces(current, context.selectedFaces.value, color)
+      context.commit(d, context.label('Цвет граней', 'Face colour'))
     })
   }
   function applyFlip() {
@@ -193,13 +213,16 @@ export function createMeshCommands(context: MeshCommandsContext) {
         const current = d.objects[index]
         if (!current) return
         if (result.repair) {
-          d.objects[index] = { ...current, mesh: result.mesh }
+          // Repair may drop and add triangles, so the old colours have no owner: an empty list is dropped with a notice.
+          d.objects[index] = { ...current, mesh: result.mesh, ...(current.faceColors ? { faceColors: [] } : {}) }
           context.commit(d, context.label('Починить меш (Full)', 'Repair mesh (Full)'))
           context.selectedVerts.value = []
           context.selectedFaces.value = []
           context.selectedEdges.value = []
         }
-        context.repairNotice.value = formatMeshRepairNotice(result, context.ru.value ? 'ru' : 'en')
+        // The commit may already have said that the face colours are gone.
+        context.repairNotice.value =
+          `${formatMeshRepairNotice(result, context.ru.value ? 'ru' : 'en')} ${context.repairNotice.value}`.trim()
       },
       caught => {
         const reason = caught instanceof Error ? caught.message : String(caught)
@@ -214,9 +237,17 @@ export function createMeshCommands(context: MeshCommandsContext) {
       const d = context.history.document
       const { index, current } = selectedEntry(d)
       const { kept, separated } = separateFaces(current.mesh, context.selectedFaces.value)
-      d.objects[index] = { ...current, mesh: kept }
+      const [keptColors, takenColors] = splitFaceColors(current, context.selectedFaces.value)
+      const painted = !!current.faceColors
+      d.objects[index] = { ...current, mesh: kept, ...(painted ? { faceColors: keptColors } : {}) }
       const id = `mesh-${Date.now().toString(36)}`
-      d.objects.push({ id, name: `${current.name} part`, mesh: separated, visible: true })
+      d.objects.push({
+        id,
+        name: `${current.name} part`,
+        mesh: separated,
+        visible: true,
+        ...(painted ? { faceColors: takenColors } : {}),
+      })
       context.commit(d)
       context.selectedFaces.value = []
       context.selection.value = id
@@ -235,6 +266,7 @@ export function createMeshCommands(context: MeshCommandsContext) {
       const a = d.objects.find(o => o.id === context.selection.value)!
       const b = d.objects.find(o => o.id === context.booleanTarget.value)
       if (!b) throw new Error(context.label('Второй объект не найден.', 'Second object missing.'))
+      if (a.faceColors || b.faceColors) a.faceColors = joinFaceColors(a, b)
       a.mesh = joinMeshes([a.mesh, b.mesh])
       d.objects = d.objects.filter(o => o.id !== b.id)
       context.commit(d)
@@ -318,6 +350,7 @@ export function createMeshCommands(context: MeshCommandsContext) {
       return
     }
     const preferences = manifoldPreferenceSnapshot()
+    const colors = faceColorIds(a, b)
     await context.runMeshTask(
       {
         kind: 'meshBoolean',
@@ -328,9 +361,10 @@ export function createMeshCommands(context: MeshCommandsContext) {
           weldEpsilonMm: preferences.booleanWeldEpsilonMm,
           relativeTolerance: preferences.booleanRelativeTolerance,
           strict: preferences.booleanStrict,
+          ...(colors ? { faceIds: colors.faceIds } : {}),
         },
       },
-      ({ mesh, report }) => {
+      ({ mesh, faceIds, report }) => {
         if (
           context.document.value !== snapshot ||
           context.selection.value !== sourceId ||
@@ -341,7 +375,11 @@ export function createMeshCommands(context: MeshCommandsContext) {
         const index = d.objects.findIndex(object => object.id === sourceId)
         const current = d.objects[index]
         if (!current || !d.objects.some(object => object.id === targetId)) return
-        d.objects[index] = { ...current, mesh }
+        d.objects[index] = {
+          ...current,
+          mesh,
+          ...(colors && faceIds ? { faceColors: colorsFromIds(colors.palette, faceIds) } : {}),
+        }
         d.objects = d.objects.filter(object => object.id !== targetId)
         context.commit(d)
         context.booleanTarget.value = ''
@@ -449,6 +487,7 @@ export function createMeshCommands(context: MeshCommandsContext) {
     applySubdivide,
     applyKnife,
     applyDeleteFaces,
+    applyPaint,
     applyFlip,
     applyMerge,
     applyRepair,

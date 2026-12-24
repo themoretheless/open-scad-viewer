@@ -385,6 +385,8 @@ pub enum AnalysisBuffers {
         ///  input_triangles_a, input_triangles_b, flags]
         /// flags bit 0: strict manifold output (always set on success).
         stats: [u32; 8],
+        /// One id per output triangle at slots 14 and 15; empty when the caller gave none.
+        face_ids: Vec<u32>,
     },
     SmoothTriangleList {
         positions: Vec<f32>,
@@ -546,7 +548,12 @@ pub fn field(handle: usize, slot: u32) -> usize {
                 indices,
                 floats,
                 stats,
-            } => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(floats)], stats, slot),
+                face_ids,
+            } => match slot {
+                14 => ptr_len(face_ids)[0],
+                15 => ptr_len(face_ids)[1],
+                _ => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(floats)], stats, slot),
+            },
             AnalysisBuffers::Solid(result) => solid_field(result, slot),
             AnalysisBuffers::SmoothTriangleList { positions, normals } => {
                 pair_slot(&[ptr_len(positions), ptr_len(normals)], slot).unwrap_or(0)

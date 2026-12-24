@@ -355,10 +355,15 @@ pub fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
 /// Collapse coplanar triangulation introduced by successive CSG operations.
 /// Boundary rings (including holes) remain authoritative; no shape approximation.
 pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
-    let mut groups: Vec<([f64; 3], f64, Vec<usize>)> = vec![];
+    Ok(simplify_tagged(mesh, &vec![0; mesh.indices.len() / 3])?.0)
+}
+
+/// [`simplify`] that joins only triangles with one tag and returns the tags of the result.
+pub(crate) fn simplify_tagged(mesh: &Mesh, tags: &[u32]) -> Result<(Mesh, Vec<u32>)> {
+    let mut groups: Vec<([f64; 3], f64, u32, Vec<usize>)> = vec![];
     let extent = mesh.positions.iter().fold(1_f64, |a, b| a.max(b.abs()));
     let eps = extent * 1e-9;
-    for t in mesh.indices.as_chunks::<3>().0 {
+    for (t, &tag) in mesh.indices.as_chunks::<3>().0.iter().zip(tags) {
         let a = mesh.point(t[0])?;
         let normal = cross(sub(mesh.point(t[1])?, a), sub(mesh.point(t[2])?, a));
         let len = norm(normal);
@@ -369,15 +374,16 @@ pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
         let d = dot(n, a);
         if let Some(g) = groups
             .iter_mut()
-            .find(|(m, k, _)| dot(n, *m) > 1. - 1e-12 && (d - k).abs() < eps)
+            .find(|(m, k, at, _)| *at == tag && dot(n, *m) > 1. - 1e-12 && (d - k).abs() < eps)
         {
-            g.2.extend(t)
+            g.3.extend(t)
         } else {
-            groups.push((n, d, t.to_vec()))
+            groups.push((n, d, tag, t.to_vec()))
         }
     }
     let mut pieces = vec![];
-    for (n, _, indices) in groups {
+    let mut piece_tags = vec![];
+    for (n, _, tag, indices) in groups {
         let part = Mesh {
             positions: mesh.positions.clone(),
             indices,
@@ -386,6 +392,7 @@ pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
         let loops = match part.boundary_loops() {
             Ok(loops) => loops,
             Err(_) => {
+                piece_tags.extend(std::iter::repeat_n(tag, part.indices.len() / 3));
                 pieces.push(part);
                 continue;
             }
@@ -443,6 +450,7 @@ pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
                     std::array::from_fn::<_, 3, _>(|k| origin[k] + p[0] * u[k] + p[1] * v[k]);
                 p.copy_from_slice(&point)
             }
+            piece_tags.extend(std::iter::repeat_n(tag, cap.indices.len() / 3));
             pieces.push(cap);
         }
     }
@@ -482,9 +490,9 @@ pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
     }
     out.positions = positions;
     if out.inspect()?.closed {
-        Ok(out)
+        Ok((out, piece_tags))
     } else {
-        crate::solid::boolean::stitch_mesh(&out, eps)
+        crate::solid::boolean::stitch_mesh(&out, &piece_tags, eps)
     }
 }
 

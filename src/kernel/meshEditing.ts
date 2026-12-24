@@ -20,6 +20,7 @@ import {
   type ManifoldBooleanOp,
   type ManifoldBooleanOptions,
 } from './geometry/manifoldAnalysis'
+import { validFaceColors } from './meshFaceColors'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { parseBinaryStl } from '../exchange/stlImport'
 
@@ -31,6 +32,8 @@ export interface MeshObject {
   name: string
   mesh: PolygonMesh
   visible: boolean
+  /** One colour per triangle, see meshFaceColors. */
+  faceColors?: string[]
 }
 
 export interface MeshWorkspaceDocument {
@@ -60,6 +63,7 @@ export function parseMeshDocument(text: string): MeshWorkspaceDocument {
     }
     ids.add(object.id)
     validatePolygon(object.mesh)
+    if (!validFaceColors(object)) throw new Error('Invalid mesh face colours.')
     if (typeof object.visible !== 'boolean') object.visible = true
   }
   return clone(d)
@@ -287,6 +291,8 @@ export interface MeshBooleanReport {
 
 export interface MeshBooleanResult {
   mesh: PolygonMesh
+  /** The operand id behind every triangle, when ids were given. */
+  faceIds?: Uint32Array
   report: MeshBooleanReport
 }
 
@@ -312,10 +318,12 @@ export function booleanMeshObjectsDetailed(
     weldEpsilonMm,
     relativeTolerance,
     strict: options.strict ?? false,
+    ...(options.faceIds ? { faceIds: options.faceIds } : {}),
   })
   if (!result.indices.length) throw new Error('Boolean produced an empty mesh.')
   return {
     mesh: { positions: result.positions, indices: result.indices },
+    ...(result.faceIds ? { faceIds: result.faceIds } : {}),
     report: {
       operation,
       operandRepaired: result.operandRepaired,
@@ -342,6 +350,7 @@ export function duplicateObject(object: MeshObject, delta: [number, number, numb
     name: `${object.name} copy`,
     mesh: transformMesh(object.mesh, delta, 0, 1),
     visible: true,
+    ...(object.faceColors ? { faceColors: [...object.faceColors] } : {}),
   }
 }
 

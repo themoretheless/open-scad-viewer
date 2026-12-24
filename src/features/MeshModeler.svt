@@ -103,7 +103,7 @@ const {
   manifoldReports, refreshManifoldReports, expandedManifoldObject, manifoldDefects, syncHistoryFlags,
   commit, run, undo, redo, addPrimitive,
   transformSelected, applyExtrude, applyInset, applySubdivide, applyKnife,
-  applyDeleteFaces, applyFlip, applyMerge, applyRepair, applyMeshTool, applySeparate,
+  applyDeleteFaces, applyPaint, applyFlip, applyMerge, applyRepair, applyMeshTool, applySeparate,
   applyJoin, applySymmetrize, applyBrush, applyTwist, applyDuplicate,
   applyBoolean, removeSelected, importMesh, downloadStl, exportFormat,
   downloadMesh, paletteOpen, dockOpen, dockTab, propsOpen,
@@ -198,6 +198,7 @@ defineExpose({ meshCommands, executeMeshCommand })
               :key="`${tri.objectId}-${tri.face}`"
               :points="tri.points"
               :class="{ face: true, selected: tri.objectId === selection && selectedFaces.includes(tri.face) }"
+              :style="tri.color && !(tri.objectId === selection && selectedFaces.includes(tri.face)) ? { fill: tri.color } : undefined"
               @pointerdown="startElementDrag($event, tri.objectId, 'face', tri.face)"
               @click.stop="selection = tri.objectId; selectMode === 'face' && togglePick('face', tri.face)"
             />
@@ -292,6 +293,9 @@ defineExpose({ meshCommands, executeMeshCommand })
           <button type="button" @click="applySubdivide">Subdivide</button>
           <button type="button" @click="applyDeleteFaces">Delete faces</button>
           <button type="button" @click="applyFlip">Flip normals</button>
+          <label>{{ label('Цвет граней', 'Face colour') }} <input type="color" value="#4f8fd9" @change="applyPaint(($event.target as HTMLInputElement).value)" /></label>
+          <button type="button" @click="applyPaint('')">{{ label('Снять цвет', 'Remove colour') }}</button>
+          <p class="tool-hint">{{ label('Без выбранных граней красится весь объект.', 'With no faces selected, the whole object is painted.') }}</p>
         </section>
         <section v-if="selected && selectMode === 'edge'">
           <h3>Edit · Edge</h3>

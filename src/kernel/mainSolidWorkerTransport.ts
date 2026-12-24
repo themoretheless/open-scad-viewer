@@ -87,6 +87,7 @@ export function prepareMainSolidTransfer(response: MainSolidResponse): {
       transfer: ArrayBuffer[] = []
     pushTransferView(transfer, result.mesh.positions)
     pushTransferView(transfer, result.mesh.indices)
+    pushTransferView(transfer, result.faceIds)
     return { response, transfer }
   }
   if (response.ok && response.kind === 'meshImport') {

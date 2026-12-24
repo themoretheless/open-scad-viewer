@@ -162,6 +162,8 @@ interface KernelExports extends WebAssembly.Exports {
     weldEpsilon: number,
     relativeTolerance: number,
     maxWork: number,
+    aFaces: number,
+    bFaces: number,
   ): bigint
   abi_certified_error_add(a: number, b: number): number
   abi_certified_error_mul(a: number, b: number): number

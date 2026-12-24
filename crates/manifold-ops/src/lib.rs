@@ -70,11 +70,17 @@ pub struct OperandRepair {
     pub report: RepairReport,
 }
 
+/// Face id of a triangle that repair added.
+pub const FILLED_FACE: u32 = u32::MAX;
+
 /// Successful boolean result; `positions`/`indices` are strictly manifold.
 #[derive(Debug, Clone)]
 pub struct BooleanOutcome {
     pub positions: Vec<f64>,
     pub indices: Vec<usize>,
+    /// Per triangle, the id given to the operand triangle it lies on: all 0 when none were given,
+    /// [`FILLED_FACE`] where repair closed a hole.
+    pub face_ids: Vec<u32>,
     /// BSP kernel report (tolerance, work, fragments).
     pub kernel_report: boolean::BooleanReport,
     /// Pre-repair of operands, when their input check failed.
@@ -191,7 +197,16 @@ fn invalid_options(message: &'static str) -> BooleanError {
 
 /// Ensure `positions`/`indices` are strictly manifold, repairing in Full
 /// mode when necessary.
-fn admit(operand: usize, positions: &[f64], indices: &[usize], options: BooleanOptions) -> Result<Admitted, BooleanError> {
+fn admit(
+    operand: usize,
+    positions: &[f64],
+    indices: &[usize],
+    face_ids: &[u32],
+    options: BooleanOptions,
+) -> Result<Admitted, BooleanError> {
+    if face_ids.len() != indices.len() / 3 {
+        return Err(invalid_options("Boolean face ids must match the operand triangles"));
+    }
     let weld_epsilon = options.weld_epsilon;
     let first = manifold_core::check(positions, indices);
     let refused = |report| BooleanError::RepairRequired { operand, report: Box::new(report) };
@@ -199,7 +214,7 @@ fn admit(operand: usize, positions: &[f64], indices: &[usize], options: BooleanO
         return Err(refused(first));
     }
     let mut admitted = if first.is_manifold() {
-        Admitted { positions: positions.to_vec(), indices: indices.to_vec(), repair: None }
+        Admitted { positions: positions.to_vec(), indices: indices.to_vec(), face_ids: face_ids.to_vec(), repair: None }
     } else {
         let out = manifold_core::repair_with_mode(positions, indices, weld_epsilon, RepairMode::Full);
         if !out.is_manifold() {
@@ -208,7 +223,8 @@ fn admit(operand: usize, positions: &[f64], indices: &[usize], options: BooleanO
                 residual: Box::new(out.report.residual),
             });
         }
-        Admitted { positions: out.positions, indices: out.indices, repair: Some(out.report) }
+        let face_ids = carried(&out, face_ids)?;
+        Admitted { positions: out.positions, indices: out.indices, face_ids, repair: Some(out.report) }
     };
     // A consistently oriented closed mesh can still face inward (an
     // inside-out solid, or orientation unified towards a flipped seed
@@ -232,9 +248,15 @@ fn admit(operand: usize, positions: &[f64], indices: &[usize], options: BooleanO
     Ok(admitted)
 }
 
+fn carried(out: &manifold_core::RepairOutcome, face_ids: &[u32]) -> Result<Vec<u32>, BooleanError> {
+    out.carry_face_ids(face_ids, FILLED_FACE)
+        .map_err(|_| invalid_options("Boolean face ids must match the operand triangles"))
+}
+
 struct Admitted {
     positions: Vec<f64>,
     indices: Vec<usize>,
+    face_ids: Vec<u32>,
     repair: Option<RepairReport>,
 }
 
@@ -258,6 +280,19 @@ pub fn boolean_manifold_with_options(
     op: BooleanOp,
     options: BooleanOptions,
 ) -> Result<BooleanOutcome, BooleanError> {
+    let [a_faces, b_faces] = [a_indices, b_indices].map(|i| vec![0; i.len() / 3]);
+    boolean_manifold_with_faces([a_positions, b_positions], [a_indices, b_indices], [&a_faces, &b_faces], op, options)
+}
+
+/// Boolean that also carries one id per triangle (a material, a colour or a source face) into
+/// [`BooleanOutcome::face_ids`]. Coplanar triangles with different ids stay apart.
+pub fn boolean_manifold_with_faces(
+    positions: [&[f64]; 2],
+    indices: [&[usize]; 2],
+    face_ids: [&[u32]; 2],
+    op: BooleanOp,
+    options: BooleanOptions,
+) -> Result<BooleanOutcome, BooleanError> {
     if !options.weld_epsilon.is_finite() || !(0.0..=1.0).contains(&options.weld_epsilon) {
         return Err(invalid_options("Boolean weld epsilon must be finite and within 0..=1 mm"));
     }
@@ -267,10 +302,11 @@ pub fn boolean_manifold_with_options(
     if !(1..=MAX_WORK_BUDGET).contains(&options.max_work) {
         return Err(invalid_options("Boolean work budget must be within 1..=64000000"));
     }
-    let a = admit(0, a_positions, a_indices, options)?;
-    let b = admit(1, b_positions, b_indices, options)?;
+    let a = admit(0, positions[0], indices[0], face_ids[0], options)?;
+    let b = admit(1, positions[1], indices[1], face_ids[1], options)?;
 
     let operand_repairs = [a.repair, b.repair];
+    let faces = [a.face_ids, b.face_ids];
     let a = Mesh { positions: a.positions, indices: a.indices, uv: None };
     let b = Mesh { positions: b.positions, indices: b.indices, uv: None };
     let kernel_options = boolean::Options {
@@ -278,8 +314,8 @@ pub fn boolean_manifold_with_options(
         max_work: options.max_work,
         ..boolean::Options::default()
     };
-    let run = |x: &Mesh, y: &Mesh, op: boolean::Operation| {
-        boolean::boolean(x, y, op, &kernel_options).map_err(BooleanError::Kernel)
+    let run = |x: &Mesh, y: &Mesh, faces: [&[u32]; 2], op: boolean::Operation| {
+        boolean::boolean_tagged(x, y, faces, op, &kernel_options).map_err(BooleanError::Kernel)
     };
     let report_of = |built: &polygon_core::BuiltMesh, op: boolean::Operation| {
         built.report.boolean.clone().unwrap_or(boolean::BooleanReport {
@@ -290,16 +326,17 @@ pub fn boolean_manifold_with_options(
             input_triangles: [0, 0],
         })
     };
-    let (built_mesh, kernel_report) = match op.kernel() {
+    let inputs: [&[u32]; 2] = [&faces[0], &faces[1]];
+    let (built_mesh, face_ids, kernel_report) = match op.kernel() {
         Some(kop) => {
-            let built = run(&a, &b, kop)?;
+            let (built, ids) = run(&a, &b, inputs, kop)?;
             let report = report_of(&built, kop);
-            (built.mesh, report)
+            (built.mesh, ids, report)
         }
         None => {
-            let union = run(&a, &b, boolean::Operation::Union)?;
-            let common = run(&a, &b, boolean::Operation::Intersection)?;
-            let built = run(&union.mesh, &common.mesh, boolean::Operation::Difference)?;
+            let (union, outer) = run(&a, &b, inputs, boolean::Operation::Union)?;
+            let (common, inner) = run(&a, &b, inputs, boolean::Operation::Intersection)?;
+            let (built, ids) = run(&union.mesh, &common.mesh, [&outer, &inner], boolean::Operation::Difference)?;
             let parts = [
                 report_of(&union, boolean::Operation::Union),
                 report_of(&common, boolean::Operation::Intersection),
@@ -312,15 +349,15 @@ pub fn boolean_manifold_with_options(
                 fragments: parts.iter().map(|r| r.fragments).sum(),
                 input_triangles: [a.indices.len() / 3, b.indices.len() / 3],
             };
-            (built.mesh, report)
+            (built.mesh, ids, report)
         }
     };
 
     // Post-check: the result must be strictly manifold. BSP seam vertices
     // can duplicate bitwise, so one conservative weld pass is legitimate.
     let report = manifold_core::check(&built_mesh.positions, &built_mesh.indices);
-    let (positions, indices, output_report) = if report.is_manifold() {
-        (built_mesh.positions, built_mesh.indices, report)
+    let (positions, indices, face_ids, output_report) = if report.is_manifold() {
+        (built_mesh.positions, built_mesh.indices, face_ids, report)
     } else if options.strict {
         return Err(BooleanError::NonManifoldOutput { residual: Box::new(report) });
     } else {
@@ -330,12 +367,14 @@ pub fn boolean_manifold_with_options(
                 residual: Box::new(out.report.residual),
             });
         }
-        (out.positions, out.indices, out.report.residual)
+        let face_ids = carried(&out, &face_ids)?;
+        (out.positions, out.indices, face_ids, out.report.residual)
     };
 
     Ok(BooleanOutcome {
         positions,
         indices,
+        face_ids,
         kernel_report,
         operand_repairs,
         output_report,
@@ -373,7 +412,7 @@ pub fn boolean_manifold_many(
     }
     let mut admitted = Vec::with_capacity(operands.len());
     for (slot, (positions, indices)) in operands.iter().enumerate() {
-        admitted.push(admit(slot, positions, indices, options)?);
+        admitted.push(admit(slot, positions, indices, &vec![0; indices.len() / 3], options)?);
     }
     let operand_repairs: Vec<_> = admitted.iter().map(|a| a.repair.clone()).collect();
     let mut iter = admitted.into_iter();
@@ -382,6 +421,7 @@ pub fn boolean_manifold_many(
         output_report: manifold_core::check(&first.positions, &first.indices),
         positions: first.positions,
         indices: first.indices,
+        face_ids: first.face_ids,
         kernel_report: boolean::BooleanReport {
             operation: op.kernel().unwrap_or(boolean::Operation::Difference),
             tolerance_mm: 0.0,
@@ -404,6 +444,65 @@ pub fn boolean_manifold_many(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Area of the result per face id.
+    fn areas(out: &BooleanOutcome) -> std::collections::BTreeMap<u32, f64> {
+        assert_eq!(out.face_ids.len(), out.indices.len() / 3);
+        let mut sums = std::collections::BTreeMap::new();
+        for (t, id) in out.indices.chunks(3).zip(&out.face_ids) {
+            let part = Mesh { positions: out.positions.clone(), indices: t.to_vec(), uv: None };
+            *sums.entry(*id).or_insert(0.0) += part.surface_area();
+        }
+        sums
+    }
+    fn assert_areas(out: &BooleanOutcome, expected: &[(u32, f64)]) {
+        let sums = areas(out);
+        assert_eq!(sums.keys().copied().collect::<Vec<_>>(), expected.iter().map(|e| e.0).collect::<Vec<_>>());
+        for (id, area) in expected {
+            assert!((sums[id] - area).abs() < 1e-6, "{id}: {} against {area}", sums[id]);
+        }
+    }
+
+    #[test]
+    fn face_ids_follow_every_fragment() {
+        let (ap, ai) = cube([0.0; 3], 2.0);
+        let (bp, bi) = cube([1.0; 3], 2.0);
+        let a: Vec<u32> = (0..12).map(|t| t / 2).collect();
+        let b = vec![9; 12];
+        let run = |op| boolean_manifold_with_faces([&ap, &bp], [&ai, &bi], [&a, &b], op, BooleanOptions::default()).unwrap();
+        // The cut takes a unit corner out of three faces of the first cube and shows three of the second.
+        let sums = areas(&run(BooleanOp::Difference));
+        assert_eq!(sums.len(), 7);
+        assert!((sums[&9] - 3.0).abs() < 1e-6);
+        assert!(((0..6).map(|id| sums[&id]).sum::<f64>() - 21.0).abs() < 1e-6);
+        let sums = areas(&run(BooleanOp::Union));
+        assert!((sums[&9] - 21.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_colour_boundary_inside_one_plane_survives() {
+        // Two triangles of the top face have their own colours; the hole goes through both.
+        let (ap, ai) = cube([0.0; 3], 4.0);
+        let (bp, bi) = cube([1.0, 1.0, -1.0], 2.0);
+        let mut bp = bp;
+        bp.chunks_mut(3).filter(|p| p[2] > 0.0).for_each(|p| p[2] = 5.0);
+        let mut a = vec![0; 12];
+        (a[2], a[3]) = (1, 2);
+        let out = boolean_manifold_with_faces([&ap, &bp], [&ai, &bi], [&a, &[7; 12]], BooleanOp::Difference, BooleanOptions::default()).unwrap();
+        assert_areas(&out, &[(0, 4.0 * 16.0 + 12.0), (1, 6.0), (2, 6.0), (7, 32.0)]);
+        let plain = boolean_manifold(&ap, &ai, &bp, &bi, BooleanOp::Difference).unwrap();
+        assert!(plain.face_ids.iter().all(|&id| id == 0));
+    }
+
+    #[test]
+    fn repaired_holes_are_marked_and_a_wrong_count_is_refused() {
+        let (ap, mut ai) = cube([0.0; 3], 2.0);
+        ai.truncate(33);
+        let (bp, bi) = cube([5.0; 3], 1.0);
+        let out = boolean_manifold_with_faces([&ap, &bp], [&ai, &bi], [&[1; 11], &[2; 12]], BooleanOp::Union, BooleanOptions::default()).unwrap();
+        assert_areas(&out, &[(1, 22.0), (2, 6.0), (FILLED_FACE, 2.0)]);
+        assert!(boolean_manifold_with_faces([&ap, &bp], [&ai, &bi], [&[1; 12], &[2; 12]], BooleanOp::Union, BooleanOptions::default()).is_err());
+    }
 
     fn cube(origin: [f64; 3], size: f64) -> (Vec<f64>, Vec<usize>) {
         let [x, y, z] = origin;

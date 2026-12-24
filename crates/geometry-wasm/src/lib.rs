@@ -354,6 +354,8 @@ pub unsafe extern "C" fn abi_manifold_boolean(
     weld_epsilon: f64,
     relative_tolerance: f64,
     max_work: u32,
+    a_faces: usize,
+    b_faces: usize,
 ) -> u64 {
     unsafe {
         geometry_bridge::abi::abi_manifold_boolean(
@@ -371,6 +373,8 @@ pub unsafe extern "C" fn abi_manifold_boolean(
             weld_epsilon,
             relative_tolerance,
             max_work,
+            a_faces,
+            b_faces,
         )
     }
 }

@@ -1,6 +1,7 @@
 use super::*;
 
-pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Result<Mesh> {
+/// The mesh and the tag of the polygon behind each of its triangles.
+pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Result<(Mesh, Vec<u32>)> {
     let mut vertices = Vertices::new(eps);
     let mut faces = Vec::new();
     for p in polys {
@@ -10,7 +11,7 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
             face.pop();
         }
         if face.len() >= 3 {
-            faces.push(face);
+            faces.push((face, p.tag));
         }
     }
     // All fragment vertices participate in edge splitting, including those
@@ -23,7 +24,7 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
     // plus three index arrays). The eps-sized `Vertices.cells` cannot serve
     // here: walking it along an edge costs O((length / eps)^3) cell visits.
     let mut span = eps;
-    for face in &faces {
+    for (face, _) in &faces {
         for i in 0..face.len() {
             let (a, b) = (face[i], face[(i + 1) % face.len()]);
             if a == b {
@@ -48,7 +49,8 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
     // hasher cannot affect determinism.
     let mut edges = FxHashMap::<(usize, usize), Vec<usize>>::default();
     let mut indices = Vec::new();
-    for face in faces {
+    let mut tags = Vec::new();
+    for (face, tag) in faces {
         let mut boundary = Vec::new();
         for i in 0..face.len() {
             let a = face[i];
@@ -128,29 +130,32 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
                 indices.extend([id, boundary[i], boundary[(i + 1) % boundary.len()]]);
             }
         }
+        tags.resize(indices.len() / 3, tag);
         if indices.len() / 3 > budget.options.max_output_triangles {
             return Err(limit());
         }
     }
     // Canonical triangle accounting removes coincident zero-thickness faces.
-    let mut unique = BTreeMap::<[usize; 3], ([usize; 3], i32)>::new();
-    for t in indices.as_chunks::<3>().0 {
+    let mut unique = BTreeMap::<[usize; 3], ([usize; 3], i32, [u32; 2])>::new();
+    for (t, &tag) in indices.as_chunks::<3>().0.iter().zip(&tags) {
         let t = [t[0], t[1], t[2]];
         let mut key = t;
         key.sort();
         let inversions =
             usize::from(t[0] > t[1]) + usize::from(t[0] > t[2]) + usize::from(t[1] > t[2]);
         let sign = if inversions % 2 == 0 { 1 } else { -1 };
-        let entry = unique.entry(key).or_insert((t, 0));
+        let entry = unique.entry(key).or_insert((t, 0, [tag; 2]));
         entry.1 += sign;
+        entry.2[usize::from(sign < 0)] = tag;
     }
     let mut out = Mesh {
         positions: vec![],
         indices: vec![],
         uv: None,
     };
+    let mut out_tags = Vec::new();
     let mut remap = BTreeMap::new();
-    for (_, (mut t, count)) in unique {
+    for (_, (mut t, count, sides)) in unique {
         if count == 0 {
             continue;
         }
@@ -159,6 +164,7 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
         if (inversions % 2 == 0) != (count > 0) {
             t.swap(1, 2);
         }
+        out_tags.push(sides[usize::from(count < 0)]);
         for old in t {
             let id = *remap.entry(old).or_insert_with(|| {
                 let id = out.positions.len() / 3;
@@ -168,13 +174,28 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
             out.indices.push(id);
         }
     }
-    Ok(out)
+    Ok((out, out_tags))
 }
 /// Union, intersection or A-minus-B of closed oriented solid meshes. Empty
 /// meshes are valid identities. UVs are dropped because CSG creates new faces.
 pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> Result<BuiltMesh> {
+    let tags = [a, b].map(|m| vec![0; m.indices.len() / 3]);
+    Ok(boolean_tagged(a, b, [&tags[0], &tags[1]], operation, options)?.0)
+}
+/// [`boolean`] that also returns, for every output triangle, the tag of the input triangle it lies on.
+/// `tags` holds one id per triangle of each operand; faces with different ids are never joined.
+pub fn boolean_tagged(
+    a: &Mesh,
+    b: &Mesh,
+    tags: [&[u32]; 2],
+    operation: Operation,
+    options: &Options,
+) -> Result<(BuiltMesh, Vec<u32>)> {
     a.validate()?;
     b.validate()?;
+    if tags[0].len() != a.indices.len() / 3 || tags[1].len() != b.indices.len() / 3 {
+        return Err(invalid("Boolean face tags must match the operand triangles"));
+    }
     if !(1e-12..=1e-5).contains(&options.relative_tolerance)
         || options.max_work == 0
         || options.max_work > 8_000_000
@@ -297,53 +318,46 @@ pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> R
     // clipping; their size is bounded by the inputs and they carry no new
     // seams, so the output cap and coplanar simplification do not apply.
     let mut fast = true;
-    let mut result = if separated {
+    let owned = |sides: &[usize]| sides.iter().flat_map(|&s| tags[s].iter().copied()).collect::<Vec<_>>();
+    let (mut result, mut face_tags) = if separated {
         match operation {
-            Operation::Union => crate::solid::primitives::join(&[a, b])?,
-            Operation::Difference => a,
-            Operation::Intersection => crate::solid::primitives::empty(),
+            Operation::Union => (crate::solid::primitives::join(&[a, b])?, owned(&[0, 1])),
+            Operation::Difference => (a, owned(&[0])),
+            Operation::Intersection => (crate::solid::primitives::empty(), vec![]),
         }
     } else if contains(&a, &b)? {
         match operation {
-            Operation::Union => a,
-            Operation::Intersection => b,
+            Operation::Union => (a, owned(&[0])),
+            Operation::Intersection => (b, owned(&[1])),
             Operation::Difference => {
                 let mut cavity = b;
                 cavity.reverse_winding();
-                crate::solid::primitives::join(&[a, cavity])?
+                (crate::solid::primitives::join(&[a, cavity])?, owned(&[0, 1]))
             }
         }
     } else if contains(&b, &a)? {
         match operation {
-            Operation::Union => b,
-            Operation::Intersection => a,
-            Operation::Difference => crate::solid::primitives::empty(),
+            Operation::Union => (b, owned(&[1])),
+            Operation::Intersection => (a, owned(&[0])),
+            Operation::Difference => (crate::solid::primitives::empty(), vec![]),
         }
     } else if a.positions == b.positions && a.indices == b.indices {
         match operation {
-            Operation::Union | Operation::Intersection => a,
-            Operation::Difference => Mesh {
-                positions: vec![],
-                indices: vec![],
-                uv: None,
-            },
+            Operation::Union | Operation::Intersection => (a, owned(&[0])),
+            Operation::Difference => (crate::solid::primitives::empty(), vec![]),
         }
     } else if a.indices.is_empty() || b.indices.is_empty() {
         budget.stage = "clipping";
         match operation {
             Operation::Union => {
                 if a.indices.is_empty() {
-                    b
+                    (b, owned(&[1]))
                 } else {
-                    a
+                    (a, owned(&[0]))
                 }
             }
-            Operation::Difference => a,
-            Operation::Intersection => Mesh {
-                positions: vec![],
-                indices: vec![],
-                uv: None,
-            },
+            Operation::Difference => (a, owned(&[0])),
+            Operation::Intersection => (crate::solid::primitives::empty(), vec![]),
         }
     } else {
         if !audited {
@@ -351,9 +365,9 @@ pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> R
         }
         fast = false;
         budget.stage = "BSP construction";
-        let mut a = Bsp::build(polygons(&a, eps, &mut budget)?, eps, &mut budget)
+        let mut a = Bsp::build(polygons(&a, tags[0], eps, &mut budget)?, eps, &mut budget)
             .map_err(|e| error(e.code, format!("Build A: {}", e.message)))?;
-        let mut b = Bsp::build(polygons(&b, eps, &mut budget)?, eps, &mut budget)
+        let mut b = Bsp::build(polygons(&b, tags[1], eps, &mut budget)?, eps, &mut budget)
             .map_err(|e| error(e.code, format!("Build B: {}", e.message)))?;
         budget.stage = "clipping";
         match operation {
@@ -403,8 +417,8 @@ pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> R
         // Coplanar retriangulation is an optimization; difficult multi-hole caps
         // may fail its polygon bridge heuristic. Keep the stitched triangles in
         // that case and run the same topology/intersection/orientation audits.
-        if let Ok(simplified) = crate::solid::primitives::simplify(&result) {
-            result = simplified;
+        if let Ok(simplified) = crate::solid::primitives::simplify_tagged(&result, &face_tags) {
+            (result, face_tags) = simplified;
         }
     }
     validate_solid(&result).map_err(|e| {
@@ -451,10 +465,13 @@ pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> R
         fragments: budget.fragments,
         input_triangles,
     });
-    Ok(BuiltMesh {
-        mesh: result,
-        report,
-    })
+    Ok((
+        BuiltMesh {
+            mesh: result,
+            report,
+        },
+        face_tags,
+    ))
 }
 /// Axis-aligned bounds of the vertices a mesh's triangles reference.
 pub fn bounds(mesh: &Mesh) -> Option<(Point, Point)> {
