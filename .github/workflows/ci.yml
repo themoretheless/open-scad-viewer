@@ -49,8 +49,8 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
-    # Hosted Linux needs 30 minutes for the build and recognition and over an hour for the
-    # workspace tests, before the optimized shell proofs.
+    # Hosted Linux needs 30 minutes for the build and recognition and about 40 for the tests here.
+    # brep-core alone takes about 90 more, so it has its own job below.
     # Optimize test proof loops while retaining debug assertions and overflow checks.
     timeout-minutes: 170
     # Debug info in the workspace's test binaries exhausts the hosted disk
@@ -89,12 +89,8 @@ jobs:
       - name: Test recognition serially
         run: cargo test --locked --manifest-path crates/Cargo.toml --workspace aag -- --test-threads=1
       - name: Test remaining native workspace cases
-        # One failing crate must not hide the results of the others.
-        run: cargo test --locked --no-fail-fast --manifest-path crates/Cargo.toml --workspace -- --skip aag
-      # Five source shell proofs take minutes each in debug; they are ignored above
-      # and run here once, optimized.
-      - name: Test slow source shell proofs
-        run: cargo test --locked --release --manifest-path crates/Cargo.toml -p brep-core --features slow-proofs --lib source_body -- --skip aag
+        # One failing crate must not hide the results of the others. The rust-brep-core job runs the excluded crate.
+        run: cargo test --locked --no-fail-fast --manifest-path crates/Cargo.toml --workspace --exclude brep-core -- --skip aag
       - name: Test required manifold library and ABI smoke
         run: |
           npm run test:manifold:core
@@ -124,6 +120,37 @@ jobs:
       - run: python3 scripts/check-gpu-architecture.py
       # Forma packages are external dependencies; their source repository owns
       # the native and WASM lint matrices for its published packages.
+
+  rust-brep-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    # Same test profile as the rust job.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+    steps:
+      - name: Free hosted runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-16
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            crates/target
+          key: rust-brep-core-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock', 'rust-toolchain.toml') }}
+      # The rust job runs the recognition cases (aag) of this crate and checks that the two name filters cover every test.
+      - name: Test the B-rep kernel
+        run: cargo test --locked --no-fail-fast --manifest-path crates/Cargo.toml --package brep-core -- --skip aag
+      # Five source shell proofs take minutes each in debug; they are ignored above
+      # and run here once, optimized.
+      - name: Test slow source shell proofs
+        run: cargo test --locked --release --manifest-path crates/Cargo.toml -p brep-core --features slow-proofs --lib source_body -- --skip aag
 
   manifold-performance:
     runs-on: macos-latest
