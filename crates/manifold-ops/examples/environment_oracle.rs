@@ -129,6 +129,11 @@ fn main() {
                 "removedIsolatedVertices": repaired.report.removed_isolated_vertices,
                 // The host asks for the remap only together with removing isolated vertices.
                 "vertexRemap": Value::Null,
+                "sourceTriangles": repaired
+                    .source_triangles
+                    .iter()
+                    .map(|source| source.map_or(u32::MAX, |triangle| triangle as u32))
+                    .collect::<Vec<_>>(),
                 "mode": 1,
                 "isManifold": repaired.is_manifold(),
                 "isManifoldWithBoundary": repaired.report.residual.is_manifold_with_boundary(),
