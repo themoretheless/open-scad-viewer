@@ -354,6 +354,7 @@ export const en = {
   'kernelError.sweepDeviation': 'The sweep deviation exceeds the budget.',
   'kernelError.sweepTurns': 'On a closed path the profile can only make whole turns, otherwise its ends do not meet.',
   'kernelError.sweepTwist': 'A sweep with this twist could not be built within the tolerance.',
+  'kernelError.sweepGuidePath': 'A guide works with a straight or smooth path. This one has corners: round them first.',
   'kernelError.sweepPath': 'The sweep path cannot be used: it crosses itself or bends tighter than the profile radius.',
   'kernelError.profilePlane': 'The profile contours lie on different planes.',
   'kernelError.targetBody': 'No target body is selected.',

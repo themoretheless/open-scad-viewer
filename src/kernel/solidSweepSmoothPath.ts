@@ -2,6 +2,7 @@ import { sweepStationFrames, sweepTwistStep } from '../forma/paletteKernel.mjs'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { evaluateNurbsCurvePoints, type NurbsCurve } from './nurbsCurve'
 import { sampleCurveArrayPath } from './solidInstanceArrayCurvePath'
+import { guideSweepStations, SweepGuideError, type GuidedStations, type SweepGuideReport } from './sweepGuide'
 import { createPeriodicBrepSectionLoft, createRationalBrepSectionLoft, type NurbsBrep } from './geometry/brep'
 
 type Vec3 = [number, number, number]
@@ -108,9 +109,10 @@ export function sampleSweepPath(
   ids: string[],
   toleranceMm = DEFAULT_SWEEP_PATH_TOLERANCE_MM,
   twist = 0,
+  maxStep?: number,
 ): { points: Vec3[]; closed: boolean; startTangent: Vec3; endTangent: Vec3 } {
   const sample = (step?: number) => sampleCurveArrayPath(curve, toleranceMm, message => refuse(message, ids), step)
-  let sampled = sample()
+  let sampled = sample(maxStep)
   if (twist) {
     const length = sampled.points.reduce((sum, q, i, all) => (i ? sum + len(sub(q, all[i - 1]!)) : 0), 0)
     sampled = sample(sweepTwistStep(twist, length, profileRadius, toleranceMm))
@@ -166,6 +168,81 @@ const transformCurve = (curve: NurbsCurve, map: (q: Vec3) => Vec3): NurbsCurve =
   controlPoints: curve.controlPoints.map(q => map(lift(q))),
 })
 
+function pathFrames(points: Vec3[], closed: boolean, startTangent: Vec3, endTangent: Vec3, twist = 0) {
+  const axis = [0, 1, 2].reduce((m, i) => (Math.abs(startTangent[i]!) < Math.abs(startTangent[m]!) ? i : m), 0)
+  return sweepStationFrames(
+    closed ? [...points, points[0]!] : points,
+    unit(cross(startTangent, [0, 1, 2].map(i => (i === axis ? 1 : 0)) as Vec3)),
+    closed,
+    closed ? undefined : startTangent,
+    closed ? undefined : endTangent,
+    closed,
+    twist,
+  ) as SweepPathFrame[]
+}
+
+/** A curve the profile faces; `scaled` keeps its place on the guide by growing with the distance. */
+export interface SweepGuide {
+  curve: NurbsCurve
+  scaled: boolean
+  report?: (value: SweepGuideReport) => void
+}
+/** Stations of a guided sweep, close enough for the walls to follow the guide within the tolerance. */
+function followGuide(path: NurbsCurve, radius: number, pathId: string, tolerance: number, guide: SweepGuide) {
+  let step: number | undefined
+  for (;;) {
+    const sampled = sampleSweepPath(path, radius, [pathId], tolerance, 0, step)
+    const stations = pathFrames(sampled.points, sampled.closed, sampled.startTangent, sampled.endTangent)
+    const arc = [0]
+    stations.forEach((f, i) => i && arc.push(arc[i - 1]! + len(sub(f.origin, stations[i - 1]!.origin))))
+    const total = arc.at(-1)!
+    const led: GuidedStations = guideSweepStations({
+      guide: guide.curve,
+      origins: stations.map(f => f.origin),
+      tangents: stations.map(f => f.t),
+      closed: sampled.closed,
+      radius,
+      scaled: guide.scaled,
+      tolerance: Math.min(tolerance, 1e-6 * Math.max(1, total)),
+    })
+    if (led.problem) {
+      const { kind, station, at, gap } = led.problem
+      throw new SweepGuideError({ kind, part: arc[station]! / total, gapMm: gap, at })
+    }
+    if (led.deviation > tolerance) {
+      // The wall error falls with the square of the step; half a step more keeps the last round short.
+      const next = (step ?? total / 16) * Math.min(0.5, 0.8 * Math.sqrt(tolerance / led.deviation))
+      if (total / next > MAX_SWEEP_PATH_POINTS / 2) {
+        const { at, part } = sharpestTurn(stations, led.directions, arc)
+        throw new SweepGuideError({ kind: 'sharp', part, gapMm: led.deviation, at })
+      }
+      step = next
+      continue
+    }
+    const sizes = led.distances.map(d => (guide.scaled ? d / led.distances[0]! : 1))
+    const largest = Math.max(...sizes)
+    // A grown profile must fit the bends of the path as well.
+    if (largest > 1) sampleSweepPath(path, radius * largest, [pathId], tolerance, 0, step)
+    const frames = stations.map((f, i): SweepPathFrame => {
+      const r = led.directions[i]!
+      return { origin: f.origin, t: f.t, r, s: cross(f.t, r) }
+    })
+    guide.report?.({
+      stations: frames.length,
+      nearestMm: Math.min(...led.distances),
+      farthestMm: Math.max(...led.distances),
+      deviationMm: led.deviation,
+    })
+    return { path: sampled, frames, sizes }
+  }
+}
+function sharpestTurn(stations: SweepPathFrame[], directions: Vec3[], arc: number[]) {
+  let at = 1
+  for (let i = 1; i < directions.length; i++)
+    if (dot(directions[i]!, directions[i - 1]!) < dot(directions[at]!, directions[at - 1]!)) at = i
+  return { at: stations[at]!.origin, part: arc[at]! / arc.at(-1)! }
+}
+
 /**
  * Solid sweep tool along an arc, circle or spline path (C9). The profile is placed at every
  * sampled station by a rotation-minimizing frame and the stations are lofted: an open path
@@ -173,7 +250,8 @@ const transformCurve = (curve: NurbsCurve, map: (q: Vec3) => Vec3): NurbsCurve =
  * (any frame holonomy of a non-planar loop is spread evenly over the stations, so the seam
  * closes without a twist jump). The profile must lie in the plane normal to the path start.
  * `twistDegrees` turns the profile about the path in proportion to the distance travelled; a
- * closed path takes whole turns only, otherwise its ends would not meet.
+ * closed path takes whole turns only, otherwise its ends would not meet. With a guide the
+ * profile faces it instead, and `scaled` also makes the profile grow with the distance to it.
  */
 export function buildSmoothSweepToolBrep(
   profile: NurbsCurve,
@@ -181,6 +259,7 @@ export function buildSmoothSweepToolBrep(
   ids: [string, string],
   toleranceMm = DEFAULT_SWEEP_PATH_TOLERANCE_MM,
   twistDegrees = 0,
+  guide?: SweepGuide,
 ): NurbsBrep {
   const [profileId, pathId] = ids
   const p = path.degree
@@ -193,13 +272,9 @@ export function buildSmoothSweepToolBrep(
   ).map(lift)
   const profileRadius = Math.max(...samples.map(q => len(sub(q, start))))
   const twist = (twistDegrees * Math.PI) / 180
-  const { points, closed, startTangent, endTangent } = sampleSweepPath(
-    path,
-    profileRadius,
-    [pathId],
-    toleranceMm,
-    twist,
-  )
+  const led = guide ? followGuide(path, profileRadius, pathId, toleranceMm, guide) : null
+  const { points, closed, startTangent, endTangent } =
+    led?.path ?? sampleSweepPath(path, profileRadius, [pathId], toleranceMm, twist)
   if (closed && Math.abs(twistDegrees / 360 - Math.round(twistDegrees / 360)) > 1e-9)
     throw new DirectInputError(
       'DIRECT_SWEEP_TURNS',
@@ -215,29 +290,20 @@ export function buildSmoothSweepToolBrep(
       undefined,
       [profileId, pathId],
     )
-  const loop = closed ? [...points, points[0]!] : points
-  const axis = [0, 1, 2].reduce((m, i) => (Math.abs(startTangent[i]!) < Math.abs(startTangent[m]!) ? i : m), 0)
-  const r0 = unit(cross(startTangent, [0, 1, 2].map(i => (i === axis ? 1 : 0)) as Vec3))
-  const frames = sweepStationFrames(
-    loop,
-    r0,
-    closed,
-    closed ? undefined : startTangent,
-    closed ? undefined : endTangent,
-    closed,
-    twist,
-  )
+  const frames = led?.frames ?? pathFrames(points, closed, startTangent, endTangent, twist)
   const f0 = frames[0]!
-  const place = (f: SweepPathFrame) =>
+  const place = (f: SweepPathFrame, size: number) =>
     transformCurve(profile, q => {
       const d = sub(q, f0.origin),
         x = dot(d, f0.r),
         y = dot(d, f0.s),
         z = dot(d, f0.t)
-      return add(add(add(f.origin, f.r, x), f.s, y), f.t, z)
+      return add(add(add(f.origin, f.r, x * size), f.s, y * size), f.t, z)
     })
   const base = transformCurve(profile, q => q)
-  const sections = frames.map((f, i) => [[i === 0 || (closed && i === frames.length - 1) ? base : place(f)]])
+  const sections = frames.map((f, i) => [
+    [i === 0 || (closed && i === frames.length - 1) ? base : place(f, led?.sizes[i] ?? 1)],
+  ])
   if (closed) return createPeriodicBrepSectionLoft(sections)
   return createRationalBrepSectionLoft(sections)
 }

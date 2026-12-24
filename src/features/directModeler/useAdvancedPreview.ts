@@ -12,6 +12,7 @@ import { type Vec3, type SketchPlane } from '../../app/directSketchGeometry'
 import { evaluateNurbsCurve, type NurbsCurve } from '../../kernel/nurbsCurve'
 import { isProfileCommand, type Pane } from './helpers'
 import { type solidBodyEdges } from '../../kernel/solidBodyEdges'
+import { sweepGuideFailure } from '../../kernel/sweepGuide'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import {
   type DirectMaterial,
@@ -348,6 +349,7 @@ export function useAdvancedPreview(options: AdvancedPreviewOptions) {
         error: error ? surfaceConstructionError(error) : '',
         rawError: error,
         sweepReport: r?.report ?? null,
+        guideReport: r?.guideReport,
       }
     }
     if (
@@ -403,6 +405,10 @@ export function useAdvancedPreview(options: AdvancedPreviewOptions) {
     return role ? surfaceInputs.value[Number(role[1])] : undefined
   })
   const patchGapPoints = computed(() => {
+    if (advancedOp.value === 'nurbs-sweep') {
+      const guide = sweepGuideFailure(advancedPreview.value.rawError)
+      return guide ? [guide.at] : []
+    }
     if (advancedOp.value !== 'nurbs-patch') return []
     const match = advancedPreview.value.rawError.match(/Coons corner ([1-4]) does not coincide/)
     if (!match) return []

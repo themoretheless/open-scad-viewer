@@ -206,6 +206,16 @@ export function validSurfaceBuildResult(
   ) {
     return false
   }
+  const guide = v.guideReport
+  if (
+    guide !== undefined &&
+    (!v.document ||
+      !Number.isInteger(guide.stations) ||
+      guide.stations < 2 ||
+      ![guide.nearestMm, guide.farthestMm, guide.deviationMm].every(isNonnegativeFinite) ||
+      guide.nearestMm > guide.farthestMm)
+  )
+    return false
   if (job.axialBodyId && v.document) {
     const body = v.document.bodies.find(item => item.id === job.axialBodyId)
     if (

@@ -3,7 +3,8 @@ import { parseDirectDocument, type DirectDocument, type DirectBody } from '../ap
 import { directExtrusionTargets, type DirectExtrusionOperation } from '../app/directExtrusion'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { reverseNurbsCurve, type NurbsCurve } from './nurbsCurve'
-import { buildSmoothSweepToolBrep, DEFAULT_SWEEP_PATH_TOLERANCE_MM } from './solidSweepSmoothPath'
+import { buildSmoothSweepToolBrep, DEFAULT_SWEEP_PATH_TOLERANCE_MM, type SweepGuide } from './solidSweepSmoothPath'
+import type { SweepGuideReport } from './sweepGuide'
 import {
   booleanNurbsBrep,
   createMiterBrepProfileBody,
@@ -28,6 +29,10 @@ export interface SolidSweepBodyOptions {
   pathTolerance?: number
   /** Turn of the profile about the path from start to end, in degrees; positive is right-handed. */
   twist?: number
+  /** Curve the profile faces while it travels; it takes the place of the twist. */
+  guideId?: string
+  /** The profile also grows with the distance to the guide. */
+  guideScaled?: boolean
 }
 
 /** Most turns one sweep may make, in degrees. */
@@ -56,11 +61,17 @@ function curveById(document: DirectDocument, id: string, reversed: boolean): Nur
  */
 export function buildSweepToolBrep(
   document: DirectDocument,
-  options: Pick<SolidSweepBodyOptions, 'profileId' | 'pathId' | 'reversed' | 'pathTolerance' | 'twist'>,
+  options: Pick<
+    SolidSweepBodyOptions,
+    'profileId' | 'pathId' | 'reversed' | 'pathTolerance' | 'twist' | 'guideId' | 'guideScaled'
+  >,
+  onGuide?: (report: SweepGuideReport) => void,
 ): NurbsBrep {
   if (options.profileId === options.pathId)
     throw new DirectInputError('DIRECT_CURVES_DISTINCT', 'Choose distinct curves.', undefined, [options.profileId])
-  const twist = options.twist ?? 0
+  if (options.guideId && (options.guideId === options.profileId || options.guideId === options.pathId))
+    throw new DirectInputError('DIRECT_CURVES_DISTINCT', 'Choose distinct curves.', undefined, [options.guideId])
+  const twist = options.guideId ? 0 : (options.twist ?? 0)
   if (!(Math.abs(twist) <= MAX_SWEEP_TWIST_DEGREES))
     throw new DirectInputError('DIRECT_SWEEP_TWIST', 'The twist must be between -3600° and 3600°.', 'sweepTwist', [
       options.pathId,
@@ -74,8 +85,23 @@ export function buildSweepToolBrep(
     ])
   // C9: arc, circle and spline paths are sampled to a chordal tolerance and the profile is
   // carried along them with a rotation-minimizing frame.
-  if (path.degree !== 1 || path.periodic)
-    return buildSmoothSweepToolBrep(profile, path, [options.profileId, options.pathId], options.pathTolerance, twist)
+  const smooth = (guide?: SweepGuide) =>
+    buildSmoothSweepToolBrep(profile, path, [options.profileId, options.pathId], options.pathTolerance, twist, guide)
+  if (options.guideId) {
+    if (path.degree === 1 && path.controlPoints.length > 2)
+      throw new DirectInputError(
+        'DIRECT_SWEEP_GUIDE_PATH',
+        'A guide needs a straight or smooth path without corners.',
+        undefined,
+        [options.pathId],
+      )
+    return smooth({
+      curve: curveById(document, options.guideId, false),
+      scaled: !!options.guideScaled,
+      ...(onGuide ? { report: onGuide } : {}),
+    })
+  }
+  if (path.degree !== 1 || path.periodic) return smooth()
   const points = path.controlPoints
     .map(lift)
     .filter((p, i, all) => i === 0 || Math.hypot(...sub(p, all[i - 1]!)) > 1e-9)
@@ -141,9 +167,13 @@ function sweepBody(
  * tool and every target is computed before the document changes, so a refusal on any target
  * leaves all bodies intact. Empty results remove the target.
  */
-export function applySolidSweepBody(document: DirectDocument, options: SolidSweepBodyOptions): DirectDocument {
+export function applySolidSweepBody(
+  document: DirectDocument,
+  options: SolidSweepBodyOptions,
+  onGuide?: (report: SweepGuideReport) => void,
+): DirectDocument {
   const targets = directExtrusionTargets(options)
-  const tool = buildSweepToolBrep(document, options)
+  const tool = buildSweepToolBrep(document, options, onGuide)
   if (options.operation === 'new') {
     const body = sweepBody(document, tool, options, '')
     return parseDirectDocument(

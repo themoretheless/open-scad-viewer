@@ -8657,6 +8657,71 @@ it('C19 twists a sweep along its path and marks an angle a ring cannot take', as
   expect(ui.doc().bodies[0].brep!.faces.length).toBeGreaterThan(100)
 })
 
+it('leads a sweep by a guide and shows where a guide is too short', async () => {
+  await geometryKernel.warmGeometryKernel()
+  const { polylineNurbsCurve } = await import('../src/kernel/nurbsConstructors')
+  const curve = (id: string, name: string, points: number[][]) => ({
+    id,
+    name,
+    curve: polylineNurbsCurve(points as [number, number, number][]),
+  })
+  const seed = {
+    version: 1,
+    sketches: [],
+    bodies: [],
+    curves: [
+      curve('prof', 'Bar profile', [
+        [-2, -1, 0],
+        [2, -1, 0],
+        [2, 1, 0],
+        [-2, 1, 0],
+        [-2, -1, 0],
+      ]),
+      curve('path', 'Up', [
+        [0, 0, 0],
+        [0, 0, 20],
+      ]),
+      curve('short', 'Short guide', [
+        [3, 0, 0],
+        [3, 0, 12],
+      ]),
+      curve('long', 'Long guide', [
+        [3, 0, 0],
+        [3, 3, 20],
+      ]),
+    ],
+  } as unknown as DirectDocument
+  const ui = await mount({ locale: 'ru' }, stringifyMeshJson(seed))
+  await ui.click('Bar profile')
+  await ui.click('Up', true)
+  await ui.click('Перенос профиля по пути')
+  await ui.click('Новое тело')
+  const choose = async (id: string) => {
+    const row = ui.all().find(n => n.props['data-sweep-guide'] !== undefined)!
+    const select = ui.all(row).find(n => n.tag === 'select')!
+    expect(
+      ui
+        .all(select)
+        .filter(n => n.tag === 'option')
+        .map(n => n.props.value),
+    ).toEqual(['', 'short', 'long'])
+    select.props['onUpdate:modelValue'](id)
+    await flushClearance()
+  }
+  const marks = () => ui.all().filter(n => n.props['data-diagnostic'] === 'patch-gap')
+  await choose('short')
+  expect(ui.all().some(n => n.props['data-sweep-twist'] !== undefined)).toBe(false)
+  await vi.waitFor(() => expect(marks()).toHaveLength(1))
+  expect(ui.all().some(n => ui.text(n).includes('Направляющая кончается раньше пути'))).toBe(true)
+  await choose('long')
+  await vi.waitFor(() => expect(marks()).toHaveLength(0))
+  await vi.waitFor(() =>
+    expect(ui.all().some(n => n.props['data-diagnostic'] === 'sweep-guide' && ui.text(n).includes('от 3'))).toBe(true),
+  )
+  await commandKey(ui, 'Enter')
+  expect(ui.doc().bodies).toHaveLength(1)
+})
+
 it('C9 sweep smooth: a path tighter than the profile is refused with the sweep path message', async () => {
   await geometryKernel.warmGeometryKernel()
   const { circleNurbsCurve, circleNurbsArc } = await import('../src/kernel/nurbsConstructors')

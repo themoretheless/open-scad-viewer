@@ -4,6 +4,7 @@ import { errorCode, presentKernelError } from '../../i18n/kernelErrors'
 import { type matchSolidCurve } from '../../kernel/solidCurveMatching'
 import { type matchSolidSurface, type prepareSolidSurfaceSeams } from '../../kernel/solidSurfaceMatching'
 import { type prepareSolidProfile } from '../../kernel/solidProfilePreparation'
+import { sweepGuideFailure, sweepGuideText } from '../../kernel/sweepGuide'
 import { evaluateNurbsSurface } from '../../kernel/nurbsSurface'
 import { type FramedSweepResult, type SurfaceJetBoundary } from '../../kernel/nurbsConstructors'
 import {
@@ -733,6 +734,8 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
         'Профили в разных плоскостях. Перенесите их в общую плоскость.',
         'Move the profiles into one sketch plane.',
       )
+    const guide = sweepGuideFailure(message)
+    if (guide) return sweepGuideText(guide, label('ru', 'en') === 'ru')
     if (advancedOp.value === 'nurbs-sweep' && message.includes('Closed sweep requires'))
       return label('Для замкнутого пути задайте минимум 4 сечения.', 'Use at least 4 sections for a closed path.')
     if (advancedOp.value === 'nurbs-sweep' && message.includes('Sweep sampled deviation'))

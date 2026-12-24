@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v242: raw 24,397,612 bytes; a sweep faces a guide curve and names what is wrong with it.
+  // Total assets raised by 10,000 bytes, the geometry chunk by 10,000 to 8,680,000: it is 8,670,978 bytes.
+  '25fe2ca3684c4578b8050b69d18d7ac800351e07ad7fc50f5fe304a00e9986fa': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 258,
+    geometryChunkBytes: 8_680_000,
+    totalAssetBytes: 17_245_000,
+    rawGeometryBytes: 24_399_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+    }),
+  }),
   // Runtime v241: raw 24,387,944 bytes; zebra lines, curvature combs and seam continuity while a control point moves.
   // Total assets raised by 15,000 bytes: the build is 17,210,665 bytes. DirectModeler raised by 3,000 to 519,000.
   // Then surface patterns and scene light: total +10,000 (the build is 17,221,847 bytes), DirectModeler lowered to 506,000

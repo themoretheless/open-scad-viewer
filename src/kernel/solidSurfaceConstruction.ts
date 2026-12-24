@@ -13,6 +13,7 @@ import {
   type CoonsBoundaryPreparation,
 } from './nurbsConstructors'
 import { createG2WorldRunout, type G2RunoutReport } from './geometricG2'
+import type { SweepGuideReport } from './sweepGuide'
 import { applySolidSweepBody, type SolidSweepBodyOptions } from './solidSweepBody'
 
 export type SolidSurfaceConstruction = 'nurbs-loft' | 'nurbs-sweep' | 'nurbs-patch' | 'nurbs-runout'
@@ -99,7 +100,15 @@ export interface SolidSurfaceBuildOptions {
   /** Sweep only: close the profile into a solid and add or combine it instead of adding a surface. */
   body?: Pick<
     SolidSweepBodyOptions,
-    'operation' | 'targetId' | 'targetIds' | 'name' | 'tessellation' | 'pathTolerance' | 'twist'
+    | 'operation'
+    | 'targetId'
+    | 'targetIds'
+    | 'name'
+    | 'tessellation'
+    | 'pathTolerance'
+    | 'twist'
+    | 'guideId'
+    | 'guideScaled'
   >
 }
 const SOLID_SURFACE_BUILDS = new Set<string>(['nurbs-loft', 'nurbs-sweep', 'nurbs-patch', 'nurbs-runout'])
@@ -115,6 +124,7 @@ export function buildSolidSurface(
   report: FramedSweepResult['report'] | null
   patchReports?: CoonsBoundaryPreparation['report'][]
   runoutReport?: G2RunoutReport
+  guideReport?: SweepGuideReport
 } {
   let report: FramedSweepResult['report'] | null = null
   try {
@@ -186,18 +196,17 @@ export function buildSolidSurface(
         runoutReport: result.report,
       }
     }
-    if (p.kind === 'nurbs-sweep' && p.body)
-      return {
-        document: applySolidSweepBody(document, {
-          ...p.body,
-          profileId: p.ids[0] ?? '',
-          pathId: p.ids[1] ?? '',
-          reversed: p.reversed,
-          id: p.id,
-        }),
-        error: '',
-        report: null,
-      }
+    if (p.kind === 'nurbs-sweep' && p.body) {
+      let guideReport: SweepGuideReport | undefined
+      const swept = applySolidSweepBody(
+        document,
+        { ...p.body, profileId: p.ids[0] ?? '', pathId: p.ids[1] ?? '', reversed: p.reversed, id: p.id },
+        value => {
+          guideReport = value
+        },
+      )
+      return { document: swept, error: '', report: null, ...(guideReport ? { guideReport } : {}) }
+    }
     let source = document
     const patchReports: CoonsBoundaryPreparation['report'][] = []
     if (p.kind === 'nurbs-patch' && p.patchPreparation?.enabled) {
