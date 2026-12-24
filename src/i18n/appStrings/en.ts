@@ -382,6 +382,13 @@ export const en = {
   'kernelStep.selectDirect': 'Select a face or edge on the current body.',
   'kernelStep.reopenHistory': 'Open the original journal or start a new history on this body.',
   'kernelStep.reviewOrder': 'Keep all required steps before the step that uses them.',
+  'kernelError.wrapCarrier': 'The body has no cylindrical face parallel to the sketch plane ({code}).',
+  'kernelError.wrapOverlap':
+    'The drawing is wider than one turn of the cylinder and meets itself {place} mm along the circumference from the line of contact ({code}).',
+  'kernelStep.moveWrap': 'Choose another body or a sketch plane along the axis of its cylinder.',
+  'kernelStep.fitWrap': 'Make the drawing narrower than the circumference.',
+  'kernelError.unwrapWall': 'Only a cylindrical wall along the sketch plane can be rolled out ({code}).',
+  'kernelStep.chooseWall': 'Choose a flat face, or a plane along the axis of the cylinder.',
   'kernelStep.checkChords': 'Check the edge pairs and end vertices, increase the cell budget or allow more deviation.',
   'kernelStep.checkBore':
     'Check the through bore radius and direction, the cut depths at both ends and the wall thickness.',

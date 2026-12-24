@@ -14,6 +14,7 @@ import {
   extrudeBrepCurves,
   tessellateNurbsBrep,
   transformNurbsBrep,
+  wrapBrepProfile,
   type NurbsBrep,
 } from '../kernel/geometry/brep'
 import { authorBrepProfile, transformBrepProfile, validateBrepProfile } from '../kernel/geometry/brepProfile'
@@ -63,8 +64,8 @@ export function polygonSelfIntersects(points: readonly (readonly number[])[]): b
   }
   return false
 }
-/** Nested contours use even/odd fill; circles remain rational curves. */
-export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: number, offset = 0): NurbsBrep {
+/** Contours of one plane, checked together with the height; returns that plane. */
+function checkedPlane(sketches: readonly DirectSketch[], height: number, offset: number): SketchPlane {
   if (!sketches.length || sketches.some(s => !s.closed))
     throw new DirectInputError(
       'DIRECT_PROFILE_MISSING',
@@ -87,7 +88,10 @@ export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: 
       throw new DirectInputError('DIRECT_SKETCH_SELF_INTERSECTION', 'Profile contour intersects itself.', undefined, [
         sketch.id,
       ])
-  if (sketches.length === 1 && !sketches[0]!.retainedProfile) return extrudeSketchBrep(sketches[0]!, height, offset)
+  return plane
+}
+/** Nested contours use even/odd fill; circles remain rational curves. */
+function sketchLoops(sketches: readonly DirectSketch[]) {
   const loops = sketches.flatMap(sketch => {
     if (sketch.retainedProfile) return sketchProfile(sketch).loops
     if (sketch.analytic?.kind === 'circle') {
@@ -113,8 +117,12 @@ export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: 
     }
     return authorBrepProfile({ kind: 'polygon', rings: [sketch.points] }).loops
   })
-  const profile = validateBrepProfile(loops, 'even-odd')
-  const solid = extrudeBrepCurves(profile.loops, offset + Math.min(0, height), offset + Math.max(0, height))
+  return validateBrepProfile(loops, 'even-odd').loops
+}
+export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: number, offset = 0): NurbsBrep {
+  const plane = checkedPlane(sketches, height, offset)
+  if (sketches.length === 1 && !sketches[0]!.retainedProfile) return extrudeSketchBrep(sketches[0]!, height, offset)
+  const solid = extrudeBrepCurves(sketchLoops(sketches), offset + Math.min(0, height), offset + Math.max(0, height))
   const n = cross3(plane.u, plane.v)
   return transformNurbsBrep(solid, [
     [plane.u[0], plane.v[0], n[0], plane.origin[0]],
@@ -122,6 +130,12 @@ export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: 
     [plane.u[2], plane.v[2], n[2], plane.origin[2]],
     [0, 0, 0, 1],
   ])
+}
+/** C30: the profile wrapped on the nearest parallel cylinder of a body, outward for a positive height. */
+function wrapSketchProfile(sketches: readonly DirectSketch[], height: number, body: DirectBody | undefined): NurbsBrep {
+  const { origin, u, v } = checkedPlane(sketches, height, 0)
+  if (!body?.brep) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
+  return wrapBrepProfile(body.brep, sketchLoops(sketches), [origin, u, v], height).brep
 }
 export type ExtrudeUpToSide = 'near' | 'far'
 /**
@@ -298,6 +312,8 @@ export interface DirectExtrusionOptions {
   operation: DirectExtrusionOperation
   targetId: string
   targetIds?: string[]
+  /** Body with a cylinder to wrap the profile on; only for a new body. */
+  wrapId?: string
   id: string
   segments?: number
 }
@@ -343,7 +359,14 @@ export function buildDirectExtrusion(document: DirectDocument, options: DirectEx
     if (!s) throw new DirectInputError('DIRECT_PROFILE_MISSING', 'Profile contour no longer exists.', undefined, [id])
     return s
   })
-  const tool = extrudeSketchProfile(sketches, options.height, options.offset)
+  const tool =
+    options.wrapId && options.operation === 'new'
+      ? wrapSketchProfile(
+          sketches,
+          options.height,
+          document.bodies.find(b => b.id === options.wrapId),
+        )
+      : extrudeSketchProfile(sketches, options.height, options.offset)
   const target = document.bodies.find(b => b.id === options.targetId)
   if (options.operation !== 'new' && !target) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
   let brep: NurbsBrep | undefined = tool

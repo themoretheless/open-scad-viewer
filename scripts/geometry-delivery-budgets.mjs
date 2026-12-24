@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v232: raw 24,218,077 bytes; a sketch wrapped on a cylinder and a wall rolled out; ruled faces meshed by their turn; STEP cones with a tip shown.
+  bba94a3c8a3657cb5e7a3944bdcce70ad0c4b7e0cd17fc293bc340b92c1dc97c: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 248,
+    geometryChunkBytes: 8_615_000,
+    totalAssetBytes: 17_110_000,
+    rawGeometryBytes: 24_220_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v231: raw 24,177,679 bytes; offsets of rational profiles with fewer exact products.
   '32692d8f2ef120899ee52a3244c3c1b0426a28b4508698bf1c3bdc3a545ac150': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

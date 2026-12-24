@@ -92,7 +92,7 @@ export function projectSketchToPlane(
 }
 
 /** One closed sketch of all outlines. A projection may turn the outlines over, so they are oriented again. */
-function projectedProfile(loops: NurbsCurve[][], plane: SketchPlane, tolerance?: number): ProjectedSketch {
+export function projectedProfile(loops: NurbsCurve[][], plane: SketchPlane, tolerance?: number): ProjectedSketch {
   if (!loops.flat().every(c => c.controlPoints.every(p => p.every(Number.isFinite)))) throw notFinite()
   const retainedProfile = validateBrepProfile(loops, 'even-odd', tolerance)
   return { points: retainedProfileDisplay(retainedProfile)[0]!, closed: true, retainedProfile, plane }

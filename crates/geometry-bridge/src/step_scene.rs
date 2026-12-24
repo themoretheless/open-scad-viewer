@@ -334,6 +334,22 @@ mod tests {
     }
 
     #[test]
+    fn every_solid_of_the_exchange_fixtures_can_be_displayed() {
+        for text in [
+            include_str!("../../cad-step/tests/fixtures/cone-tip-ap242.step"),
+            include_str!("../../cad-step/tests/fixtures/sector-ap242.step"),
+            include_str!("../../cad-step/tests/fixtures/sphere-ap203.step"),
+            include_str!("../../cad-step/tests/fixtures/torus-ap214.step"),
+            include_str!("../../cad-step/tests/fixtures/cylinder-arc-ap242.step"),
+        ] {
+            let model = cad_step::import_step_geometry(text).unwrap().model;
+            for segments in [2, 8, 16] {
+                super::super::brep::nurbs(&model, segments).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn invalid_segments_are_typed_input_errors() {
         for segments in [json!(0), json!(33), json!("2"), json!(f64::NAN)] {
             let error = import(json!({"text":"not parsed","segments":segments})).unwrap_err();

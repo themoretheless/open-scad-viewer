@@ -4,6 +4,8 @@ pub(crate) mod exact_affine_source;
 pub(crate) mod pcurve_trim;
 pub use crate::planar_cap;
 pub mod planar_trim;
+pub mod cylinder_unwrap;
+pub mod cylinder_wrap;
 pub mod prism;
 pub mod prism_frame;
 pub mod profile_certificate;

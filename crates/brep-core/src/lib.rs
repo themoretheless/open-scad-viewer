@@ -170,6 +170,8 @@ pub use crate::model::transform;
 use crate::model::transform_plane_charts;
 pub use crate::parts::sketch;
 pub use crate::profile::planar_trim;
+pub use crate::profile::cylinder_unwrap;
+pub use crate::profile::cylinder_wrap;
 pub use crate::profile::prism;
 pub use crate::profile::prism_frame;
 pub use crate::profile::profile_certificate;

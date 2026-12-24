@@ -80,6 +80,10 @@ export function stepImportNotice(
     ru.push('групп слишком много, они не перенесены')
     en.push('too many groups, they were left out')
   }
+  if (report.trimRepairs?.length) {
+    ru.push(`исправлено границ граней — ${report.trimRepairs.length}`)
+    en.push(`face boundaries repaired: ${report.trimRepairs.length}`)
+  }
   if (report.retained) {
     ru.push('оригинал сохранён')
     en.push('the original is saved')

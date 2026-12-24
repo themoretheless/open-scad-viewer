@@ -818,6 +818,7 @@
                   pickLabel: pickingUpToFace ? label('Кликните плоскую грань тела во вьюпорте', 'Click a planar body face in the viewport') : label('Выбрать грань во вьюпорте', 'Pick face in viewport'),
                 }" @action="onExtrusionTarget" />
                 <small v-if="upToError" role="alert" data-up-to-error>{{ upToError }}</small>
+                <label v-if="operation === 'extrude' && extrusionMode === 'new' && document.bodies.length">{{ label('Обернуть на цилиндр', 'Wrap on a cylinder') }}<select v-model="wrapBody"><option value="">{{ label('Нет', 'None') }}</option><option v-for="b in document.bodies.filter(b => b.brep)" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
               </template>
               <template #offset>
                 <label v-if="operation === 'extrude'">{{ lengthLabel('Смещение от плоскости, мм', 'Plane offset, mm') }}<CadQuantityInput :unit="editorUnit" :aria-label="lengthLabel('Смещение от плоскости, мм', 'Plane offset, mm')" v-model="baseZ" kind="length" :locale="locale" @validity="quantityValidity('baseZ', $event)" step="1" /></label>

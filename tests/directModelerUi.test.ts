@@ -12865,6 +12865,7 @@ it('C2 tab order: one stop for the extrusion result mode, arrows switch it, and 
     tabStops(ui, card())[4]!,
     tabStops(ui, card())[5]!,
     'button:Pick face in viewport',
+    tabStops(ui, card())[7]!,
     'input:Plane offset, mm',
     'button:Apply · Enter',
     'button:Cancel · Esc',

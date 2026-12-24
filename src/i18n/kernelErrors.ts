@@ -26,6 +26,9 @@ export const KERNEL_ERROR_REASONS = [
   'pcurveRepair',
   'ridgeCorner',
   'edgeChords',
+  'wrapCarrier',
+  'wrapOverlap',
+  'unwrapWall',
   'prismLighten',
   'toothEdit',
   'prismFinish',
@@ -161,6 +164,9 @@ export const KERNEL_ERROR_STEPS = [
   'checkPcurve',
   'checkRidge',
   'checkChords',
+  'fitWrap',
+  'moveWrap',
+  'chooseWall',
   'reviewCells',
   'reviewTooth',
   'reviewBlends',
@@ -229,6 +235,9 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   DIRECT_EXTRUDE_HEIGHT: { reason: 'extrudeHeight', input: 'field', field: 'height', step: 'enterNonzeroHeight' },
   BREP_RIDGE_CORNER_REFUSED: { reason: 'ridgeCorner', input: 'body', step: 'checkRidge' },
   BREP_EDGE_CHORD_UNPROVEN: { reason: 'edgeChords', input: 'body', step: 'checkChords' },
+  BREP_WRAP_CARRIER: { reason: 'wrapCarrier', input: 'body', step: 'moveWrap' },
+  BREP_UNWRAP_REFUSED: { reason: 'unwrapWall', input: 'body', step: 'chooseWall' },
+  BREP_WRAP_OVERLAP: { reason: 'wrapOverlap', input: 'sketch', step: 'fitWrap' },
   BREP_BORE_FINISH_REFUSED: { reason: 'boreFinish', input: 'body', step: 'checkBore' },
   BREP_PCURVE_REPAIR_AMBIGUOUS: { reason: 'pcurveRepair', input: 'edge', step: 'checkPcurve' },
   BREP_PCURVE_REPAIR_BUDGET: { reason: 'resourceLimit', input: 'edge', step: 'checkPcurve' },
@@ -467,7 +476,7 @@ export function presentKernelError(
     return { message: prefix + raw, reason: raw, step: '', input: 'none', targetIds: ids }
   }
   const spec = kernelErrorSpec(code)
-  const params = { code }
+  const params = { code, place: /at x = (-?[\d.]+) mm/.exec(raw)?.[1] ?? '?' }
   const reason = translate(lang, `kernelError.${spec?.reason ?? 'unknown'}`, params)
   const step = translate(lang, `kernelStep.${spec?.step ?? 'changeParameters'}`, params)
   const field = errorField(error) ?? spec?.field

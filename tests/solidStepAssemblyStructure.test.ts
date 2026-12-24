@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { emptyDirectDocument, type DirectBody, type DirectDocument } from '../src/app/directModeling'
 import { worldGroupPlacement } from '../src/app/directGroupPlacement'
@@ -79,6 +80,15 @@ describe('an assembly comes back from STEP as an assembly', () => {
     }
   }
 
+  it('shows a cone with its tip and tells what was repaired', async () => {
+    const text = readFileSync('crates/cad-step/tests/fixtures/cone-tip-ap242.step', 'utf8')
+    const imported = await prepareSolidStepImport(text, emptyDirectDocument())
+    expect(imported.document.bodies[0]!.mesh.indices.length).toBeGreaterThan(0)
+    expect(stepImportNotice(emptyDirectDocument(), imported)).toEqual([
+      'STEP: тел — 1, исправлено границ граней — 1, оригинал сохранён.',
+      'STEP: bodies: 1, face boundaries repaired: 1, the original is saved.',
+    ])
+  })
   it('keeps names, colours, groups, frames and the shared definition', async () => {
     const source = scene()
     const text = await exportSolidStepAssembly(source)

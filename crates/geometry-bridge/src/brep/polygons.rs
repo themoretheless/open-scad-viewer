@@ -6,6 +6,18 @@ pub(super) fn refine_trimmed_face(
     mesh: FaceMesh,
     segments: usize,
 ) -> Result<FaceMesh> {
+    let (surface, points) = (&face.surface, &face.surface.control_points);
+    // Straight across and smooth along; a fold of degree one needs the plain cells.
+    let ruled = surface.degree_u == 1 && points.len() == 2 && surface.degree_v > 1
+        || surface.degree_v == 1 && points[0].len() == 2 && surface.degree_u > 1;
+    // The finer cells of a ruled face may not fit the triangle budget; the plain ones then have to.
+    if ruled && let Ok(refined) = refine(face, mesh.clone(), segments, true) {
+        return Ok(refined);
+    }
+    refine(face, mesh, segments, false)
+}
+
+fn refine(face: &brep_core::Face, mesh: FaceMesh, segments: usize, ruled: bool) -> Result<FaceMesh> {
     let surface = &face.surface;
     let mut uv = mesh.uv;
     let mut shared = mesh.shared;
@@ -15,11 +27,30 @@ pub(super) fn refine_trimmed_face(
     let height =
         surface.knots_v[surface.control_points[0].len()] - surface.knots_v[surface.degree_v];
     let key = |a: usize, b: usize| if a < b { [a, b] } else { [b, a] };
-    let length_squared = |uv: &[[f64; 2]], [a, b]: [usize; 2]| {
-        ((uv[a][0] - uv[b][0]) / width).powi(2)
-            + ((uv[a][1] - uv[b][1]) / height).powi(2)
+    // A chord along the straight direction of a ruled face has no error, however long it is.
+    let points = &surface.control_points;
+    // Elsewhere the chord count follows the turn of the control polygon, as many per quarter turn as asked for.
+    let density = |row: &mut dyn Iterator<Item = &[f64]>| {
+        let row = row.map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
+        let leg = |w: &[[f64; 3]]| -> [f64; 3] { std::array::from_fn(|i| w[1][i] - w[0][i]) };
+        let turn = row.windows(3).map(|w| {
+            let (a, b) = (leg(w), leg(&w[1..]));
+            let cross = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            let dot = a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+            cross.iter().map(|c| c * c).sum::<f64>().sqrt().atan2(dot)
+        });
+        segments as f64 * (turn.sum::<f64>() / std::f64::consts::FRAC_PI_2).max(1.)
     };
-    let mut target = 2. / (segments * segments) as f64;
+    let (bent, density) = match (ruled, points.len()) {
+        (true, 2) if surface.degree_u == 1 => ([0., 1.], density(&mut points[0].iter().map(|p| &p[..]))),
+        (true, _) => ([1., 0.], density(&mut points.iter().map(|r| &r[0][..]))),
+        _ => ([1., 1.], segments as f64),
+    };
+    let length_squared = |uv: &[[f64; 2]], [a, b]: [usize; 2]| {
+        ((uv[a][0] - uv[b][0]) / width * bent[0]).powi(2)
+            + ((uv[a][1] - uv[b][1]) / height * bent[1]).powi(2)
+    };
+    let mut target = 2. / (density * density);
     for iteration in 0..24 {
         let mut incidence = BTreeMap::<[usize; 2], usize>::new();
         for t in &triangles {

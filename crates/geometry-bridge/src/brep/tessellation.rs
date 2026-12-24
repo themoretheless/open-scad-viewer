@@ -573,6 +573,7 @@ impl EdgeSamplingRegistry {
         Ok(())
     }
 }
+#[derive(Clone)]
 pub(super) struct FaceMesh {
     pub(super) uv: Vec<[f64; 2]>,
     pub(super) shared: Vec<Option<usize>>,

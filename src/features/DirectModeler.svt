@@ -1562,12 +1562,12 @@ function onProfileContour(action: string, [id, checked]: unknown[]) {
 const profileChoices=computed(()=>document.value.sketches.filter(s=>s.closed&&samePlane(s.plane,selectedSketch.value?.plane)))
 /** C9: further bodies the same tool combines with, never repeating the primary target. */
 const extraTargetIds=computed(()=>extrusionMode.value==='new'?[]:extraTargetBodies.value.filter(id=>id!==targetBody.value&&document.value.bodies.some(b=>b.id===id)))
-const upToChoice = ref(''), upToError = ref('')
+const upToChoice = ref(''), upToError = ref(''), wrapBody = ref('')
 /** C9: sets the extrusion height so the profile reaches the near or far side of a chosen body. */
 function extrudeUpTo(value: string) {
   upToChoice.value = ''; upToError.value = ''
   const [side, id] = [value.slice(0, value.indexOf(':')), value.slice(value.indexOf(':') + 1)]
-  const body = document.value.bodies.find(b => b.id === id), sketch = document.value.sketches.find(s => s.id === (profileIds.value[0] ?? selection.value))
+  const body = document.value.bodies.find(b => b.id === id), sketch = profileSketch()
   if (!body || !sketch || (side !== 'near' && side !== 'far')) return
   try { height.value = Number(extrudeHeightUpToBody(sketch.plane, baseZ.value, body, side).toFixed(6)) }
   catch { upToError.value = label('Тело лежит в плоскости профиля: высота была бы нулевой.', 'The body lies on the profile plane: the height would be zero.') }
@@ -1584,7 +1584,7 @@ const upToPlaneTargets = computed(() => {
   ]
   const cp = document.value.cplane
   if (cp) out.push({ value: 'cplane', text: 'CPlane', plane: { origin: cp.origin, normal: cp.normal } })
-  const own = document.value.sketches.find(s => s.id === (profileIds.value[0] ?? selection.value))
+  const own = profileSketch()
   for (const s of document.value.sketches) if (s.plane && !samePlane(s.plane, own?.plane)) {
     const n = [s.plane.u[1] * s.plane.v[2] - s.plane.u[2] * s.plane.v[1], s.plane.u[2] * s.plane.v[0] - s.plane.u[0] * s.plane.v[2], s.plane.u[0] * s.plane.v[1] - s.plane.u[1] * s.plane.v[0]]
     out.push({ value: `sketch:${s.id}`, text: `${label('Плоскость эскиза', 'Sketch plane')} ${s.name}`, plane: { origin: s.plane.origin, normal: n } })
@@ -1592,13 +1592,17 @@ const upToPlaneTargets = computed(() => {
   for (const b of document.value.bodies) for (const f of planarFaceTargets(b)) out.push({ value: `face:${b.id}:${f.face}`, text: `${b.name} · ${label('плоская грань', 'planar face')} ${f.face + 1}`, plane: f })
   return out
 })
+const profileSketch = () => document.value.sketches.find(s => s.id === (profileIds.value[0] ?? selection.value))
+function reachPlane(plane: ExtrudeUpToPlane) {
+  try { height.value = Number(extrudeHeightUpToPlane(profileSketch()!.plane, baseZ.value, plane).toFixed(6)) }
+  catch { upToError.value = label('Плоскость недостижима: она параллельна нормали профиля или совпадает с плоскостью профиля.', 'The plane cannot be reached: it runs parallel to the profile normal or coincides with the profile plane.') }
+}
 /** C9: sets the extrusion height where the profile normal meets the chosen face or plane. */
 function extrudeUpToPlane(value: string) {
   upToPlaneChoice.value = ''; upToError.value = ''
-  const target = upToPlaneTargets.value.find(t => t.value === value), sketch = document.value.sketches.find(s => s.id === (profileIds.value[0] ?? selection.value))
+  const target = upToPlaneTargets.value.find(t => t.value === value), sketch = profileSketch()
   if (!target || !sketch) return
-  try { height.value = Number(extrudeHeightUpToPlane(sketch.plane, baseZ.value, target.plane).toFixed(6)) }
-  catch { upToError.value = label('Плоскость недостижима: она параллельна нормали профиля или совпадает с плоскостью профиля.', 'The plane cannot be reached: it runs parallel to the profile normal or coincides with the profile plane.') }
+  reachPlane(target.plane)
 }
 watch(upToPlaneChoice, value => { if (value) extrudeUpToPlane(value) })
 const pickingUpToFace = ref(false)
@@ -1611,12 +1615,11 @@ function onExtrusionTarget(action: string, args: unknown[]) {
 /** C9: the next click on a body face in the 3D view sets the extrusion height up to that planar face. */
 function pickUpToFace(bodyId: string, triangle: number) {
   pickingUpToFace.value = false; upToError.value = ''
-  const body = document.value.bodies.find(b => b.id === bodyId), sketch = document.value.sketches.find(s => s.id === (profileIds.value[0] ?? selection.value))
+  const body = document.value.bodies.find(b => b.id === bodyId), sketch = profileSketch()
   if (!body || !sketch) return
   const face = planarFaceTargetAtTriangle(body, triangle)
   if (!face) { upToError.value = label('Выбранная грань кривая: выдавить до неё можно только до плоской грани.', 'The picked face is curved: Extrude can only reach a planar face.'); return }
-  try { height.value = Number(extrudeHeightUpToPlane(sketch.plane, baseZ.value, face).toFixed(6)) }
-  catch { upToError.value = label('Плоскость недостижима: она параллельна нормали профиля или совпадает с плоскостью профиля.', 'The plane cannot be reached: it runs parallel to the profile normal or coincides with the profile plane.') }
+  reachPlane(face)
 }
 watch(operation, () => { pickingUpToFace.value = false })
 const extraTargetChoices=computed(()=>document.value.bodies.filter(b=>b.id!==targetBody.value))
@@ -1627,7 +1630,7 @@ function sweepBodyOptions(operation:string|null,a:typeof advanced.value){
  return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value,pathTolerance:a.sweepPathTolerance}}
 }
 function setSweepResult(mode:SweepResultMode){const a=advanced.value;a.sweepResult=mode;if(mode!=='surface'&&mode!=='new'&&!document.value.bodies.some(b=>b.id===a.sweepTarget))a.sweepTarget=document.value.bodies.find(b=>b.brep)?.id??document.value.bodies[0]?.id??''}
-function extrusionOptions(id='preview') { return {sketchIds:[...profileIds.value],height:height.value,offset:baseZ.value,operation:extrusionMode.value,targetId:targetBody.value,targetIds:[...extraTargetIds.value],id,segments:brepSegments.value} }
+function extrusionOptions(id='preview') { return {sketchIds:[...profileIds.value],height:height.value,offset:baseZ.value,operation:extrusionMode.value,targetId:targetBody.value,targetIds:[...extraTargetIds.value],wrapId:wrapBody.value,id,segments:brepSegments.value} }
 // C2: the result mode is one tab stop; arrow keys move the checked radio (roving tabindex).
 const extrudeModes = computed(() => extrusionModeOptions.map(({id,ru,en}) => ({
   id: id as ExtrusionMode, label:label(ru,en), active:extrusionMode.value===id, tab:extrusionMode.value===id?0:-1,
@@ -1705,7 +1708,7 @@ async function duplicate() {
  finally{if(generation===directTransformGeneration)directTransformPending.value=false}
 }
 
-watch([document, () => props.open, operation, selectedSketch, profileIds, activeGroup, height, baseZ, brepSegments, revolveAxis, revolveOffset, revolveAngle, revolveSegments, revolveGeometry, extrusionMode, targetBody, extraTargetIds, solidPreviewRevision, invalidQuantitiesKey], () => {
+watch([document, () => props.open, operation, selectedSketch, profileIds, activeGroup, height, baseZ, brepSegments, revolveAxis, revolveOffset, revolveAngle, revolveSegments, revolveGeometry, extrusionMode, targetBody, extraTargetIds, wrapBody, solidPreviewRevision, invalidQuantitiesKey], () => {
   if (!props.open || Object.keys(invalidQuantities.value).length || !solidActive.value || !selectedSketch.value) {invalidateSolidPreview();previewIdentity='';return}
   const identity=[operation.value,selectedSketch.value.id,profileIds.value.join(','),activeGroup.value,extrusionMode.value,targetBody.value,extraTargetIds.value.join(','),revolveGeometry.value].join('\n');invalidateSolidPreview(identity===previewIdentity&&!!previewBody.value);previewIdentity=identity
   const generation=previewGeneration

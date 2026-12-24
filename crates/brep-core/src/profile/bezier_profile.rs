@@ -82,6 +82,16 @@ fn hull_side(points: &[[f64; 2]], origin: [f64; 2], n: [f64; 2]) -> Option<i8> {
     }
     (sign != 0).then_some(sign)
 }
+/// A gap wider than the tolerance between the boxes of two control nets.
+fn hulls_apart(a: &[[f64; 2]], b: &[[f64; 2]], tolerance: f64) -> bool {
+    (0..2).any(|k| {
+        let bounds = |p: &[[f64; 2]]| {
+            p.iter().fold([f64::INFINITY, f64::NEG_INFINITY], |r, q| [r[0].min(q[k]), r[1].max(q[k])])
+        };
+        let (x, y) = (bounds(a), bounds(b));
+        x[1] + 8. * tolerance < y[0] || y[1] + 8. * tolerance < x[0]
+    })
+}
 fn supporting_hulls_separate(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
     (0..2).any(|k| {
         let bounds = |p: &[[f64; 2]]| {
@@ -263,7 +273,7 @@ pub fn validate_single_wire(wire: &[Curve], tolerance: f64) -> Result<f64> {
                         "Bézier joint control-hull separation is unresolved",
                     ));
                 }
-            } else {
+            } else if !hulls_apart(&points[i], &points[j], tolerance) {
                 if let Some(nurbs_core::intersection::planar_scalar::Relation::Points(points)) =
                     nurbs_core::intersection::planar_scalar::intersect(
                         &wire[i], &wire[j], tolerance,
@@ -420,16 +430,7 @@ fn boundaries_separate(a: &[Curve], b: &[Curve], tolerance: f64) -> Result<bool>
         for cb in b {
             let pa = controls(ca)?;
             let pb = controls(cb)?;
-            if (0..2).any(|axis| {
-                let bounds = |p: &Vec<[f64; 2]>| {
-                    p.iter().fold([f64::INFINITY, f64::NEG_INFINITY], |r, q| {
-                        [r[0].min(q[axis]), r[1].max(q[axis])]
-                    })
-                };
-                let x = bounds(&pa);
-                let y = bounds(&pb);
-                x[1] + 8. * tolerance < y[0] || y[1] + 8. * tolerance < x[0]
-            }) {
+            if hulls_apart(&pa, &pb, tolerance) {
                 continue;
             }
             if supporting_hulls_separate(&pa, &pb) {

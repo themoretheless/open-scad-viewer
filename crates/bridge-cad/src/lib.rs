@@ -35,6 +35,7 @@ mod spline_keys;
 mod spline_step;
 pub mod step_lod0;
 pub mod step_pmi;
+mod wrap;
 
 /// Route only the tools authored in this domain. Intersection routing in the
 /// full bridge also includes its separate original-source proof operations.
@@ -59,6 +60,8 @@ pub fn dispatch(v: Value) -> Routed {
         "brep_direct_history" => direct::journal(v),
         "brep_direct_edit" => direct::run(v),
         "brep_edge_chords" => edge_chords::run(v),
+        "brep_wrap_profile" => wrap::run(v),
+        "brep_unwrap_wall" => wrap::unwrap(v),
         "brep_finish_bore" => bore::run(v),
         "brep_ridge_corner" => ridge_corner::run(v),
         "brep_miter_shell" => shell::miter(v),

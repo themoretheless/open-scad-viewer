@@ -196,6 +196,7 @@ impl DirectBuilder<'_> {
         let ring = &mut self.loops[wire].coedges;
         parameter_edges::orient_seams(ring, &tips)?;
         let shifted = align_shores(ring, &tips, carrier == "TOROIDAL_SURFACE")?;
+        weld_corners(ring);
         let action = if !gaps.is_empty() {
             Some(if carrier == "CONICAL_SURFACE" {
                 "coneApex"
@@ -224,6 +225,38 @@ impl DirectBuilder<'_> {
             self.record_chart(id, action, wire, s)?;
         }
         Ok(())
+    }
+}
+
+/// The length of a generator is rounded in the file, so its trim can stop a few units in the last place away from
+/// the latitude that it meets. The end moves onto that constant coordinate, or the chart is no longer a rectangle.
+fn weld_corners(ring: &mut [Coedge]) {
+    let n = ring.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for k in 0..2 {
+            let constant = |c: &Coedge| {
+                let x = c.pcurve.control_points[0][k];
+                c.pcurve.control_points.iter().all(|p| p[k] == x).then_some(x)
+            };
+            let (a, b) = (constant(&ring[i]), constant(&ring[j]));
+            let near = |x: f64, y: f64| x != y && (x - y).abs() <= 1e-13 * x.abs().max(1.);
+            match (a, b) {
+                (Some(x), None) => {
+                    let end = &mut ring[j].pcurve.control_points[0][k];
+                    if near(x, *end) {
+                        *end = x;
+                    }
+                }
+                (None, Some(x)) => {
+                    let end = ring[i].pcurve.control_points.last_mut().expect("trim curves have control points");
+                    if near(x, end[k]) {
+                        end[k] = x;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
