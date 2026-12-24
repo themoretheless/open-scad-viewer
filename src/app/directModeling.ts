@@ -338,7 +338,9 @@ function* directDocumentValidation(
       if (s.analytic || s.dimensions?.length || s.constraints?.length)
         throw Error('Retained profiles cannot carry polygon dimensions or a second analytic definition.')
       const profile = validateBrepProfile(s.retainedProfile.loops, 'material-left', s.retainedProfile.toleranceMm)
-      Object.assign(s, withRetainedProfile(s, profile))
+      const next = withRetainedProfile(s, profile)
+      Object.assign(s, next)
+      if (!next.slot) delete s.slot
     }
     if (s.analytic) {
       s.points = sampleCurve(s.analytic)

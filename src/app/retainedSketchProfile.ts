@@ -10,6 +10,7 @@ import {
   type BrepProfileBooleanOperation,
 } from '../kernel/geometry/brepProfile'
 import { callGeometryRust } from '../kernel/geometry/kernel'
+import { slotMatchesSketch } from './sketchPrimitives'
 
 const profileDisplayCache = new WeakMap<BrepProfile, Point2[][]>()
 /** Display samples only. All modelling uses retainedProfile.loops. */
@@ -55,6 +56,8 @@ export function withRetainedProfile(sketch: DirectSketch, profile: BrepProfile):
   delete next.dimensions
   delete next.constraints
   delete next.editablePath
+  // Slot dimensions stay only while they still describe the whole outline.
+  if (next.slot && (profile.loops.length !== 1 || !slotMatchesSketch(next.slot, next.points))) delete next.slot
   return next
 }
 export function combineSketchProfiles(sketches: DirectSketch[], operation: BrepProfileBooleanOperation): DirectSketch {
@@ -161,20 +164,27 @@ export function transformRetainedSketch(
 ): DirectSketch {
   const profile = structuredClone(sketch.retainedProfile!),
     curves = profile.loops.flat(),
-    points = curves.flatMap(c => c.controlPoints)
+    points = curves.flatMap(c => c.controlPoints),
+    slot = sketch.slot
+  // The centre line of a slot moves with the outline but takes no part in the default pivot.
+  const middle = (k: 0 | 1) => points.reduce((sum, p) => sum + p[k]! / points.length, 0)
   const transformed = callGeometryRust<{ points: number[][] }>('cad_transform_sketch', {
-    sketch: { points },
+    sketch: { points: slot ? [...points, slot.a, slot.b] : points },
     delta,
     angle,
     scale,
-    pivot: pivot ?? null,
+    pivot: pivot ?? (slot ? [middle(0), middle(1)] : null),
   })
   let offset = 0
   for (const curve of curves) {
     curve.controlPoints = transformed.points.slice(offset, offset + curve.controlPoints.length)
     offset += curve.controlPoints.length
   }
-  return withRetainedProfile(sketch, validateBrepProfile(profile.loops, 'material-left', profile.toleranceMm))
+  const [a, b] = transformed.points.slice(offset) as Point2[]
+  return withRetainedProfile(
+    slot ? { ...sketch, slot: { a: a!, b: b!, width: slot.width * scale } } : sketch,
+    validateBrepProfile(profile.loops, 'material-left', profile.toleranceMm),
+  )
 }
 export function requirePolylineSketch(sketch: DirectSketch) {
   if (sketch.editablePath) throw Error('Edit the source Bézier path before using this polygon-only operation.')
@@ -185,4 +195,7 @@ export function requirePolylineSketch(sketch: DirectSketch) {
 }
 
 export const offsetRetainedSketch = (sketch: DirectSketch, distance: number): DirectSketch =>
-  withRetainedProfile(sketch, offsetBrepProfile(sketchProfile(sketch), distance))
+  withRetainedProfile(
+    sketch.slot ? { ...sketch, slot: { ...sketch.slot, width: sketch.slot.width + 2 * distance } } : sketch,
+    offsetBrepProfile(sketchProfile(sketch), distance),
+  )
