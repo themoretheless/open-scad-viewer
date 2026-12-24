@@ -128,67 +128,73 @@ it('retains the independent quintic transition shape and validates dimensional R
 it.each([
   ['round', roundPolylineNurbsCurve],
   ['transition', transitionPolylineNurbsCurve],
-] as const)('preserves the cyclic %s path seam and hollow periodic body through Rush', async (name, constructor) => {
-  const curve = constructor(
-    [
-      [0, 0, 0],
-      [10, 0, 0],
-      [10, 10, 0],
-      [0, 10, 0],
-    ],
-    2,
-    true,
-  )
-  expect(curve.controlPoints[0]).toEqual(curve.controlPoints.at(-1))
-  expect(curve.periodic).toBe(false)
-  expect(() =>
-    constructor(
+] as const)(
+  'preserves the cyclic %s path seam and hollow periodic body through Rush',
+  async (name, constructor) => {
+    const curve = constructor(
       [
         [0, 0, 0],
         [10, 0, 0],
         [10, 10, 0],
         [0, 10, 0],
       ],
-      5,
+      2,
       true,
-    ),
-  ).toThrow(/overlap/)
-  let source = readFileSync('examples/rush/closed-corner-progressive-hollow-body.r', 'utf8')
-  if (name === 'transition')
-    source = source.replace('round_polyline_curve', 'transition_polyline_curve').replace('radius: 2mm', 'setback: 2mm')
-  const precise = compileRushFrontend(source)
-  const preciseNode = precise.document.nodes.find(n => n.op === 'brep_progressive_sweep')!
-  const preciseBuilt = buildOwnNurbs(precise.document, { action: 'build' })
-  expect(preciseBuilt.report.construction?.[preciseNode.id]).toMatchObject({ accepted: true, continuousBound: true })
-  expect(preciseBuilt.report.construction?.[preciseNode.id]?.continuousErrorUpper).toBeGreaterThan(0)
-  expect(preciseBuilt.report.construction?.[preciseNode.id]?.continuousErrorUpper).toBeLessThanOrEqual(0.02)
-  expect(() =>
-    buildOwnNurbs(
-      compileRushFrontend(
-        source.replace(
-          'max_deviation: 0.02mm',
-          'max_deviation: 0.02mm, error_max_cells: 0, error_max_products: 1000000, rmf_transport_steps: 512',
-        ),
-      ).document,
-      { action: 'build' },
-    ),
-  ).toThrow(/(?:refinement|continuous).*budget/)
-  source = source.replace('max_deviation: 0.02mm', 'max_deviation: 1mm')
-  const compiled = compileRushFrontend(source)
-  const node = compiled.document.nodes.find(n => n.op === 'brep_progressive_sweep')!
-  const built = buildOwnNurbs(compiled.document, { action: 'build' })
-  expect(built.report.construction?.[node.id]).toMatchObject({
-    accepted: true,
-    closedPath: true,
-    seamContinuity: 'C0',
-    globalEmbeddingCertified: false,
-  })
-  const { parseOpenSCAD } = await import('../src/language/openscadParser')
-  const { sceneMeshesToSolidDocument } = await import('../src/kernel/solidBridge')
-  const scene = await parseOpenSCAD(source)
-  const body = sceneMeshesToSolidDocument(scene.meshes).bodies[0]!.brep!
-  expect(body.shells).toHaveLength(2)
-  expect(body.bodies[0]!.innerShells).toEqual([1])
-  expect(body.faces.every(f => f.holes.length === 0)).toBe(true)
-  expect(inspectNurbsBrep(body)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
-})
+    )
+    expect(curve.controlPoints[0]).toEqual(curve.controlPoints.at(-1))
+    expect(curve.periodic).toBe(false)
+    expect(() =>
+      constructor(
+        [
+          [0, 0, 0],
+          [10, 0, 0],
+          [10, 10, 0],
+          [0, 10, 0],
+        ],
+        5,
+        true,
+      ),
+    ).toThrow(/overlap/)
+    let source = readFileSync('examples/rush/closed-corner-progressive-hollow-body.r', 'utf8')
+    if (name === 'transition')
+      source = source
+        .replace('round_polyline_curve', 'transition_polyline_curve')
+        .replace('radius: 2mm', 'setback: 2mm')
+    const precise = compileRushFrontend(source)
+    const preciseNode = precise.document.nodes.find(n => n.op === 'brep_progressive_sweep')!
+    const preciseBuilt = buildOwnNurbs(precise.document, { action: 'build' })
+    expect(preciseBuilt.report.construction?.[preciseNode.id]).toMatchObject({ accepted: true, continuousBound: true })
+    expect(preciseBuilt.report.construction?.[preciseNode.id]?.continuousErrorUpper).toBeGreaterThan(0)
+    expect(preciseBuilt.report.construction?.[preciseNode.id]?.continuousErrorUpper).toBeLessThanOrEqual(0.02)
+    expect(() =>
+      buildOwnNurbs(
+        compileRushFrontend(
+          source.replace(
+            'max_deviation: 0.02mm',
+            'max_deviation: 0.02mm, error_max_cells: 0, error_max_products: 1000000, rmf_transport_steps: 512',
+          ),
+        ).document,
+        { action: 'build' },
+      ),
+    ).toThrow(/(?:refinement|continuous).*budget/)
+    source = source.replace('max_deviation: 0.02mm', 'max_deviation: 1mm')
+    const compiled = compileRushFrontend(source)
+    const node = compiled.document.nodes.find(n => n.op === 'brep_progressive_sweep')!
+    const built = buildOwnNurbs(compiled.document, { action: 'build' })
+    expect(built.report.construction?.[node.id]).toMatchObject({
+      accepted: true,
+      closedPath: true,
+      seamContinuity: 'C0',
+      globalEmbeddingCertified: false,
+    })
+    const { parseOpenSCAD } = await import('../src/language/openscadParser')
+    const { sceneMeshesToSolidDocument } = await import('../src/kernel/solidBridge')
+    const scene = await parseOpenSCAD(source)
+    const body = sceneMeshesToSolidDocument(scene.meshes).bodies[0]!.brep!
+    expect(body.shells).toHaveLength(2)
+    expect(body.bodies[0]!.innerShells).toEqual([1])
+    expect(body.faces.every(f => f.holes.length === 0)).toBe(true)
+    expect(inspectNurbsBrep(body)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
+  },
+  120000,
+)

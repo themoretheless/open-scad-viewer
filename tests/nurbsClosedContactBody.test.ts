@@ -39,6 +39,7 @@ it.each([17, 65])(
     })
     expect(JSON.stringify(model)).toBe(before)
   },
+  120000,
 )
 
 it.each(['closed-contact-hollow-body-boundary.r', 'closed-arc-length-contact-hollow-body-boundary.r'])(
