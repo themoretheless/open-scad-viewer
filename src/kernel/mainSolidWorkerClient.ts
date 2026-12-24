@@ -283,7 +283,11 @@ export class MainSolidWorkerClient {
             const document = applyDirectDocumentDelta(base, (result as { document: unknown }).document)
             result = document ? { ...(result as object), document } : undefined
           }
-          if (mainSolidResult(expected, result)) finish(undefined, result as MainSolidResults[K], false, data.timing)
+          const checked = performance.now()
+          const valid = mainSolidResult(expected, result)
+          countOperation('solidResultChecks')
+          countOperation('solidResultCheckMs', performance.now() - checked)
+          if (valid) finish(undefined, result as MainSolidResults[K], false, data.timing)
           else fail(new MainSolidWorkerError('CAD_PROTOCOL', 'Invalid CAD worker response'), true)
         } else if (
           'ok' in data &&

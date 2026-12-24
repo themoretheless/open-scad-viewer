@@ -69,10 +69,17 @@ export interface RecordingSceneState {
 
 const CALL_LOG_LIMIT = 512
 
+/** What WebGPU would copy: sizes count elements of a typed array, bytes otherwise. */
+function countBufferWrite(_: GPUBuffer, __: number, data: ArrayBufferView | ArrayBuffer, offset = 0, size?: number) {
+  const unit = 'BYTES_PER_ELEMENT' in data ? Number(data.BYTES_PER_ELEMENT) : 1
+  countOperation('gpuBufferWrites')
+  countOperation('gpuBufferBytes', size === undefined ? data.byteLength - offset * unit : size * unit)
+}
+
 /** Buffer-less device: the recorder stages instances only to count uploads. */
 const NULL_DEVICE = {
   createBuffer: () => ({ destroy() {} }) as unknown as GPUBuffer,
-  queue: { writeBuffer() {} } as unknown as GPUQueue,
+  queue: { writeBuffer: countBufferWrite } as unknown as GPUQueue,
 }
 
 export class RecordingRenderer implements PublicRenderer {

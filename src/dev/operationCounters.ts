@@ -7,11 +7,15 @@
 export type OperationCounter =
   | 'solidWorkerRequests'
   | 'geometryWorkerRequests'
+  | 'solidResultChecks'
+  | 'solidResultCheckMs'
   | 'documentClones'
   | 'historyCommits'
   | 'historyRestores'
   | 'viewportSceneUploads'
   | 'viewportFrames'
+  | 'gpuBufferWrites'
+  | 'gpuBufferBytes'
 
 const counts = new Map<OperationCounter, number>()
 
@@ -23,11 +27,15 @@ export function operationCounts(): Record<OperationCounter, number> {
   return {
     solidWorkerRequests: counts.get('solidWorkerRequests') ?? 0,
     geometryWorkerRequests: counts.get('geometryWorkerRequests') ?? 0,
+    solidResultChecks: counts.get('solidResultChecks') ?? 0,
+    solidResultCheckMs: counts.get('solidResultCheckMs') ?? 0,
     documentClones: counts.get('documentClones') ?? 0,
     historyCommits: counts.get('historyCommits') ?? 0,
     historyRestores: counts.get('historyRestores') ?? 0,
     viewportSceneUploads: counts.get('viewportSceneUploads') ?? 0,
     viewportFrames: counts.get('viewportFrames') ?? 0,
+    gpuBufferWrites: counts.get('gpuBufferWrites') ?? 0,
+    gpuBufferBytes: counts.get('gpuBufferBytes') ?? 0,
   }
 }
 

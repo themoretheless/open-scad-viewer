@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MeshData } from '../src/core/mesh'
 import { operationCounts, resetOperationCounts } from '../src/dev/operationCounters'
 import { renderSeamFromSearch } from '../src/dev/testSeam'
+import { INSTANCE_RECORD_BYTES } from '../src/render/instancedScene'
 import { RecordingRenderer } from '../src/render/recordingRenderer'
 
 const triangle = { vertices: new Float32Array(18), indices: new Uint32Array([0, 1, 2]) } as unknown as MeshData
@@ -26,6 +27,12 @@ describe('recording render seam', () => {
     const state = renderer.snapshot()
     expect(state).toMatchObject({ meshCount: 2, triangleCount: 2, visibleCount: 1, selectedIndex: 1, sceneUploads: 1 })
     expect(operationCounts().viewportSceneUploads).toBe(1)
+    // Both bodies share one triangle: 72 bytes of vertices, 12 of indices and a record per body.
+    const { gpuBufferWrites, gpuBufferBytes } = operationCounts()
+    expect(gpuBufferWrites).toBe(3)
+    expect(gpuBufferBytes).toBe(72 + 12 + 2 * INSTANCE_RECORD_BYTES)
+    renderer.applyKeyboardCameraStep({ kind: 'orbit', dx: 24, dy: 0 })
+    expect(operationCounts().gpuBufferWrites).toBe(3)
     renderer.destroy()
     expect(renderer.currentStatus.status).toBe('destroyed')
   })

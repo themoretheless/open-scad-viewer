@@ -239,6 +239,12 @@ try {
       `extrude worker requests ${used.solidWorkerRequests}`,
     )
     assert.ok(used.documentClones <= BUDGET.maxDocumentClonesPerApply, `extrude document clones ${used.documentClones}`)
+    // Large results are walked in full, so a second walk of the same answer is a regression.
+    assert.ok(used.solidResultChecks >= 1, 'worker answers are checked')
+    assert.ok(
+      used.solidResultChecks <= used.solidWorkerRequests,
+      `${used.solidResultChecks} checks of ${used.solidWorkerRequests} answers`,
+    )
   })
 
   await step('undo and redo restore the extrude without new commits', async () => {

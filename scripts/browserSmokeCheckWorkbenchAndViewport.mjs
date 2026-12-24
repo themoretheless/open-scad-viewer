@@ -210,9 +210,23 @@ export async function checkWorkbenchAndViewport({
       const state = await viewport()
       assert.equal(state.calls.setMeshes >= 1, true, 'scene published through the renderer seam')
       assert.ok(state.framesDrawn > 0, 'recording renderer drew frames')
+      assert.ok(used.gpuBufferBytes > 0, 'the scene went to the GPU buffers')
     } else {
       console.warn(`Example build failed in the app: ${outcome.message}`)
     }
+  })
+
+  await step('turning the camera copies nothing to the GPU buffers of the scene', async () => {
+    const before = await operations()
+    const { camera } = await viewport()
+    // The recorder takes camera steps from the keyboard; mouse gestures live in the WebGPU renderer.
+    await page.locator('canvas.gpu-canvas').focus()
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(yaw => window.__osvTest.viewport().camera.yaw !== yaw, camera.yaw, { timeout: 5000 })
+    const used = delta(await operations(), before)
+    budgets.orbit = used
+    assert.equal(used.gpuBufferWrites, 0, 'orbiting rewrites no scene buffer')
+    assert.equal(used.viewportSceneUploads, 0, 'orbiting publishes no scene')
   })
 
   await step('LOD budget control reaches the renderer seam', async () => {
