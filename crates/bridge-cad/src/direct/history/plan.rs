@@ -277,8 +277,10 @@ impl Plan {
                 // Later steps may fill or cut away the hole: only walls that are still there count.
                 let model = &rebuilt.model;
                 let mut faces = vec![];
+                // A designation on a boss makes no faces of its own.
+                let named = report["thread"]["external"] == true && report["thread"]["modeled"] == false;
                 for (i, name) in model.1.faces.iter().enumerate() {
-                    if owners.get(&name.to_string()) == Some(&s.id)
+                    if (named || owners.get(&name.to_string()) == Some(&s.id))
                         && thread_wall(&model.faces[i].surface, &report["thread"], &s.edit)?
                     {
                         faces.push(i);
@@ -335,7 +337,9 @@ fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, edit: &Va
             // The surface of a wall that the end of the thread cuts goes on for up to a turn.
             along > start - lead && along < end + lead && radius > nominal * 0.997 && (!external || radius < drilled / 2.)
         } else {
-            (radius - drilled / 2.).abs() < 1e-6
+            // Another boss of the same diameter may stand on the same axis.
+            let beside = external && !(0. ..=field::<f64>(thread, "bossHeightMm")?).contains(&along);
+            (radius - drilled / 2.).abs() < 1e-6 && !beside
         };
         if !wall {
             return Ok(false);

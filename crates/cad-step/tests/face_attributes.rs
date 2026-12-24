@@ -2,6 +2,7 @@
 use cad_step::{
     StepAssemblyOccurrence, StepFaceAttributes, StepLengthUnit, StepSharedAssembly,
     export_step_shared_assembly_in_units, export_step_v9_with_attributes, import_step_v9,
+    import_step_v10_with_pmi, step_pmi::PmiAttributeValue,
 };
 
 fn thread(faces: &[usize]) -> StepFaceAttributes {
@@ -55,4 +56,33 @@ fn a_shared_definition_keeps_the_faces_of_its_own() {
     let representation = usage.split(',').nth(1).unwrap();
     let line = text.lines().find(|l| l.starts_with(&format!("{representation}="))).unwrap();
     assert!(line.contains(&format!("({solid})")), "{line}");
+}
+
+#[test]
+fn the_reader_returns_the_attributes_with_their_faces() {
+    let body = brep_core::cuboid([0.; 3], [10., 20., 30.]).unwrap();
+    let rows = [thread(&[1, 3]), thread(&[4])];
+    let (text, _, _) = export_step_v9_with_attributes(&body, StepLengthUnit::Inch, false, &rows).unwrap();
+    let read = |text: &str| import_step_v10_with_pmi(text).map(|r| (r.model, r.pmi.unwrap())).unwrap();
+    let (model, pmi) = read(&text);
+    assert!(pmi.diagnostics.is_empty(), "{:?}", pmi.diagnostics);
+    assert_eq!(pmi.shape_aspects.len(), 2);
+    for (aspect, row) in pmi.shape_aspects.iter().zip(&rows) {
+        assert_eq!(aspect.name, row.name);
+        let mut faces: Vec<_> = row.faces.iter().map(|&face| model.1.faces[face]).collect();
+        faces.sort();
+        assert_eq!(aspect.candidate_face_ids, faces);
+        let [designation, length] = &aspect.attributes[..] else { panic!("{:?}", aspect.attributes) };
+        assert_eq!(designation.value, PmiAttributeValue::Text(row.texts[0].1.clone()));
+        assert_eq!(length.name, "Thread length");
+        assert!(matches!(length.value, PmiAttributeValue::LengthMm(mm) if (mm - 12.7).abs() < 1e-12));
+    }
+    // A value of another kind is named, not dropped or guessed.
+    let (_, pmi) = read(&text.replace("LENGTH_MEASURE(5.0", "RATIO_MEASURE(5.0"));
+    assert_eq!(pmi.diagnostics.len(), 2);
+    assert!(pmi.diagnostics[0].message.contains("Thread length"));
+    // Without its general property a value is not a user-defined attribute.
+    let kept: Vec<_> = text.lines().filter(|l| !l.contains("GENERAL_PROPERTY_ASSOCIATION")).collect();
+    let (_, pmi) = read(&kept.join("\n"));
+    assert!(pmi.shape_aspects.iter().all(|a| a.attributes.is_empty()));
 }

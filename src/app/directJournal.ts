@@ -219,7 +219,8 @@ function edit(e: DirectOperation<string>) {
       return hole(e)
     case 'boss-thread':
       return (
-        fields('face', 'pitchMm', 'left', 'starts', 'lengthMm') &&
+        fields('face', 'pitchMm', 'left', 'starts', 'lengthMm', ...('form' in e ? ['form'] : [])) &&
+        (!('form' in e) || e.form === 'designation' || e.form === 'modeled') &&
         positive(e.pitchMm) &&
         positive(e.lengthMm) &&
         typeof e.left === 'boolean' &&

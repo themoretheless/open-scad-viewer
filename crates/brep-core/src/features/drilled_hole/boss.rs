@@ -122,8 +122,8 @@ pub fn boss(body: &Model, face: usize) -> Result<Boss> {
     Ok(Boss { origin: center, direction: down.map(|x| x + 0.), radius, height, walls, frame })
 }
 
-/// Model a thread on the boss that ends with this face. A plain shank or step stays below the thread.
-pub fn thread_boss(body: &Model, face: usize, pitch: f64, left: bool, starts: usize, length: f64) -> Result<ThreadedBoss> {
+/// The boss of this face and the thread that fits it, for a designation or for modeled turns.
+pub fn boss_thread(body: &Model, face: usize, pitch: f64, left: bool, starts: usize, length: f64) -> Result<(Boss, Thread)> {
     let boss = boss(body, face)?;
     // The diameter of a boss carries the rounding of its construction.
     let diameter = (boss.radius * 2e9).round() / 1e9;
@@ -131,14 +131,23 @@ pub fn thread_boss(body: &Model, face: usize, pitch: f64, left: bool, starts: us
     if ![pitch, length].iter().all(|x| x.is_finite() && *x > 0.) || thread.minor() <= allowance(pitch) {
         return Err(invalid("A thread needs a positive pitch that fits its diameter"));
     }
-    if allowance(pitch) < LEAST_STEP * diameter {
-        return Err(invalid("The pitch is too fine for a modeled thread of this diameter"));
-    }
     if !(1..=8).contains(&starts) {
         return Err(invalid("A thread has 1 to 8 starts"));
     }
     if length < thread.lead() {
         return Err(invalid("A thread needs at least one full turn"));
+    }
+    if length > boss.height + body.tolerance_mm * 4. {
+        return Err(invalid("The thread is longer than its boss"));
+    }
+    Ok((boss, thread))
+}
+
+/// Model a thread on the boss that ends with this face. A plain shank or step stays below the thread.
+pub fn thread_boss(body: &Model, face: usize, pitch: f64, left: bool, starts: usize, length: f64) -> Result<ThreadedBoss> {
+    let (boss, thread) = boss_thread(body, face, pitch, left, starts, length)?;
+    if allowance(pitch) < LEAST_STEP * thread.diameter {
+        return Err(invalid("The pitch is too fine for a modeled thread of this diameter"));
     }
     let slack = body.tolerance_mm * 4.;
     if length > boss.height - slack * 10. {

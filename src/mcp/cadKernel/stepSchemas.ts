@@ -70,6 +70,15 @@ const pmi = z.object({
       faceId: faceId.nullable(),
       candidateFaceIds: z.array(faceId),
       relatedAspects: z.array(entity),
+      attributes: z
+        .array(
+          z.discriminatedUnion('kind', [
+            z.object({ name: z.string(), kind: z.literal('text'), value: z.string() }),
+            z.object({ name: z.string(), kind: z.literal('number'), value: scalar }),
+            z.object({ name: z.string(), kind: z.literal('lengthMm'), value: scalar }),
+          ]),
+        )
+        .optional(),
     }),
   ),
   shapeAspectRelationships: z.array(z.object({ ...named, related: entity, relating: entity })),

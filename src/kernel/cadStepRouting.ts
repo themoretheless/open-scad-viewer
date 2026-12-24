@@ -265,7 +265,8 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
   const metadataLoss = [...imported.document.metadataLoss]
   if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)
   for (const note of imported.pmi?.pmi?.diagnostics ?? []) {
-    if (note.kind === 'UnsupportedPresentation' || note.kind === 'AmbiguousFaceBinding') metadataLoss.push(note.message)
+    if (['UnsupportedPresentation', 'AmbiguousFaceBinding', 'UnreadAttribute'].includes(note.kind))
+      metadataLoss.push(note.message)
   }
   let sceneTree: DirectStepSceneTree | undefined,
     display: DirectStepDisplay | undefined,

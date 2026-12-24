@@ -661,4 +661,16 @@ fn a_thread_on_a_rod_is_a_step_of_its_history() {
     // Every turn has twenty walls; the shank and the ends are not among them.
     assert!(walls.len() > 180 && walls.len() + 7 == model(&two).faces.len(), "{} of {}", walls.len(), model(&two).faces.len());
     assert!(bridge_cad::request(submit(&one, push("x", edit(&ends(&one)[0], 30.)))).is_err());
+    // A designated thread keeps the rod, may take all of it and names its four walls.
+    let mut named = edit(&ends(&one)[0], 30.);
+    named["form"] = json!("designation");
+    let three = commit(&one, push("d", named.clone()));
+    assert_eq!(model(&three).faces.len(), model(&one).faces.len());
+    let thread = &three["steps"][0]["report"]["thread"];
+    assert_eq!((thread["modeled"].as_bool(), thread["present"].as_bool()), (Some(false), Some(true)));
+    assert_eq!(field_list(thread).len(), 4);
+    named["lengthMm"] = json!(31.);
+    assert!(bridge_cad::request(submit(&one, push("x", named.clone()))).is_err());
+    named["form"] = json!("other");
+    assert!(bridge_cad::request(submit(&one, push("x", named))).is_err());
 }

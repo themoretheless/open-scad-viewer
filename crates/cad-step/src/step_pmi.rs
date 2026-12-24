@@ -276,6 +276,21 @@ pub struct ShapeAspect {
     pub face_id: Option<TopoId>,
     pub candidate_face_ids: Vec<TopoId>,
     pub related_aspects: Vec<usize>,
+    pub attributes: Vec<PmiAttribute>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PmiAttributeValue {
+    Text(String),
+    Number(f64),
+    LengthMm(f64),
+}
+
+/// A named value that its author gave to the faces of a shape aspect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PmiAttribute {
+    pub name: String,
+    pub value: PmiAttributeValue,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,6 +349,8 @@ pub enum PmiDiagnosticKind {
     SemanticWithoutPresentation,
     UnsupportedPresentation,
     AmbiguousFaceBinding,
+    /// A user-defined attribute whose value has a kind that is not read.
+    UnreadAttribute,
     /// Explicit unit conversion, useful for detecting sender-side unit loss.
     ToleranceUnitDiffers,
 }

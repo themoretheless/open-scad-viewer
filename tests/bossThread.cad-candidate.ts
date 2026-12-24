@@ -3,12 +3,13 @@ import { emptyDirectDocument, type DirectBody, type DirectDocument } from '../sr
 import { createDrawingSheets } from '../src/app/drawingSheets'
 import { bossThreadEdit, roundEnd } from '../src/features/directModeler/directEditForm'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
-import { drawingJournals, drawingThreads } from '../src/kernel/drawingThreads'
+import { drawingJournals, drawingThreads, modeledThread } from '../src/kernel/drawingThreads'
 import { tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { directHistory, type BossThreadEdit, type DirectState } from '../src/kernel/geometry/brep/directEdit'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { executeRetainedCad } from '../src/kernel/retainedCad'
 import { directEditPreview, type DirectEditRequest } from '../src/kernel/directEditPreview'
+import { runStepPmi } from '../src/kernel/stepPmiDrawing'
 import { validDirectEdit } from '../src/kernel/mainSolidProtocol/results/directEdit'
 import { bodyOf } from './support/threadedPlate'
 
@@ -71,6 +72,24 @@ describe('external thread on a boss', () => {
     })
     expect(sheet!.svg).toContain('>M8×1.25 length 12<')
     expect(sheet!.svg.match(/<path /g)!.length).toBeLessThan(80)
+  })
+
+  it('can be a designation on a plain rod', async () => {
+    const stock = rod(4, 30)
+    const named = commitEdit(stock, { ...bossThreadEdit(stock.model, 0), form: 'designation', lengthMm: 20 })
+    expect(named.model).toEqual(stock.model)
+    const plain = bodyOf(named)
+    const journals = drawingJournals({ ...document, bodies: [plain] }, [plain])
+    const journal = journals[0]!
+    expect(modeledThread(journal)).toBe(false)
+    expect(drawingThreads(journals)).toMatchObject([{ external: true, modeled: false, lengthMm: 20 }])
+    const answer = await executeRetainedCad({ kind: 'stepExport', request: { scope: 'body', body: plain, journal } })
+    const { text } = answer as { text: string }
+    const { shapeAspects } = runStepPmi({ action: 'read', text }).report.pmi!
+    expect(shapeAspects).toMatchObject([
+      { name: 'M8×1.25', attributes: [{ value: 'M8×1.25' }, { value: expect.closeTo(20, 9) }] },
+    ])
+    expect(shapeAspects[0]!.candidateFaceIds).toHaveLength(4)
   })
 
   it.each([

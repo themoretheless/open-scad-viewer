@@ -14,7 +14,7 @@ use nurbs_core::{Error, Result, curve::Curve, practical_operations::split_curve_
 
 mod boss;
 mod threaded;
-pub use boss::{Boss, ThreadedBoss, boss, thread_boss};
+pub use boss::{Boss, ThreadedBoss, boss, boss_thread, thread_boss};
 pub use threaded::{Thread, ThreadRoom, ThreadedBody, hole_axis, thread_face, thread_head_face, thread_room};
 
 type Parts = brep_topology::Model<Curve, Surface, Curve>;

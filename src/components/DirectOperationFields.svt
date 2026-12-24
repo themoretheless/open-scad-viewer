@@ -183,6 +183,12 @@ watch(()=>props.edit,e=>{
       <HoleThreadFields :edit="edit" :ru="ru" :unit="unit" @validity="valid" />
     </template>
     <template v-if="edit.kind==='boss-thread'">
+      <label>{{t('Резьба','Thread')}}
+        <select :value="edit.form??'modeled'" data-testid="direct-boss-form" @change="edit.form=($event.target as HTMLSelectElement).value as 'modeled'|'designation'">
+          <option value="designation">{{t('Обозначение','Designation')}}</option>
+          <option value="modeled">{{t('Геометрия витков','Modeled turns')}}</option>
+        </select>
+      </label>
       <label>{{t('Шаг','Pitch')}}
         <CadQuantityInput v-model="edit.pitchMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-boss-pitch" @validity="valid('pitchMm',$event)" />
       </label>
@@ -197,7 +203,7 @@ watch(()=>props.edit,e=>{
       <label>{{t('Левая','Left-hand')}}
         <input v-model="edit.left" type="checkbox" data-testid="direct-boss-left" />
       </label>
-      <small>{{t('Выберите круглый торец цилиндрического выступа. Номинальный диаметр берётся с него, часть выступа под резьбой остаётся гладкой.','Choose the round end of a cylindrical boss. It gives the nominal diameter, and a part of the boss below the thread stays plain.')}}</small>
+      <small>{{t('Выберите круглый торец цилиндрического выступа. Номинальный диаметр берётся с него, под витками часть выступа остаётся гладкой.','Choose the round end of a cylindrical boss. It gives the nominal diameter, and a part of the boss below modeled turns stays plain.')}}</small>
     </template>
     <EdgeBlendFields v-if="edit.kind==='blend'" :edges="edit.edges" :model="model" :revising="revising" :ru="ru" :unit="unit" @validity="valid"/>
     <label v-if="'face'in edit || 'edge'in edit">{{isEdge?t('Ребро','Edge'):t('Грань','Face')}} · 1–{{address.length}}

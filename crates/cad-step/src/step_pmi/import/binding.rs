@@ -19,6 +19,15 @@ pub(super) struct Index {
     remaining: usize,
 }
 
+/// What an aspect stands for.
+pub(super) struct Targets {
+    pub related: Vec<usize>,
+    pub faces: Vec<TopoId>,
+    pub unique: Option<TopoId>,
+    /// Some named items are not faces of the body.
+    pub incomplete: bool,
+}
+
 fn debit(left: &mut usize, n: usize) -> PmiResult<()> {
     *left = left.checked_sub(n).ok_or_else(|| {
         PmiError::new(
@@ -184,7 +193,7 @@ impl Index {
     pub(super) fn resolve(
         &mut self,
         aspect: usize,
-    ) -> PmiResult<(Vec<usize>, Vec<TopoId>, Option<TopoId>)> {
+    ) -> PmiResult<Targets> {
         let mut related = BTreeSet::new();
         let mut queue = vec![aspect];
         let mut targets = Matches::default();
@@ -208,6 +217,6 @@ impl Index {
         related.remove(&aspect);
         let ids = targets.faces.into_iter().collect::<Vec<_>>();
         let unique = (ids.len() == 1 && !targets.incomplete).then(|| ids[0]);
-        Ok((related.into_iter().collect(), ids, unique))
+        Ok(Targets { related: related.into_iter().collect(), faces: ids, unique, incomplete: targets.incomplete })
     }
 }

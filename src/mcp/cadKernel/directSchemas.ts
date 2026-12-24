@@ -78,6 +78,7 @@ const edit = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('boss-thread'),
     face,
+    form: z.enum(['designation', 'modeled']).optional(),
     pitchMm: positive,
     left: z.boolean(),
     starts: z.number().int().min(1).max(8),

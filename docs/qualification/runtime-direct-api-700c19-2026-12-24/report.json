@@ -1,0 +1,33 @@
+{
+  "embeddedOnly": true,
+  "geometryRequests": 1,
+  "productionFilesUnchanged": true,
+  "candidate": "/Users/themoretheless/Documents/Sources/open-scad-viewer/.claude/worktrees/ci-green/crates/target/wasm32-unknown-unknown/release/geometry-candidate.wasm",
+  "schema": "candidate-direct-browser-api/1",
+  "identity": {
+    "sha256": "700c19a6a49e564f95e55f16c32508f4efec29b7a880f8267a776355036f370a",
+    "byteLength": 24177458
+  },
+  "browserVersion": "162.0.8222.0",
+  "scope": "Finite Chromium embedded-default API probes on main and independent worker. Only the explicit identity probe fetches raw bytes; no optional compiler is installed and the worker ignores the supplied module. Extra raw HTTP requests are blocked. No provider admission, production build or whole-UI qualification.",
+  "qualificationClaim": "none",
+  "result": {
+    "main": {
+      "passed": true,
+      "checks": 40
+    },
+    "thread": {
+      "ok": true,
+      "identity": {
+        "sha256": "700c19a6a49e564f95e55f16c32508f4efec29b7a880f8267a776355036f370a",
+        "byteLength": 24177458
+      },
+      "result": {
+        "passed": true,
+        "checks": 40
+      }
+    }
+  },
+  "pageErrors": [],
+  "passed": true
+}

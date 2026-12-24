@@ -35,7 +35,8 @@ export const modeledThread = ({ journal }: DrawingJournal) =>
   journal.events.some(
     ({ change }) =>
       'edit' in change &&
-      (change.edit.kind === 'boss-thread' || (change.edit.kind === 'hole' && change.edit.thread?.form === 'modeled')),
+      ((change.edit.kind === 'boss-thread' && change.edit.form !== 'designation') ||
+        (change.edit.kind === 'hole' && change.edit.thread?.form === 'modeled')),
   )
 
 /** Journals that the threads of these bodies are read from. */

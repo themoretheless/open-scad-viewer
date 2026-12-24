@@ -172,6 +172,21 @@ impl From<&StepPmiModel> for Json {
                                 Self::string(id.to_string())
                             }),
                         ),
+                        (
+                            "attributes",
+                            Self::array(&aspect.attributes, |attribute| {
+                                let (kind, value) = match &attribute.value {
+                                    PmiAttributeValue::Text(text) => ("text", Self::string(text)),
+                                    PmiAttributeValue::Number(x) => ("number", Self::real(*x)),
+                                    PmiAttributeValue::LengthMm(mm) => ("lengthMm", Self::real(*mm)),
+                                };
+                                Self::object([
+                                    ("kind", Self::string(kind)),
+                                    ("name", Self::string(&attribute.name)),
+                                    ("value", value),
+                                ])
+                            }),
+                        ),
                         ("description", Self::string(&aspect.description)),
                         ("entity", Self::usize(aspect.entity)),
                         (

@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { emptyDirectDocument, type DirectBody, type DirectDocument } from '../src/app/directModeling'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
+import { importStepForWorkbench } from '../src/kernel/cadStepRouting'
+import { runStepPmi } from '../src/kernel/stepPmiDrawing'
+import { validPmiResult } from '../src/kernel/mainSolidProtocol/results/stepPmi'
 import { drawingJournals } from '../src/kernel/drawingThreads'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { executeRetainedCad, type StepExportRequest } from '../src/kernel/retainedCad'
@@ -42,6 +45,23 @@ describe('threads in STEP', () => {
     expect(groups.map(faces => faces.length)).toEqual([4, 4, 4])
     const back = importDirectStepV9(text)
     expect(back.model.faces).toHaveLength(plate.brep!.faces.length)
+    // The faces keep their threads when the file is opened again.
+    const request = { action: 'read', text } as const
+    const reply = runStepPmi(request)
+    expect(validPmiResult(request, reply)).toBe(true)
+    expect(
+      reply.report.pmi!.shapeAspects.map(({ name, attributes, candidateFaceIds }) => [
+        name,
+        attributes![0],
+        candidateFaceIds.length,
+      ]),
+    ).toEqual(['M8×1.25', 'M8×1.25', 'M6×1-LH'].map(value => [value, { name: 'Thread', kind: 'text', value }, 4]))
+    expect(reply.report.pmi!.shapeAspects.map(aspect => aspect.attributes![1]!.value)).toEqual(
+      [12, 12, 7].map(mm => expect.closeTo(mm, 9)),
+    )
+    expect(
+      importStepForWorkbench(text).report.metadataLoss.filter(note => /shape_aspect|attribute/.test(note)),
+    ).toEqual([])
     // Without a journal the same body is written as before.
     expect(designations(await step({ scope: 'body', body: plate }))).toEqual([])
   })

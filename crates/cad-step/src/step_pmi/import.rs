@@ -49,6 +49,7 @@ fn is_shape_aspect_type(name: &str) -> bool {
 }
 
 pub(crate) mod binding;
+mod attributes;
 mod magnitude;
 
 mod datums;
@@ -130,6 +131,12 @@ pub(crate) fn import_parsed_pmi(
         &model.shape_aspect_relationships,
         face_entities,
     )?;
+    let attributes::Collected { mut attributes, unread } = attributes::collect(entities, &aspect_ids)?;
+    model.diagnostics.extend(unread.into_iter().map(|(entity, name)| PmiDiagnostic {
+        kind: PmiDiagnosticKind::UnreadAttribute,
+        entity: Some(entity),
+        message: format!("The value of the attribute \"{name}\" is not text, a number or a length"),
+    }));
     for &aspect in &aspect_ids {
         let parts = components(entities, aspect)
             .map_err(|e| semantic_error(PmiErrorKind::MalformedPart21, aspect, e.message))?;
@@ -137,10 +144,13 @@ pub(crate) fn import_parsed_pmi(
             .iter()
             .find(|(ty, _)| is_shape_aspect_type(ty))
             .expect("aspect_ids only holds entities with a shape-aspect component");
-        let (related_aspects, candidate_face_ids, face_id) = index.resolve(aspect)?;
+        let binding::Targets { related: related_aspects, faces: candidate_face_ids, unique: face_id, incomplete } =
+            index.resolve(aspect)?;
+        let attributes = attributes.remove(&aspect).unwrap_or_default();
         if let Some(face) = face_id {
             model.shape_aspect_to_face.insert(aspect, face);
-        } else if !candidate_face_ids.is_empty() {
+        // Attributes describe a group of faces by design.
+        } else if !candidate_face_ids.is_empty() && (incomplete || attributes.is_empty()) {
             model.diagnostics.push(PmiDiagnostic {
                 kind: PmiDiagnosticKind::AmbiguousFaceBinding,
                 entity: Some(aspect),
@@ -158,6 +168,7 @@ pub(crate) fn import_parsed_pmi(
             face_id,
             candidate_face_ids,
             related_aspects,
+            attributes,
         });
     }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'svet'
-import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
+import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepPmiAttribute, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
 import { pmiDrawing, suggestStepLayouts, type StepPmiMesh, type Projection } from '../kernel/stepPmiDrawing'
 import { stepPmiInWorker } from '../kernel/retainedCadClient'
 import { download } from '../features/directModeler/helpers'
@@ -37,6 +37,11 @@ const ready=computed(()=>!busy.value&&valid.value&&face(target.value)&&(form.val
     new Set(refs.value.map(d=>d.face)).size===refs.value.length&&new Set(refs.value.map(d=>d.label)).size===refs.value.length)))
 const drawing=computed(()=>current.value?pmiDrawing(current.value.report,base.value?.mesh,projection.value,visible.value):null)
 const number=(id:string)=>ids.value.indexOf(id)+1
+const group=ref<number[]>([])
+const described=computed(()=>(model.value?.shapeAspects??[]).flatMap(a=>a.attributes?.length&&a.candidateFaceIds.length
+  ?[{entity:a.entity,name:a.name,faces:a.candidateFaceIds.map(number).sort((x,y)=>x-y),rows:a.attributes}]:[]))
+const shown=(row:StepPmiAttribute)=>row.kind==='text'?row.value:String(Number(row.value.toPrecision(7)))+(row.kind==='lengthMm'?label(' мм',' mm'):'')
+watch(current,()=>{group.value=[]})
 const dirty=computed(()=>current.value?.report.graphIdentity!==base.value?.report.graphIdentity)
 const selected=computed(()=>layouts.value[coord.value])
 const placementReady=computed(()=>height.value>0&&Number.isFinite(height.value)&&layouts.value.length>0&&layouts.value.every(r=>[...r.anchorMm,...r.frameOriginMm].every(Number.isFinite)))
@@ -122,7 +127,7 @@ function save(){
             <label v-if="model.presentationPolylines.length"><input type="checkbox" v-model="visible">{{label('Выноски','Leaders')}}</label>
           </div>
           <svg :viewBox="drawing.box" data-testid="pmi-projection" :aria-label="label('Выбор грани по сетке','Select face on display mesh')">
-            <path v-for="t in drawing.areas" :key="t.i" :d="t.path" :class="{chosen:target===t.face+1,datum:!form&&refs.some(d=>d.face===t.face+1)}" :data-face="t.face+1" @click="target=t.face+1"/>
+            <path v-for="t in drawing.areas" :key="t.i" :d="t.path" :class="{chosen:target===t.face+1,described:group.includes(t.face+1),datum:!form&&refs.some(d=>d.face===t.face+1)}" :data-face="t.face+1" @click="target=t.face+1"/>
             <polyline v-for="(l,i) in drawing.lines" :key="'l'+i" :points="l.points"/>
           </svg>
         </div>
@@ -135,6 +140,15 @@ function save(){
           </button>
           <button v-for="d in model.datumFeatures" :key="d.entity" type="button" @click="target=number(d.faceId)">#{{d.entity}} · {{d.label}} · {{label('Грань','Face')}} {{number(d.faceId)}}</button>
         </div>
+        <template v-if="described.length">
+          <small>{{label('Свойства граней из файла','Face attributes from the file')}}</small>
+          <div class="notes" data-testid="pmi-attributes">
+            <button v-for="a in described" :key="a.entity" type="button" :aria-pressed="group===a.faces" @click="group=group===a.faces?[]:a.faces">
+              <strong>{{a.name||'#'+a.entity}}</strong> · {{label('Граней','Faces')}}: {{a.faces.length}}
+              <span v-for="(row,i) in a.rows" :key="i"> · {{row.name}}: {{shown(row)}}</span>
+            </button>
+          </div>
+        </template>
         <fieldset :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
           <label>{{label('Грань','Face')}} <input data-testid="pmi-face" type="number" min="1" :max="ids.length" v-model.number="target"> / {{ids.length}}</label>
           <code>{{ids[target-1]}}</code>
@@ -184,11 +198,12 @@ function save(){
 .pmi svg{display:block;width:100%;height:13rem;background:#0d1925;border-radius:.35rem}
 .pmi path{fill:#697f92;stroke:#a7bdc9;stroke-width:.35;vector-effect:non-scaling-stroke;cursor:crosshair}
 .pmi path.datum{fill:#b38643}
+.pmi path.described{fill:#4d9a6a}
 .pmi path.chosen{fill:#2688bb;stroke:#57d5ff}
 .pmi path:hover{fill:#91daf5}
 .pmi polyline{stroke:#ffdc99;stroke-width:1.1;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
 .pmi .notes{max-height:8rem;overflow:auto}
-.pmi .notes button{display:block;width:100%}
+.pmi .notes button{display:block;width:100%;height:auto}
 .pmi fieldset{min-width:0;margin:.55rem 0;padding:.45rem;border:1px solid currentColor;border-radius:.4rem}
 .pmi [role=alert],.pmi .warn{color:var(--warning,#cb7737)}
 </style>

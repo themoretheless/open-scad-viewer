@@ -105,11 +105,13 @@ export interface DrilledHoleEdit<Ref extends string | number = string | number> 
   thread?: HoleThread
 }
 
-/** An external thread with modeled turns on a cylindrical boss, from its round free end. The nominal diameter
- * is the one of the boss, and a part of the boss below the thread stays plain. */
+/** An external thread on a cylindrical boss, from its round free end. The nominal diameter
+ * is the one of the boss. A part of the boss below modeled turns stays plain. */
 export interface BossThreadEdit<Ref extends string | number = string | number> {
   kind: 'boss-thread'
   face: Ref
+  /** Missing in steps saved before designated threads: their turns are modeled. */
+  form?: HoleThread['form']
   pitchMm: number
   left: boolean
   starts: number

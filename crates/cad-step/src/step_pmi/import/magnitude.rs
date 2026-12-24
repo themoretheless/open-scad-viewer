@@ -38,7 +38,7 @@ pub(super) fn millimetres(
     convert(entities, m, u, owner)
 }
 
-fn convert(
+pub(super) fn convert(
     entities: &BTreeMap<usize, Entity>,
     m: &Value,
     u: &Value,

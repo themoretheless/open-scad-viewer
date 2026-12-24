@@ -424,6 +424,14 @@
         // Upright seams of the shank are points from here.
         let arc = |d: &str| d.contains("A4") || d.split_once(" L").is_some_and(|(a, b)| a.trim_start_matches('M') == b);
         assert!(thick.iter().all(|p| arc(p["d"].as_str().unwrap())), "{thick:?}");
+        // A designated one keeps the rod, and the line of its end is as wide as the rod.
+        let mut named = thread.clone();
+        named["modeled"] = json!(false);
+        let plain = json!({"id":"rod","brep":rod,"mesh":crate::brep::nurbs(&rod,8).unwrap().built.mesh});
+        let drawn = drawing(&json!({"bodies":[plain],"view":"front","hidden":"dash","threads":[named]})).unwrap();
+        let marks: Vec<_> = drawn["paths"].as_array().unwrap().iter().filter(|p| p.get("thread").is_some()).collect();
+        assert!(marks.len() == 3 && marks.iter().all(|p| p["hidden"] == false), "{marks:?}");
+        assert!(marks.iter().any(|p| p["d"] == "M4 -18 L-4 -18"), "{marks:?}");
     }
     #[test]
     fn seams_of_a_smooth_wall_are_drawn_only_as_its_outline() {

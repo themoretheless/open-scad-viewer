@@ -202,18 +202,19 @@ function cutsVolume(r: DirectReport) {
 const profileMm = (pitchMm: number) => ((5 * Math.sqrt(3)) / 8) * pitchMm
 function bossThreadMatches(edit: Extract<DirectOperation<string>, { kind: 'boss-thread' }>, r: DirectReport) {
   const found = r.thread
-  if (r.capability !== 'exact-boss-thread/1' || !cutsVolume(r) || !found?.external || !found.diameterMm) return false
+  const modeled = edit.form !== 'designation'
+  if (r.capability !== 'exact-boss-thread/1' || !found?.external || !found.diameterMm) return false
+  if (modeled ? !cutsVolume(r) : r.removedMm3 !== 0 || r.volumeBeforeMm3 !== r.volumeAfterMm3) return false
   const { diameterMm, minorDiameterMm } = found
   const crest = minorDiameterMm + profileMm(edit.pitchMm)
   const volume = ((Math.PI / 4) * diameterMm ** 2 - threadSection(crest, minorDiameterMm)) * edit.lengthMm
   return (
     found.designation === designation(diameterMm, edit.pitchMm, edit.starts, edit.left) &&
-    found.modeled &&
+    found.modeled === modeled &&
     found.lengthMm === edit.lengthMm &&
     near(found.turns, edit.lengthMm / (edit.starts * edit.pitchMm)) &&
     minorDiameterMm > 0 &&
-    crest < diameterMm &&
-    Math.abs(r.removedMm3! - volume) <= 0.02 * volume
+    (modeled ? crest < diameterMm && Math.abs(r.removedMm3! - volume) <= 0.02 * volume : near(crest, diameterMm))
   )
 }
 function threadMatches(edit: HoleEdit, r: DirectReport) {

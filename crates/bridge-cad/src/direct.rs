@@ -143,7 +143,7 @@ fn fields(edit: &Value) -> Result<&str> {
         "tooth" => tooth::KEYS,
         "lighten" => lighten::KEYS,
         "hole" => hole::keys(edit),
-        "boss-thread" => boss_thread::KEYS,
+        "boss-thread" => boss_thread::keys(edit),
         "fillet" => &["kind", "edge", "radiusMm"],
         "chamfer" => &["kind", "edge", "distanceMm"],
         _ => return Err(input("Unsupported direct operation")),

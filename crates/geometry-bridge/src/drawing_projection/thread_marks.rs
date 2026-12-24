@@ -124,9 +124,10 @@ impl Thread {
         // The lines of an external thread lie on its near side, so that its own body does not hide them.
         let near = if facing < -0.5 { 1e-3 } else { 1.001 };
         let lift = toward.map(|x| if self.external { x * self.radii[0] * near } else { 0. });
-        let at = |along: f64, side: Point| -> Point {
+        let place = |along: f64, side: Point, radius: f64| -> Point {
             std::array::from_fn(|i| self.origin[i] + self.axis[i] * along + side[i] * radius + lift[i])
         };
+        let at = |along: f64, side: Point| place(along, side, radius);
         if self.external && facing > 1. - 1e-9 {
             // The rest of the body hides the thread from behind.
             return vec![];
@@ -157,11 +158,15 @@ impl Thread {
         // Thick lines close an external thread at both ends; an internal one ends inside its hole.
         let closed = match (self.external, quarters) {
             (true, 4) => &self.span[..],
-            (true, _) => &[],
+            // The turns of a modeled thread already end with a line.
+            (true, _) if self.modeled => &[],
+            (true, _) => &self.span[1..],
             (false, _) if self.through => &[],
             (false, _) => &self.span[1..],
         };
-        lines.extend(closed.iter().map(|&z| [at(z, left), at(z, right)]));
+        // The end of the thread spans its nominal diameter.
+        let nominal = self.radii[0];
+        lines.extend(closed.iter().map(|&z| [place(z, left, nominal), place(z, right, nominal)]));
         lines.iter().map(|line| curve(line, view)).collect()
     }
 }

@@ -1,11 +1,16 @@
 //! An external thread on a cylindrical boss as a saved step. Its nominal diameter is the one of the boss, so
 //! it follows an earlier step that changes the boss.
 use super::*;
-use brep_core::drilled_hole::{Thread, boss, thread_boss};
+use brep_core::drilled_hole::{boss_thread, thread_boss};
 
-pub(super) const KEYS: &[&str] = &["kind", "face", "pitchMm", "left", "starts", "lengthMm"];
+const KEYS: &[&str] = &["form", "kind", "face", "pitchMm", "left", "starts", "lengthMm"];
+/// Steps saved before designated threads were added have no `form` field; their turns are modeled.
+pub(super) fn keys(edit: &Value) -> &'static [&'static str] {
+    if edit.get("form").is_some() { KEYS } else { &KEYS[1..] }
+}
 
 pub(super) struct Plan {
+    modeled: bool,
     pitch: f64,
     left: bool,
     starts: usize,
@@ -13,8 +18,13 @@ pub(super) struct Plan {
 }
 
 pub(super) fn plan(v: &Value) -> Result<Plan> {
-    let plan =
-        Plan { pitch: field(v, "pitchMm")?, left: field(v, "left")?, starts: field(v, "starts")?, length: field(v, "lengthMm")? };
+    let modeled = match v.get("form").map(Value::as_str) {
+        None | Some(Some("modeled")) => true,
+        Some(Some("designation")) => false,
+        _ => return Err(input("Choose a designated or a modeled thread")),
+    };
+    let [pitch, length] = [field(v, "pitchMm")?, field(v, "lengthMm")?];
+    let plan = Plan { modeled, pitch, left: field(v, "left")?, starts: field(v, "starts")?, length };
     if ![plan.pitch, plan.length].iter().all(|&x| hole::positive(x)) {
         return Err(input("A thread needs a positive pitch and length"));
     }
@@ -25,16 +35,21 @@ pub(super) fn plan(v: &Value) -> Result<Plan> {
 }
 
 pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
-    let Plan { pitch, left, starts, length } = plan(v)?;
+    let Plan { modeled, pitch, left, starts, length } = plan(v)?;
     let face = bind(&m.1.faces, &v["face"])?;
-    let axis = boss(m, face)?;
-    let built = thread_boss(m, face, pitch, left, starts, length)?;
-    let thread: Thread = built.thread;
-    let [before, after] = [hole::volume(m)?, hole::volume(&built.model)?];
+    let (boss, thread) = boss_thread(m, face, pitch, left, starts, length)?;
+    // A designation leaves the boss as it is, at the nominal diameter.
+    let (next, minor, error) = if modeled {
+        let built = thread_boss(m, face, pitch, left, starts, length)?;
+        (built.model, built.minor, Some(built.error))
+    } else {
+        (m.clone(), thread.minor(), None)
+    };
+    let [before, after] = [hole::volume(m)?, hole::volume(&next)?];
     let report = json!({"capability":"exact-boss-thread/1","removedMm3":before - after,
         "volumeBeforeMm3":before,"volumeAfterMm3":after,
-        "thread":{"designation":hole::designation(thread),"modeled":true,"external":true,"lengthMm":length,
-            "turns":length / thread.lead(),"diameterMm":thread.diameter,"minorDiameterMm":built.minor,
-            "errorUpperMm":built.error,"originMm":axis.origin,"direction":axis.direction,"spanMm":[0.,length]}});
-    Ok((built.model, report))
+        "thread":{"designation":hole::designation(thread),"modeled":modeled,"external":true,"lengthMm":length,
+            "turns":length / thread.lead(),"diameterMm":thread.diameter,"minorDiameterMm":minor,"bossHeightMm":boss.height,
+            "errorUpperMm":error,"originMm":boss.origin,"direction":boss.direction,"spanMm":[0.,length]}});
+    Ok((next, report))
 }

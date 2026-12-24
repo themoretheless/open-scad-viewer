@@ -38,6 +38,23 @@ function validTolerance(t: StepTolerance, faces: Set<string>, data: StepPmiModel
   )
 }
 
+const validAspect = (a: StepPmiModel['shapeAspects'][number], faces: Set<string>) =>
+  isObjectRecord(a) &&
+  entity(a.entity) &&
+  typeof a.name === 'string' &&
+  strings(a.candidateFaceIds) &&
+  a.candidateFaceIds.every(id => faces.has(id)) &&
+  (a.attributes === undefined ||
+    (Array.isArray(a.attributes) &&
+      a.attributes.every(
+        row =>
+          isObjectRecord(row) &&
+          typeof row.name === 'string' &&
+          (row.kind === 'text'
+            ? typeof row.value === 'string'
+            : (row.kind === 'number' || row.kind === 'lengthMm') && Number.isFinite(row.value)),
+      )))
+
 function matches(request: StepPmiRequest, data: StepPmiModel) {
   if (request.action === 'read') return true
   if (request.action === 'presentation') {
@@ -137,6 +154,7 @@ export function validPmiResult(request: StepPmiRequest, raw: unknown) {
     data.datumFeatures.every(
       d => isObjectRecord(d) && entity(d.entity) && typeof d.label === 'string' && faces.has(d.faceId),
     ) &&
+    data.shapeAspects.every(a => validAspect(a, faces)) &&
     data.tolerances.every(t => validTolerance(t, faces, data)) &&
     data.presentationPolylines.every(
       l =>

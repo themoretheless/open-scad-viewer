@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v230: raw 24,177,458 bytes; attributes of faces read from STEP and designated external threads.
+  '700c19a6a49e564f95e55f16c32508f4efec29b7a880f8267a776355036f370a': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 246,
+    geometryChunkBytes: 8_600_000,
+    totalAssetBytes: 17_085_000,
+    rawGeometryBytes: 24_179_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v229: raw 24,170,070 bytes; external threads on cylindrical bosses and their drawings.
   c2e23a69b86ab2b50be99f9827854102c6e32d3cab46a571e47f0551be43891f: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

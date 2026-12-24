@@ -66,12 +66,22 @@ export interface StepTolerance extends Named {
     datums: (StepDatumInput & Entity & { featureEntity: number; modifiers: string[] })[]
   }[]
 }
+/** A named value that the author of the file gave to the faces of a shape aspect. */
+export type StepPmiAttribute = { name: string } & (
+  { kind: 'text'; value: string } | { kind: 'number' | 'lengthMm'; value: number }
+)
 export interface StepPmiModel {
   schema: 'open-scad-viewer.step-pmi.v1'
   capability: 'step-ap242-semantic-pmi/1'
   tolerances: StepTolerance[]
   datumFeatures: (StepDatumInput & Entity & { datumEntity: number | null; shapeAspect: number })[]
-  shapeAspects: (Named & { faceId: string | null; candidateFaceIds: string[]; relatedAspects: number[] })[]
+  shapeAspects: (Named & {
+    faceId: string | null
+    candidateFaceIds: string[]
+    relatedAspects: number[]
+    /** Absent in replies of kernels before v230. */
+    attributes?: StepPmiAttribute[]
+  })[]
   shapeAspectRelationships: (Named & { related: number; relating: number })[]
   shapeAspectToFace: Record<string, string>
   diagnostics: PmiNote[]

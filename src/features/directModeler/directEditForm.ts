@@ -227,7 +227,7 @@ export function bossThreadEdit(m: NurbsBrep, selected: number): BossThreadEdit {
   const [, pitchMm] = METRIC_THREADS.filter(([d]) => d <= diameter + 1e-6).at(-1) ?? METRIC_THREADS[0]
   const most = diameter ? Math.min(diameter * 1.5, bossHeight(m, face) * 0.8) : pitchMm * 4
   const lengthMm = Number(most.toPrecision(3))
-  return { kind: 'boss-thread', face, pitchMm, left: false, starts: 1, lengthMm }
+  return { kind: 'boss-thread', form: 'modeled', face, pitchMm, left: false, starts: 1, lengthMm }
 }
 function toothEdit(m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
   const source = body?.directJournal?.source
