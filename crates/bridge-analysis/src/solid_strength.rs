@@ -3,11 +3,13 @@
 use crate::{Error, Result, Value, array_field, field, input, json, require_exact_fields};
 use mechanics_core::solid_fem::Material;
 use mechanics_core::solid_mesh::Surface;
-use mechanics_core::solid_strength::{Case, Limits, Load, MAX_LOADS, SETTLED, study};
+use mechanics_core::solid_strength::{Case, Infill, Limits, Load, MAX_LOADS, SETTLED, study};
 use std::collections::BTreeMap;
 
 /// Grid cells times surface triangles: about ten seconds of sorting in from out.
 const MAX_MESHING_WORK: f64 = 4e8;
+/// The depth below the surface takes as long again.
+const MAX_INFILL_WORK: f64 = 2e8;
 /// Relative loss of volume from which the mesh no longer stands for the body.
 const LOST_VOLUME: f64 = 0.05;
 
@@ -43,7 +45,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         &v,
         &[
             "op", "positions", "indices", "groups", "fixedGroups", "loads", "buildDir", "cells",
-            "material",
+            "material", "infill",
         ],
         "solid strength request",
     )?;
@@ -67,6 +69,13 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
     let (young, layer_young, poisson) =
         (number(m, "youngMpa")?, number(m, "layerYoungMpa")?, number(m, "poisson")?);
     let build_dir = field(&v, "buildDir")?;
+    let infill = match &v["infill"] {
+        Value::Null => None,
+        i => {
+            require_exact_fields(i, &["wallMm", "density"], "strength infill")?;
+            Some(Infill { wall_mm: number(i, "wallMm")?, density: number(i, "density")? })
+        }
+    };
     let case = Case {
         material: Material::TransverselyIsotropic {
             young_in_plane_mpa: young,
@@ -85,6 +94,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         build_dir,
         fixed_groups: field(&v, "fixedGroups")?,
         loads,
+        infill,
     };
     let groups: Vec<u32> = field(&v, "groups")?;
     let indices: Vec<usize> = field(&v, "indices")?;
@@ -106,7 +116,8 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
             (size / cell_mm).ceil()
         })
         .product();
-    if boxed * surface.triangles.len() as f64 > MAX_MESHING_WORK {
+    let allowed = if infill.is_some() { MAX_INFILL_WORK } else { MAX_MESHING_WORK };
+    if boxed * surface.triangles.len() as f64 > allowed {
         return Err(Error::new(
             "SOLID_STRENGTH_TOO_DETAILED",
             "The body has too many triangles for a strength mesh; use a coarser display or a simpler body",
@@ -122,6 +133,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
                 "maxDisplacementMm": l.max_displacement_mm, "maxUse": l.max_use,
                 "maxVonMisesMpa": l.max_von_mises_mpa, "mode": l.mode.code(),
                 "criticalMm": l.critical_mm, "meshVolumeMm3": l.mesh_volume_mm3,
+                "criticalInside": l.critical_inside, "plasticVolumeMm3": l.plastic_volume_mm3,
                 "balanceError": l.balance_error
             })
         })
@@ -169,7 +181,7 @@ mod tests {
         json!({
             "op": "solid_strength", "positions": positions, "indices": indices, "groups": groups,
             "fixedGroups": [0], "loads": [{"group": 1, "forceN": [0., 0., -20.]}],
-            "buildDir": [0., 0., 1.], "cells": 500.,
+            "buildDir": [0., 0., 1.], "cells": 500., "infill": null,
             "material": {
                 "youngMpa": 2000., "layerYoungMpa": 2000., "poisson": 0.3, "tensionMpa": 40.,
                 "compressionMpa": 50., "layerTensionMpa": 20., "layerShearMpa": 15.
@@ -190,6 +202,21 @@ mod tests {
         assert!(r["bodyResolved"].as_bool().unwrap());
         assert!(r["buckling"]["settled"].as_bool().unwrap() && r["buckling"]["factor"].is_null());
         assert_eq!(r["field"]["use"].as_array().unwrap().len() * 3, r["field"]["positions"].as_array().unwrap().len());
+    }
+
+    #[test]
+    fn an_infill_saves_plastic_and_bends_more() {
+        let solid = crate::handle(box_request([60., 10., 10.])).unwrap();
+        let mut request = box_request([60., 10., 10.]);
+        request["infill"] = json!({"wallMm": 1.2, "density": 0.2});
+        let filled = crate::handle(request.clone()).unwrap();
+        let get = |r: &Value, key: &str| r["levels"][1][key].as_f64().unwrap();
+        assert!((get(&solid, "plasticVolumeMm3") - 6000.).abs() < 1e-6);
+        let expected = 6000. - 0.8 * 7.6 * 7.6 * 57.6;
+        assert!((get(&filled, "plasticVolumeMm3") / expected - 1.).abs() < 0.03);
+        assert!(get(&filled, "maxDisplacementMm") > 1.3 * get(&solid, "maxDisplacementMm"));
+        request["infill"]["density"] = json!(0.8);
+        assert!(crate::handle(request).is_err());
     }
 
     #[test]

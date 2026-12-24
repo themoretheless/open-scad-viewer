@@ -6,7 +6,7 @@ import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { mainSolidExpectation, mainSolidResult, type MainSolidJob } from '../src/kernel/mainSolidProtocol'
 import { drillSolidHole } from '../src/kernel/solidHole'
 import { solveSolidStrength, type SolidStrengthRequest, type StrengthMaterial } from '../src/kernel/solidStrength'
-import { strengthEnvelope } from '../src/kernel/strengthCases'
+import { lightestInfill, strengthEnvelope, strengthReserve } from '../src/kernel/strengthCases'
 import { projectStrengthField, strengthColor } from '../src/render/strengthMapPaint'
 
 beforeAll(() => warmGeometryKernel())
@@ -94,6 +94,20 @@ it('finds that a thin rod folds long before its material fails', () => {
   const euler = (Math.PI ** 2 * 2000 * 3 ** 4) / 12 / (4 * 100 ** 2)
   expect(result.levels[1].maxUse).toBeLessThan(0.6)
   expect(Math.abs((result.buckling.factor! * 100) / euler - 1)).toBeLessThan(0.02)
+}, 60000)
+
+it('finds the lightest infill of a shelf that keeps the reserve', async () => {
+  const solve = async (density: number) => {
+    const result = solveSolidStrength(shelf({ forceN: [0, 0, -40], cells: 800, infill: { wallMm: 1.2, density } }))
+    return { density, reserve: strengthReserve([result]), plastic: result.levels[1].plasticVolumeMm3 }
+  }
+  const strong = await solve(0.3)
+  const found = await lightestInfill(strong.reserve * 0.999, solve)
+  expect(found!.best!.reserve).toBeGreaterThanOrEqual(strong.reserve * 0.999)
+  expect(found!.best!.density).toBeLessThanOrEqual(0.3)
+  expect(found!.best!.plastic).toBeLessThan(0.65 * 6000)
+  expect((await lightestInfill(100, async density => ({ density, reserve: 1 })))!.best).toBeNull()
+  expect(await lightestInfill(1, async () => undefined)).toBeUndefined()
 }, 60000)
 
 it('refuses a face that is both fixed and loaded, no force and an open body', () => {

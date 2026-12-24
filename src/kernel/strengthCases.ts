@@ -27,6 +27,29 @@ export interface StrengthEnvelope {
 
 const SPOTS = 5
 
+/** Infill densities to choose from; below 10% a print loses its shape, above 50% solid is simpler. */
+export const INFILL_DENSITIES = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5] as const
+
+/**
+ * The lightest infill that keeps the reserve, each candidate solved in full by
+ * `solve`; `best` is `null` when none does, and the result `undefined` when
+ * `solve` was stopped. Dense cells break at a smaller strain than light ones,
+ * so the reserve need not grow with the density and no candidate is skipped.
+ */
+export async function lightestInfill<T extends { reserve: number }>(
+  target: number,
+  solve: (density: number) => Promise<T | undefined>,
+): Promise<{ best: T | null; tried: T[] } | undefined> {
+  const tried: T[] = []
+  for (const density of INFILL_DENSITIES) {
+    const result = await solve(density)
+    if (!result) return undefined
+    tried.push(result)
+    if (result.reserve >= target) return { best: result, tried }
+  }
+  return { best: null, tried }
+}
+
 /** How many times the loads may grow before the part breaks or folds, over all load cases. */
 export function strengthReserve(results: readonly SolidStrengthResult[]): number {
   return Math.min(...results.map(r => Math.min(1 / r.levels[1].maxUse, r.buckling.factor ?? Infinity)))

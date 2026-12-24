@@ -10,6 +10,9 @@
 //!   The peak at a clamped edge or a sharp inner corner has no finite limit, so
 //!   it grows with refinement; [`study`] reports whether the use has settled.
 //!
+//! With an [`Infill`] only the walls are solid; the stresses above are those of
+//! the wall material, and the inside is compared with its own, lower limits.
+//!
 //! Slender places may fold before the material fails: [`Study::buckling`].
 //!
 //! Small displacements, linear material, static load. Units: mm, N, MPa.
@@ -21,7 +24,10 @@ use nalgebra::{Matrix3, SMatrix, Vector3};
 use std::collections::HashMap;
 
 mod buckling;
+mod infill;
 pub use buckling::Buckling;
+use infill::Filling;
+pub use infill::Infill;
 
 pub const MAX_NODES: usize = 90_000;
 pub const MAX_LOADS: usize = 32;
@@ -77,6 +83,8 @@ pub struct Case {
     pub build_dir: [f64; 3],
     pub fixed_groups: Vec<u32>,
     pub loads: Vec<Load>,
+    /// `None` for a body that is solid throughout.
+    pub infill: Option<Infill>,
 }
 
 #[derive(Clone, Debug)]
@@ -90,7 +98,11 @@ pub struct Level {
     pub mode: Mode,
     /// Node with the highest use.
     pub critical_mm: [f64; 3],
+    /// That node lies in the infill.
+    pub critical_inside: bool,
     pub mesh_volume_mm3: f64,
+    /// Volume of the plastic: less than the mesh with an infill.
+    pub plastic_volume_mm3: f64,
     pub balance_error: f64,
     /// Computed on the coarse level only.
     pub buckling: Option<Buckling>,
@@ -236,6 +248,9 @@ fn check(case: &Case) -> Result<Vector3<f64>> {
     if case.loads.iter().any(|x| case.fixed_groups.contains(&x.group)) {
         return Err(invalid("A fixed face cannot carry a load"));
     }
+    if let Some(infill) = &case.infill {
+        infill.check()?;
+    }
     let layer = Vector3::from(case.build_dir);
     if !(layer.norm().is_finite() && layer.norm() > 1e-9) {
         return Err(invalid("The layer direction must not be zero"));
@@ -243,8 +258,16 @@ fn check(case: &Case) -> Result<Vector3<f64>> {
     Ok(layer.normalize())
 }
 
-fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, stability: bool) -> Result<(Level, Field)> {
+fn solve_level(
+    surface: &Surface,
+    mesh: &TetMesh,
+    cell_mm: f64,
+    case: &Case,
+    layer: &Vector3<f64>,
+    stability: bool,
+) -> Result<(Level, Field)> {
     let q = quadratic(mesh)?;
+    let filling = Filling::new(case.infill, surface, mesh);
     let n = q.nodes.len();
     let edge = |a: usize, b: usize| q.middle[&(a.min(b), a.max(b))];
     let face_edges = |f: &BoundaryFace| {
@@ -286,12 +309,12 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, 
 
     let d = case.material.stiffness()?;
     let mut k = BlockCsr::new(n, &q.elements);
-    for t in &q.elements {
+    for (e, t) in q.elements.iter().enumerate() {
         let (g, volume) = volume_gradients(&q.nodes, t)?;
         let mut ke = SMatrix::<f64, 30, 30>::zeros();
-        for l in volume_points() {
+        for (l, share, stiffness) in filling.points(e) {
             let b = strain(&g, l);
-            ke += b.transpose() * (d * b) * (volume / 4.);
+            ke += b.transpose() * (d * b) * (volume * share * stiffness);
         }
         for (a, &row) in t.iter().enumerate() {
             for (c, &col) in t.iter().enumerate() {
@@ -330,13 +353,14 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, 
     for i in (0..corners).filter(|&i| weight[i] > 0.) {
         let s = stress[i].map(|x| x / weight[i]);
         let (share, mode) = material_use(&s, &case.limits, layer);
+        let share = share * filling.use_ratio(i);
         uses[i] = share;
         max_von_mises_mpa = max_von_mises_mpa.max(von_mises(&s));
         if share > worst.1 {
             worst = (i, share, mode);
         }
     }
-    let buckling = if stability { Some(buckling::buckling(&q, &solver, &fixed, &u, &d, worst.1)?) } else { None };
+    let buckling = if stability { Some(buckling::buckling(&q, &filling, &solver, &fixed, &u, &d, worst.1)?) } else { None };
     let moved = |i: usize| [u[3 * i], u[3 * i + 1], u[3 * i + 2]];
     let max_displacement_mm = (0..n).map(|i| Vector3::from(moved(i)).norm()).fold(0., f64::max);
     if !(max_displacement_mm.is_finite() && worst.1.is_finite()) {
@@ -355,14 +379,13 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, 
             })
         }));
     }
-    let mesh_volume_mm3 = mesh
-        .tets
-        .iter()
-        .map(|t| {
-            let [a, b, c, d] = t.map(|v| mesh.nodes_mm[v]);
-            crate::solid_mesh::tet_volume(a, b, c, d)
-        })
-        .sum();
+    let (mut mesh_volume_mm3, mut plastic_volume_mm3) = (0., 0.);
+    for (e, t) in mesh.tets.iter().enumerate() {
+        let [a, b, c, d] = t.map(|v| mesh.nodes_mm[v]);
+        let volume = crate::solid_mesh::tet_volume(a, b, c, d);
+        mesh_volume_mm3 += volume;
+        plastic_volume_mm3 += volume * filling.plastic(e);
+    }
     let level = Level {
         cell_mm,
         elements: q.elements.len(),
@@ -372,7 +395,9 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, 
         max_von_mises_mpa,
         mode: worst.2,
         critical_mm: mesh.nodes_mm[worst.0],
+        critical_inside: filling.inside(worst.0),
         mesh_volume_mm3,
+        plastic_volume_mm3,
         balance_error: (reaction + applied).norm() / applied.norm().max(f64::MIN_POSITIVE),
         buckling,
     };
@@ -389,7 +414,7 @@ pub fn study(surface: &Surface, case: &Case, cell_mm: f64) -> Result<Study> {
     for (size, stability) in [(cell_mm * 1.5, true), (cell_mm, false)] {
         let options = MeshOptions { target_size_mm: size, ..MeshOptions::default() };
         let mesh = mesh_surface(surface, options)?.mesh;
-        let (level, values) = solve_level(&mesh, size, case, &layer, stability)?;
+        let (level, values) = solve_level(surface, &mesh, size, case, &layer, stability)?;
         levels.push(level);
         field = values;
     }

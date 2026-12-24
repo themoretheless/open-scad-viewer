@@ -5,7 +5,7 @@ const E: f64 = 2000.;
 const EVEN: Limits = Limits { tension_mpa: 50., compression_mpa: 50., layer_tension_mpa: 50., layer_shear_mpa: 50. };
 
 fn case(material: Material, limits: Limits, build_dir: [f64; 3], force_n: [f64; 3]) -> Case {
-    Case { material, limits, build_dir, fixed_groups: vec![GROUP_BOTTOM], loads: vec![Load { group: GROUP_TOP, force_n }] }
+    Case { material, limits, build_dir, fixed_groups: vec![GROUP_BOTTOM], loads: vec![Load { group: GROUP_TOP, force_n }], infill: None }
 }
 fn plain(poisson: f64) -> Material {
     Material::Isotropic { young_mpa: E, poisson }
@@ -85,6 +85,8 @@ fn wrong_cases_are_refused_by_name() {
         &|c| c.loads[0].group = 77,
         &|c| c.limits.layer_shear_mpa = 0.,
         &|c| c.build_dir = [0.; 3],
+        &|c| c.infill = Some(Infill { wall_mm: 0., density: 0.2 }),
+        &|c| c.infill = Some(Infill { wall_mm: 1., density: 0.9 }),
     ] {
         assert_eq!(refused(change), "SOLID_STRENGTH_INVALID_INPUT");
     }
@@ -131,4 +133,49 @@ fn a_pulled_column_does_not_fold_and_the_factor_scales_with_the_load() {
     };
     near(factor(-50.).unwrap(), 2. * factor(-100.).unwrap(), 0.02);
     assert_eq!(factor(100.), None);
+}
+
+fn filled(wall_mm: f64, density: f64, force_n: [f64; 3]) -> Case {
+    Case { infill: Some(Infill { wall_mm, density }), ..case(plain(0.), EVEN, [0., 0., 1.], force_n) }
+}
+
+#[test]
+fn a_filled_bar_bends_as_a_box_section_with_a_weak_core() {
+    // Walls thinner than a cell, as in a real print, and thicker ones.
+    for (wall, density, cell) in [(1., 0.2, 2.5), (2., 0.1, 2.5), (2., 0.5, 2.)] {
+        let (length, force) = (80., 10.);
+        let r = study(&bar(length), &filled(wall, density, [force, 0., 0.]), cell).unwrap();
+        let inner = 10. - 2. * wall;
+        let weak = density * density;
+        let inertia = (1e4 - (1. - weak) * f64::powi(inner, 4)) / 12.;
+        // The two walls along the force carry the shear.
+        let shear = 5. / 6. * (2. * wall * 10. + weak * inner * 10.);
+        let sag = force * f64::powi(length, 3) / (3. * E * inertia) + force * length * 2. / (E * shear);
+        println!("{wall} {density}: {} {sag} levels {:?}", r.levels[1].max_displacement_mm, r.displacement_change);
+        near(r.levels[1].max_displacement_mm, sag, 0.05);
+        let (hollow, body) = (inner * inner * (length - 2. * wall), 100. * length);
+        near(r.levels[1].plastic_volume_mm3, body - (1. - density) * hollow, 0.03);
+        assert!(r.levels[1].balance_error < 1e-8);
+    }
+}
+
+#[test]
+fn a_filled_column_shares_the_push_and_folds_at_its_own_euler_load() {
+    let r = study(&bar(80.), &filled(2., 0.2, [0., 0., -100.]), 2.5).unwrap();
+    let (inertia, area) = ((1e4 - 0.96 * f64::powi(6., 4)) / 12., 64. + 0.04 * 36.);
+    println!("fold {:?} euler {}", r.buckling, euler(80., inertia, 40.) / 100.);
+    near(r.buckling.factor.unwrap(), euler(80., inertia, 40.) / 100., 0.05);
+    // Halfway up the walls carry the push alone but for the weak core.
+    let field = &r.field;
+    let middle: Vec<f64> = field.vertices_mm.iter().zip(&field.material_use).filter(|(p, _)| (p[2] - 40.).abs() < 3.).map(|(_, s)| s * 50.).collect();
+    println!("stress {:?} wanted {}", middle.iter().sum::<f64>() / middle.len() as f64, 100. / area);
+    near(middle.iter().sum::<f64>() / middle.len() as f64, 100. / area, 0.05);
+}
+
+#[test]
+fn a_wall_as_thick_as_the_body_is_solid() {
+    let solid = study(&bar(40.), &case(plain(0.), EVEN, [0., 0., 1.], [10., 0., 0.]), 5.).unwrap();
+    let walls = study(&bar(40.), &filled(6., 0.1, [10., 0., 0.]), 5.).unwrap();
+    near(walls.levels[1].max_displacement_mm, solid.levels[1].max_displacement_mm, 1e-9);
+    near(walls.levels[1].max_use, solid.levels[1].max_use, 1e-9);
 }

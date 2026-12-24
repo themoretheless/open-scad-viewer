@@ -9,7 +9,7 @@
 //! Loads keep their direction, and the shape before folding is the ideal one: a
 //! crooked or loosely clamped part folds earlier.
 
-use super::{Quadratic, shape_gradients, strain, volume_gradients, volume_points};
+use super::{Filling, Quadratic, shape_gradients, strain, volume_gradients};
 use crate::Result;
 use crate::solid_fem::{BlockCsr, Solver};
 use nalgebra::{DMatrix, Matrix3, Matrix6, SMatrix};
@@ -33,17 +33,17 @@ pub struct Buckling {
 }
 
 /// Softening of the body by the stresses of the displacements `u`.
-fn softening(q: &Quadratic, u: &[f64], d: &Matrix6<f64>) -> Result<BlockCsr> {
+fn softening(q: &Quadratic, filling: &Filling, u: &[f64], d: &Matrix6<f64>) -> Result<BlockCsr> {
     let mut matrix = BlockCsr::new(q.nodes.len(), &q.elements);
-    for t in &q.elements {
+    for (e, t) in q.elements.iter().enumerate() {
         let (g, volume) = volume_gradients(&q.nodes, t)?;
         let ue = SMatrix::<f64, 30, 1>::from_fn(|i, _| u[3 * t[i / 3] + i % 3]);
         let mut element = SMatrix::<f64, 10, 10>::zeros();
-        for l in volume_points() {
-            let s = d * (strain(&g, l) * ue);
+        for (l, share, stiffness) in filling.points(e) {
+            let s = d * (strain(&g, l) * ue) * stiffness;
             let stress = Matrix3::new(s[0], s[3], s[5], s[3], s[1], s[4], s[5], s[4], s[2]);
             let slope = shape_gradients(&g, l);
-            element -= slope.transpose() * stress * slope * (volume / 4.);
+            element -= slope.transpose() * stress * slope * (volume * share);
         }
         for (a, &row) in t.iter().enumerate() {
             for (c, &col) in t.iter().enumerate() {
@@ -67,13 +67,14 @@ fn subtract(target: &mut [f64], share: f64, from: &[f64]) {
 
 pub(super) fn buckling(
     q: &Quadratic,
+    filling: &Filling,
     k: &Solver,
     fixed: &[bool],
     u: &[f64],
     d: &Matrix6<f64>,
     max_use: f64,
 ) -> Result<Buckling> {
-    let g = softening(q, u, d)?;
+    let g = softening(q, filling, u, d)?;
     let free = |v: &mut [f64]| {
         for (node, _) in fixed.iter().enumerate().filter(|(_, held)| **held) {
             v[3 * node..3 * node + 3].fill(0.);

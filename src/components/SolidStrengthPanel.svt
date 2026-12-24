@@ -2,11 +2,11 @@
 import {computed,onUnmounted,ref,shallowRef,watch} from 'svet'
 import type {DirectBody} from '../app/directModeling'
 import type {SolidFace} from '../app/directSolidTools'
-import type {SolidStrengthResult,StrengthMaterial,StrengthMode} from '../kernel/solidStrength'
+import type {SolidStrengthResult,StrengthInfill,StrengthMaterial,StrengthMode} from '../kernel/solidStrength'
 import {latticeMaterials} from '../fabrication/latticeStrength'
 import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
 import {presentKernelError} from '../i18n/kernelErrors'
-import {strengthEnvelope,strengthReserve,type StrengthEnvelope} from '../kernel/strengthCases'
+import {INFILL_DENSITIES,lightestInfill,strengthEnvelope,strengthReserve,type StrengthEnvelope} from '../kernel/strengthCases'
 import {projectStrengthField,strengthColor} from '../render/strengthMapPaint'
 const props=defineProps<{ru:boolean;body?:DirectBody|undefined;faces:readonly SolidFace[];picked:readonly number[]}>()
 const label=(ru:string,en:string)=>props.ru?ru:en
@@ -27,11 +27,15 @@ const cases=ref<LoadCase[]>([newCase()]),caseIndex=ref(0)
 const current=computed(()=>cases.value[caseIndex.value]!)
 const loaded=computed({get:()=>current.value.loaded,set:v=>{current.value.loaded=v}})
 const fixed=ref<number[]>([]),layers=ref('z'),fine=ref(false)
+/** Zero prints the part solid: a select cannot show `null`. */
+const density=ref(0),trying=ref(0),wallMm=ref(1.2),target=ref(2)
 function addCase(){cases.value.push(newCase());caseIndex.value=cases.value.length-1}
 function removeCase(){const i=caseIndex.value;caseIndex.value=Math.max(0,i-1);cases.value.splice(i,1)}
 const pending=ref(false),error=ref(''),results=shallowRef<SolidStrengthResult[]>([]),envelope=shallowRef<StrengthEnvelope|null>(null)
-/** The same loads with the layers along each axis, strongest first. */
-const compared=shallowRef<{axis:string;solved:SolidStrengthResult[];reserve:number;deflection:number}[]>([])
+interface Variant{axis:string;density:number}
+interface Solved extends Variant{solved:SolidStrengthResult[];reserve:number;deflection:number;plastic:number}
+/** Variants of the print under the same loads. */
+const compared=shallowRef<Solved[]>([]),noInfill=ref(false)
 const yaw=ref(-0.6),pitch=ref(0.45),canvas=ref<HTMLCanvasElement|null>(null)
 const worker=createSolidPreviewWorker()
 let run=0
@@ -39,8 +43,7 @@ function stop(){run++;worker.cancel();pending.value=false}
 function reset(){stop();results.value=[];envelope.value=null;error.value=''}
 onUnmounted(()=>{run++;worker.dispose()})
 watch(()=>props.body?.mesh,()=>{reset();fixed.value=[];cases.value=[newCase()];caseIndex.value=0})
-watch(()=>[JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),layers.value,fine.value],reset,{flush:'sync'})
-watch(()=>[props.body?.mesh,JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),fine.value],()=>{compared.value=[]},{flush:'sync'})
+watch(()=>[JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),layers.value,fine.value,density.value,wallMm.value],()=>{reset();compared.value=[];noInfill.value=false},{flush:'sync'})
 watch(presetId,id=>{const preset=presets.find(m=>m.id===id);if(preset){material.value=propertiesOf(preset);source.value=''}})
 const typical=computed(()=>{const preset=presets.find(m=>m.id===presetId.value);return !!preset&&JSON.stringify(propertiesOf(preset))===JSON.stringify(material.value)})
 const sourceNote=computed(()=>typical.value?label('Типичные значения для печати, не паспорт пластика.','Typical values for printing, not a data sheet.'):source.value.trim()||label('Свои значения без указанного источника.','Your own values, no source given.'))
@@ -66,6 +69,11 @@ function inward(faces:number[]):[number,number,number]{
  if(length<1e-9)throw Error(label('Нормали выбранных граней гасят друг друга. Задайте направление по оси.','The normals of the picked faces cancel out. Choose a direction along an axis.'))
  return sum.map(x=>x/length) as [number,number,number]
 }
+function infillOf(share:number):StrengthInfill|undefined{
+ if(!share)return
+ if(!(Number.isFinite(wallMm.value)&&wallMm.value>0))throw Error(label('Введите толщину стенки больше нуля.','Enter a wall thickness above zero.'))
+ return {wallMm:wallMm.value,density:share}
+}
 /** What to change here; the shared texts of these codes only name the family. */
 function explain(e:unknown):string{
  const code=e&&typeof e==='object'&&'code' in e?String(e.code):''
@@ -74,17 +82,17 @@ function explain(e:unknown):string{
  if(code==='SOLID_MESH_INVALID_INPUT')return label('Не удалось заполнить тело сеткой: оно незамкнуто или тоньше клетки. Почините тело или включите мелкую сетку.','The body could not be meshed: it is open or thinner than a cell. Repair it or turn on the fine mesh.')
  return presentKernelError(e,props.ru?'ru':'en').message
 }
-/** All load cases with the layers along each of the axes, or nothing when stopped. */
-async function solveAlong(axes:readonly string[]):Promise<SolidStrengthResult[][]|undefined>{
+/** All load cases for each variant of the print, or nothing when stopped. */
+async function solveVariants(variants:readonly Variant[]):Promise<Solved[]|undefined>{
  reset()
  const body=props.body;if(!body)return
  const ticket=run
  try{
-  const requests=axes.flatMap(axis=>cases.value.map(({loaded:faces,force,direction})=>{
+  const requests=variants.flatMap(({axis,density:share})=>cases.value.map(({loaded:faces,force,direction})=>{
    if(!(Number.isFinite(force)&&force>0))throw Error(label('Введите силу больше нуля.','Enter a force above zero.'))
    const sign=direction[0]==='-'?-1:1
    const along=direction==='inward'?inward(faces):AXES[direction.slice(1)]!.map(x=>x*sign)
-   return {mesh:body.mesh,fixed:triangles(fixed.value),loaded:triangles(faces),forceN:along.map(x=>x*force) as [number,number,number],buildDir:AXES[axis]!,cells:fine.value?5000:1500,material:{...material.value}}
+   return {mesh:body.mesh,fixed:triangles(fixed.value),loaded:triangles(faces),forceN:along.map(x=>x*force) as [number,number,number],buildDir:AXES[axis]!,cells:fine.value?5000:1500,material:{...material.value},infill:infillOf(share)}
   }))
   pending.value=true
   const solved:SolidStrengthResult[]=[]
@@ -93,7 +101,10 @@ async function solveAlong(axes:readonly string[]):Promise<SolidStrengthResult[][
    if(ticket!==run)return
   }
   const size=cases.value.length
-  return axes.map((_,i)=>solved.slice(i*size,(i+1)*size))
+  return variants.map((variant,i)=>{
+   const own=solved.slice(i*size,(i+1)*size),fineLevel=own[0]!.levels[1]
+   return {...variant,solved:own,reserve:strengthReserve(own),deflection:Math.max(...own.map(item=>item.levels[1].maxDisplacementMm)),plastic:fineLevel.plasticVolumeMm3/fineLevel.meshVolumeMm3}
+  })
  }catch(e){if(ticket===run)error.value=explain(e)}
  finally{if(ticket===run)pending.value=false}
 }
@@ -101,15 +112,30 @@ function show(solved:SolidStrengthResult[]){
  envelope.value=strengthEnvelope(solved,props.body!.mesh,triangles([...fixed.value,...cases.value.flatMap(item=>item.loaded)]))
  results.value=solved
 }
-async function solve(){const solved=await solveAlong([layers.value]);if(solved)show(solved[0]!)}
+const now=():Variant=>({axis:layers.value,density:density.value})
+async function solve(){const solved=await solveVariants([now()]);if(solved)show(solved[0]!.solved)}
 async function compare(){
- const axes=['z','x','y'],solved=await solveAlong(axes)
+ const solved=await solveVariants(['z','x','y'].map(axis=>({...now(),axis})))
  if(!solved)return
- compared.value=axes.map((axis,i)=>({axis,solved:solved[i]!,reserve:strengthReserve(solved[i]!),deflection:Math.max(...solved[i]!.map(item=>item.levels[1].maxDisplacementMm))})).sort((a,b)=>b.reserve-a.reserve)
- show(solved[axes.indexOf(layers.value)]!)
+ choose(solved.find(item=>item.axis===layers.value)!,solved.sort((a,b)=>b.reserve-a.reserve))
 }
-/** Its results are there already. */
-function choose(axis:string,solved:SolidStrengthResult[]){layers.value=axis;show(solved)}
+/** Every candidate is solved in full; the strongest one is shown when none keeps the reserve. */
+async function lighten(){
+ if(!(Number.isFinite(target.value)&&target.value>=1)){reset();error.value=label('Введите нужный запас, не меньше 1.','Enter the reserve to keep, at least 1.');return}
+ const found=await lightestInfill(target.value,async share=>{trying.value=share;return (await solveVariants([{...now(),density:share}]))?.[0]})
+ trying.value=0
+ if(!found)return
+ choose(found.best??found.tried.reduce((most,item)=>item.reserve>most.reserve?item:most),found.tried)
+ noInfill.value=!found.best
+}
+/** Takes over the settings of a variant; its results are there already. */
+function choose(variant:Solved,list=compared.value){
+ layers.value=variant.axis;density.value=variant.density
+ compared.value=list
+ show(variant.solved)
+}
+const chosen=(variant:Variant)=>variant.axis===layers.value&&variant.density===density.value
+const infillName=(share:number)=>share?percent(share):label('сплошная','solid')
 const worst=computed(()=>results.value.reduce((most,item,i,all)=>item.levels[1].maxUse>all[most]!.levels[1].maxUse?i:most,0))
 const result=computed(()=>results.value[worst.value])
 const last=computed(()=>result.value?.levels[1])
@@ -152,6 +178,8 @@ function key(e:KeyboardEvent){
   <label>{{label('Сила, Н','Force, N')}}<input v-model.number="current.force" type="number" min="0" step="any"></label>
   <label>{{label('Направление силы','Force direction')}}<select v-model="current.direction"><option value="inward">{{label('давит на грань','presses on the face')}}</option><option v-for="d in ['-z','+z','-x','+x','-y','+y']" :key="d" :value="d">{{d.toUpperCase()}}</option></select></label>
   <label>{{label('Слои при печати растут вдоль','Layers stack up along')}}<select v-model="layers"><option v-for="a in ['z','x','y']" :key="a" :value="a">{{a.toUpperCase()}}</option></select></label>
+  <label>{{label('Заполнение','Infill')}}<select v-model.number="density"><option :value="0">{{label('сплошная деталь','solid part')}}</option><option v-for="share in INFILL_DENSITIES" :key="share" :value="share">{{percent(share)}}</option></select></label>
+  <label>{{label('Толщина стенок, дна и крышки, мм','Thickness of walls, bottom and top, mm')}}<input v-model.number="wallMm" type="number" min="0" step="any"></label>
   <label>{{label('Пластик','Plastic')}}<select v-model="presetId"><option v-for="m in presets" :key="m.id" :value="m.id">{{ru?m.ru:m.en}}</option></select></label>
   <details><summary>{{label('Свойства материала','Material properties')}}</summary>
    <label v-for="[name,nameRu,nameEn] in fields" :key="name">{{label(nameRu,nameEn)}}<input v-model.number="material[name]" type="number" min="0" step="any"></label>
@@ -161,15 +189,17 @@ function key(e:KeyboardEvent){
   <label class="check"><input v-model="fine" type="checkbox">{{label('Мелкая сетка (дольше)','Fine mesh (slower)')}}</label>
   <button type="button" :disabled="pending||!ready" @click="solve">{{label('Рассчитать прочность','Analyse strength')}}</button>
   <button type="button" :disabled="pending||!ready" @click="compare">{{label('Сравнить укладку на столе','Compare print orientations')}}</button>
+  <div class="row"><label>{{label('Нужный запас','Reserve to keep')}}<input v-model.number="target" type="number" min="1" step="any"></label><button type="button" :disabled="pending||!ready" @click="lighten">{{label('Подобрать лёгкое заполнение','Find the lightest infill')}}</button></div>
   <button v-if="pending" type="button" @click="stop">{{label('Отмена','Cancel')}}</button>
-  <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}</small>
+  <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}<template v-if="trying">{{label(' Заполнение ',' Infill ')}}{{percent(trying)}}</template></small>
   <p v-if="error" role="alert">{{error}}</p>
-  <table v-if="compared.length"><caption>{{label('Слои вдоль каждой оси, прочнее сверху','Layers along each axis, strongest first')}}</caption>
-   <thead><tr><th scope="col">{{label('Слои','Layers')}}</th><th scope="col">{{label('Запас','Factor')}}</th><th scope="col">{{label('Прогиб, мм','Deflection, mm')}}</th><td></td></tr></thead>
-   <tbody><tr v-for="row in compared" :key="row.axis"><th scope="row">{{row.axis.toUpperCase()}}</th><td :class="{bad:row.reserve<1}">{{times(row.reserve)}}</td><td>{{row.deflection.toPrecision(3)}}</td><td><button type="button" :aria-pressed="row.axis===layers" :aria-label="label('Показать слои вдоль ','Show layers along ')+row.axis.toUpperCase()" @click="choose(row.axis,row.solved)">{{label('Показать','Show')}}</button></td></tr></tbody></table>
+  <p v-if="noInfill" role="alert">{{label('Ни одно заполнение до 50 % не даёт нужного запаса. Сделайте стенки толще или печатайте деталь сплошной.','No infill up to 50% keeps the reserve. Make the walls thicker or print the part solid.')}}</p>
+  <table v-if="compared.length"><caption>{{label('Проверенные варианты печати','Print variants solved')}}</caption>
+   <thead><tr><th scope="col">{{label('Слои · заполнение','Layers · infill')}}</th><th scope="col">{{label('Пластик','Plastic')}}</th><th scope="col">{{label('Запас','Factor')}}</th><th scope="col">{{label('Прогиб, мм','Deflection, mm')}}</th></tr></thead>
+   <tbody><tr v-for="row in compared" :key="row.axis+row.density"><th scope="row"><button type="button" :aria-pressed="chosen(row)" :title="label('Показать этот вариант','Show this variant')" @click="choose(row)">{{row.axis.toUpperCase()}} · {{infillName(row.density)}}</button></th><td>{{percent(row.plastic)}}</td><td :class="{bad:row.reserve<1}">{{times(row.reserve)}}</td><td>{{row.deflection.toPrecision(3)}}</td></tr></tbody></table>
   <section v-if="result&&last" :aria-label="label('Результат расчёта прочности','Strength result')">
    <p :role="reserve<1?'alert':'status'" :class="{bad:reserve<1}"><strong>{{reserve<1?label('Расчётный предел превышен, запас','Beyond the calculated limit, factor'):label('Запас прочности','Safety factor')}}: {{times(reserve)}}</strong></p>
-   <p>{{label('Слабое место','Weak spot')}}: {{last.criticalMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{modeName(last.mode)}} · {{percent(last.maxUse)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{worst+1}}</template></p>
+   <p>{{label('Слабое место','Weak spot')}}: {{last.criticalMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{modeName(last.mode)}}<template v-if="last.criticalInside">{{label(' внутри, в заполнении',' inside, in the infill')}}</template> · {{percent(last.maxUse)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{worst+1}}</template></p>
    <p v-if="fold" :class="{bad:fold.factor<1}">{{folds?label('Раньше поломки деталь сложится (потеря устойчивости): при силе в ','The part folds (buckles) before it breaks: at the force times '):label('Деталь сложится (потеря устойчивости) при силе в ','The part folds (buckles) at the force times ')}}{{fold.factor.toPrecision(3)}}{{label(' от заданной','')}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{fold.loadCase+1}}</template>. {{label('Это для идеально ровной детали, кривая сложится раньше.','This is for a perfectly straight part; a crooked one folds earlier.')}}</p>
    <p v-if="foldUnsettled" role="alert">{{label('Проверка устойчивости не сошлась: деталь может сложиться раньше.','The stability check did not settle: the part may fold earlier.')}}</p>
    <p>{{label('Наибольший прогиб','Largest deflection')}}: {{last.maxDisplacementMm.toPrecision(3)}} {{label('мм','mm')}}</p>
@@ -179,7 +209,7 @@ function key(e:KeyboardEvent){
    <ol><li v-for="(spot,i) in envelope.spots" :key="i">{{spot.pointMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{percent(spot.use)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{spot.loadCase+1}}</template></li></ol></template>
    <canvas ref="canvas" tabindex="0" role="img" :aria-label="label('Карта нагрузки материала, поворот стрелками','Map of the material use, turn with the arrow keys')" :style="{width:SIZE+'px',height:SIZE+'px'}" @pointermove="drag" @keydown="key"></canvas>
    <div class="legend" aria-hidden="true"><span v-for="share in [0,0.25,0.5,0.75,1]" :key="share" :style="{background:strengthColor(share)}">{{share*100}}</span></div>
-   <small>{{label('Процент предела материала. Сплошная деталь, статическая сила, малые прогибы; заполнение, удар, усталость и ползучесть не учтены.','Per cent of the material limit. Solid part, static force, small deflections; infill, impact, fatigue and creep are not included.')}}</small>
+   <small>{{label('Процент предела материала. Статическая сила, малые прогибы; удар, усталость и ползучесть не учтены. Заполнение считается по общему закону для ячеистых тел, рисунок и смятие отдельных перегородок не учтены.','Per cent of the material limit. Static force, small deflections; impact, fatigue and creep are not included. The infill follows the general law of cellular solids; its pattern and the folding of single cell walls are not included.')}}</small>
   </section>
  </template>
 </details>

@@ -99,7 +99,9 @@ function answer(maxUse: number, change: Partial<SolidStrengthResult> = {}): Soli
     maxVonMisesMpa: 5,
     mode: 'layer-tension' as const,
     criticalMm: [1, 2, 3] as [number, number, number],
+    criticalInside: false,
     meshVolumeMm3: 1000,
+    plasticVolumeMm3: 400,
     balanceError: 0,
   }
   return {
@@ -247,14 +249,51 @@ it('compares print orientations and shows the chosen one without solving again',
       [0, 1, 0],
     ])
     const rows = ui.all().filter(n => n.tag === 'tr' && ui.all(n).some(c => c.tag === 'button'))
-    expect(rows.map(row => ui.text(row).slice(0, 5))).toEqual(['X4.00', 'Y2.00', 'Z1.25'])
+    expect(rows.map(row => ui.text(row))).toEqual([
+      expect.stringMatching(/^X · сплошная40 %4\.00/),
+      expect.stringMatching(/^Y · сплошная40 %2\.00/),
+      expect.stringMatching(/^Z · сплошная40 %1\.25/),
+    ])
     expect(ui.text()).toContain('Запас прочности: 1.25')
-    await ui.click('Показать')
+    await ui.click('X · ')
     expect(ui.text()).toContain('Запас прочности: 4.00')
     expect(mock.run).toHaveBeenCalledTimes(3)
     ui.all().find(n => n.tag === 'input' && n.props.type === 'checkbox')!.props['onUpdate:modelValue']!(true)
     await flush()
     expect(ui.all().some(n => n.tag === 'table')).toBe(false)
+  } finally {
+    ui.app.unmount()
+  }
+})
+
+it('tries infills from light to dense until one keeps the reserve', async () => {
+  const ui = mount()
+  try {
+    await ui.assign()
+    // The list shows the current choice only when it is one of its options.
+    const infill = ui.all().find(n => n.tag === 'select' && n.options.some(o => ui.text(o) === 'сплошная деталь'))!
+    expect(infill.options.map(o => o.value)).toEqual([0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5])
+    mock.run.mockResolvedValueOnce(answer(0.9)).mockResolvedValueOnce(answer(0.6)).mockResolvedValueOnce(answer(0.45))
+    await ui.click('Подобрать лёгкое')
+    for (let i = 0; i < 6; i++) await flush()
+    expect(mock.run.mock.calls.map(([job]) => job.request.infill)).toEqual([
+      { wallMm: 1.2, density: 0.1 },
+      { wallMm: 1.2, density: 0.15 },
+      { wallMm: 1.2, density: 0.2 },
+    ])
+    expect(ui.text()).toContain('Запас прочности: 2.22')
+    const pressed = ui.all().filter(n => n.tag === 'button' && n.props['aria-pressed'] === true)
+    expect(pressed.map(n => ui.text(n))).toEqual(['Нагрузка 1', 'Z · 20 %'])
+    // Solving again uses the infill that was found.
+    mock.run.mockResolvedValue(answer(0.45))
+    await ui.click('Рассчитать')
+    expect(mock.run.mock.calls.at(-1)![0].request.infill).toEqual({ wallMm: 1.2, density: 0.2 })
+    mock.run.mockClear()
+    mock.run.mockResolvedValue(answer(0.9))
+    await ui.click('Подобрать лёгкое')
+    for (let i = 0; i < 12; i++) await flush()
+    expect(mock.run).toHaveBeenCalledTimes(7)
+    expect(ui.text()).toContain('Ни одно заполнение до 50 %')
   } finally {
     ui.app.unmount()
   }

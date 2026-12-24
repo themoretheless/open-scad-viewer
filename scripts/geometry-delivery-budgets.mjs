@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v239: raw 24,338,241 bytes; walls and infill of a printed body in the strength analysis.
+  // Total assets raised by 10,000 bytes: the build is 17,184,143 bytes.
+  '189ef31c6513e19d446d384f2612cdcb4af7b00a8a127004949cebd6bd304876': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 255,
+    geometryChunkBytes: 8_655_000,
+    totalAssetBytes: 17_190_000,
+    rawGeometryBytes: 24_340_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v238: raw 24,329,363 bytes; loss of stability of a printed body and solves that stay fast on slender ones.
   // Total assets raised by 10,000 bytes: the build is 17,175,512 bytes.
   '6768fae6abdc697badd81ffd637198a59710681549f7f83e5e3911851787f09a': Object.freeze({

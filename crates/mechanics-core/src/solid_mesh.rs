@@ -247,6 +247,12 @@ impl Surface {
         omega / (4. * std::f64::consts::PI)
     }
 
+    /// Distance to one triangle.
+    pub(crate) fn distance_to(&self, p: V, triangle: usize) -> f64 {
+        let [a, b, c] = self.tri(triangle);
+        norm(sub(closest_on_triangle(p, a, b, c), p))
+    }
+
     /// Closest surface point and the triangle it lies on.
     pub fn closest_point(&self, p: V) -> (V, usize) {
         let mut best = (p, 0, f64::INFINITY);

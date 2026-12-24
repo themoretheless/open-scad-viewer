@@ -11,6 +11,12 @@ export interface StrengthMaterial {
   layerTensionMpa: number
   layerShearMpa: number
 }
+/** Solid walls of this thickness, the top and bottom included, around a cellular inside. */
+export interface StrengthInfill {
+  wallMm: number
+  /** Share of plastic inside, from 0.05 to 0.5. */
+  density: number
+}
 export interface SolidStrengthRequest {
   mesh: PolygonMesh
   /** Triangle indexes of the faces that do not move. */
@@ -23,6 +29,8 @@ export interface SolidStrengthRequest {
   /** Mesh cells in the volume of the body. */
   cells: number
   material: StrengthMaterial
+  /** Leave out for a part that is solid throughout. */
+  infill?: StrengthInfill | undefined
 }
 export type StrengthMode = 'tension' | 'compression' | 'layer-tension' | 'layer-shear'
 export interface StrengthLevel {
@@ -35,7 +43,11 @@ export interface StrengthLevel {
   maxVonMisesMpa: number
   mode: StrengthMode
   criticalMm: Vec3
+  /** The weakest place lies in the infill, below the surface. */
+  criticalInside: boolean
   meshVolumeMm3: number
+  /** Volume of the plastic in the part. */
+  plasticVolumeMm3: number
   balanceError: number
 }
 export interface SolidStrengthResult {
@@ -61,7 +73,7 @@ const FIXED = 1,
 
 /** Displacements, use of the material and stability of a finished printed body under one static force. */
 export function solveSolidStrength(request: SolidStrengthRequest): SolidStrengthResult {
-  const { mesh, fixed, loaded, forceN, buildDir, cells, material } = request
+  const { mesh, fixed, loaded, forceN, buildDir, cells, material, infill } = request
   const groups = new Array<number>(mesh.indices.length / 3).fill(0)
   for (const triangle of fixed) groups[triangle] = FIXED
   for (const triangle of loaded) {
@@ -77,6 +89,7 @@ export function solveSolidStrength(request: SolidStrengthRequest): SolidStrength
     buildDir,
     cells,
     material,
+    infill: infill ?? null,
   })
 }
 
@@ -96,9 +109,11 @@ function isLevel(value: unknown): value is StrengthLevel {
       level.maxUse,
       level.maxVonMisesMpa,
       level.meshVolumeMm3,
+      level.plasticVolumeMm3,
       level.balanceError,
     ].every(x => finite(x) && x >= 0) &&
     MODES.includes(level.mode) &&
+    typeof level.criticalInside === 'boolean' &&
     numbers(level.criticalMm) &&
     level.criticalMm.length === 3
   )
