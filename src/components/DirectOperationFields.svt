@@ -3,7 +3,7 @@ import {computed,ref,toRaw,watch} from 'svet'
 import type {DocumentLengthUnit} from '../app/documentUnits'
 import type {DirectOperation,DirectReplacement,NurbsBrep} from '../kernel/geometry/brep'
 import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
-import {edgeMiddle,faceDiagonal,holeEdit,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
+import {bossThreadEdit,edgeMiddle,faceDiagonal,holeEdit,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
 import GearToothFields from './GearToothFields.svt'
 import EdgeBlendFields from './EdgeBlendFields.svt'
 import HoleThreadFields from './HoleThreadFields.svt'
@@ -30,6 +30,7 @@ function select(event:Event){
  if('edge'in edit)edit.edge=n
  if(edit.kind==='split-face')edit.vertices=faceDiagonal(props.model,n)
  if(edit.kind==='hole'){const next=holeEdit(props.model,n);if(next.kind==='hole')edit.centerMm=next.centerMm}
+ if(edit.kind==='boss-thread')Object.assign(edit,bossThreadEdit(props.model,n),{face:n})
  if(edit.kind==='split-edge')edit.parameter=edgeMiddle(props.model,n)
  if(edit.kind==='join-edges')edit.vertex=Math.max(...props.model.edges[n]!.vertices)
 }
@@ -180,6 +181,23 @@ watch(()=>props.edit,e=>{
         <CadQuantityInput v-model="edit.headAngleDeg" kind="scalar" :min="30" :max="150" :locale="language" data-testid="direct-hole-angle" @validity="valid('headAngleDeg',$event)" />
       </label>
       <HoleThreadFields :edit="edit" :ru="ru" :unit="unit" @validity="valid" />
+    </template>
+    <template v-if="edit.kind==='boss-thread'">
+      <label>{{t('Шаг','Pitch')}}
+        <CadQuantityInput v-model="edit.pitchMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-boss-pitch" @validity="valid('pitchMm',$event)" />
+      </label>
+      <label>{{t('Длина резьбы','Thread length')}}
+        <CadQuantityInput v-model="edit.lengthMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-boss-length" @validity="valid('lengthMm',$event)" />
+      </label>
+      <label>{{t('Заходов','Starts')}}
+        <select v-model.number="edit.starts" data-testid="direct-boss-starts">
+          <option v-for="n in 8" :key="n" :value="n">{{n}}</option>
+        </select>
+      </label>
+      <label>{{t('Левая','Left-hand')}}
+        <input v-model="edit.left" type="checkbox" data-testid="direct-boss-left" />
+      </label>
+      <small>{{t('Выберите круглый торец цилиндрического выступа. Номинальный диаметр берётся с него, часть выступа под резьбой остаётся гладкой.','Choose the round end of a cylindrical boss. It gives the nominal diameter, and a part of the boss below the thread stays plain.')}}</small>
     </template>
     <EdgeBlendFields v-if="edit.kind==='blend'" :edges="edit.edges" :model="model" :revising="revising" :ru="ru" :unit="unit" @validity="valid"/>
     <label v-if="'face'in edit || 'edge'in edit">{{isEdge?t('Ребро','Edge'):t('Грань','Face')}} · 1–{{address.length}}

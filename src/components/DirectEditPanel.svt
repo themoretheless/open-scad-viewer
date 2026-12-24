@@ -280,7 +280,7 @@ function apply(){
     <span v-if="last?.closedCavities">{{t('Замкнутые полости','Enclosed cavities')}} · {{last.closedCavities}}</span>
     <span v-if="last?.removedMm3!==undefined" data-testid="direct-blend-volume">{{t('Снятый объём','Removed volume')}} · {{last.removedMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
     <span v-if="last?.minRemainingMm!==undefined">{{t('Остаток стороны','Remaining side')}} ≥ {{length(last.minRemainingMm)}}</span>
-    <span v-if="last?.thread" data-testid="direct-thread">{{last.thread.designation}} · {{t('Витков','Turns')}} · {{Number(last.thread.turns.toPrecision(4))}} · {{t('Длина','Length')}} · {{length(last.thread.lengthMm)}} · {{t('Стенка','Wall')}} ≥ {{length(last.thread.minRemainingMm)}}</span>
+    <span v-if="last?.thread" data-testid="direct-thread">{{last.thread.designation}} · {{t('Витков','Turns')}} · {{Number(last.thread.turns.toPrecision(4))}} · {{t('Длина','Length')}} · {{length(last.thread.lengthMm)}}<template v-if="last.thread.minRemainingMm!==undefined"> · {{t('Стенка','Wall')}} ≥ {{length(last.thread.minRemainingMm)}}</template></span>
     <span v-if="last?.supportErrorMm!==undefined">{{t('Отклонение опоры','Support error')}} ≤ {{length(last.supportErrorMm)}}</span>
     <span v-if="preview.steps.length">{{preview.steps.filter(s=>!s.suppressed&&!s.dangling).map(s=>s.id).join(' → ')}}</span>
    </output>

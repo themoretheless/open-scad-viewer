@@ -1,9 +1,9 @@
 // Finite exact-artifact API baseline, broader qualification separate.
 export const CURRENT_RUNTIME_GEOMETRY_EVIDENCE = Object.freeze({
-  wasmSha256: '54cfc3b3b6d7b1682f5aed765019ff99a16375d48e10362fd76005175cafbf5b',
+  wasmSha256: 'c2e23a69b86ab2b50be99f9827854102c6e32d3cab46a571e47f0551be43891f',
   noticesSha256: 'f022e129c97f585a1dc8ec9a64f01dc487581beff8a7011f5128d06a37c66b48',
   lockfileSha256: '5ec2184363daf18800f0bd0eb9ee1bf5997fabbb7b72fbf052799f144a9edf08',
   rustLockfileSha256: '01af00b9191b8b81db404dd7c3ebf341b95ab8c6cd503e355fc4ce9e8c812337',
-  recordId: 'docs/qualification/runtime-provider-54cfc3b3b6d7-2026-12-24.json',
-  corpusVersion: 'runtime-direct-api-54cfc3b3b6d7-2026-12-24',
+  recordId: 'docs/qualification/runtime-provider-c2e23a69b86a-2026-12-24.json',
+  corpusVersion: 'runtime-direct-api-c2e23a69b86a-2026-12-24',
 } as const)

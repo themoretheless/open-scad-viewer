@@ -217,6 +217,16 @@ function edit(e: DirectOperation<string>) {
       )
     case 'hole':
       return hole(e)
+    case 'boss-thread':
+      return (
+        fields('face', 'pitchMm', 'left', 'starts', 'lengthMm') &&
+        positive(e.pitchMm) &&
+        positive(e.lengthMm) &&
+        typeof e.left === 'boolean' &&
+        Number.isSafeInteger(e.starts) &&
+        e.starts >= 1 &&
+        e.starts <= 8
+      )
     case 'blend':
       return (
         fields('edges') &&

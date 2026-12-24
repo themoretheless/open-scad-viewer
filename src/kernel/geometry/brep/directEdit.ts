@@ -69,8 +69,11 @@ export interface HoleThreadReport {
   lengthMm: number
   turns: number
   minorDiameterMm: number
-  /** Lower bound of the material around the nominal cylinder. */
-  minRemainingMm: number
+  /** Lower bound of the material around the nominal cylinder of a hole. */
+  minRemainingMm?: number
+  /** The thread is on a boss, whose diameter is the nominal one. */
+  external?: true
+  diameterMm?: number
   /** Distance of the modeled walls from the ideal ones. */
   errorUpperMm: number | null
   /** Center of the hole on its face. */
@@ -100,6 +103,17 @@ export interface DrilledHoleEdit<Ref extends string | number = string | number> 
   /** 180 leaves a flat bottom. */
   pointAngleDeg: number
   thread?: HoleThread
+}
+
+/** An external thread with modeled turns on a cylindrical boss, from its round free end. The nominal diameter
+ * is the one of the boss, and a part of the boss below the thread stays plain. */
+export interface BossThreadEdit<Ref extends string | number = string | number> {
+  kind: 'boss-thread'
+  face: Ref
+  pitchMm: number
+  left: boolean
+  starts: number
+  lengthMm: number
 }
 
 /** Indices are accepted for a fresh selection. Saved edits use topology IDs. */
@@ -136,6 +150,7 @@ export type DirectOperation<Ref extends string | number = string | number> =
       preserveTangents: boolean
     }
   | DrilledHoleEdit<Ref>
+  | BossThreadEdit<Ref>
   | { kind: 'blend'; edges: PrismFinish<Ref>[] }
   | { kind: 'fillet'; edge: Ref; radiusMm: number }
   | { kind: 'chamfer'; edge: Ref; distanceMm: number }

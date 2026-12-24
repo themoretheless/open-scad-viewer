@@ -402,6 +402,30 @@
         assert!(drawing(&bad).is_err());
     }
     #[test]
+    fn an_external_thread_is_a_rod_with_thin_lines_at_its_roots() {
+        let rod = brep_core::cylinder(4., 30.).unwrap();
+        let flat = |f: &usize| rod.faces[*f].surface.control_points.iter().flatten().all(|p| p[2] == 30.);
+        let end = (0..rod.faces.len()).find(flat).unwrap();
+        let built = brep_core::drilled_hole::thread_boss(&rod, end, 1.25, false, 1, 12.).unwrap();
+        let thread = json!({"originMm":[0.,0.,30.],"direction":[0.,0.,-1.],"spanMm":[0.,12.],"diameterMm":8.,
+            "minorDiameterMm":built.minor,"modeled":true,"external":true,"bodyId":"rod","through":false});
+        let round = json!({"id":"rod","brep":built.model,"mesh":crate::brep::nurbs(&built.model,8).unwrap().built.mesh});
+        let lines = |view: &str| {
+            let drawn = drawing(&json!({"bodies":[round.clone()],"view":view,"hidden":"dash","threads":[thread.clone()]})).unwrap();
+            let paths = drawn["paths"].as_array().unwrap().clone();
+            paths.into_iter().partition::<Vec<_>, _>(|p| p.get("thread").is_some())
+        };
+        let (thin, thick) = lines("front");
+        assert!(thin.len() == 2 && thin.iter().all(|p| p["hidden"] == false), "{thin:?}");
+        // Two sides, the free end, the end of the thread and the outline of the shank with its far end.
+        assert!(thick.len() < 16 && thick.iter().all(|p| p["hidden"] == false), "{thick:?}");
+        let (thin, thick) = lines("top");
+        assert!(thin.len() == 3 && thin.iter().all(|p| p["hidden"] == false), "{thin:?}");
+        // Upright seams of the shank are points from here.
+        let arc = |d: &str| d.contains("A4") || d.split_once(" L").is_some_and(|(a, b)| a.trim_start_matches('M') == b);
+        assert!(thick.iter().all(|p| arc(p["d"].as_str().unwrap())), "{thick:?}");
+    }
+    #[test]
     fn seams_of_a_smooth_wall_are_drawn_only_as_its_outline() {
         let model = brep_core::cylinder(2., 4.).unwrap();
         let round = json!({"brep":model,"mesh":crate::brep::nurbs(&model,1).unwrap().built.mesh});

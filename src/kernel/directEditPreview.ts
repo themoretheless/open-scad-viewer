@@ -58,7 +58,9 @@ export function directEditPreview(request: DirectEditRequest): DirectEditPreview
   const prior = request.action === 'edit' ? priorEditKey(request.model, request.journal) : null
   const { model } = state
   if (model.bodies.length !== 1 || model.shells.some(s => !s.closed)) throw Error('Expected one closed solid.')
-  const { mesh, lines } = solidFeatureDisplay(model, model.faces.length > 128 ? 4 : 12)
+  // Four chords in a quarter are too coarse for the narrow step at the end of an external thread.
+  const threaded = state.steps.some(step => step.edit.kind === 'boss-thread')
+  const { mesh, lines } = solidFeatureDisplay(model, model.faces.length > 128 ? (threaded ? 8 : 4) : 12)
   assertBrepMeshBounds(model, mesh.positions)
   return { ...state, targetId, prior, analysis, mesh, lines }
 }

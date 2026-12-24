@@ -177,45 +177,72 @@ function lighteningMatches(
 }
 type HoleEdit = Extract<DirectOperation<string>, { kind: 'hole' }>
 /** The section of a single thread turns along the axis and keeps its area, so its volume is known. */
-function threadMatches(edit: HoleEdit, r: DirectReport) {
-  const { thread } = edit
-  const found = r.thread
-  if (!thread || !found) return !thread && !found
-  const [a, b] = [thread.diameterMm / 2, found.minorDiameterMm / 2]
-  const section = Math.PI * ((a * a) / 8 + (b * b) / 4 + (5 / 24) * (a * a + a * b + b * b))
-  const head = edit.head === 'counterbore' ? (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm : 0
-  const starts = thread.starts ?? 1,
-    lead = starts * thread.pitchMm
-  const step = starts === 1 ? `${thread.pitchMm}` : `Ph${Math.round(lead * 1e9) / 1e9}P${thread.pitchMm}`
-  const volume = section * found.lengthMm + head
-  const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y))
-  return (
-    found.designation === `M${thread.diameterMm}×${step}${thread.left ? '-LH' : ''}` &&
-    found.modeled === (thread.form === 'modeled') &&
-    found.minRemainingMm >= 0 &&
-    near(found.minorDiameterMm, thread.diameterMm - ((5 * Math.sqrt(3)) / 8) * thread.pitchMm) &&
-    near(found.turns, found.lengthMm / lead) &&
-    (thread.depthMm === null || found.lengthMm === thread.depthMm) &&
-    (!found.modeled || Math.abs(r.removedMm3! - volume) <= 0.01 * volume)
-  )
+function threadSection(major: number, minor: number) {
+  const [a, b] = [major / 2, minor / 2]
+  return Math.PI * ((a * a) / 8 + (b * b) / 4 + (5 / 24) * (a * a + a * b + b * b))
 }
-function holeMatches(edit: HoleEdit, r: DirectReport) {
+const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y))
+function designation(diameterMm: number, pitchMm: number, starts: number, left: boolean) {
+  const lead = Math.round(starts * pitchMm * 1e9) / 1e9
+  return `M${diameterMm}×${starts === 1 ? `${pitchMm}` : `Ph${lead}P${pitchMm}`}${left ? '-LH' : ''}`
+}
+function cutsVolume(r: DirectReport) {
   const { removedMm3: removed, volumeBeforeMm3: before, volumeAfterMm3: after } = r
   return (
-    r.capability === 'exact-drilled-hole/1' &&
-    r.through === edit.through &&
     r.rails === undefined &&
     r.minRemainingMm === undefined &&
     !!before &&
     !!after &&
     !!removed &&
     removed > 0 &&
-    Math.abs(before - after - removed) <= 1e-7 * Math.max(before, 1) &&
-    threadMatches(edit, r)
+    Math.abs(before - after - removed) <= 1e-7 * Math.max(before, 1)
+  )
+}
+/** Depth of the external and internal profile over the diameter. */
+const profileMm = (pitchMm: number) => ((5 * Math.sqrt(3)) / 8) * pitchMm
+function bossThreadMatches(edit: Extract<DirectOperation<string>, { kind: 'boss-thread' }>, r: DirectReport) {
+  const found = r.thread
+  if (r.capability !== 'exact-boss-thread/1' || !cutsVolume(r) || !found?.external || !found.diameterMm) return false
+  const { diameterMm, minorDiameterMm } = found
+  const crest = minorDiameterMm + profileMm(edit.pitchMm)
+  const volume = ((Math.PI / 4) * diameterMm ** 2 - threadSection(crest, minorDiameterMm)) * edit.lengthMm
+  return (
+    found.designation === designation(diameterMm, edit.pitchMm, edit.starts, edit.left) &&
+    found.modeled &&
+    found.lengthMm === edit.lengthMm &&
+    near(found.turns, edit.lengthMm / (edit.starts * edit.pitchMm)) &&
+    minorDiameterMm > 0 &&
+    crest < diameterMm &&
+    Math.abs(r.removedMm3! - volume) <= 0.02 * volume
+  )
+}
+function threadMatches(edit: HoleEdit, r: DirectReport) {
+  const { thread } = edit
+  const found = r.thread
+  if (!thread || !found) return !thread && !found
+  const head = edit.head === 'counterbore' ? (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm : 0
+  const starts = thread.starts ?? 1
+  const volume = threadSection(thread.diameterMm, found.minorDiameterMm) * found.lengthMm + head
+  return (
+    !found.external &&
+    found.designation === designation(thread.diameterMm, thread.pitchMm, starts, thread.left) &&
+    found.modeled === (thread.form === 'modeled') &&
+    found.minRemainingMm !== undefined &&
+    found.minRemainingMm >= 0 &&
+    near(found.minorDiameterMm, thread.diameterMm - profileMm(thread.pitchMm)) &&
+    near(found.turns, found.lengthMm / (starts * thread.pitchMm)) &&
+    (thread.depthMm === null || found.lengthMm === thread.depthMm) &&
+    (!found.modeled || Math.abs(r.removedMm3! - volume) <= 0.01 * volume)
+  )
+}
+function holeMatches(edit: HoleEdit, r: DirectReport) {
+  return (
+    r.capability === 'exact-drilled-hole/1' && r.through === edit.through && cutsVolume(r) && threadMatches(edit, r)
   )
 }
 function blendMatches(edit: DirectOperation<string>, r: DirectReport, model?: NurbsBrep) {
   if (edit.kind === 'hole') return holeMatches(edit, r)
+  if (edit.kind === 'boss-thread') return bossThreadMatches(edit, r)
   if (edit.kind === 'lighten') return lighteningMatches(edit, r, model)
   if (
     [r.cutCount, r.skipped, r.through, r.closedCavities, r.depthMm, r.addedAreaMm2, r.capFaceIds].some(

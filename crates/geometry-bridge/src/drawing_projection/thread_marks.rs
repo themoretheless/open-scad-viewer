@@ -1,6 +1,7 @@
 //! Simplified threads of a drawing after ISO 6410-1: a three-quarter circle of the nominal diameter in the end
 //! view, two lines of that diameter and the end of the thread in a side view. The turns of a modeled thread are
-//! left out and its bore is drawn at the minor diameter. Visibility is decided as for every other curve.
+//! left out: the bore of an internal one is drawn at the minor diameter. An external thread is drawn the other
+//! way round, by thick lines of the nominal diameter and thin ones of the minor diameter. Visibility is decided as for every other curve.
 use super::{Result, Value, field, input, project};
 use nurbs_core::curve::Curve;
 
@@ -16,6 +17,7 @@ pub(super) struct Thread {
     radii: [f64; 2],
     through: bool,
     pub modeled: bool,
+    external: bool,
 }
 
 fn unit(v: Point) -> Option<Point> {
@@ -73,6 +75,7 @@ pub(super) fn read(v: &Value) -> Result<Vec<Thread>> {
             radii: diameters.map(|d| d / 2.),
             through: field(v, "through")?,
             modeled: field(v, "modeled")?,
+            external: v["external"].as_bool() == Some(true),
         };
         let [major, minor] = thread.radii;
         let finite = thread.origin.iter().chain(&thread.span).all(|x| x.is_finite());
@@ -107,19 +110,27 @@ impl Thread {
         let spans = curve.knots.windows(2).filter(|k| k[0] < k[1] && k[0] >= start && k[1] <= end);
         inside(end) && spans.into_iter().all(|k| inside(k[0]) && inside((k[0] + k[1]) / 2.))
     }
-    /// The walls at the minor diameter that stand for the turns of a modeled thread.
+    /// The walls that stand for the turns of a modeled thread: a bore at the minor diameter or a rod at the
+    /// nominal one.
     pub(super) fn bore(&self, view: &str) -> Vec<Curve> {
-        self.outline(view, self.radii[1], 4)
+        self.outline(view, self.radii[usize::from(!self.external)], 4)
     }
     pub(super) fn marks(&self, view: &str) -> Vec<Curve> {
-        self.outline(view, self.radii[0], 3)
+        self.outline(view, self.radii[usize::from(self.external)], 3)
     }
     fn outline(&self, view: &str, radius: f64, quarters: usize) -> Vec<Curve> {
         let toward = toward(view);
-        let at = |along: f64, side: Point| -> Point {
-            std::array::from_fn(|i| self.origin[i] + self.axis[i] * along + side[i] * radius)
-        };
         let facing = dot(self.axis, toward);
+        // The lines of an external thread lie on its near side, so that its own body does not hide them.
+        let near = if facing < -0.5 { 1e-3 } else { 1.001 };
+        let lift = toward.map(|x| if self.external { x * self.radii[0] * near } else { 0. });
+        let at = |along: f64, side: Point| -> Point {
+            std::array::from_fn(|i| self.origin[i] + self.axis[i] * along + side[i] * radius + lift[i])
+        };
+        if self.external && facing > 1. - 1e-9 {
+            // The rest of the body hides the thread from behind.
+            return vec![];
+        }
         if facing.abs() > 1. - 1e-9 {
             // The open quarter is the upper right one, as in the figures of the standard.
             let (right, up) = match view {
@@ -143,9 +154,14 @@ impl Thread {
         let side = cross(self.axis, toward);
         let [left, right] = [side.map(|x| -x), side];
         let mut lines = vec![[at(self.span[0], left), at(self.span[1], left)], [at(self.span[0], right), at(self.span[1], right)]];
-        if !self.through {
-            lines.push([at(self.span[1], left), at(self.span[1], right)]);
-        }
+        // Thick lines close an external thread at both ends; an internal one ends inside its hole.
+        let closed = match (self.external, quarters) {
+            (true, 4) => &self.span[..],
+            (true, _) => &[],
+            (false, _) if self.through => &[],
+            (false, _) => &self.span[1..],
+        };
+        lines.extend(closed.iter().map(|&z| [at(z, left), at(z, right)]));
         lines.iter().map(|line| curve(line, view)).collect()
     }
 }

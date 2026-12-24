@@ -341,6 +341,9 @@ export const en = {
     'The hole head does not fit: it must be wider than the hole, shallower than it and end inside the body.',
   'kernelError.holeAngle': 'The cone angle of a hole must be at least 30°.',
   'kernelError.holePosition': 'The hole crosses the edge of the selected face.',
+  'kernelError.bossThreadFace': 'An external thread starts on the round end of a cylindrical boss.',
+  'kernelError.bossThreadSize':
+    'The thread does not fit the boss: it is shorter than the boss, has at least one turn and a pitch that suits the diameter.',
   'kernelError.splitMisses': 'The split plane does not cross the body.',
   'kernelError.patternMember': 'This copy belongs to a live array and is built from its parameters.',
   'kernelError.patternArray':

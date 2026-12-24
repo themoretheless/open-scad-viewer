@@ -12,6 +12,7 @@ mod blend;
 mod features;
 mod grid;
 mod history;
+mod boss_thread;
 mod hole;
 mod lighten;
 mod simplify;
@@ -142,6 +143,7 @@ fn fields(edit: &Value) -> Result<&str> {
         "tooth" => tooth::KEYS,
         "lighten" => lighten::KEYS,
         "hole" => hole::keys(edit),
+        "boss-thread" => boss_thread::KEYS,
         "fillet" => &["kind", "edge", "radiusMm"],
         "chamfer" => &["kind", "edge", "distanceMm"],
         _ => return Err(input("Unsupported direct operation")),
@@ -306,6 +308,7 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
         "merge-grid" => grid::execute(m, v),
         "lighten" => lighten::execute(m, v),
         "hole" => hole::execute(m, v),
+        "boss-thread" => boss_thread::execute(m, v),
         "fillet" | "chamfer" => {
             let i = edge()?;
             let finish = if k == "fillet" {

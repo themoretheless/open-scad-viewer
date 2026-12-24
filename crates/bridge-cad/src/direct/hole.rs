@@ -43,7 +43,7 @@ struct ThreadPlan {
     depth: Option<f64>,
 }
 
-fn positive(x: f64) -> bool {
+pub(super) fn positive(x: f64) -> bool {
     x.is_finite() && x > 0. && x <= 2e6
 }
 
@@ -123,13 +123,21 @@ fn thread_span(plan: &ThreadPlan, drill: f64, head: Option<HoleHead>, length: f6
     [start, if plan.modeled { start + length } else { length }]
 }
 
-fn thread_report(plan: &ThreadPlan, room: ThreadRoom, error: Option<f64>) -> Value {
-    let Thread { diameter, pitch, left, starts } = plan.thread;
+pub(super) fn designation(thread: Thread) -> String {
+    let Thread { diameter, pitch, left, starts } = thread;
     let hand = if left { "-LH" } else { "" };
     // ISO 965-1 writes the lead before the pitch of a multiple-start thread.
-    let lead = (plan.thread.lead() * 1e9).round() / 1e9;
+    let lead = (thread.lead() * 1e9).round() / 1e9;
     let step = if starts == 1 { format!("{pitch}") } else { format!("Ph{lead}P{pitch}") };
-    json!({"designation":format!("M{diameter}\u{d7}{step}{hand}"),"modeled":plan.modeled,"lengthMm":room.length,
+    format!("M{diameter}\u{d7}{step}{hand}")
+}
+
+pub(super) fn volume(m: &Model) -> Result<f64> {
+    Ok(brep_core::analysis::mass_properties(m, 1e-7, 2_000_000)?.signed_volume_mm3)
+}
+
+fn thread_report(plan: &ThreadPlan, room: ThreadRoom, error: Option<f64>) -> Value {
+    json!({"designation":designation(plan.thread),"modeled":plan.modeled,"lengthMm":room.length,
         "turns":room.length / plan.thread.lead(),"minorDiameterMm":plan.thread.minor(),"minRemainingMm":room.wall,"errorUpperMm":error})
 }
 
@@ -159,7 +167,6 @@ pub(super) fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
             (drill_face(m, face, center, hole, through)?, Some(thread_report(&plan, room, None)))
         }
     };
-    let volume = |m: &Model| Ok::<f64, bridge_codec::Error>(brep_core::analysis::mass_properties(m, 1e-7, 2_000_000)?.signed_volume_mm3);
     let (before, after) = (volume(m)?, volume(&next)?);
     let mut report = json!({"capability":"exact-drilled-hole/1","through":through,"removedMm3":before - after,
         "volumeBeforeMm3":before,"volumeAfterMm3":after});

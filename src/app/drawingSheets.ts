@@ -135,14 +135,15 @@ function threadCallouts(threads: readonly DrawingThread[], locale: 'ru' | 'en'):
     const [x, y, z] = thread.direction.map(Math.abs) as [number, number, number]
     const view = z >= x && z >= y ? 'top' : y >= x ? 'front' : 'right'
     const side = thread.direction.map(v => v.toFixed(6)).join()
-    const key = [thread.designation, thread.through || thread.lengthMm.toFixed(6), side].join('/')
+    const key = [thread.designation, thread.external, thread.through || thread.lengthMm.toFixed(6), side].join('/')
     const group = groups.get(key)
     if (group) group.count++
     else groups.set(key, { count: 1, first: thread, view })
   }
   return [...groups.values()].map(({ count, first, view }) => {
     const length = Number(first.lengthMm.toFixed(3))
-    const depth = first.through ? '' : locale === 'ru' ? ` глубина ${length}` : ` depth ${length}`
+    const [ru, en] = first.external ? ['длина', 'length'] : ['глубина', 'depth']
+    const depth = first.through ? '' : ` ${locale === 'ru' ? ru : en} ${length}`
     return {
       view,
       text: `${count > 1 ? `${count}× ` : ''}${first.designation}${depth}`,

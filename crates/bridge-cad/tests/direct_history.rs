@@ -642,3 +642,23 @@ fn field(v: &Value, key: &str) -> f64 {
 fn field_list(thread: &Value) -> Vec<usize> {
     bridge_codec::field(thread, "faces").unwrap()
 }
+
+#[test]
+fn a_thread_on_a_rod_is_a_step_of_its_history() {
+    let rod = json!({"kind":"cylinder","origin":[0,0,0],"axis":[0,0,1],"radius":4,"heights":[0,30]});
+    let one = call(json!({"op":"brep_direct_history","action":"create","model":rod}));
+    let ends = |state: &Value| -> Vec<String> {
+        let m = model(state);
+        let flat = |i: &usize| m.faces[*i].surface.degree_u.max(m.faces[*i].surface.degree_v) == 1;
+        (0..m.faces.len()).filter(flat).map(|i| m.1.faces[i].to_string()).collect()
+    };
+    let edit = |face: &str, length: f64| json!({"kind":"boss-thread","face":face,"pitchMm":1.25,"left":false,"starts":1,"lengthMm":length});
+    let two = commit(&one, push("t", edit(&ends(&one)[0], 12.)));
+    let thread = &two["steps"][0]["report"]["thread"];
+    assert_eq!(thread["designation"], "M8\u{d7}1.25");
+    assert_eq!(thread["present"], true);
+    let walls = field_list(thread);
+    // Every turn has twenty walls; the shank and the ends are not among them.
+    assert!(walls.len() > 180 && walls.len() + 7 == model(&two).faces.len(), "{} of {}", walls.len(), model(&two).faces.len());
+    assert!(bridge_cad::request(submit(&one, push("x", edit(&ends(&one)[0], 30.)))).is_err());
+}

@@ -75,6 +75,14 @@ const edit = z.discriminatedUnion('kind', [
       })
       .optional(),
   }),
+  z.strictObject({
+    kind: z.literal('boss-thread'),
+    face,
+    pitchMm: positive,
+    left: z.boolean(),
+    starts: z.number().int().min(1).max(8),
+    lengthMm: positive,
+  }),
   z.strictObject({ kind: z.literal('blend'), edges: z.array(prismFinish).min(1).max(128) }),
   z.strictObject({ kind: z.literal('recognize') }),
   z.strictObject({

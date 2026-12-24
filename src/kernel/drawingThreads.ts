@@ -15,6 +15,8 @@ export interface DrawingThread {
   lengthMm: number
   through: boolean
   modeled: boolean
+  /** On a boss instead of in a hole. */
+  external?: true
   diameterMm: number
   minorDiameterMm: number
   originMm: [number, number, number]
@@ -24,11 +26,16 @@ export interface DrawingThread {
 }
 
 const threaded = (journal: DirectDocument | undefined) =>
-  !!journal?.events.some(({ change }) => 'edit' in change && change.edit.kind === 'hole' && change.edit.thread)
+  !!journal?.events.some(
+    ({ change }) =>
+      'edit' in change && (change.edit.kind === 'boss-thread' || (change.edit.kind === 'hole' && change.edit.thread)),
+  )
 
 export const modeledThread = ({ journal }: DrawingJournal) =>
   journal.events.some(
-    ({ change }) => 'edit' in change && change.edit.kind === 'hole' && change.edit.thread?.form === 'modeled',
+    ({ change }) =>
+      'edit' in change &&
+      (change.edit.kind === 'boss-thread' || (change.edit.kind === 'hole' && change.edit.thread?.form === 'modeled')),
   )
 
 /** Journals that the threads of these bodies are read from. */
@@ -57,7 +64,10 @@ export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThre
     if (matrix && !isRigidPlacement(matrix)) return []
     return directHistory({ action: 'replay', document: journal }).steps.flatMap(({ edit, report }) => {
       const thread = report?.thread
-      if (edit.kind !== 'hole' || !edit.thread || !thread?.present) return []
+      if (!thread?.present) return []
+      const inner = edit.kind === 'hole' ? edit.thread : undefined
+      const diameterMm = inner?.diameterMm ?? thread.diameterMm
+      if (!diameterMm) return []
       const { designation, modeled, spanMm, minorDiameterMm } = thread
       return [
         {
@@ -67,8 +77,9 @@ export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThre
           spanMm,
           minorDiameterMm,
           lengthMm: spanMm[1] - spanMm[0],
-          through: edit.through && edit.thread.depthMm === null,
-          diameterMm: edit.thread.diameterMm,
+          through: edit.kind === 'hole' && edit.through && inner?.depthMm === null,
+          diameterMm,
+          ...(thread.external && { external: thread.external }),
           ...placed(thread, matrix),
         },
       ]

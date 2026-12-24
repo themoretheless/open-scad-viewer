@@ -108,8 +108,9 @@ fn phase(coils: f64) -> f64 {
     steps.max_by(|a, b| quality(*a).total_cmp(&quality(*b))).unwrap_or(0.5) / 16.
 }
 
-/// The walls of the thread and, for a blind hole, its flat floor, with the mouth at Z = `start`.
-fn walls(thread: Thread, length: f64, floor: bool, tolerance: f64) -> Result<(Patch, f64, f64)> {
+/// The walls of the thread from Z = `start` on. With `cap` also the flat floor of a blind hole or the end
+/// of a boss. An external thread has an allowance, by which its diameters are smaller.
+pub(super) fn walls(thread: Thread, external: Option<f64>, length: f64, cap: bool, tolerance: f64) -> Result<(Patch, f64, f64)> {
     let (coils, turns) = (length / thread.pitch, length / thread.lead());
     if turns < 1. {
         return Err(invalid("A thread needs at least one full turn"));
@@ -122,10 +123,10 @@ fn walls(thread: Thread, length: f64, floor: bool, tolerance: f64) -> Result<(Pa
     let spec = Spec {
         diameter: thread.diameter,
         pitch: thread.pitch,
-        clearance: 0.,
+        clearance: external.unwrap_or(0.),
         starts: thread.starts,
         turns: turns.ceil() as usize + 2,
-        kind: Kind::Internal,
+        kind: if external.is_some() { Kind::External } else { Kind::Internal },
         hand: if thread.left { Hand::Left } else { Hand::Right },
         error_budget: thread.diameter * 1e-3,
     };
@@ -133,10 +134,14 @@ fn walls(thread: Thread, length: f64, floor: bool, tolerance: f64) -> Result<(Pa
     let fit = PatchFit { max_uv_error: 1e-12, tolerance, max_spans: 128 };
     let ends = [start, start + length];
     let mut source = clipped_thread_network(spec, ends, fit, 1e-8, MAX_CELLS)?.model;
-    if floor {
+    // The sides look to the axis for a right-hand thread.
+    let inverted = thread.left != external.is_some();
+    if cap {
+        let level = if external.is_some() { ends[0] } else { ends[1] };
         let reach = thread.diameter;
-        let corner = |x: f64, y: f64| vec![x * reach, y * reach, ends[1]];
-        // The material lies below the floor, so its normal looks back to the mouth.
+        let corner = |x: f64, y: f64| vec![x * reach, y * reach, level];
+        // The material lies below the floor, so its normal looks back to the mouth. The end of a boss
+        // looks the same way, out of the body.
         let surface = Surface {
             degree_u: 1,
             degree_v: 1,
@@ -147,14 +152,14 @@ fn walls(thread: Thread, length: f64, floor: bool, tolerance: f64) -> Result<(Pa
             periodic_u: false,
             periodic_v: false,
         };
-        let outer = rim_loop(&mut source.0, 0, &surface, thread.left, |p| p[2] == ends[1])?;
+        let outer = rim_loop(&mut source.0, 0, &surface, inverted, |p| p[2] == level)?;
         source.0.faces.push(Face { surface, outer, holes: vec![] });
         let face = source.0.faces.len() - 1;
-        source.0.shells[0].faces.push(FaceUse { face, reversed: thread.left });
+        source.0.shells[0].faces.push(FaceUse { face, reversed: inverted });
         source.rebuild_topology_ids();
     }
     let faces = 0..source.faces.len();
-    Ok((Patch { source, faces, inverted: thread.left }, start, error))
+    Ok((Patch { source, faces, inverted }, start, error))
 }
 
 /// Cut a hole with a modeled thread square into a planar face. Without a depth it goes through the body.
@@ -163,7 +168,7 @@ pub fn thread_face(body: &Model, face: usize, center: [f64; 3], thread: Thread, 
     let tool = nominal(body, face, center, thread, depth)?;
     let ((mouth, exit), room) = room(body, &tool)?;
     let slack = body.tolerance_mm * 4.;
-    let (mut patch, start, error) = walls(thread, room.length, exit.is_none(), body.tolerance_mm.clamp(1e-6, 1e-2))?;
+    let (mut patch, start, error) = walls(thread, None, room.length, exit.is_none(), body.tolerance_mm.clamp(1e-6, 1e-2))?;
     patch.source = tool.place(patch.source, -start)?;
     let rims: Vec<_> = std::iter::once((mouth, 0.)).chain(exit).map(|(face, z)| (face, &tool, z)).collect();
     let model = finish(exchange(body, &vec![false; body.faces.len()], &[patch], &rims, slack)?, &[body])?;

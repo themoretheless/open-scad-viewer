@@ -12,7 +12,9 @@ use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Vertex};
 use crate::direct_edit::{cross, dot};
 use nurbs_core::{Error, Result, curve::Curve, practical_operations::split_curve_at_many, surface::Surface};
 
+mod boss;
 mod threaded;
+pub use boss::{Boss, ThreadedBoss, boss, thread_boss};
 pub use threaded::{Thread, ThreadRoom, ThreadedBody, hole_axis, thread_face, thread_head_face, thread_room};
 
 type Parts = brep_topology::Model<Curve, Surface, Curve>;
@@ -401,7 +403,8 @@ fn clears(model: &Model, face: &Face<Surface>, tool: &Tool, slack: f64) -> bool 
     away(tool.radius, tool.bottom()) && (tool.head_depth == 0. || away(tool.head_radius, tool.head_depth))
 }
 
-/// Remove the marked faces, add the patches and open the planar faces listed in `rims`.
+/// Remove the marked faces, add the patches and open the planar faces listed in `rims`. Numbers after the
+/// faces of the host mean the faces of the patches.
 fn exchange(host: &Model, dropped: &[bool], patches: &[Patch], rims: &[(usize, &Tool, f64)], slack: f64) -> Result<Model> {
     let touched = |face: usize| dropped[face] || rims.iter().any(|rim| rim.0 == face);
     let shell = {
@@ -432,7 +435,8 @@ fn exchange(host: &Model, dropped: &[bool], patches: &[Patch], rims: &[(usize, &
         }
     }
     for &(face, tool, z) in rims {
-        let face = faces[face].ok_or_else(|| refused("The opened face was removed"))?;
+        let added = face.checked_sub(faces.len()).map(|i| faces.iter().flatten().count() + i);
+        let face = added.or_else(|| faces[face]).ok_or_else(|| refused("The opened face was removed"))?;
         open_face(&mut out, shell, face, |p| (tool.local(p)[2] - z).abs() <= slack)?;
     }
     // The new faces must meet the old ones along every rim.

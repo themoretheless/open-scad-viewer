@@ -1,6 +1,6 @@
 import type { DirectBody } from '../../app/directModeling'
 import type { DirectOperation, DirectReplacement, DirectStock, DirectStep, NurbsBrep } from '../../kernel/geometry/brep'
-import type { DrilledHoleEdit, HoleThread } from '../../kernel/geometry/brep/directEdit'
+import type { BossThreadEdit, DrilledHoleEdit, HoleThread } from '../../kernel/geometry/brep/directEdit'
 import type { SurfaceBodyWire } from '../../kernel/surfaceBodyPreview'
 
 import { isGearStock } from '../../app/directFeatureHistory'
@@ -32,6 +32,7 @@ export const editKinds = [
   'offset',
   'move',
   'hole',
+  'boss-thread',
   'replace',
   'tweak',
   'blend',
@@ -70,6 +71,7 @@ export function nameEdit(k: DirectOperation['kind'], ru: boolean) {
     replace: ['Заменить поверхность', 'Replace surface'],
     tweak: ['Повернуть грань', 'Rotate face'],
     hole: ['Отверстие', 'Hole'],
+    'boss-thread': ['Наружная резьба', 'External thread'],
     tooth: ['Профиль зуба', 'Gear tooth profile'],
     lighten: ['Облегчить деталь', 'Lighten solid'],
     blend: ['Переходы на рёбрах', 'Edge blends'],
@@ -193,6 +195,40 @@ export function holeEdit(m: NurbsBrep, face: number): DirectOperation {
     pointAngleDeg: 118,
   }
 }
+/** Distance between opposite corners of a round face; zero for any other face. */
+export function roundEnd(m: NurbsBrep, face: number) {
+  const f = m.faces[face]
+  if (!f || f.holes.length || f.surface.degreeU !== 1 || f.surface.degreeV !== 1) return 0
+  const wire = m.loops[f.outer]!.coedges
+  if (wire.length !== 4 || wire.some(c => m.edges[c.edge]!.curve.degree !== 2)) return 0
+  const [a, , b] = outerVertices(m, face).map(v => m.vertices[v]!.point)
+  return Math.hypot(...a!.map((x, i) => x - b![i]!))
+}
+/** Height of the walls that meet the round face. */
+function bossHeight(m: NurbsBrep, face: number) {
+  const point = (v: number) => m.vertices[v]!.point
+  const rim = outerVertices(m, face)
+  const edges = new Set(m.loops[m.faces[face]!.outer]!.coedges.map(c => c.edge))
+  const beside = m.faces.flatMap((f, i) => (m.loops[f.outer]!.coedges.some(c => edges.has(c.edge)) ? [i] : []))
+  const far = beside.flatMap(i => outerVertices(m, i)).filter(v => !rim.includes(v))
+  const to = (v: number) => Math.min(...rim.map(r => Math.hypot(...point(r).map((x, i) => x - point(v)[i]!))))
+  return Math.min(...far.map(to))
+}
+/** The usual pitch of the diameter and a length of one and a half diameters, if the boss is long enough for it;
+ * prefers a round face. */
+export function bossThreadEdit(m: NurbsBrep, selected: number): BossThreadEdit {
+  const face = roundEnd(m, selected)
+    ? selected
+    : Math.max(
+        0,
+        m.faces.findIndex((_, i) => roundEnd(m, i)),
+      )
+  const diameter = roundEnd(m, face)
+  const [, pitchMm] = METRIC_THREADS.filter(([d]) => d <= diameter + 1e-6).at(-1) ?? METRIC_THREADS[0]
+  const most = diameter ? Math.min(diameter * 1.5, bossHeight(m, face) * 0.8) : pitchMm * 4
+  const lengthMm = Number(most.toPrecision(3))
+  return { kind: 'boss-thread', face, pitchMm, left: false, starts: 1, lengthMm }
+}
 function toothEdit(m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
   const source = body?.directJournal?.source
   const stock = source && 'kind' in source && source.kind === 'placed' ? source.stock : source
@@ -270,6 +306,8 @@ export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: D
       return { kind, face, origin: [0, 0, 0], axis: [0, 1, 0], angleDeg: 5 }
     case 'hole':
       return holeEdit(m, face)
+    case 'boss-thread':
+      return bossThreadEdit(m, face)
     case 'tooth':
       return toothEdit(m, face, body)
     case 'lighten':

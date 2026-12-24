@@ -68,6 +68,9 @@ fn inputs(op: &Value) -> Result<Vec<String>> {
     if k == "hole" {
         hole::plan(op)?;
     }
+    if k == "boss-thread" {
+        boss_thread::plan(op)?;
+    }
     if k == "blend" {
         ids.extend(blend::inputs(op)?);
     }
@@ -276,7 +279,7 @@ impl Plan {
                 let mut faces = vec![];
                 for (i, name) in model.1.faces.iter().enumerate() {
                     if owners.get(&name.to_string()) == Some(&s.id)
-                        && thread_wall(&model.faces[i].surface, &report["thread"], field(&s.edit, "diameterMm")?)?
+                        && thread_wall(&model.faces[i].surface, &report["thread"], &s.edit)?
                     {
                         faces.push(i);
                     }
@@ -306,16 +309,22 @@ impl Plan {
 }
 
 /// A wall of the drilled cylinder that a designated thread is cut in, or one of the turns of a modeled thread.
-fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, drilled: f64) -> Result<bool> {
+fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, edit: &Value) -> Result<bool> {
     if surface.degree_u.max(surface.degree_v) < 2 {
         return Ok(false);
     }
     let [origin, axis]: [[f64; 3]; 2] = [field(thread, "originMm")?, field(thread, "direction")?];
     let [start, end]: [f64; 2] = field(thread, "spanMm")?;
-    let nominal = field::<f64>(thread, "minorDiameterMm")?.max(drilled) / 2.;
+    let external = thread["external"].as_bool() == Some(true);
+    // The hole of a designated thread, or the narrowest circle of a modeled one.
+    let drilled: f64 = field(if external { thread } else { edit }, "diameterMm")?;
+    let minor: f64 = field(thread, "minorDiameterMm")?;
+    let nominal = if external { minor } else { minor.max(drilled) } / 2.;
     let modeled: bool = field(thread, "modeled")?;
+    let lead = field::<f64>(thread, "lengthMm")? / field::<f64>(thread, "turns")?;
     let [us, vs] = [(&surface.knots_u, surface.degree_u), (&surface.knots_v, surface.degree_v)]
         .map(|(knots, degree)| [knots[degree], knots[knots.len() - degree - 1]]);
+    // Modeled walls keep to the ideal ones within a thousandth of the diameter.
     for part in [0.2, 0.5, 0.7] {
         let at = |[a, b]: [f64; 2], part: f64| a + (b - a) * part;
         let p = surface.evaluate(at(us, part), at(vs, 1. - part))?.point;
@@ -323,7 +332,8 @@ fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, drilled: 
         let along: f64 = (0..3).map(|i| v[i] * axis[i]).sum();
         let radius = (0..3).map(|i| (v[i] - along * axis[i]).powi(2)).sum::<f64>().sqrt();
         let wall = if modeled {
-            along > start - 1e-6 && along < end + 1e-6 && radius > nominal - 1e-3
+            // The surface of a wall that the end of the thread cuts goes on for up to a turn.
+            along > start - lead && along < end + lead && radius > nominal * 0.997 && (!external || radius < drilled / 2.)
         } else {
             (radius - drilled / 2.).abs() < 1e-6
         };
