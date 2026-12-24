@@ -1,0 +1,111 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,shallowRef,toRaw,watch} from 'svet'
+import type {NurbsCurve} from '../kernel/nurbsCurve'
+import type {NurbsSurface} from '../kernel/nurbsSurface'
+import {shapeLines,type ShapeLines} from '../kernel/surfaceShape'
+import {alignControlPoint,slideControlPoint,type ControlAxis} from '../app/controlPointMoves'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+import {dimensionLabel,displayQuantity,lengthUnitText} from '../app/documentQuantity'
+
+type Point=[number,number,number]
+const props=defineProps<{
+  id:string; curve?:NurbsCurve; surface?:NurbsSurface; neighbours:{id:string;name:string;surface:NurbsSurface}[]
+  view:Point; across:Point; control:[number,number]; busy:boolean; active:boolean; ru:boolean; unit?:DocumentLengthUnit
+}>()
+const emit=defineEmits<{display:[ShapeLines|null];move:[Point]}>()
+const label=(ru:string,en:string)=>dimensionLabel(props.ru?ru:en,props.unit)
+const opened=ref(false),zebra=ref(true),stripes=ref(12),combs=ref(true),height=ref(1),step=ref(25)
+const result=shallowRef<ShapeLines|null>(null),error=ref('')
+// The scale of the first picture stays while a point is dragged, or the teeth would never seem to grow.
+let scale:{id:string;value:number}|null=null
+let frame=0
+function draw(){
+  frame=0
+  if(!opened.value||!props.active)return
+  try{
+    const base=scale?.id===props.id?scale.value:0
+    const next=shapeLines({
+      curve:toRaw(props.curve),surface:toRaw(props.surface),others:props.neighbours.map(item=>toRaw(item.surface)),
+      view:props.view,across:props.across,stripes:zebra.value&&props.surface?stripes.value:0,combs:combs.value,
+      combScale:base?base*height.value:undefined,
+    })
+    if(!base&&next.combScale>0){
+      scale={id:props.id,value:next.combScale}
+      if(height.value!==1){draw();return}
+    }
+    result.value=next;error.value='';emit('display',next)
+  }catch(e){
+    result.value=null;error.value=e instanceof Error?e.message:String(e);emit('display',null)
+  }
+}
+function clear(){
+  if(frame)cancelAnimationFrame(frame)
+  frame=0;result.value=null;error.value='';emit('display',null)
+}
+watch(()=>[props.id,props.curve,props.surface,props.neighbours,props.view,props.across,props.active,opened.value,zebra.value,stripes.value,combs.value,height.value],()=>{
+  if(!opened.value||!props.active){scale=null;clear();return}
+  frame||=requestAnimationFrame(draw)
+})
+onUnmounted(clear)
+const net=computed(()=>props.surface?.controlPoints??props.curve?.controlPoints.map(point=>[point])??[])
+const axes=computed<ControlAxis[]>(()=>props.surface?['u','v']:['u'])
+const slid=(axis:ControlAxis,way:1|-1)=>slideControlPoint(net.value,...props.control,axis,way*step.value/100)
+const aligned=(axis:ControlAxis)=>alignControlPoint(net.value,...props.control,axis)
+const move=(point:Point|null)=>{if(point&&!props.busy)emit('move',point)}
+const EDGES={u0:['начало U','start of U'],u1:['конец U','end of U'],v0:['начало V','start of V'],v1:['конец V','end of V']} as const
+const edge=(name:keyof typeof EDGES)=>label(...EDGES[name])
+const reached=(name:string)=>name==='none'?label('Зазор','Gap'):name
+const length=(value:number)=>`${displayQuantity(Number(value.toPrecision(4)),'length',props.unit)} ${lengthUnitText(props.unit,props.ru)}`
+const share=(value:number)=>Math.round(value*100)
+</script>
+<template>
+  <section class="surface-shape" :aria-label="label('Форма под правкой','Shape while editing')">
+    <button type="button" :aria-expanded="opened" data-shape-open @click="opened=!opened">
+      {{ surface?label('Зебра, кривизна и стыки','Zebra, curvature and seams'):label('Гребень кривизны','Curvature comb') }}
+    </button>
+    <template v-if="opened">
+      <template v-if="surface">
+        <label class="check"><input v-model="zebra" type="checkbox" data-shape-zebra> {{ label('Зебра','Zebra') }}</label>
+        <label v-if="zebra">{{ label('Число полос','Stripes') }}
+          <input v-model.number="stripes" type="range" min="4" max="40" step="2" :aria-valuetext="String(stripes)" data-shape-stripes>
+        </label>
+      </template>
+      <label class="check"><input v-model="combs" type="checkbox" data-shape-combs> {{ label('Гребни кривизны','Curvature combs') }}</label>
+      <label v-if="combs">{{ label('Высота гребней','Comb height') }}
+        <input v-model.number="height" type="range" min=".25" max="4" step=".25" :aria-valuetext="`${height}×`">
+      </label>
+      <output v-if="combs&&result" data-shape-radius>
+        {{ result.minRadiusMm===null?label('Без изгиба','No curvature'):`${label('Наименьший радиус','Smallest radius')} ${length(result.minRadiusMm)}` }}
+      </output>
+      <ul v-if="surface&&result" :aria-label="label('Стыки с соседями','Seams with neighbours')" data-shape-seams>
+        <li v-if="!result.seams.length">{{ label('Рядом нет краёв других поверхностей.','No edges of other surfaces nearby.') }}</li>
+        <li v-for="(seam,i) in result.seams" :key="i" :data-continuity="seam.continuity">
+          <strong>{{ reached(seam.continuity) }}</strong> {{ neighbours[seam.other]?.name }} · {{ edge(seam.edge) }}
+          <small>{{ label('зазор','gap') }} {{ length(seam.maxGapMm) }} · {{ label('угол','angle') }} {{ seam.maxAngleDeg.toFixed(2) }}° · {{ label('кривизна отличается на','curvature differs by') }} {{ share(seam.maxCurvaturePart) }} %</small>
+        </li>
+      </ul>
+      <p v-if="error" role="alert">{{ label('Не удалось построить линии.','The lines could not be built.') }} {{ error }}</p>
+      <label>{{ label('Шаг сдвига, %','Slide step, %') }}
+        <input v-model.number="step" type="number" min="1" max="100" step="1" data-shape-step>
+      </label>
+      <div v-for="axis in axes" :key="axis" class="moves">
+        <span v-if="surface">{{ axis.toUpperCase() }}</span>
+        <button type="button" :disabled="busy||!slid(axis,-1)" :data-shape-slide="`${axis}-`" @click="move(slid(axis,-1))">{{ label('Сдвинуть назад','Slide back') }}</button>
+        <button type="button" :disabled="busy||!slid(axis,1)" :data-shape-slide="`${axis}+`" @click="move(slid(axis,1))">{{ label('Сдвинуть вперёд','Slide on') }}</button>
+        <button type="button" :disabled="busy||!aligned(axis)" :data-shape-align="axis" @click="move(aligned(axis))">{{ label('Выровнять','Align') }}</button>
+      </div>
+      <small>{{ label('Сдвиг ведёт выбранную точку к соседней по сетке. Выравнивание ставит её на прямую между соседями.','Slide moves the selected point to the next one of the net. Align puts it on the line between its neighbours.') }}</small>
+    </template>
+  </section>
+</template>
+<style scoped>
+.surface-shape,.surface-shape label,.surface-shape ul{display:grid;gap:6px;min-width:0}
+.surface-shape{padding:8px 0;overflow-wrap:anywhere}
+.surface-shape label.check{display:flex;align-items:center;justify-content:flex-start}
+.surface-shape label.check input{flex:none;width:auto;margin:0}
+.surface-shape ul{margin:0;padding:0;list-style:none}
+.surface-shape p{margin:0}
+.surface-shape small{display:block;color:var(--text-dim)}
+.surface-shape output,.surface-shape li{font-variant-numeric:tabular-nums}
+.moves{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+</style>

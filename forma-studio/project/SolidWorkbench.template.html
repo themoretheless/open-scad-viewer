@@ -374,6 +374,12 @@
                 <polyline v-for="(line,i) in sourceGraphDisplay.lines" :key="i" :points="line.map(p=>project(p,'3d').join(',')).join(' ')" vector-effect="non-scaling-stroke" />
                 <circle v-if="sourceGraphDisplay.witness" :cx="project(sourceGraphDisplay.witness,'3d')[0]" :cy="project(sourceGraphDisplay.witness,'3d')[1]" :r="views['3d']/100" fill="#ff647c" stroke="#ff647c" vector-effect="non-scaling-stroke" data-diagnostic="source-graph-radius-witness"><title>{{ label('Нарушение целевого радиуса','Target radius violation') }}</title></circle>
               </g>
+              <g v-if="pane==='3d' && shapeDisplay" data-diagnostic="surface-shape" pointer-events="none" fill="none" stroke-width="1.2">
+                <path data-shape-layer="zebra" :d="shapePath(shapeDisplay.zebra)" stroke="#f4f7fb" stroke-width="2" vector-effect="non-scaling-stroke" />
+                <path data-shape-layer="teeth" :d="shapePath(shapeDisplay.teeth)" stroke="#77eac5" stroke-width=".7" vector-effect="non-scaling-stroke" />
+                <path data-shape-layer="tips" :d="shapePath(shapeDisplay.tips)" stroke="#77eac5" vector-effect="non-scaling-stroke" />
+                <path v-for="(seam,i) in shapeDisplay.seams" :key="i" :data-shape-seam="seam.continuity" :d="shapePath([seam.line])" :stroke="{none:'#ff647c',G0:'#ff9d5c',G1:'#ffd95c',G2:'#6fdc7a'}[seam.continuity]" stroke-width="3" vector-effect="non-scaling-stroke" />
+              </g>
               <g v-if="pane==='3d' && surfaceAuditDisplay" data-diagnostic="surface-self-intersection" pointer-events="none" fill="none" stroke="#ffc45f" stroke-width="1.5">
                 <polyline v-for="(line,i) in surfaceAuditDisplay.lines" :key="i" :points="line.map(p=>project(p,'3d').join(',')).join(' ')" vector-effect="non-scaling-stroke" />
                 <circle v-if="surfaceAuditDisplay.witness" :cx="project(surfaceAuditDisplay.witness,'3d')[0]" :cy="project(surfaceAuditDisplay.witness,'3d')[1]" :r="views['3d']/100" fill="#ff647c" stroke="#ff647c" vector-effect="non-scaling-stroke" data-diagnostic="source-graph-radius-witness"><title>{{ label('Нарушение целевого радиуса','Target radius violation') }}</title></circle>
@@ -766,6 +772,7 @@
               <button class="primary" :disabled="gizmoPending" @click="updateCv">{{ label('Применить CV','Apply CV') }}</button>
               <label>{{ label('Параметр узла / iso','Knot / iso parameter') }} <input v-model.number="knotValue" type="number" step=".1"></label>
               <div v-if="selectedNurbsCurve"><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && insertNativeKnot('curve')">Insert knot</button><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && elevateNative('curve')">Degree +1</button></div>
+              <SurfaceShapePanel v-if="selectedNurbs" :id="selectedNurbs.id" :curve="selectedNurbsCurve?.curve" :surface="selectedNurbsSurface?.surface" :neighbours="shapeNeighbours" :view="shapeView.view" :across="shapeView.across" :control="[cvU,cvV]" :busy="gizmoPending||nativeNurbsPending" :active="props.open&&(!commandActive||pointEditActive||nativeNurbsPending)" :ru="ru" :unit="editorUnit" @display="shapeDisplay=$event" @move="moveSelectedCv" />
               <SurfaceInspectionPanel v-if="selectedNurbsSurface && !selectedSurfacePair" :surface="selectedNurbsSurface.surface" :active="props.open&&!commandActive&&!nativeNurbsPending" :ru="ru" :unit="editorUnit" @display="surfaceAuditDisplay=$event" />
               <template v-if="selectedNurbsSurface">
                 <div><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && insertNativeKnot('u')">Knot U</button><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && insertNativeKnot('v')">Knot V</button></div>

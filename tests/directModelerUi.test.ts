@@ -6217,6 +6217,47 @@ it('queues CV drags, keeps the latest release, and discards a late CV after Esca
   expect(ui.doc()).toEqual(before)
 })
 
+it('keeps zebra, combs and seams on the picture while a control point is dragged', async () => {
+  const { applySolidPointEdit } = await import('../src/kernel/solidPointEdit')
+  const requests: Array<{ job: MainSolidJob; resolve: (value: unknown) => void }> = []
+  previewWorkerRun.mockImplementation(job =>
+    job.kind === 'pointEdit' ? new Promise(resolve => requests.push({ job, resolve })) : undefined,
+  )
+  vi.stubGlobal('requestAnimationFrame', (run: () => void) => (queueMicrotask(run), 1))
+  try {
+    const ui = await mount()
+    await ui.click('+ NURBS surface')
+    await vi.waitFor(() => expect(ui.all().some(n => 'data-shape-open' in n.props)).toBe(true))
+    ui.all()
+      .find(n => 'data-shape-open' in n.props)!
+      .props.onClick()
+    await flushClearance()
+    const zebra = () => ui.all().find(n => n.props['data-shape-layer'] === 'zebra')?.props.d
+    const before = zebra(),
+      svg = ui.svg()
+    expect(before).toMatch(/^M/)
+    await ui.pointer(
+      ui.all(svg).find(n => n.tag === 'circle' && n.props.onPointerdown)!,
+      0,
+      0,
+    )
+    svg.props.onPointermove({ ...ui.event(svg, 10, 5), altKey: true })
+    svg.props.onPointermove({ ...ui.event(svg, 30, 25), altKey: true })
+    await flushClearance()
+    expect(zebra()).toBe(before)
+    for (const index of [0, 1]) {
+      requests[index].resolve(applySolidPointEdit(requests[index].job.document, requests[index].job.options))
+      await flushClearance()
+    }
+    // The button is still down: nothing is committed, and the picture already follows the point.
+    expect(ui.doc().surfaces![0].surface.controlPoints[0][0]).toEqual([-20, -20, 0])
+    expect(zebra()).toMatch(/^M/)
+    expect(zebra()).not.toBe(before)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('keeps the CV panel available and invalidates a numeric edit when coordinates change', async () => {
   const { applySolidPointEdit } = await import('../src/kernel/solidPointEdit')
   const requests: Array<{ job: MainSolidJob; resolve: (value: unknown) => void }> = []

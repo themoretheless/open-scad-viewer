@@ -88,6 +88,7 @@ mod cad_sketch_trim;
 mod cad_solid_distance;
 mod cad_split;
 mod cad_surface_diagnostics;
+mod surface_shape;
 mod cad_sweep_smoothness;
 mod cad_geometric_g2;
 mod cad_runout;

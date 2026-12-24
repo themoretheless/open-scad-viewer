@@ -14,6 +14,7 @@ const DirectEditPanel = defineAsyncComponent(() => import('../../components/Dire
 const RetainedFeaturePanel = defineAsyncComponent(() => import('../../components/RetainedFeaturePanel.svt'))
 const SurfaceBodyPanel = defineAsyncComponent(() => import('../../components/SurfaceBodyPanel.svt'))
 const SurfaceInspectionPanel = defineAsyncComponent(() => import('../../components/SurfaceInspectionPanel.svt'))
+const SurfaceShapePanel = defineAsyncComponent(() => import('../../components/SurfaceShapePanel.svt'))
 const SurfaceDistanceCheck = defineAsyncComponent(() => import('../../components/SurfaceDistanceCheck.svt'))
 const ProfileBridgeCheck = defineAsyncComponent(() => import('../../components/ProfileBridgeCheck.svt'))
 const FrozenGraphBodyPanel = defineAsyncComponent(() => import('../../components/FrozenGraphBodyPanel.svt'))
@@ -60,6 +61,7 @@ const panels = {
   DirectEditPanel,
   RetainedFeaturePanel,
   SurfaceInspectionPanel,
+  SurfaceShapePanel,
   SurfaceDistanceCheck,
   ProfileBridgeCheck,
   FrozenGraphBodyPanel,

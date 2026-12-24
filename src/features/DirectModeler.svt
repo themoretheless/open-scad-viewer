@@ -47,7 +47,7 @@ import solidLayout from '../../forma-studio/project/solid-workbench.json'
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, ShellOpeningControls, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -738,6 +738,15 @@ const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,featureDisplay,showFeat
   id=>{selection.value=id;extraSelection.value=[];mode.value='3d';sync();fit('3d',true)},
   ()=>{mode.value='3d';fit('3d')})
 const surfaceAuditDisplay=shallowRef<import('../kernel/surfaceInspectionGuide').InspectionGuide|null>(null)
+const shapeDisplay=shallowRef<import('../kernel/surfaceShape').ShapeLines|null>(null)
+const shapeNeighbours=computed(()=>(document.value.surfaces??[]).filter(item=>item.id!==selection.value&&!hiddenIds.value.includes(item.id)).slice(0,64))
+/** Rows of the camera: the direction to the right and the direction of view. */
+const shapeView=computed(()=>{
+ const columns=[[1,0,0],[0,1,0],[0,0,1]].map(axis=>projectDirectPoint(axis,camera.value))
+ return {across:columns.map(p=>p[0]) as Vec3,view:columns.map(p=>p[2]) as Vec3}
+})
+const shapePath=(lines:readonly (readonly (readonly number[])[])[])=>lines.map(line=>`M${line.map(p=>project(p,'3d').join(' ')).join('L')}`).join('')
+function moveSelectedCv(point:Vec3){[cvX.value,cvY.value,cvZ.value]=point;updateCv()}
 const sourceGraphDisplay=shallowRef<{lines:[number,number,number][][];witness:[number,number,number]|null}|null>(null)
 const profileBridgeSurfaces=computed(()=>selectedSurfacePair.value?selectedSurfacePair.value.map(id=>document.value.surfaces!.find(s=>s.id===id)!.surface) as [import('../kernel/nurbsSurface').NurbsSurface,import('../kernel/nurbsSurface').NurbsSurface]:null)
 type SolidTopology=import('../kernel/mainSolidProtocol').MainSolidResults['topology']
