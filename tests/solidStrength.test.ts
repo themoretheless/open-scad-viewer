@@ -58,6 +58,8 @@ it('bends a shelf as beam theory says and passes the worker guard', () => {
   const expected = mainSolidExpectation({ kind: 'solidStrength', request } as MainSolidJob)
   expect(mainSolidResult(expected, result)).toBe(true)
   expect(mainSolidResult(expected, { ...result, levels: [fine] })).toBe(false)
+  expect(result.buckling).toEqual({ factor: null, settled: true })
+  expect(mainSolidResult(expected, { ...result, buckling: { factor: -1, settled: true } })).toBe(false)
   expect(mainSolidResult(expected, { ...result, field: { ...result.field, use: [] } })).toBe(false)
 }, 60000)
 
@@ -84,6 +86,14 @@ it('names the layers as the weak place of a part printed upright', () => {
   expect(flat.mode).not.toBe('layer-tension')
   expect(upright.mode).toBe('layer-tension')
   expect(upright.maxUse).toBeGreaterThan(2 * flat.maxUse)
+}, 60000)
+
+it('finds that a thin rod folds long before its material fails', () => {
+  const rod = bodyOf(createBrepBox([0, 0, 0], [100, 3, 3]))
+  const result = solveSolidStrength(shelf({ forceN: [-100, 0, 0] }, rod))
+  const euler = (Math.PI ** 2 * 2000 * 3 ** 4) / 12 / (4 * 100 ** 2)
+  expect(result.levels[1].maxUse).toBeLessThan(0.6)
+  expect(Math.abs((result.buckling.factor! * 100) / euler - 1)).toBeLessThan(0.02)
 }, 60000)
 
 it('refuses a face that is both fixed and loaded, no force and an open body', () => {

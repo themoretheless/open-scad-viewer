@@ -10,13 +10,18 @@
 //!   The peak at a clamped edge or a sharp inner corner has no finite limit, so
 //!   it grows with refinement; [`study`] reports whether the use has settled.
 //!
+//! Slender places may fold before the material fails: [`Study::buckling`].
+//!
 //! Small displacements, linear material, static load. Units: mm, N, MPa.
 
-use crate::solid_fem::{BlockCsr, Material, gradients, solve_displacements, von_mises};
+use crate::solid_fem::{BlockCsr, Material, Solver, gradients, von_mises};
 use crate::solid_mesh::{BoundaryFace, MeshOptions, Surface, TetMesh, mesh_surface};
 use crate::{Error, Result};
 use nalgebra::{Matrix3, SMatrix, Vector3};
 use std::collections::HashMap;
+
+mod buckling;
+pub use buckling::Buckling;
 
 pub const MAX_NODES: usize = 90_000;
 pub const MAX_LOADS: usize = 32;
@@ -87,6 +92,8 @@ pub struct Level {
     pub critical_mm: [f64; 3],
     pub mesh_volume_mm3: f64,
     pub balance_error: f64,
+    /// Computed on the coarse level only.
+    pub buckling: Option<Buckling>,
 }
 
 /// Outer surface of the last level with the values at its vertices.
@@ -106,6 +113,7 @@ pub struct Study {
     /// Changes between the last two levels, relative to the last.
     pub displacement_change: f64,
     pub use_change: f64,
+    pub buckling: Buckling,
     pub field: Field,
 }
 
@@ -115,15 +123,22 @@ const GAUSS_NEAR: f64 = 0.585_410_196_624_968_5;
 const GAUSS_FAR: f64 = 0.138_196_601_125_010_5;
 type Strain = SMatrix<f64, 6, 30>;
 
+/// Volume coordinates of the four integration points, each a quarter of the volume.
+fn volume_points() -> [[f64; 4]; 4] {
+    std::array::from_fn(|g| std::array::from_fn(|i| if i == g { GAUSS_NEAR } else { GAUSS_FAR }))
+}
+
 struct Quadratic {
     nodes: Vec<[f64; 3]>,
     elements: Vec<[usize; 10]>,
     middle: HashMap<(usize, usize), usize>,
+    /// Corners beside each node that follows the corners.
+    middles: Vec<[usize; 2]>,
 }
 
 fn quadratic(mesh: &TetMesh) -> Result<Quadratic> {
     let mut nodes = mesh.nodes_mm.clone();
-    let mut middle = HashMap::new();
+    let (mut middle, mut middles) = (HashMap::new(), Vec::new());
     let mut elements = Vec::with_capacity(mesh.tets.len());
     for t in &mesh.tets {
         let mut element = [t[0], t[1], t[2], t[3], 0, 0, 0, 0, 0, 0];
@@ -131,6 +146,7 @@ fn quadratic(mesh: &TetMesh) -> Result<Quadratic> {
             let (a, b) = (t[a].min(t[b]), t[a].max(t[b]));
             element[4 + slot] = *middle.entry((a, b)).or_insert_with(|| {
                 nodes.push(std::array::from_fn(|k| (nodes[a][k] + nodes[b][k]) / 2.));
+                middles.push([a, b]);
                 nodes.len() - 1
             });
         }
@@ -139,7 +155,7 @@ fn quadratic(mesh: &TetMesh) -> Result<Quadratic> {
     if nodes.len() > MAX_NODES {
         return Err(invalid("The strength mesh is too large; increase the cell size"));
     }
-    Ok(Quadratic { nodes, elements, middle })
+    Ok(Quadratic { nodes, elements, middle, middles })
 }
 
 /// Gradients of the four volume coordinates and the volume.
@@ -150,16 +166,22 @@ fn volume_gradients(nodes: &[[f64; 3]], t: &[usize; 10]) -> Result<([Vector3<f64
     Ok((g, volume))
 }
 
-/// Strain of the ten nodes at the volume coordinates `l`.
-fn strain(g: &[Vector3<f64>; 4], l: [f64; 4]) -> Strain {
-    let mut b = Strain::zeros();
-    for node in 0..10 {
-        let d = if node < 4 {
+/// Gradients of the ten shape functions at the volume coordinates `l`.
+fn shape_gradients(g: &[Vector3<f64>; 4], l: [f64; 4]) -> SMatrix<f64, 3, 10> {
+    SMatrix::from_columns(&std::array::from_fn::<_, 10, _>(|node| {
+        if node < 4 {
             g[node] * (4. * l[node] - 1.)
         } else {
             let (i, j) = EDGES[node - 4];
             (g[i] * l[j] + g[j] * l[i]) * 4.
-        };
+        }
+    }))
+}
+
+/// Strain of the ten nodes at the volume coordinates `l`.
+fn strain(g: &[Vector3<f64>; 4], l: [f64; 4]) -> Strain {
+    let mut b = Strain::zeros();
+    for (node, d) in shape_gradients(g, l).column_iter().enumerate() {
         let c = 3 * node;
         b[(0, c)] = d[0];
         b[(1, c + 1)] = d[1];
@@ -221,7 +243,7 @@ fn check(case: &Case) -> Result<Vector3<f64>> {
     Ok(layer.normalize())
 }
 
-fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>) -> Result<(Level, Field)> {
+fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>, stability: bool) -> Result<(Level, Field)> {
     let q = quadratic(mesh)?;
     let n = q.nodes.len();
     let edge = |a: usize, b: usize| q.middle[&(a.min(b), a.max(b))];
@@ -264,12 +286,10 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>) 
 
     let d = case.material.stiffness()?;
     let mut k = BlockCsr::new(n, &q.elements);
-    let points: [[f64; 4]; 4] =
-        std::array::from_fn(|g| std::array::from_fn(|i| if i == g { GAUSS_NEAR } else { GAUSS_FAR }));
     for t in &q.elements {
         let (g, volume) = volume_gradients(&q.nodes, t)?;
         let mut ke = SMatrix::<f64, 30, 30>::zeros();
-        for l in points {
+        for l in volume_points() {
             let b = strain(&g, l);
             ke += b.transpose() * (d * b) * (volume / 4.);
         }
@@ -279,7 +299,8 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>) 
             }
         }
     }
-    let (u, _) = solve_displacements(&k, &fixed, &force)?;
+    let solver = Solver::new(&k, &fixed, &q.middles);
+    let u = solver.solve(&force, 1e-10)?;
     let mut ku = vec![0.; 3 * n];
     k.mul(&u, &mut ku);
     let mut reaction = Vector3::zeros();
@@ -315,6 +336,7 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>) 
             worst = (i, share, mode);
         }
     }
+    let buckling = if stability { Some(buckling::buckling(&q, &solver, &fixed, &u, &d, worst.1)?) } else { None };
     let moved = |i: usize| [u[3 * i], u[3 * i + 1], u[3 * i + 2]];
     let max_displacement_mm = (0..n).map(|i| Vector3::from(moved(i)).norm()).fold(0., f64::max);
     if !(max_displacement_mm.is_finite() && worst.1.is_finite()) {
@@ -352,6 +374,7 @@ fn solve_level(mesh: &TetMesh, cell_mm: f64, case: &Case, layer: &Vector3<f64>) 
         critical_mm: mesh.nodes_mm[worst.0],
         mesh_volume_mm3,
         balance_error: (reaction + applied).norm() / applied.norm().max(f64::MIN_POSITIVE),
+        buckling,
     };
     Ok((level, field))
 }
@@ -362,10 +385,11 @@ pub fn study(surface: &Surface, case: &Case, cell_mm: f64) -> Result<Study> {
     let layer = check(case)?;
     let mut levels = Vec::new();
     let mut field = Field::default();
-    for size in [cell_mm * 1.5, cell_mm] {
+    // Folding is a smooth shape of the whole body, which the coarse mesh follows.
+    for (size, stability) in [(cell_mm * 1.5, true), (cell_mm, false)] {
         let options = MeshOptions { target_size_mm: size, ..MeshOptions::default() };
         let mesh = mesh_surface(surface, options)?.mesh;
-        let (level, values) = solve_level(&mesh, size, case, &layer)?;
+        let (level, values) = solve_level(&mesh, size, case, &layer, stability)?;
         levels.push(level);
         field = values;
     }
@@ -377,6 +401,7 @@ pub fn study(surface: &Surface, case: &Case, cell_mm: f64) -> Result<Study> {
         displacement_change: change(|l| l.max_displacement_mm),
         use_change: change(|l| l.max_use),
         body_volume_mm3: surface.volume(),
+        buckling: levels[0].buckling.unwrap_or(Buckling { factor: None, settled: false }),
         levels,
         field,
     })

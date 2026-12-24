@@ -109,6 +109,7 @@ function answer(maxUse: number, change: Partial<SolidStrengthResult> = {}): Soli
     useChange: 0.02,
     settled: true,
     bodyResolved: true,
+    buckling: { factor: null, settled: true },
     field: { positions, indices, displacements: positions.map(() => 0), use: Array(8).fill(maxUse) },
     ...change,
   }
@@ -173,6 +174,14 @@ it('warns about exceeded limits, unsettled results and lost walls', async () => 
     await ui.click('Рассчитать')
     expect(ui.text()).toContain('предел превышен')
     expect(ui.text()).toContain('напряжение на 40 %')
+    mock.run.mockResolvedValue(answer(0.5, { buckling: { factor: 0.4, settled: true } }))
+    await ui.click('Рассчитать')
+    expect(ui.text()).toContain('предел превышен, запас: 0.40')
+    expect(ui.text()).toContain('Раньше поломки деталь сложится')
+    mock.run.mockResolvedValue(answer(0.5, { buckling: { factor: 5, settled: false } }))
+    await ui.click('Рассчитать')
+    expect(ui.text()).toContain('Запас прочности: 2.00')
+    expect(ui.text()).toContain('устойчивости не сошлась')
     mock.run.mockResolvedValue(answer(0.5, { bodyResolved: false }))
     await ui.click('Рассчитать')
     expect(ui.text()).toContain('расчёту верить нельзя')

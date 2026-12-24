@@ -48,13 +48,18 @@ export interface SolidStrengthResult {
   settled: boolean
   /** The mesh keeps the volume of the body within 5%. */
   bodyResolved: boolean
+  /**
+   * The body folds when the force grows `factor` times; `null` when the material
+   * fails long before. Without `settled` it may fold earlier.
+   */
+  buckling: { factor: number | null; settled: boolean }
   field: { positions: number[]; indices: number[]; displacements: number[]; use: number[] }
 }
 
 const FIXED = 1,
   LOADED = 2
 
-/** Displacements and use of the material of a finished printed body under one static force. */
+/** Displacements, use of the material and stability of a finished printed body under one static force. */
 export function solveSolidStrength(request: SolidStrengthRequest): SolidStrengthResult {
   const { mesh, fixed, loaded, forceN, buildDir, cells, material } = request
   const groups = new Array<number>(mesh.indices.length / 3).fill(0)
@@ -104,6 +109,8 @@ export function isSolidStrengthResult(value: unknown): value is SolidStrengthRes
   if (!v || !Array.isArray(v.levels) || v.levels.length !== 2 || !v.levels.every(isLevel)) return false
   if (![v.bodyVolumeMm3, v.displacementChange, v.useChange].every(finite)) return false
   if (typeof v.settled !== 'boolean' || typeof v.bodyResolved !== 'boolean') return false
+  const b = v.buckling
+  if (!b || typeof b.settled !== 'boolean' || !(b.factor === null || (finite(b.factor) && b.factor > 0))) return false
   const f = v.field
   if (!f || ![f.positions, f.indices, f.displacements, f.use].every(numbers)) return false
   const vertices = f.use.length

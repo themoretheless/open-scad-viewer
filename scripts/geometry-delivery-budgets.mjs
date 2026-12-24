@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v238: raw 24,329,363 bytes; loss of stability of a printed body and solves that stay fast on slender ones.
+  // Total assets raised by 10,000 bytes: the build is 17,175,512 bytes.
+  '6768fae6abdc697badd81ffd637198a59710681549f7f83e5e3911851787f09a': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 254,
+    geometryChunkBytes: 8_650_000,
+    totalAssetBytes: 17_180_000,
+    rawGeometryBytes: 24_331_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v237: raw 24,314,153 bytes; strength of a finished printed body on quadratic tetrahedra with layer limits.
   // Total assets raised by 30,000 bytes: the build is 17,165,146 bytes.
   '43f1eea1852c79734f5a51a5449b8014705365503bb2aab5d7097fda86a8c1ef': Object.freeze({

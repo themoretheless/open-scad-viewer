@@ -132,6 +132,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         "bodyVolumeMm3": volume,
         "displacementChange": r.displacement_change,
         "useChange": r.use_change,
+        "buckling": { "factor": r.buckling.factor, "settled": r.buckling.settled },
         "settled": r.use_change < SETTLED && r.displacement_change < SETTLED,
         "bodyResolved": lost < LOST_VOLUME,
         "field": {
@@ -187,6 +188,7 @@ mod tests {
         let share = fine["maxUse"].as_f64().unwrap();
         assert!((0.17..0.35).contains(&share), "{share}");
         assert!(r["bodyResolved"].as_bool().unwrap());
+        assert!(r["buckling"]["settled"].as_bool().unwrap() && r["buckling"]["factor"].is_null());
         assert_eq!(r["field"]["use"].as_array().unwrap().len() * 3, r["field"]["positions"].as_array().unwrap().len());
     }
 

@@ -97,7 +97,11 @@ const worst=computed(()=>results.value.reduce((most,item,i,all)=>item.levels[1].
 const result=computed(()=>results.value[worst.value])
 const last=computed(()=>result.value?.levels[1])
 const resolved=computed(()=>results.value.every(item=>item.bodyResolved)),unsettled=computed(()=>results.value.find(item=>!item.settled))
-const reserve=computed(()=>last.value&&last.value.maxUse>0?1/last.value.maxUse:Infinity)
+/** The load that folds the part first. */
+const fold=computed(()=>results.value.reduce<{factor:number;loadCase:number}|null>((least,{buckling:{factor}},loadCase)=>factor!==null&&(!least||factor<least.factor)?{factor,loadCase}:least,null))
+const foldUnsettled=computed(()=>results.value.some(item=>!item.buckling.settled))
+const reserve=computed(()=>Math.min(last.value&&last.value.maxUse>0?1/last.value.maxUse:Infinity,fold.value?.factor??Infinity))
+const folds=computed(()=>!!fold.value&&fold.value.factor===reserve.value)
 const modeName=(mode:StrengthMode)=>({tension:label('растяжение внутри слоя','tension in the layer'),compression:label('сжатие','compression'),'layer-tension':label('отрыв слоёв','layers pulled apart'),'layer-shear':label('сдвиг слоёв','layers sliding')})[mode]
 const percent=(x:number)=>(x*100).toFixed(x<0.1?1:0)+' %'
 function draw(){
@@ -144,6 +148,8 @@ function key(e:KeyboardEvent){
   <section v-if="result&&last" :aria-label="label('Результат расчёта прочности','Strength result')">
    <p :role="reserve<1?'alert':'status'" :class="{bad:reserve<1}"><strong>{{reserve<1?label('Расчётный предел превышен, запас','Beyond the calculated limit, factor'):label('Запас прочности','Safety factor')}}: {{reserve===Infinity?'∞':reserve.toFixed(2)}}</strong></p>
    <p>{{label('Слабое место','Weak spot')}}: {{last.criticalMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{modeName(last.mode)}} · {{percent(last.maxUse)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{worst+1}}</template></p>
+   <p v-if="fold" :class="{bad:fold.factor<1}">{{folds?label('Раньше поломки деталь сложится (потеря устойчивости): при силе в ','The part folds (buckles) before it breaks: at the force times '):label('Деталь сложится (потеря устойчивости) при силе в ','The part folds (buckles) at the force times ')}}{{fold.factor.toPrecision(3)}}{{label(' от заданной','')}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{fold.loadCase+1}}</template>. {{label('Это для идеально ровной детали, кривая сложится раньше.','This is for a perfectly straight part; a crooked one folds earlier.')}}</p>
+   <p v-if="foldUnsettled" role="alert">{{label('Проверка устойчивости не сошлась: деталь может сложиться раньше.','The stability check did not settle: the part may fold earlier.')}}</p>
    <p>{{label('Наибольший прогиб','Largest deflection')}}: {{last.maxDisplacementMm.toPrecision(3)}} {{label('мм','mm')}}</p>
    <p v-if="!resolved" role="alert">{{label('Сетка не передаёт тонкие места детали, расчёту верить нельзя. Включите мелкую сетку.','The mesh loses thin places of the part, so do not rely on this result. Turn on the fine mesh.')}}</p>
    <p v-else-if="unsettled" role="alert">{{label('На более мелкой сетке результат меняется: прогиб на ','The result changes on a finer mesh: deflection by ')}}{{percent(unsettled.displacementChange)}}, {{label('напряжение на ','stress by ')}}{{percent(unsettled.useChange)}}. {{label('У закреплённого края и острого внутреннего угла напряжение растёт без предела.','At a fixed edge and a sharp inner corner the stress grows without limit.')}}</p>
@@ -151,7 +157,7 @@ function key(e:KeyboardEvent){
    <ol><li v-for="(spot,i) in envelope.spots" :key="i">{{spot.pointMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{percent(spot.use)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{spot.loadCase+1}}</template></li></ol></template>
    <canvas ref="canvas" tabindex="0" role="img" :aria-label="label('Карта нагрузки материала, поворот стрелками','Map of the material use, turn with the arrow keys')" :style="{width:SIZE+'px',height:SIZE+'px'}" @pointermove="drag" @keydown="key"></canvas>
    <div class="legend" aria-hidden="true"><span v-for="share in [0,0.25,0.5,0.75,1]" :key="share" :style="{background:strengthColor(share)}">{{share*100}}</span></div>
-   <small>{{label('Процент предела материала. Сплошная деталь, статическая сила, малые прогибы; заполнение, удар, усталость, ползучесть и потеря устойчивости не учтены.','Per cent of the material limit. Solid part, static force, small deflections; infill, impact, fatigue, creep and buckling are not included.')}}</small>
+   <small>{{label('Процент предела материала. Сплошная деталь, статическая сила, малые прогибы; заполнение, удар, усталость и ползучесть не учтены.','Per cent of the material limit. Solid part, static force, small deflections; infill, impact, fatigue and creep are not included.')}}</small>
   </section>
  </template>
 </details>

@@ -22,6 +22,9 @@ use crate::solid_mesh::TetMesh;
 use crate::{Error, Result};
 use nalgebra::{Matrix3, Matrix6, SMatrix, Vector3};
 
+mod direct;
+pub(crate) use direct::Solver;
+
 pub const MAX_NODES: usize = 200_000;
 
 fn invalid(s: &str) -> Error {
@@ -251,6 +254,11 @@ impl BlockCsr {
             vals,
         }
     }
+    /// Columns and blocks of a row.
+    fn row(&self, r: usize) -> (&[usize], &[Block]) {
+        let span = self.row_start[r]..self.row_start[r + 1];
+        (&self.cols[span.clone()], &self.vals[span])
+    }
     fn slot(&self, r: usize, c: usize) -> usize {
         let s = self.row_start[r];
         s + self.cols[s..self.row_start[r + 1]]
@@ -281,6 +289,26 @@ impl BlockCsr {
 }
 
 pub(crate) fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -> Result<(Vec<f64>, usize)> {
+    solve_to(k, fixed, force, 1e-10)
+}
+
+/// Stops when the unbalanced force is `tolerance` of the applied one.
+pub(crate) fn solve_to(k: &BlockCsr, fixed: &[bool], force: &[f64], tolerance: f64) -> Result<(Vec<f64>, usize)> {
+    solve_guided(k, fixed, force, tolerance, STEPS_PER_NODE * fixed.len() + 100, |_, _| {})
+}
+
+/// Steps that a solve without a guide may take.
+const STEPS_PER_NODE: usize = 60;
+
+/// `guide` adds a symmetric estimate of the displacements for a force to those of the single nodes.
+fn solve_guided(
+    k: &BlockCsr,
+    fixed: &[bool],
+    force: &[f64],
+    tolerance: f64,
+    max_iter: usize,
+    guide: impl Fn(&[f64], &mut [f64]),
+) -> Result<(Vec<f64>, usize)> {
     let n = fixed.len();
     let mut precond = vec![Matrix3::zeros(); n];
     for r in 0..n {
@@ -302,6 +330,7 @@ pub(crate) fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -
             let v = precond[i] * Vector3::new(r[3 * i], r[3 * i + 1], r[3 * i + 2]);
             z[3 * i..3 * i + 3].copy_from_slice(v.as_slice());
         }
+        guide(r, z);
     };
     let dotv = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
     let mut u = vec![0.; 3 * n];
@@ -316,7 +345,6 @@ pub(crate) fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -
         let mut p = z.clone();
         let mut rz = dotv(&r, &z);
         let mut q = vec![0.; 3 * n];
-        let max_iter = 20 * 3 * n + 100;
         loop {
             k.mul(&p, &mut q);
             mask(&mut q);
@@ -330,7 +358,7 @@ pub(crate) fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -
                 r[i] -= alpha * q[i];
             }
             iterations += 1;
-            if dotv(&r, &r).sqrt() <= 1e-10 * rhs_norm {
+            if dotv(&r, &r).sqrt() <= tolerance * rhs_norm {
                 break;
             }
             if iterations >= max_iter {
