@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import type { Point2 } from '../src/app/directModeling'
 import { worldPoint, type SketchPlane } from '../src/app/directSketchGeometry'
 import {
@@ -8,6 +8,9 @@ import {
   type ProjectionBrep,
 } from '../src/app/sketchProjection'
 import { DirectInputError, presentKernelError } from '../src/i18n/kernelErrors'
+import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+
+beforeAll(warmGeometryKernel)
 
 const TOL = 1e-9
 const xy = (z = 0): SketchPlane => ({ origin: [0, 0, z], u: [1, 0, 0], v: [0, 1, 0] })
@@ -84,15 +87,16 @@ describe('sketch contour projection', () => {
   })
 
   it('refuses inexact and degenerate projections with registered codes', () => {
-    const circle = {
-      closed: true,
+    const arc = {
+      closed: false,
       points: [] as Point2[],
-      analytic: { kind: 'circle' as const, center: [0, 0] as Point2, radius: 1, start: 0, sweep: 360 },
+      analytic: { kind: 'arc' as const, center: [0, 0] as Point2, radius: 1, start: 0, sweep: 90 },
     }
-    expect(code(() => projectSketchToPlane(circle, xz))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
-    // Almost parallel is still refused: the result would be an ellipse, however slight.
-    const nearly: SketchPlane = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, Math.cos(1e-6), Math.sin(1e-6)] }
-    expect(code(() => projectSketchToPlane(circle, nearly))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+    const oblique: SketchPlane = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, Math.SQRT1_2, Math.SQRT1_2] }
+    expect(code(() => projectSketchToPlane(arc, oblique))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+    // A circle seen edge-on is a segment.
+    const circle = { ...arc, closed: true, analytic: { ...arc.analytic, kind: 'circle' as const, sweep: 360 } }
+    expect(code(() => projectSketchToPlane(circle, xz))).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
     // A segment along the projection direction collapses to a point.
     const upright = {
       closed: false,
@@ -120,25 +124,36 @@ describe('sketch contour projection', () => {
     expect(code(() => projectSketchToPlane({ closed: false, points: [[0, 0]] }, xy()))).toBe(
       'DIRECT_SKETCH_PROJECTION_INPUT',
     )
-    expect(
-      code(() =>
-        projectSketchToPlane(
-          {
-            closed: false,
-            points: [
-              [0, 0],
-              [1, 0],
-            ],
-            retainedProfile: {} as never,
-          },
-          xy(),
-        ),
-      ),
-    ).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
     const ru = presentKernelError(new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', 'x'), 'ru')
     const en = presentKernelError(new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', 'x'), 'en')
     expect(JSON.stringify(ru)).toContain('эллипс')
     expect(JSON.stringify(en)).toContain('ellipse')
+  })
+})
+
+describe('C7 rational projection', () => {
+  const h = Math.SQRT1_2
+  const oblique: SketchPlane = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, h, h] }
+  const onEllipse = (points: Point2[], [x0, y0]: Point2, a: number, b: number) => {
+    for (const [x, y] of points) expect(((x - x0) / a) ** 2 + ((y - y0) / b) ** 2).toBeCloseTo(1, 11)
+  }
+
+  it('turns a circle on an oblique plane into an exact ellipse, seen from either side', () => {
+    const circle = {
+      closed: true,
+      points: [] as Point2[],
+      analytic: { kind: 'circle' as const, center: [2, 6] as Point2, radius: 5, start: 0, sweep: 360 },
+    }
+    const out = projectSketchToPlane(circle, oblique)
+    expect([out.closed, out.analytic]).toEqual([true, undefined])
+    expect(out.retainedProfile!.areaMm2).toBeCloseTo(25 * Math.PI * h, 7)
+    onEllipse(out.points, [2, 6 * h], 5, 5 * h)
+    const behind = projectSketchToPlane(circle, { ...oblique, u: [-1, 0, 0] })
+    expect(behind.retainedProfile!.areaMm2).toBeCloseTo(25 * Math.PI * h, 7)
+    onEllipse(behind.points, [-2, 6 * h], 5, 5 * h)
+    // The ellipse projects on, here back to its own plane, foreshortened once more.
+    const back = projectSketchToPlane(out, xy())
+    onEllipse(back.points, [2, 3], 5, 2.5)
   })
 })
 
@@ -215,10 +230,15 @@ describe('C7 face edge projection', () => {
     close(poly!.points[2]!, [4, 4 * h])
   })
 
-  it('refuses arcs on a non-parallel plane, edge-on faces and non-circular curves', () => {
-    expect(code(() => projectBrepFaceToPlane(brep(semicircle), 0, xz))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+  it('projects a face with any rational edges as one exact profile', () => {
+    // The half-disc on an oblique plane: half of an ellipse.
+    const oblique: SketchPlane = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, h, h] }
+    const half = projectBrepFaceToPlane(brep(semicircle), 0, oblique)
+    expect(half).toHaveLength(1)
+    expect(half[0]!.closed).toBe(true)
+    expect(half[0]!.retainedProfile!.areaMm2).toBeCloseTo(12.5 * Math.PI * h, 7)
     const conic = { ...semicircle, weights: [1, 0.5, 1, 0.5, 1] }
-    expect(code(() => projectBrepFaceToPlane(brep(conic), 0, xy()))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+    expect(projectBrepFaceToPlane(brep(conic), 0, xy())[0]!.retainedProfile!.loops[0]).toHaveLength(2)
     const cubic = {
       degree: 3,
       knots: [0, 0, 0, 0, 1, 1, 1, 1],
@@ -230,10 +250,23 @@ describe('C7 face edge projection', () => {
       ],
       weights: [1, 1, 1, 1],
     }
-    expect(code(() => projectBrepFaceToPlane(brep(cubic as never), 0, xy()))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+    const area = projectBrepFaceToPlane(brep(cubic), 0, xy())[0]!.retainedProfile!.areaMm2
+    expect(area).toBeCloseTo(30, 9)
+    // An edge that runs against its curve and a plane seen from below give the same region.
+    const against = brep(cubic)
+    against.edges[1] = {
+      vertices: [0, 1],
+      curve: { ...cubic, controlPoints: [...cubic.controlPoints].reverse() },
+    }
+    against.loops[0]!.coedges[1]!.reversed = true
+    expect(projectBrepFaceToPlane(against, 0, flippedXY)[0]!.retainedProfile!.areaMm2).toBeCloseTo(30, 9)
+  })
+
+  it('refuses edge-on, curved and missing faces', () => {
+    expect(code(() => projectBrepFaceToPlane(brep(semicircle), 0, xz))).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
+    const bent = { ...semicircle, controlPoints: semicircle.controlPoints.map((p, i) => (i === 2 ? [5, -5, 4] : p)) }
+    expect(code(() => projectBrepFaceToPlane(brep(bent), 0, xy()))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
     expect(code(() => projectBrepFaceToPlane(brep(semicircle), 3, xy()))).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
-    const message = presentKernelError(new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', 'x'), 'ru').message
-    expect(message.length).toBeGreaterThan(0)
   })
 
   it('projects polyhedral face loops exactly and refuses an edge-on face', () => {

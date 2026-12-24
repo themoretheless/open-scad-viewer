@@ -17,11 +17,10 @@ export interface EllipseInput {
 }
 
 /**
- * Sketch documents and retained profiles only carry circles and circular arcs, so an ellipse
- * stays exact only when both radii agree (it is a circle). Any other ellipse is refused with
- * a registered code instead of being approximated by a polyline.
+ * The circle an ellipse with equal radii is, or null when the radii differ and the ellipse needs a
+ * rational profile (`ellipseSketch`). Invalid input is refused with a registered code.
  */
-export function ellipseSketchCurve(input: EllipseInput): AnalyticCurve {
+export function ellipseSketchCurve(input: EllipseInput): AnalyticCurve | null {
   const { center, radiusA, radiusB, rotation } = input
   if (
     !Array.isArray(center) ||
@@ -37,12 +36,7 @@ export function ellipseSketchCurve(input: EllipseInput): AnalyticCurve {
       'ellipse',
     )
   }
-  if (Math.abs(radiusA - radiusB) > 1e-9 * Math.max(radiusA, radiusB)) {
-    throw new DirectInputError(
-      'DIRECT_SKETCH_ELLIPSE_NOT_EXACT',
-      'Sketch profiles carry no exact rational ellipse; refusing a polyline approximation.',
-    )
-  }
+  if (Math.abs(radiusA - radiusB) > 1e-9 * Math.max(radiusA, radiusB)) return null
   return { kind: 'circle', center: [center[0], center[1]], radius: radiusA, start: 0, sweep: 360 }
 }
 

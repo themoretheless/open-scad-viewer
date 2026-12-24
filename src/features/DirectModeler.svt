@@ -82,13 +82,13 @@ import CadQuantityInput from '../components/CadQuantityInput.svt'
 import RunoutControls from '../components/RunoutControls.svt'
 import {numericRectangle,numericSlotSources} from '../app/numericSketchAuthoring'
 import { fitProjectedPoints, nearestSketchEdge, sketchOutline, orbitDrag as rotateOrbit, splitAt, splitStep } from '../forma/paletteKernel.mjs'
-import {ellipseSketchCurve,resizeSlot,slotDimensions,slotMatchesSketch,tangentArc,tangentArcConstraint,type SlotDefinition} from '../app/sketchPrimitives'
+import {resizeSlot,slotDimensions,slotMatchesSketch,tangentArc,tangentArcConstraint,type SlotDefinition} from '../app/sketchPrimitives'
 import type {ProjectedSketch} from '../app/sketchProjection'
 import {type SurfaceBoundaryReport,type SurfaceBoundaryOptions} from '../kernel/solidSurfaceDiagnostics'
 import { defineAsyncComponent, computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch, watchEffect } from 'svet'
 import {solidVertexCount} from '../kernel/solidMeasurements'
 import {isSolidProfileEdit,type SolidProfileEditOptions} from '../kernel/solidProfileEdit'
-import {combineSketchProfiles,sketchProfileRegionDisplay,sketchProfileRegions} from '../app/retainedSketchProfile'
+import {combineSketchProfiles,ellipseSketch,sketchProfileRegionDisplay,sketchProfileRegions} from '../app/retainedSketchProfile'
 import {isSolidSceneEdit} from '../kernel/solidSceneEdit'
 import {isSolidBodyEdit} from '../kernel/solidBodyEditOperation'
 import type {SolidBodyEditOptions} from '../kernel/solidBodyEdit'
@@ -213,8 +213,8 @@ const slotWidth=ref(5), slotWidthValid=ref(true)
 const slotLength=computed({get:()=>slotDimensions({a:draftPoint.value,b:draftEnd.value,width:slotWidth.value})?.length??NaN,set:(length:number)=>{const next=Number.isFinite(length)?resizeSlot({a:draftPoint.value,b:draftEnd.value,width:slotWidth.value},{length}):null;slotLengthValid.value=!!next;if(next){draftEnd.value=next.b;draftEndValid.value=[true,true]}}}),slotLengthValid=ref(true)
 const ellipseRadiusB=ref(10),ellipseRotation=ref(0),ellipseValid=ref([true,true]),ellipseError=ref('')
 function createEllipse(){ellipseError.value='';if(!draftPointValid.value.every(Boolean)||!draftRadiusValid.value||!ellipseValid.value.every(Boolean)){ellipseError.value=presentKernelError(new DirectInputError('DIRECT_SKETCH_ELLIPSE_INPUT','x','ellipse'),props.locale==='ru'?'ru':'en').message;return}
- let curve;try{curve=ellipseSketchCurve({center:[...draftPoint.value] as Point2,radiusA:draftRadius.value,radiusB:ellipseRadiusB.value,rotation:ellipseRotation.value})}catch(e){ellipseError.value=presentKernelError(e,props.locale==='ru'?'ru':'en').message;return}
- run(()=>addSketch(sampleCurve(curve),true,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'}))}
+ let made;try{made=ellipseSketch({center:[...draftPoint.value] as Point2,radiusA:draftRadius.value,radiusB:ellipseRadiusB.value,rotation:ellipseRotation.value})}catch(e){ellipseError.value=presentKernelError(e,props.locale==='ru'?'ru':'en').message;return}
+ run(()=>addSketch(made.points,true,made.analytic,made.retainedProfile,()=>{draft.value=[];draftCursor.value=null;tool.value='select'}))}
 const tangentArcEnd=ref<'start'|'end'>('end')
 const tangentArcCurve=computed(()=>{const s=selectedSketch.value;return tool.value==='arc'&&s&&!s.closed&&!s.analytic&&!s.retainedProfile&&draftPointValid.value.every(Boolean)?tangentArc(s,tangentArcEnd.value,[...draftPoint.value] as Point2):null})
 // The arc lives in the polyline's plane and keeps a persistent tangency to the end segment it continues.
@@ -235,7 +235,7 @@ async function projectSketch(){
  run(()=>{
   projected.forEach(p=>validateSimpleSketch(p.points,p.closed))
   const ids=projected.map(()=>crypto.randomUUID()),supportBodyId=workplaneBodyId.value
-  void commitInWorker(()=>{const d=history.document;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
+  void commitInWorker(()=>{const d=history.document;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),...(p.retainedProfile?{retainedProfile:p.retainedProfile}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
  })
 }
 function createTangentArc(){const curve=tangentArcCurve.value,s=selectedSketch.value;if(!curve||!s)return;run(()=>addSketch(sampleCurve(curve),false,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'},{plane:s.plane,curveConstraints:[tangentArcConstraint(s,tangentArcEnd.value)]}))}

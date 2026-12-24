@@ -18,6 +18,19 @@ export interface BrepProfile {
   regionStatus?: 'inclusion_verified'
 }
 
+/** Results of slow checks. A document checks the same general curves again on each edit; the check depends on nothing else. */
+const slowChecks = new Map<string, string>()
+const SLOW_CHECK_MS = 20
+const SLOW_CHECK_LIMIT = 32
+const checkKey = (loops: NurbsCurve[][], fillRule: BrepProfileFillRule, toleranceMm: number) =>
+  JSON.stringify([fillRule, toleranceMm, loops])
+function keepSlowCheck(key: () => string, since: number, profile: BrepProfile): BrepProfile {
+  if (performance.now() - since < SLOW_CHECK_MS) return profile
+  if (slowChecks.size >= SLOW_CHECK_LIMIT) slowChecks.delete(slowChecks.keys().next().value!)
+  slowChecks.set(key(), JSON.stringify(profile))
+  return profile
+}
+
 /** Material-left input is checked as authored. Even-odd input reverses rings
  * according to complete analytic nesting; crossing/ambiguous rings are refused. */
 export function validateBrepProfile(
@@ -25,7 +38,15 @@ export function validateBrepProfile(
   fillRule: BrepProfileFillRule = 'material-left',
   toleranceMm = 1e-7,
 ): BrepProfile {
-  return callGeometryRust('brep_profile_validate', { loops, fillRule, toleranceMm })
+  const key = slowChecks.size ? checkKey(loops, fillRule, toleranceMm) : undefined,
+    known = key && slowChecks.get(key)
+  if (known) return JSON.parse(known) as BrepProfile
+  const since = performance.now()
+  return keepSlowCheck(
+    () => key ?? checkKey(loops, fillRule, toleranceMm),
+    since,
+    callGeometryRust<BrepProfile>('brep_profile_validate', { loops, fillRule, toleranceMm }),
+  )
 }
 
 /** Retains source NURBS trims; native geometry supplies every boundary decision. */
@@ -50,8 +71,13 @@ export type AuthoredBrepProfile =
 export const authorBrepProfile = (definition: AuthoredBrepProfile): BrepProfile =>
   callGeometryRust('brep_profile_author', definition)
 
-export const transformBrepProfile = (profile: BrepProfile, matrix: readonly number[]): BrepProfile =>
-  callGeometryRust('brep_profile_transform', { loops: profile.loops, matrix, toleranceMm: profile.toleranceMm })
+export function transformBrepProfile(profile: BrepProfile, matrix: readonly number[]): BrepProfile {
+  const since = performance.now(),
+    { loops, toleranceMm } = profile,
+    result = callGeometryRust<BrepProfile>('brep_profile_transform', { loops, matrix, toleranceMm })
+  // The kernel has checked the moved curves the same way.
+  return keepSlowCheck(() => checkKey(result.loops, 'material-left', toleranceMm), since, result)
+}
 
 /** Round Euclidean region offset. Line/circle inputs retain their analytic route;
  * general curves use a nominal polygon plus checked exact region inclusions. */

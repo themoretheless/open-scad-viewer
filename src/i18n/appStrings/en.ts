@@ -256,11 +256,10 @@ export const en = {
   'kernelError.loftSections': 'A loft needs 2 to 64 closed sections.',
   'kernelError.sketchSelfIntersection': 'The sketch contour intersects itself.',
   'kernelError.ellipseInput': 'The ellipse needs a finite center and radii from 0.01 to 1,000,000 mm.',
-  'kernelError.ellipseNotExact': 'Sketch profiles carry no exact ellipse; no polyline approximation is created.',
   'kernelError.projectionInput':
-    'Only a polyline, circle or arc sketch with finite points can be projected, and no segment may collapse to a point.',
+    'Only an outline with finite points that is not seen edge-on can be projected; a segment must not collapse to a point.',
   'kernelError.projectionNotExact':
-    'A circle or arc on a non-parallel plane projects to an ellipse the sketch cannot store exactly; no projection was created.',
+    'The sketch has no exact projection: an open arc on a non-parallel plane becomes an arc of an ellipse, and a face must be planar. No projection was created.',
   'kernelError.stepUnsupportedRoot': 'The STEP file has no supported B-rep, faceted or tessellated body.',
   'kernelError.shellTransition':
     'The offset shell surfaces could not be joined without a risk of intersection ({code}).',
@@ -373,8 +372,7 @@ export const en = {
   'kernelStep.selectSections': 'Shift-select more sections in loft order.',
   'kernelStep.redrawSketch': 'Reorder the vertices so the edges do not cross.',
   'kernelStep.enterEllipse': 'Correct the ellipse center and radii.',
-  'kernelStep.useCircleForEllipse': 'Enter equal radii to get an exact circle.',
-  'kernelStep.useParallelProjection': 'Project circles and arcs onto a plane parallel to their sketch.',
+  'kernelStep.useParallelProjection': 'Project an arc onto a plane parallel to its sketch, or choose a closed outline.',
   'kernelStep.checkRidge': 'Check the convex rim order, ridge radii and transition heights.',
   'kernelStep.reviewCells': 'Choose the extrusion axis and check the cell pitch, ribs, rim and end skins.',
   'kernelStep.reviewBlends': 'Select parallel edges of a convex prism and check the setbacks on both faces.',

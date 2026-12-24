@@ -14099,7 +14099,7 @@ it('C9 profile xor: identical profiles are refused without changing the document
   expect(normalized()).toEqual(before)
 })
 
-it('C7 ellipse: equal radii create an exact circle, unequal radii refuse with a registered code', async () => {
+it('C7 ellipse: equal radii create an exact circle, unequal radii an exact rational profile', async () => {
   await geometryKernel.warmGeometryKernel()
   const ui = await mount()
   await commandKey(ui, 'c')
@@ -14112,9 +14112,15 @@ it('C7 ellipse: equal radii create an exact circle, unequal radii refuse with a 
   field('Ellipse rotation').props['onUpdate:modelValue'](30)
   await nextTick()
   await ui.click('Create ellipse')
+  const ellipse = ui.doc().sketches.at(-1)!
+  expect([ellipse.closed, ellipse.analytic]).toEqual([true, undefined])
+  expect(ellipse.retainedProfile!.areaMm2).toBeCloseTo(18 * Math.PI, 7)
+  await ui.click('↶')
   expect(ui.doc()).toEqual(before)
-  const refusal = ui.all().find(n => n.props['aria-label'] === 'ellipse-refusal')!
-  expect(ui.text(refusal)).toMatch(/exact ellipse/)
+  await commandKey(ui, 'c')
+  field('Point coordinate X').props['onUpdate:modelValue'](4)
+  field('Point coordinate Y').props['onUpdate:modelValue'](2)
+  field('Circle radius').props['onUpdate:modelValue'](6)
   field('Ellipse second radius').props['onUpdate:modelValue'](6)
   await nextTick()
   await ui.click('Create ellipse')
@@ -14324,7 +14330,7 @@ it('C7 project sketch: the palette command projects the selected sketch onto the
   expect(projected.plane?.v).toEqual([0, 1, 0])
   await ui.click('↶')
   expect(ui.doc().sketches.map(s => s.id)).toEqual(['base', 'side', 'ring'])
-  // Shift-selected sketches go onto the plane of the first selected sketch; a circle on a crossing plane is refused.
+  // Shift-selected sketches go onto the plane of the first selected sketch; a circle seen edge-on is refused.
   await ui.click('Base')
   await ui.click('Side', true)
   await ui.click('Project sketch')
@@ -14339,7 +14345,7 @@ it('C7 project sketch: the palette command projects the selected sketch onto the
   const before = ui.doc()
   await ui.click('Project sketch')
   expect(ui.doc()).toEqual(before)
-  expect(ui.all().some(n => n.children.length === 0 && /ellipse|эллипс|parallel|параллел/i.test(n.text))).toBe(true)
+  expect(ui.all().some(n => n.children.length === 0 && /edge-on/i.test(n.text))).toBe(true)
 })
 
 it('C7 project sketch: projects the edges of the selected body face exactly', async () => {

@@ -1,7 +1,10 @@
 import { DirectInputError } from '../i18n/kernelErrors'
 import { cross3, dot3, type Vec3 } from '../kernel/geometry/math3d'
+import { authorBrepProfile, validateBrepProfile, type BrepProfile } from '../kernel/geometry/brepProfile'
+import type { NurbsCurve } from '../kernel/nurbsCurve'
 import type { DirectSketch, Point2 } from './directModeling'
 import { sampleCurve, worldPoint, xyPlane, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
+import { retainedProfileDisplay } from './retainedSketchProfile'
 
 /** Planes whose normals differ by less than this (sine of the angle) count as parallel. */
 export const PROJECTION_PARALLEL_TOLERANCE = 1e-9
@@ -11,6 +14,8 @@ export interface ProjectedSketch {
   points: Point2[]
   closed: boolean
   analytic?: AnalyticCurve
+  /** Exact rational outline with its holes, for curves a sketch cannot keep as a circle or an arc. */
+  retainedProfile?: BrepProfile
   plane: SketchPlane
 }
 
@@ -20,35 +25,45 @@ const local = (p: Vec3, plane: SketchPlane): Point2 => {
   return [dot3(d, plane.u), dot3(d, plane.v)]
 }
 const refuseInput = (message: string) => new DirectInputError('DIRECT_SKETCH_PROJECTION_INPUT', message)
+const notFinite = () => refuseInput('Projection is not finite.')
+const collapsed = () => refuseInput('A projected segment collapses to a point.')
 
 /**
  * Orthogonal projection of a sketch's edges onto `target` as a new sketch in target coordinates. Only exact
  * results are produced: polyline segments stay segments on any plane (a segment that collapses to a point is
- * refused), and circles and arcs are projected only from a plane parallel to the target, where projection is an
- * isometry (an arc seen from the opposite side keeps its geometry with the sweep reversed). A circle or arc on a
- * non-parallel plane would become an ellipse and is refused with `DIRECT_SKETCH_PROJECTION_NOT_EXACT`.
+ * refused), and circles and arcs from a plane parallel to the target stay what they are (an arc seen from the
+ * opposite side keeps its geometry with the sweep reversed). On any other plane a circle becomes an exact rational
+ * ellipse, and a profile of rational curves keeps its curves through their control points. An open arc on a
+ * non-parallel plane is refused with `DIRECT_SKETCH_PROJECTION_NOT_EXACT`: a sketch keeps no open rational curves.
  */
 export function projectSketchToPlane(
   source: Pick<DirectSketch, 'points' | 'closed' | 'analytic' | 'plane' | 'retainedProfile' | 'editablePath'>,
   target: SketchPlane,
 ): ProjectedSketch {
-  if (source.retainedProfile || source.editablePath)
-    throw refuseInput('Only polyline, circle and arc sketches can be projected.')
   const from = source.plane ?? xyPlane()
   const nTarget = cross3(target.u, target.v),
     nSource = cross3(from.u, from.v)
-  const plane: SketchPlane = {
-    origin: [...target.origin] as Vec3,
-    u: [...target.u] as Vec3,
-    v: [...target.v] as Vec3,
-  }
+  const plane = copyPlane(target)
   const curve = source.analytic
+  const parallel = Math.hypot(...cross3(nSource, nTarget)) <= PROJECTION_PARALLEL_TOLERANCE
+  const rounded = curve?.kind === 'circle' && !parallel
+  if (source.retainedProfile || rounded) {
+    const [center, radius] = rounded ? [curve.center, curve.radius] : [[0, 0], 1]
+    const loops = rounded ? authorBrepProfile({ kind: 'circle', radius: 1 }).loops : source.retainedProfile!.loops
+    if (Math.abs(dot3(nSource, nTarget)) <= PROJECTION_PARALLEL_TOLERANCE) throw refuseInput('The sketch is edge-on.')
+    const place = ([x, y]: number[]) =>
+      local(worldPoint([center[0]! + x! * radius, center[1]! + y! * radius], from), plane)
+    return projectedProfile(
+      loops.map(loop => loop.map(c => ({ ...c, controlPoints: c.controlPoints.map(place) }))),
+      plane,
+      source.retainedProfile?.toleranceMm,
+    )
+  }
+  if (source.editablePath) throw refuseInput('Finish the path before projecting it.')
   if (curve) {
-    const side = cross3(nSource, nTarget)
-    if (Math.hypot(...side) > PROJECTION_PARALLEL_TOLERANCE)
-      throw new DirectInputError(
-        'DIRECT_SKETCH_PROJECTION_NOT_EXACT',
-        'A circle or arc on a non-parallel plane projects to an ellipse; refusing an approximation.',
+    if (!parallel)
+      throw refuseNotExact(
+        'An arc on a non-parallel plane projects to an open elliptic arc; refusing an approximation.',
       )
     const center = local(worldPoint(curve.center, from), plane)
     const rad = (curve.start * Math.PI) / 180
@@ -61,23 +76,30 @@ export function projectSketchToPlane(
       start: curve.kind === 'circle' ? curve.start : start,
       sweep: flipped && curve.kind === 'arc' ? -curve.sweep : curve.sweep,
     }
-    if (![center[0], center[1], analytic.start].every(Number.isFinite)) throw refuseInput('Projection is not finite.')
+    if (![center[0], center[1], analytic.start].every(Number.isFinite)) throw notFinite()
     return { points: sampleCurve(analytic), closed: source.closed === true, analytic, plane }
   }
   if (source.points.length < 2) throw refuseInput('A projected polyline needs at least two points.')
   const points = source.points.map(p => local(worldPoint(p, from), plane))
-  if (!points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) throw refuseInput('Projection is not finite.')
+  if (!points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) throw notFinite()
   const n = points.length
   for (let i = 0; i < (source.closed ? n : n - 1); i++) {
     const a = points[i]!,
       b = points[(i + 1) % n]!
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= MIN_SEGMENT_MM)
-      throw refuseInput('A projected segment collapses to a point.')
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= MIN_SEGMENT_MM) throw collapsed()
   }
   return { points, closed: source.closed === true, plane }
 }
 
+/** One closed sketch of all outlines. A projection may turn the outlines over, so they are oriented again. */
+function projectedProfile(loops: NurbsCurve[][], plane: SketchPlane, tolerance?: number): ProjectedSketch {
+  if (!loops.flat().every(c => c.controlPoints.every(p => p.every(Number.isFinite)))) throw notFinite()
+  const retainedProfile = validateBrepProfile(loops, 'even-odd', tolerance)
+  return { points: retainedProfileDisplay(retainedProfile)[0]!, closed: true, retainedProfile, plane }
+}
+
 const refuseNotExact = (message: string) => new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', message)
+const notCircular = () => refuseNotExact('A face edge is neither a line nor a circular arc.')
 const copyPlane = (target: SketchPlane): SketchPlane => ({
   origin: [...target.origin] as Vec3,
   u: [...target.u] as Vec3,
@@ -98,16 +120,16 @@ function closedPolyline(loop: readonly Vec3[], target: SketchPlane): ProjectedSk
   if (first && last && points.length > 1 && Math.hypot(first[0] - last[0], first[1] - last[1]) <= MIN_SEGMENT_MM)
     points.pop()
   if (points.length < 3) throw refuseInput('A projected face boundary collapses.')
-  if (!finite2(points)) throw refuseInput('Projection is not finite.')
+  if (!finite2(points)) throw notFinite()
   return { points, closed: true, plane: copyPlane(target) }
 }
 
 function openPolyline(run: readonly Vec3[], target: SketchPlane): ProjectedSketch {
   const points = run.map(p => local([p[0], p[1], p[2]], target))
-  if (!finite2(points)) throw refuseInput('Projection is not finite.')
+  if (!finite2(points)) throw notFinite()
   for (let i = 1; i < points.length; i++)
     if (Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]) <= MIN_SEGMENT_MM)
-      throw refuseInput('A projected segment collapses to a point.')
+      throw collapsed()
   return { points, closed: false, plane: copyPlane(target) }
 }
 
@@ -127,6 +149,7 @@ export interface ProjectionEdgeCurve {
   knots: number[]
   controlPoints: number[][]
   weights: number[]
+  periodic?: boolean
 }
 
 /** Rational B-spline point by Cox-de Boor, enough to certify edge shapes. */
@@ -196,14 +219,14 @@ function edgePieces(curve: ProjectionEdgeCurve, from: Vec3, to: Vec3, tolerance:
     })
   )
     return [{ kind: 'line', from, to }]
-  if (degree !== 2) throw refuseNotExact('A face edge is neither a line nor a circular arc.')
+  if (degree !== 2) throw notCircular()
   const lo = knots[degree]!,
     hi = knots[n]!
   const breaks = [...new Set(knots.filter(k => k >= lo && k <= hi))].sort((a, b) => a - b)
   const samples: Vec3[] = [from]
   for (let i = 0; i + 1 < breaks.length; i++)
     for (let j = 1; j <= 6; j++) samples.push(evaluate(curve, breaks[i]! + ((breaks[i + 1]! - breaks[i]!) * j) / 6))
-  if (samples.length < 7) throw refuseNotExact('A face edge is neither a line nor a circular arc.')
+  if (samples.length < 7) throw notCircular()
   // The evaluated end must agree with the topological vertex before the vertex replaces it.
   if (dist3(samples.at(-1)!, to) > tolerance * Math.max(1, len)) throw refuseInput('A face edge misses its vertex.')
   samples[samples.length - 1] = to
@@ -232,7 +255,7 @@ function projectArc(samples: readonly Vec3[], target: SketchPlane, tolerance: nu
   const circle = closed
     ? circleThrough(first, samples[Math.floor(samples.length / 3)]!, samples[Math.floor((2 * samples.length) / 3)]!)
     : circleThrough(first, mid, last)
-  if (!circle) throw refuseNotExact('A face edge is neither a line nor a circular arc.')
+  if (!circle) throw notCircular()
   const scale = Math.max(1, circle.radius),
     nLen = Math.hypot(...circle.normal)
   for (const p of samples)
@@ -240,7 +263,7 @@ function projectArc(samples: readonly Vec3[], target: SketchPlane, tolerance: nu
       Math.abs(dist3(p, circle.center) - circle.radius) > tolerance * scale ||
       Math.abs(dot3(sub(p, circle.center), circle.normal)) / nLen > tolerance * scale
     )
-      throw refuseNotExact('A face edge is neither a line nor a circular arc.')
+      throw notCircular()
   const center = local(circle.center, target)
   const angle = (p: Vec3) => {
     const q = local(p, target)
@@ -269,15 +292,76 @@ export interface ProjectionBrep {
 
 /**
  * Projects the edges of planar B-rep face `face` onto `target`. Line edges project exactly on any plane and are
- * joined into polylines (a loop of lines becomes a closed polyline); a circular-arc edge projects exactly only when
- * the face is parallel to the target and becomes its own arc or circle sketch. An arc on a non-parallel face, any
- * other curve and a non-planar face are refused with `DIRECT_SKETCH_PROJECTION_NOT_EXACT`.
+ * joined into polylines (a loop of lines becomes a closed polyline); a circular-arc edge of a face parallel to the
+ * target becomes its own arc or circle sketch. A face with any other curve, or with arcs on another plane, becomes
+ * one sketch of exact rational outlines. A non-planar face is refused with `DIRECT_SKETCH_PROJECTION_NOT_EXACT`.
  */
 export function projectBrepFaceToPlane(
   brep: ProjectionBrep,
   face: number,
   target: SketchPlane,
   tolerance = 1e-7,
+): ProjectedSketch[] {
+  try {
+    return projectSimpleFace(brep, face, target, tolerance)
+  } catch (error) {
+    if (!(error instanceof DirectInputError) || error.code !== 'DIRECT_SKETCH_PROJECTION_NOT_EXACT') throw error
+    return [projectCurvedFace(brep, face, target, tolerance)]
+  }
+}
+
+/** The projection of a rational curve is the curve of its projected control points. */
+function projectCurvedFace(
+  brep: ProjectionBrep,
+  face: number,
+  target: SketchPlane,
+  tolerance: number,
+): ProjectedSketch {
+  const f = brep.faces[face]!
+  const wires = [f.outer, ...f.holes].map(i =>
+    brep.loops[i]!.coedges.map(({ edge, reversed }) => {
+      const { curve, vertices } = brep.edges[edge]!
+      const points = curve.controlPoints.map(p => [p[0]!, p[1]!, p[2]!] as Vec3)
+      const ends = vertices.map(v => brep.vertices[v]!.point)
+      if (curve.periodic || dist3(points[0]!, ends[0]!) > tolerance || dist3(points.at(-1)!, ends[1]!) > tolerance)
+        throw refuseNotExact('A face edge does not run between its vertices.')
+      points[0] = ends[0]!
+      points[points.length - 1] = ends[1]!
+      const { degree, knots, weights } = curve
+      if (!reversed) return { degree, knots, weights, points }
+      const sum = knots[0]! + knots.at(-1)!
+      return {
+        degree,
+        knots: knots.map(k => sum - k).reverse(),
+        weights: [...weights].reverse(),
+        points: points.reverse(),
+      }
+    }),
+  )
+  // Control points on a plane keep their curves there.
+  const hull = wires.flat().flatMap(c => c.points),
+    p0 = hull[0]!
+  const far = hull.reduce((best, p) => (dist3(p, p0) > dist3(best, p0) ? p : best), p0)
+  const normal = hull
+    .map(p => cross3(sub(far, p0), sub(p, p0)))
+    .reduce((best, n) => (Math.hypot(...n) > Math.hypot(...best) ? n : best))
+  const size = Math.hypot(...normal)
+  if (!(size > 1e-18) || hull.some(p => Math.abs(dot3(sub(p, p0), normal)) / size > tolerance))
+    throw refuseNotExact('The selected face is not planar.')
+  if (Math.abs(dot3(normal, cross3(target.u, target.v))) <= PROJECTION_PARALLEL_TOLERANCE * size)
+    throw refuseInput('The selected face is edge-on.')
+  return projectedProfile(
+    wires.map(wire => wire.map(({ points, ...c }) => ({ ...c, controlPoints: points.map(p => local(p, target)) }))),
+    copyPlane(target),
+    tolerance,
+  )
+}
+
+function projectSimpleFace(
+  brep: ProjectionBrep,
+  face: number,
+  target: SketchPlane,
+  tolerance: number,
 ): ProjectedSketch[] {
   const f = brep.faces[face]
   if (!f) throw refuseInput('The selected face is unavailable.')

@@ -11,7 +11,9 @@ import {
   validateSlotDefinition,
 } from '../src/app/sketchPrimitives'
 import { resolveDependentCurveSketches, sketchCurveConstraintResidual } from '../src/app/sketchCurveConstraints'
-import { DirectInputError, presentKernelError } from '../src/i18n/kernelErrors'
+import { ellipseSketch } from '../src/app/retainedSketchProfile'
+import { DirectInputError } from '../src/i18n/kernelErrors'
+import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 
 const TOL = 1e-9
 const at = (c: { center: Point2; radius: number }, deg: number): Point2 => [
@@ -38,15 +40,23 @@ describe('C7 ellipse', () => {
     })
   })
 
-  it('refuses an unequal ellipse with a registered code instead of approximating it', () => {
-    expect(code(() => ellipseSketchCurve({ center: [0, 0], radiusA: 10, radiusB: 5, rotation: 0 }))).toBe(
-      'DIRECT_SKETCH_ELLIPSE_NOT_EXACT',
-    )
-    expect(code(() => ellipseSketchCurve({ center: [0, 0], radiusA: 10, radiusB: 10 * (1 + 1e-6), rotation: 0 }))).toBe(
-      'DIRECT_SKETCH_ELLIPSE_NOT_EXACT',
-    )
-    const ru = presentKernelError(new DirectInputError('DIRECT_SKETCH_ELLIPSE_NOT_EXACT', 'x'), 'ru')
-    expect(ru.message).toMatch(/эллипс/i)
+  it('keeps an unequal ellipse as an exact rational profile', async () => {
+    await warmGeometryKernel()
+    const input = { center: [3, 5] as Point2, radiusA: 10, radiusB: 4, rotation: 30 }
+    expect(ellipseSketchCurve(input)).toBeNull()
+    const { analytic, points, retainedProfile } = ellipseSketch(input)
+    expect(analytic).toBeUndefined()
+    expect(retainedProfile!.loops[0]!.every(c => c.degree === 2)).toBe(true)
+    expect(retainedProfile!.areaMm2).toBeCloseTo(40 * Math.PI, 7)
+    const c = Math.cos(Math.PI / 6),
+      s = Math.sin(Math.PI / 6)
+    for (const [x, y] of points) {
+      const u = ((x - 3) * c + (y - 5) * s) / 10,
+        v = (-(x - 3) * s + (y - 5) * c) / 4
+      expect(u * u + v * v).toBeCloseTo(1, 12)
+    }
+    const flat = ellipseSketch({ ...input, radiusB: 7, radiusA: 7 })
+    expect([flat.analytic?.radius, flat.retainedProfile]).toEqual([7, undefined])
   })
 
   it.each([

@@ -10,7 +10,8 @@ import {
   type BrepProfileBooleanOperation,
 } from '../kernel/geometry/brepProfile'
 import { callGeometryRust } from '../kernel/geometry/kernel'
-import { slotMatchesSketch } from './sketchPrimitives'
+import { sampleSketchCurve } from '../forma/paletteKernel.mjs'
+import { ellipseSketchCurve, slotMatchesSketch, type EllipseInput } from './sketchPrimitives'
 
 const profileDisplayCache = new WeakMap<BrepProfile, Point2[][]>()
 /** Display samples only. All modelling uses retainedProfile.loops. */
@@ -59,6 +60,18 @@ export function withRetainedProfile(sketch: DirectSketch, profile: BrepProfile):
   // Slot dimensions stay only while they still describe the whole outline.
   if (next.slot && (profile.loops.length !== 1 || !slotMatchesSketch(next.slot, next.points))) delete next.slot
   return next
+}
+/** Outline of an ellipse: a circle for equal radii, otherwise four exact rational arcs. */
+export function ellipseSketch(input: EllipseInput): Pick<DirectSketch, 'points' | 'analytic' | 'retainedProfile'> {
+  const circle = ellipseSketchCurve(input)
+  if (circle) return { points: sampleSketchCurve(circle), analytic: circle }
+  const { center, radiusA, radiusB, rotation } = input,
+    c = Math.cos((rotation * Math.PI) / 180),
+    s = Math.sin((rotation * Math.PI) / 180)
+  // prettier-ignore
+  const matrix = [c * radiusA, s * radiusA, 0, 0, -s * radiusB, c * radiusB, 0, 0, 0, 0, 1, 0, center[0], center[1], 0, 1]
+  const retainedProfile = transformBrepProfile(authorBrepProfile({ kind: 'circle', radius: 1 }), matrix)
+  return { points: retainedProfileDisplay(retainedProfile)[0]!, retainedProfile }
 }
 export function combineSketchProfiles(sketches: DirectSketch[], operation: BrepProfileBooleanOperation): DirectSketch {
   if (!['union', 'difference', 'intersection', 'xor'].includes(operation))
