@@ -397,6 +397,28 @@ mod tests {
         assert_eq!(arrangement::area(&r.nominal[0]), Q::from_integer(44.into()));
     }
     #[test]
+    fn a_disk_offset_of_an_ellipse_encloses_its_parallel_region() {
+        let wire: Vec<Curve> = crate::sketch::circle_wire(1.)
+            .unwrap()
+            .into_iter()
+            .map(|mut c| {
+                c.control_points.iter_mut().for_each(|p| *p = vec![p[0] * 10., p[1] * 4.]);
+                c
+            })
+            .collect();
+        // Steiner's formula with the perimeter of the ellipse.
+        let perimeter = 46.026_145_7;
+        let pi = std::f64::consts::PI;
+        for d in [1., -1.] {
+            let (_, r) = certify_minkowski_disk_offset(std::slice::from_ref(&wire), d, 0.02).unwrap();
+            let area = |r: &Rings| arrangement::area(&r[0]).to_f64().unwrap();
+            let exact = 40. * pi + perimeter * d + pi;
+            assert_eq!((r.nominal.len(), r.inner.len(), r.outer.len()), (1, 1, 1));
+            assert!(area(&r.inner) < exact && exact < area(&r.outer), "{d}: {exact}");
+            assert!(area(&r.outer) - area(&r.inner) < 0.1 * perimeter);
+        }
+    }
+    #[test]
     fn erosion_of_a_narrow_neck_splits_components() {
         let wire = crate::sketch::polygon_wire(vec![
             [0., 0.],

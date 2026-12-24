@@ -101,7 +101,19 @@ fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
         }
     };
     let mut value = 0;
+    let level = -&n[1];
+    let level = level.cmp(&Q::zero());
+    let above = |p: &Point| p[1].cmp(&m[1]).then(level) == std::cmp::Ordering::Greater;
     for (a, b) in edges {
+        // Comparisons settle an edge whose box does not hold M. M is off such an edge, the ray crosses it only
+        // when its ends are on both sides, and M left of the box is left of the crossing.
+        let [up, down] = [!above(a) && above(b), above(a) && !above(b)];
+        let [left, right] = [m[0] < a[0] && m[0] < b[0], m[0] > a[0] && m[0] > b[0]];
+        let apart = left || right || (m[1] < a[1] && m[1] < b[1]) || (m[1] > a[1] && m[1] > b[1]);
+        if apart {
+            value += i64::from(left && up) - i64::from(left && down);
+            continue;
+        }
         let e = difference(b, a);
         let c = cross(&e, &difference(m, a));
         let d = cross(&e, n);
@@ -111,20 +123,8 @@ fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
             ));
         }
         let side = sign(c, d);
-        let ay = sign(&a[1] - &m[1], -&n[1]);
-        let by = sign(&b[1] - &m[1], -&n[1]);
-        if ay != std::cmp::Ordering::Greater
-            && by == std::cmp::Ordering::Greater
-            && side == std::cmp::Ordering::Greater
-        {
-            value += 1;
-        }
-        if ay == std::cmp::Ordering::Greater
-            && by != std::cmp::Ordering::Greater
-            && side == std::cmp::Ordering::Less
-        {
-            value -= 1;
-        }
+        value += i64::from(up && side == std::cmp::Ordering::Greater);
+        value -= i64::from(down && side == std::cmp::Ordering::Less);
     }
     Ok(value)
 }
