@@ -110,7 +110,7 @@ const profiles = Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
     version: 246,
     geometryChunkBytes: 8_600_000,
-    totalAssetBytes: 17_085_000,
+    totalAssetBytes: 17_110_000,
     rawGeometryBytes: 24_179_000,
     namedJsChunkBytes: Object.freeze({
       ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,

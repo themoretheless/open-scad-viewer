@@ -68,6 +68,71 @@ describe('C7 coincident constraint', () => {
     expect(sketchConstraintOwnerResidual(out, c, hole)).toBeLessThan(TOL)
   })
 
+  it('keeps a vertex on a circle and lets it slide there', () => {
+    const c: SketchCurveConstraint = { kind: 'coincident', ref: 'C', point: 1, target: 'curve' }
+    const a = poly(
+      'A',
+      [
+        [0, 6],
+        [25, 6],
+      ],
+      { constraints: [{ kind: 'horizontal', a: 0, b: 1 }] },
+    )
+    const out = addSketchCurveConstraint(a, c, [hole, a])
+    const rim = (s: DirectSketch, h = hole) => dist(s.points[1]!, h.analytic!.center) - h.analytic!.radius
+    expect(rim(out)).toBeCloseTo(0, 9)
+    expect(out.points[1]![1]).toBeCloseTo(out.points[0]![1], 5)
+    // It follows the circle when the circle moves or grows.
+    const bigger = circle('C', [40, 5], 6)
+    const [, followed] = resolveDependentCurveSketches([bigger, out], ['C'])
+    expect(rim(followed!, bigger)).toBeCloseTo(0, 9)
+    // A drag off the circle slides along it instead of leaving it.
+    const free = { ...out }
+    delete free.constraints
+    const dragged = { ...free, points: [out.points[0]!, [30, 20]] as [number, number][] }
+    const slid = carryCoincidentConstraints(free, dragged, [hole, free])
+    expect(dist(slid.points[1]!, [30, 7])).toBeLessThan(TOL)
+    expect(slid.points[0]).toEqual(out.points[0])
+    const again = parseDirectDocument(serializeDirectDocument({ ...emptyDirectDocument(), sketches: [hole, slid] }))
+    expect(again.sketches[1]!.curveConstraints).toEqual([c])
+  })
+
+  it('keeps a vertex within the sweep of an arc', () => {
+    const analytic: AnalyticCurve = { kind: 'arc', center: [0, 0], radius: 5, start: 0, sweep: 90 }
+    const arc: DirectSketch = { id: 'R', name: 'R', points: sampleCurve(analytic), closed: false, analytic }
+    const c: SketchCurveConstraint = { kind: 'coincident', ref: 'R', point: 0, target: 'curve' }
+    const near = poly('A', [
+      [-1, 9],
+      [-9, 9],
+    ])
+    expect(dist(addSketchCurveConstraint(near, c, [arc, near]).points[0]!, [0, 5])).toBeLessThan(TOL)
+    // A point of the full circle that the arc does not reach is no solution.
+    const pinned = addSketchCurveConstraint(
+      poly('A', [
+        [-4, 0],
+        [-9, 9],
+      ]),
+      { kind: 'coincident', ref: 'P', point: 0, target: 0 },
+      [
+        arc,
+        poly('P', [
+          [-5, 0],
+          [-9, 0],
+        ]),
+      ],
+    )
+    expect(() =>
+      addSketchCurveConstraint(pinned, c, [
+        arc,
+        poly('P', [
+          [-5, 0],
+          [-9, 0],
+        ]),
+        pinned,
+      ]),
+    ).toThrow(/conflict/)
+  })
+
   it('keeps the polyline constraints and held dimensions while solving', () => {
     const a = poly(
       'A',

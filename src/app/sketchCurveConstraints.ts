@@ -15,7 +15,7 @@ import type { DirectSketch } from './directModeling'
  * Persistent constraint of a sketch against another sketch on the same plane. The constrained sketch owns it
  * and moves; the referenced sketch is held fixed. Circle and arc sketches own the curve kinds (their centre and
  * radius move); polyline sketches own `coincident`: vertex `point` lies on vertex `target` of a reference
- * polyline or on the centre of a reference circle or arc.
+ * polyline, on the centre of a reference circle or arc, or anywhere on that curve.
  */
 export type SketchCurveConstraint =
   | { kind: 'concentric' | 'equal_radius'; ref: string }
@@ -24,7 +24,12 @@ export type SketchCurveConstraint =
   | { kind: 'tangent_line'; ref: string; a: number; b: number; point?: number }
   | SketchCoincidentConstraint
 
-export type SketchCoincidentConstraint = { kind: 'coincident'; ref: string; point: number; target: number | 'center' }
+export type SketchCoincidentConstraint = {
+  kind: 'coincident'
+  ref: string
+  point: number
+  target: number | 'center' | 'curve'
+}
 
 export const MAX_SKETCH_CURVE_CONSTRAINTS = 4
 export const MAX_SKETCH_COINCIDENT_CONSTRAINTS = 16
@@ -67,8 +72,8 @@ export function validateSketchCurveConstraints(sketch: CurveSketch, sketches: re
       if (!polyline) throw Error('A coincident constraint requires a polyline sketch.')
       const own = Number.isInteger(c.point) && c.point >= 0 && c.point < sketch.points.length
       if (keys !== 'kind,point,ref,target' || !own) throw Error('Invalid sketch curve constraints.')
-      if (c.target === 'center') {
-        if (!ref.analytic) throw Error('A coincident centre needs a circle or arc reference.')
+      if (c.target === 'center' || c.target === 'curve') {
+        if (!ref.analytic) throw Error('A coincident centre or curve needs a circle or arc reference.')
       } else if (!isPolyline(ref) || !Number.isInteger(c.target) || c.target < 0 || c.target >= ref.points.length)
         throw Error('A coincident vertex needs a vertex of a reference polyline.')
       continue
@@ -94,8 +99,27 @@ export function validateSketchCurveConstraints(sketch: CurveSketch, sketches: re
   if (new Set(list.map(c => JSON.stringify(c))).size !== list.length) throw Error('Duplicate sketch curve constraint.')
 }
 
-/** Position a coincident constraint pins its vertex to, or `undefined` when the reference cannot supply it. */
-export function coincidentTarget(c: SketchCoincidentConstraint, ref: CurveSketch): Point2 | undefined {
+/** Point of a circle or arc nearest to `p`; a point outside the sweep of an arc goes to the nearer end. */
+function nearestOnCurve(curve: AnalyticCurve, p: Point2): Point2 {
+  const [x, y] = curve.center,
+    at = (angle: number): Point2 => [x + curve.radius * Math.cos(angle), y + curve.radius * Math.sin(angle)]
+  const angle = Math.atan2(p[1] - y, p[0] - x)
+  if (curve.kind === 'circle') return at(angle)
+  const start = (curve.start * Math.PI) / 180,
+    sweep = (curve.sweep * Math.PI) / 180,
+    turn = 2 * Math.PI
+  const along = (((angle - start) * Math.sign(sweep)) % turn) + turn
+  if (along % turn <= Math.abs(sweep)) return at(angle)
+  const [a, b] = [at(start), at(start + sweep)]
+  return Math.hypot(p[0] - a[0], p[1] - a[1]) <= Math.hypot(p[0] - b[0], p[1] - b[1]) ? a : b
+}
+
+/**
+ * Position a coincident constraint keeps its vertex at, or `undefined` when the reference cannot supply it. On a
+ * curve it is the point nearest to `from`, the vertex itself.
+ */
+export function coincidentTarget(c: SketchCoincidentConstraint, ref: CurveSketch, from?: Point2): Point2 | undefined {
+  if (c.target === 'curve') return ref.analytic && from && nearestOnCurve(ref.analytic, from)
   return c.target === 'center' ? ref.analytic?.center : ref.points[c.target]
 }
 
@@ -106,7 +130,7 @@ export function sketchCoincidentResidual(
   ref: CurveSketch,
 ): number {
   const p = points[c.point],
-    q = coincidentTarget(c, ref)
+    q = coincidentTarget(c, ref, p)
   return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : Infinity
 }
 
@@ -297,8 +321,23 @@ function solveCoincidentPolyline<T extends CurveSketch>(
     if (p) pin(i, p, `held-${i}`)
   }
   const refOf = (c: SketchCoincidentConstraint) => sketches.find(s => s.id === c.ref)!
-  const targets = list.map(c => coincidentTarget(c, refOf(c))!)
-  list.forEach((c, i) => pin(c.point, targets[i]!, `coincident-${i}`))
+  // The solver starts with the vertices on their curves, so a vertex beside an arc does not leave it.
+  const from = sketch.points.map(p => [...p] as Point2)
+  const place = (c: SketchCoincidentConstraint, at: Point2[]) => coincidentTarget(c, refOf(c), at[c.point])!
+  const circles: SketchCircle[] = [],
+    centers: Point2[] = []
+  list.forEach((c, i) => {
+    if (c.target !== 'curve') return pin(c.point, place(c, from), `coincident-${i}`)
+    if (held.includes(c.point)) return
+    from[c.point] = place(c, from)
+    const { center, radius } = refOf(c).analytic!
+    circles.push({ id: `k${i}`, center: '', radius })
+    centers.push(center)
+    fixes.push(
+      { id: `radius-${i}`, kind: 'radius', circle: `k${i}`, value: radius },
+      { id: `coincident-${i}`, kind: 'point_on_circle', point: `p${c.point}`, circle: `k${i}` },
+    )
+  })
   let points: Point2[]
   try {
     const extras = dimensionSource.dimensions?.length
@@ -306,18 +345,27 @@ function solveCoincidentPolyline<T extends CurveSketch>(
       : { constraints: [] as SolverConstraint[], points: [] as Point2[] }
     const aux = [...(extras.points ?? [])]
     const constraints = [...extras.constraints, ...fixes]
+    centers.forEach((at, i) => {
+      const id = `x${aux.length}`
+      circles[i] = { ...circles[i]!, center: id }
+      constraints.push({ id: `center-${i}`, kind: 'fix', point: id, at: [...at] as Point2 })
+      aux.push([...at] as Point2)
+    })
     // The native solver needs at least three points; pad with held auxiliary points.
     while (sketch.points.length + aux.length < 3) {
       const at: Point2 = [aux.length * 1000 + 1000, 0]
       constraints.push({ id: `pad-${aux.length}`, kind: 'fix', point: `x${aux.length}`, at })
       aux.push(at)
     }
-    points = solveConstrainedPoints(sketch.points, sketch.constraints ?? [], { ...extras, points: aux, constraints })
+    points = solveConstrainedPoints(from, sketch.constraints ?? [], { ...extras, points: aux, constraints, circles })
   } catch {
     throw Error(COINCIDENT_CONFLICT_MESSAGE)
   }
-  // The solver meets its tolerance; put the pinned vertices exactly on their targets.
-  list.forEach((c, i) => (points[c.point] = [...targets[i]!] as Point2))
+  for (const c of list)
+    if (sketchCoincidentResidual(points, c, refOf(c)) > 1e-5) throw Error(COINCIDENT_CONFLICT_MESSAGE)
+  // The solver meets its tolerance; put the vertices exactly on their targets, the pinned ones last.
+  for (const pinned of [false, true])
+    for (const c of list) if ((c.target !== 'curve') === pinned) points[c.point] = [...place(c, points)] as Point2
   const n = points.length
   for (let i = 0; i < (sketch.closed ? n : n - 1); i++) {
     const a = points[i]!,
@@ -358,7 +406,9 @@ export function pruneSketchCurveConstraints<T extends CurveSketch>(sketches: rea
           isPolyline(s) &&
           c.point >= 0 &&
           c.point < s.points.length &&
-          (c.target === 'center' ? !!ref.analytic : isPolyline(ref) && c.target >= 0 && c.target < ref.points.length)
+          (typeof c.target === 'string'
+            ? !!ref.analytic
+            : isPolyline(ref) && c.target >= 0 && c.target < ref.points.length)
         )
       return true
     })
@@ -467,7 +517,16 @@ export function carryCoincidentConstraints<T extends CurveSketch>(
     if (all && before.dimensions?.length) throw Error(COINCIDENT_EDIT_REFUSED_MESSAGE)
     const others = sketches.map(o => (o.id === after.id ? after : o))
     validateSketchCurveConstraints(after, others)
-    return solveCoincidentPolyline(after, others, all ? [] : moved, before)
+    // A vertex dragged along its curve slides on it.
+    const points = after.points.map(p => [...p] as Point2)
+    for (const c of after.curveConstraints)
+      if (c.kind === 'coincident' && c.target === 'curve')
+        points[c.point] = coincidentTarget(
+          c,
+          others.find(o => o.id === c.ref)!,
+          points[c.point],
+        )!
+    return solveCoincidentPolyline({ ...after, points }, others, all ? [] : moved, before)
   } catch {
     throw Error(COINCIDENT_EDIT_REFUSED_MESSAGE)
   }

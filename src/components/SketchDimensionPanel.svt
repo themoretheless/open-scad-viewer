@@ -42,10 +42,10 @@ function addCurveConstraint(){apply(()=>{const r=curveRefSketch.value;if(!r)thro
 function removeCurveConstraint(index:number){apply(()=>{const kept=props.sketch.curveConstraints?.filter((_,i)=>i!==index)??[];const next={...props.sketch};if(kept.length)next.curveConstraints=kept;else delete next.curveConstraints;return next})}
 const isPolyline=(o:DirectSketch)=>!o.analytic&&!o.retainedProfile&&!o.editablePath
 const coincidentOwner=computed(()=>isPolyline(props.sketch)&&props.sketch.points.length>=2)
-const coincidentPoint=ref(0),coincidentRef=ref(''),coincidentTarget=ref(0)
+const coincidentPoint=ref(0),coincidentRef=ref(''),coincidentTarget=ref(0),onCurve=ref(false)
 const coincidentRefs=computed(()=>(props.sketches??[]).filter(o=>o.id!==props.sketch.id&&samePlane(o)&&(!!o.analytic||isPolyline(o))))
 const coincidentRefSketch=computed(()=>coincidentRefs.value.find(o=>o.id===coincidentRef.value)??coincidentRefs.value[0])
-function addCoincident(){apply(()=>{const r=coincidentRefSketch.value;if(!r)throw Error(label('Выберите опорный эскиз на той же плоскости.','Choose a reference sketch on the same plane.'));const c:SketchCurveConstraint={kind:'coincident',ref:r.id,point:coincidentPoint.value,target:r.analytic?'center':coincidentTarget.value};return addSketchCurveConstraint(props.sketch,c,props.sketches??[])})}
+function addCoincident(){apply(()=>{const r=coincidentRefSketch.value;if(!r)throw Error(label('Выберите опорный эскиз на той же плоскости.','Choose a reference sketch on the same plane.'));const c:SketchCurveConstraint={kind:'coincident',ref:r.id,point:coincidentPoint.value,target:r.analytic?(onCurve.value?'curve':'center'):coincidentTarget.value};return addSketchCurveConstraint(props.sketch,c,props.sketches??[])})}
 function remove(index:number){apply(()=>({...props.sketch,dimensions:props.sketch.dimensions?.filter((_,i)=>i!==index)}))}
 </script>
 <template>
@@ -81,13 +81,13 @@ function remove(index:number){apply(()=>({...props.sketch,dimensions:props.sketc
     </template>
     <template v-if="coincidentOwner && sketches">
       <strong>{{ label('Совпадение точек','Coincident points') }}</strong>
-      <small>{{ label('Вершина ломаной совпадает с вершиной другого эскиза или с центром окружности той же плоскости; опорный эскиз не двигается.','A polyline vertex coincides with a vertex of another sketch or with a circle centre on the same plane; the reference stays put.') }}</small>
+      <small>{{ label('Вершина ломаной совпадает с вершиной другого эскиза, с центром или линией окружности той же плоскости; опорный эскиз не двигается.','A polyline vertex coincides with a vertex of another sketch, or with the centre or the line of a circle on the same plane; the reference stays put.') }}</small>
       <div class="point-inputs"><select v-model.number="coincidentPoint" aria-label="Coincident point"><option v-for="(_,i) in sketch.points" :key="i" :value="i">{{ i }}</option></select>
         <select :value="coincidentRefSketch?.id??''" aria-label="Coincident reference" @change="coincidentRef=($event.target as HTMLSelectElement).value;coincidentTarget=0"><option v-for="o in coincidentRefs" :key="o.id" :value="o.id">{{ o.name }}</option></select>
-        <select v-if="coincidentRefSketch && !coincidentRefSketch.analytic" v-model.number="coincidentTarget" aria-label="Coincident target"><option v-for="(_,i) in coincidentRefSketch.points" :key="i" :value="i">{{ i }}</option></select><small v-else-if="coincidentRefSketch">{{ label('центр','centre') }}</small></div>
+        <select v-if="coincidentRefSketch && !coincidentRefSketch.analytic" v-model.number="coincidentTarget" aria-label="Coincident target"><option v-for="(_,i) in coincidentRefSketch.points" :key="i" :value="i">{{ i }}</option></select><select v-else-if="coincidentRefSketch" :value="onCurve?'curve':'center'" aria-label="Coincident place" @change="onCurve=($event.target as HTMLSelectElement).value==='curve'"><option value="center">{{ label('центр','centre') }}</option><option value="curve">{{ label('на кривой','on the curve') }}</option></select></div>
       <small v-if="!coincidentRefs.length">{{ label('Нет подходящего опорного эскиза на этой плоскости.','No suitable reference sketch on this plane.') }}</small>
       <button :disabled="!coincidentRefs.length" @click="addCoincident">{{ label('Добавить совпадение','Add coincident') }}</button>
-      <div v-for="(constraint,i) in sketch.curveConstraints??[]" :key="'q'+i" class="dimension-row" :aria-invalid="curveViolated(constraint)">● {{ constraint.kind==='coincident' ? constraint.point : '' }} · {{ refName(constraint.ref) }}{{ constraint.kind==='coincident' ? ' '+(constraint.target==='center'?label('центр','centre'):constraint.target) : '' }}<small v-if="curveViolated(constraint)">{{ label('нарушено','violated') }}</small><button :aria-label="label('Удалить совпадение ','Delete coincident ')+i" @click="removeCurveConstraint(i)">×</button></div>
+      <div v-for="(constraint,i) in sketch.curveConstraints??[]" :key="'q'+i" class="dimension-row" :aria-invalid="curveViolated(constraint)">● {{ constraint.kind==='coincident' ? constraint.point : '' }} · {{ refName(constraint.ref) }}{{ constraint.kind==='coincident' ? ' '+(constraint.target==='center'?label('центр','centre'):constraint.target==='curve'?label('на кривой','on the curve'):constraint.target) : '' }}<small v-if="curveViolated(constraint)">{{ label('нарушено','violated') }}</small><button :aria-label="label('Удалить совпадение ','Delete coincident ')+i" @click="removeCurveConstraint(i)">×</button></div>
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>

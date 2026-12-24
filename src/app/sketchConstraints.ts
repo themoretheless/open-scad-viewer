@@ -1,6 +1,10 @@
 import type { Point2 } from './directModeling'
 import type { SketchDimension } from './directDimensions'
-import { solveRushGraphSketch, type SketchConstraint as SolverConstraint } from '../language/rushGraphSketch'
+import {
+  solveRushGraphSketch,
+  type SketchCircle,
+  type SketchConstraint as SolverConstraint,
+} from '../language/rushGraphSketch'
 
 /** Persistent direction constraints of a polyline sketch; indices name sketch points. */
 export type SketchConstraint =
@@ -87,6 +91,7 @@ export function solverConstraints(constraints: readonly SketchConstraint[]): Sol
 export interface SolverExtras {
   constraints: readonly SolverConstraint[]
   points?: readonly Point2[]
+  circles?: SketchCircle[]
   check?: (points: readonly Point2[]) => boolean
 }
 
@@ -107,6 +112,7 @@ export function solveConstrainedPoints(
     ],
     [...solverConstraints(constraints), ...extras.constraints],
     SKETCH_CONSTRAINT_TOLERANCE_MM,
+    extras.circles,
   )
   if (
     solved.status === 'inconsistent' ||
