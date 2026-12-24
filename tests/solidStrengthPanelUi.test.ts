@@ -232,3 +232,30 @@ it('solves every load, names the worst one and explains a refusal', async () => 
     ui.app.unmount()
   }
 })
+
+it('compares print orientations and shows the chosen one without solving again', async () => {
+  const ui = mount()
+  try {
+    await ui.assign()
+    mock.run.mockResolvedValueOnce(answer(0.8)).mockResolvedValueOnce(answer(0.25)).mockResolvedValueOnce(answer(0.5))
+    await ui.click('Сравнить укладку')
+    await flush()
+    await flush()
+    expect(mock.run.mock.calls.map(([job]) => job.request.buildDir)).toEqual([
+      [0, 0, 1],
+      [1, 0, 0],
+      [0, 1, 0],
+    ])
+    const rows = ui.all().filter(n => n.tag === 'tr' && ui.all(n).some(c => c.tag === 'button'))
+    expect(rows.map(row => ui.text(row).slice(0, 5))).toEqual(['X4.00', 'Y2.00', 'Z1.25'])
+    expect(ui.text()).toContain('Запас прочности: 1.25')
+    await ui.click('Показать')
+    expect(ui.text()).toContain('Запас прочности: 4.00')
+    expect(mock.run).toHaveBeenCalledTimes(3)
+    ui.all().find(n => n.tag === 'input' && n.props.type === 'checkbox')!.props['onUpdate:modelValue']!(true)
+    await flush()
+    expect(ui.all().some(n => n.tag === 'table')).toBe(false)
+  } finally {
+    ui.app.unmount()
+  }
+})

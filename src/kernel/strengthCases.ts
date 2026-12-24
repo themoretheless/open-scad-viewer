@@ -27,6 +27,11 @@ export interface StrengthEnvelope {
 
 const SPOTS = 5
 
+/** How many times the loads may grow before the part breaks or folds, over all load cases. */
+export function strengthReserve(results: readonly SolidStrengthResult[]): number {
+  return Math.min(...results.map(r => Math.min(1 / r.levels[1].maxUse, r.buckling.factor ?? Infinity)))
+}
+
 function distanceToTriangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
   const sub = (x: Vec3, y: Vec3): Vec3 => [x[0] - y[0], x[1] - y[1], x[2] - y[2]]
   const dot = (x: Vec3, y: Vec3) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
