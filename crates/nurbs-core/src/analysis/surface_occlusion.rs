@@ -31,6 +31,16 @@ fn bounds(c: &Curve) -> [I; 3] {
             .fold(f64::NEG_INFINITY, f64::max),
     })
 }
+/// Jets of the surface in the drawing frame. The shared kernel keeps positions relative to the first control
+/// point of the span; a query is absolute, so that point has to be added back.
+fn first_jets(s: &Surface, span: [usize; 2], uv: Rectangle) -> Result<jets::FirstJets> {
+    let mut j = jets::calculate_first_stable(s, span, uv)?;
+    let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
+    for k in 0..3 {
+        j[0][k] = j[0][k].add(I::point(origin[k]))?;
+    }
+    Ok(j)
+}
 fn absolute(a: I) -> f64 {
     a.lo.abs().max(a.hi.abs())
 }
@@ -45,7 +55,7 @@ fn uniform_root(
     j: jets::FirstJets,
 ) -> Result<Option<Rectangle>> {
     let midpoint = uv.map(|d| d[0] * 0.5 + d[1] * 0.5);
-    let center = jets::calculate_first_stable(s, span, midpoint.map(|t| [t, t]))?;
+    let center = first_jets(s, span, midpoint.map(|t| [t, t]))?;
     let matrix: [[f64; 2]; 2] = std::array::from_fn(|k| {
         std::array::from_fn(|axis| {
             let v = center[axis + 1][k];
@@ -132,10 +142,10 @@ fn boundary_cover(
                 let mid = uv[free][0] * 0.5 + uv[free][1] * 0.5;
                 let mut domain = uv;
                 domain[fixed] = [parameter, parameter];
-                let jet = jets::calculate_first_stable(s, span, domain)?;
+                let jet = first_jets(s, span, domain)?;
                 let mut center_domain = domain;
                 center_domain[free] = [mid, mid];
-                let center = jets::calculate_first_stable(s, span, center_domain)?;
+                let center = first_jets(s, span, center_domain)?;
                 let derivative = center[free + 1][remaining];
                 let approximate = derivative.lo * 0.5 + derivative.hi * 0.5;
                 if approximate == 0. || !approximate.is_finite() {
@@ -157,7 +167,7 @@ fn boundary_cover(
                     continue;
                 }
                 domain[free] = [root.lo, root.hi];
-                if jets::calculate_first_stable(s, span, domain)?[0][2]
+                if first_jets(s, span, domain)?[0][2]
                     .sub(target[2])?
                     .lo
                     > 0.
@@ -329,14 +339,14 @@ pub fn inspect(s: &Surface, c: &Curve, tolerance_mm: f64, max_cells: usize) -> R
             break;
         }
         result.cells += 1;
-        let j = jets::calculate_first_stable(s, span, uv)?;
+        let j = first_jets(s, span, uv)?;
         if (0..2).any(|k| j[0][k].hi < target[k].lo || target[k].hi < j[0][k].lo)
             || j[0][2].sub(target[2])?.hi <= tolerance_mm
         {
             continue;
         }
         if let Some(root) = boundary_cover(s, span, uv, target)? {
-            if jets::calculate_first_stable(s, span, root)?[0][2]
+            if first_jets(s, span, root)?[0][2]
                 .sub(target[2])?
                 .lo
                 > tolerance_mm
@@ -353,7 +363,7 @@ pub fn inspect(s: &Surface, c: &Curve, tolerance_mm: f64, max_cells: usize) -> R
             }
         }
         if let Some(root) = uniform_root(s, span, uv, target, j)? {
-            let z = jets::calculate_first_stable(s, span, root)?[0][2];
+            let z = first_jets(s, span, root)?[0][2];
             let gap = z.sub(target[2])?;
             if gap.lo > tolerance_mm {
                 result.covers.push(root);
@@ -375,9 +385,9 @@ pub fn inspect(s: &Surface, c: &Curve, tolerance_mm: f64, max_cells: usize) -> R
         });
         if expanded != uv && result.cells < max_cells {
             result.cells += 1;
-            let jet = jets::calculate_first_stable(s, span, expanded)?;
+            let jet = first_jets(s, span, expanded)?;
             if let Some(root) = uniform_root(s, span, expanded, target, jet)? {
-                let gap = jets::calculate_first_stable(s, span, root)?[0][2].sub(target[2])?;
+                let gap = first_jets(s, span, root)?[0][2].sub(target[2])?;
                 if gap.lo > tolerance_mm {
                     result.covers.push(root);
                     continue;
@@ -485,6 +495,39 @@ mod tests {
         assert!(limited.budget_exhausted);
         assert!(!limited.unresolved.is_empty());
         assert!(limited.covers.is_empty());
+    }
+    /// A quarter of a cylinder of radius 5 that leans on the sheet, away from the origin of its space.
+    fn leaning() -> Surface {
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let row = |a: [f64; 3], b: [f64; 3]| vec![a.to_vec(), b.to_vec()];
+        Surface {
+            degree_u: 2,
+            degree_v: 1,
+            knots_u: vec![0., 0., 0., 1., 1., 1.],
+            knots_v: vec![0., 0., 1., 1.],
+            control_points: vec![
+                row([-4.191933217971018, 2.29006355423646, 1.4776010333066978], [-18.574699376097108, -24.03741330247472, 1.4776010333066978]),
+                row([-2.8952163177098638, 1.5816638830012693, 6.2542834789347275], [-17.277982475835955, -24.745812973709914, 6.2542834789347275]),
+                row([1.2967169002611538, -0.7083996712351905, 4.77668244562803], [-13.086049257864936, -27.035876527946375, 4.77668244562803]),
+            ],
+            weights: vec![vec![1.; 2], vec![half; 2], vec![1.; 2]],
+            periodic_u: false,
+            periodic_v: false,
+        }
+    }
+    #[test]
+    fn coverage_is_asked_at_absolute_places() {
+        let surface = leaning();
+        let ray = |at: [f64; 3]| Curve::from_polyline(vec![at.to_vec(), vec![at[0] + 1e-6, at[1], at[2]]]).unwrap();
+        // Beside the wall nothing is above.
+        let beside = inspect(&surface, &ray([-2.6999464514011366, -15.371575626202622, 0.]), 1e-5, 512).unwrap();
+        assert!(beside.covers.is_empty() && beside.unresolved.is_empty(), "{beside:?}");
+        // Below a point of the wall there is, and the proof names the place.
+        let at = surface.evaluate(0.3, 0.6).unwrap().point;
+        let below = inspect(&surface, &ray([at[0], at[1], at[2] - 1.]), 1e-5, 512).unwrap();
+        assert!(below.covers.iter().any(|uv| uv[0][0] <= 0.3 && 0.3 <= uv[0][1] && uv[1][0] <= 0.6 && 0.6 <= uv[1][1]), "{below:?}");
+        let above = inspect(&surface, &ray([at[0], at[1], at[2] + 1.]), 1e-5, 512).unwrap();
+        assert!(above.covers.is_empty(), "{above:?}");
     }
 }
 

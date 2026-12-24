@@ -539,7 +539,6 @@ fn retained_faces(model: &brep_core::Model, view: &str) -> Result<Vec<RetainedFa
 fn clip(
     c: Curve,
     triangles: &[[[f64; 3]; 3]],
-    faces: &[RetainedFace],
     tol: f64,
     work: &mut usize,
     output: &mut Vec<(Curve, bool)>,
@@ -583,28 +582,14 @@ fn clip(
             _ => {}
         }
     }
-    for face in faces {
-        *work += 1;
-        if *work > 2000000 {
-            return Err(input("B-rep hidden-line work budget exceeded"));
-        }
-        match face.state(&c, tol, work)? {
-            1 => {
-                output.push((c, true));
-                return Ok(());
-            }
-            -1 => uncertain = true,
-            _ => {}
-        }
-    }
     if !uncertain || (bounds[2] - bounds[0]).hypot(bounds[3] - bounds[1]) <= tol {
         output.push((c, false));
         return Ok(());
     }
     let domain = c.domain();
     let [a, b] = c.split((domain[0] + domain[1]) * 0.5)?;
-    clip(a, triangles, faces, tol, work, output, depth + 1)?;
-    clip(b, triangles, faces, tol, work, output, depth + 1)
+    clip(a, triangles, tol, work, output, depth + 1)?;
+    clip(b, triangles, tol, work, output, depth + 1)
 }
 fn topology_signature(model: &brep_core::Model) -> String {
     format!(
@@ -765,6 +750,9 @@ pub fn frame(v: &Value) -> Result<Value> {
 #[cfg(test)]
 #[path = "drawing_projection/tests/tests_integration.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "drawing_projection/tests/silhouettes.rs"]
+mod silhouette_tests;
 
 #[path = "drawing_projection/drawing_layout.rs"]
 mod drawing_layout;
@@ -773,3 +761,5 @@ pub use drawing_layout::drawing;
 mod thread_marks;
 #[path = "drawing_projection/seams.rs"]
 mod seams;
+#[path = "drawing_projection/silhouettes.rs"]
+mod silhouettes;

@@ -29,7 +29,10 @@ pub fn drawing(v: &Value) -> Result<Value> {
     let mut approximate = false;
     let dimensions = linked_dimensions(v, &bodies, &view)?;
     let mut references = Vec::new();
+    // Outlines have a work budget of their own.
+    let work = std::cell::Cell::new(0);
     let threads = thread_marks::read(v)?;
+    let mut tracer = silhouettes::Tracer::new();
     for body in &bodies {
         let mesh: Mesh = field(body, "mesh")?;
         mesh.validate()?;
@@ -67,8 +70,13 @@ pub fn drawing(v: &Value) -> Result<Value> {
                 }
             }
             let modeled = thread_marks::modeled(&threads, body);
-            for (edge, inner) in model.edges.iter().zip(seams::inner(&model, &view)) {
-                if inner || modeled.iter().any(|thread| thread.holds(&edge.curve)) {
+            let turns: Vec<bool> =
+                model.edges.iter().map(|edge| modeled.iter().any(|thread| thread.holds(&edge.curve))).collect();
+            for ((edge, inner), turn) in model.edges.iter().zip(seams::inner(&model, &view)).zip(&turns) {
+                if curves.len() > 20000 {
+                    return Err(input("Drawing exceeds 20000 edge spans"));
+                }
+                if inner || *turn {
                     continue;
                 }
                 for segment in edge.curve.decompose()? {
@@ -92,6 +100,7 @@ pub fn drawing(v: &Value) -> Result<Value> {
                     }
                 }
             }
+            tracer.add(&model, &view, &turns)?;
         } else {
             if occlusion == "brep" {
                 return Err(input(
@@ -110,6 +119,20 @@ pub fn drawing(v: &Value) -> Result<Value> {
         }
     }
     curves.extend(threads.iter().filter(|t| t.modeled).flat_map(|t| t.bore(&view)));
+    if curves.len() > 20000 {
+        return Err(input("Drawing exceeds 20000 edge spans"));
+    }
+    let covered = |point, along| {
+        let mesh: &[_] = if occlusion == "mesh" { &triangles } else { &[] };
+        let mut own = work.get();
+        let state = silhouettes::covered(point, along, mesh, &faces, tolerance, &mut own);
+        work.set(own);
+        state
+    };
+    let marks: Vec<Curve> = threads.iter().flat_map(|t| t.marks(&view)).collect();
+    let lines = silhouettes::Lines::new(&tracer, &curves, if occlusion == "brep" { 1e-4 } else { 0.05 }, occlusion == "brep" && hidden != "show")?;
+    let (outlines, exact) = tracer.draw(&lines, covered, hidden == "show")?;
+    approximate |= !exact;
     let plain = curves.len();
     if occlusion == "brep" {
         bounds = [
@@ -118,7 +141,7 @@ pub fn drawing(v: &Value) -> Result<Value> {
             f64::NEG_INFINITY,
             f64::NEG_INFINITY,
         ];
-        for c in &curves {
+        for c in curves.iter().chain(outlines.iter().map(|(c, _)| c)) {
             for k in 0..2 {
                 let mut parameters = c.domain().to_vec();
                 parameters.extend(nurbs_core::curve_extrema::axis_extrema(c, k)?);
@@ -130,43 +153,20 @@ pub fn drawing(v: &Value) -> Result<Value> {
             }
         }
     }
-    curves.extend(threads.iter().flat_map(|t| t.marks(&view)));
+    curves.extend(marks);
     if curves.len() > 20000 {
         return Err(input("Drawing exceeds 20000 edge spans"));
     }
     let mut paths = Vec::new();
     let mut places = Vec::new();
-    let mut work = 0;
+    let mut proof = 0;
     for (index, c) in curves.into_iter().enumerate() {
         let source = c.clone();
-        let mut pieces = Vec::new();
-        if hidden == "show" {
-            pieces.push((c, false));
+        let ranges = if hidden != "show" && occlusion == "brep" {
+            lines.split(index, &c, covered)?
         } else {
-            clip(
-                c,
-                if occlusion == "mesh" { &triangles } else { &[] },
-                &faces,
-                tolerance,
-                &mut work,
-                &mut pieces,
-                0,
-            )?;
-        }
-        // Subdivision proves visibility; merge consecutive equal states back
-        // into source trims instead of exporting thousands of tiny SVG paths.
-        let mut ranges: Vec<(f64, f64, bool)> = Vec::new();
-        for (piece, hidden) in pieces {
-            let [a, b] = piece.domain();
-            if let Some(last) = ranges.last_mut()
-                && last.2 == hidden
-                && last.1 == a
-            {
-                last.1 = b;
-            } else {
-                ranges.push((a, b, hidden));
-            }
-        }
+            proved(c, hidden == "show", &triangles, tolerance, &mut proof)?
+        };
         for (a, b, is_hidden) in ranges {
             let c = if [a, b] == source.domain() {
                 source.clone()
@@ -191,6 +191,12 @@ pub fn drawing(v: &Value) -> Result<Value> {
             }
         }
     }
+    for (c, is_hidden) in outlines {
+        if hidden != "hide" || !is_hidden {
+            paths.push(json!({"d":curve_path(&c)?,"hidden":is_hidden,"outline":true}));
+            places.push(place(&c)?);
+        }
+    }
     // Where a hidden line falls on a visible one, only the visible one is drawn.
     let seen: std::collections::HashSet<_> =
         paths.iter().zip(&places).filter(|(p, _)| p["hidden"] == false).map(|(_, at)| *at).collect();
@@ -210,4 +216,29 @@ fn place(c: &Curve) -> Result<[[i64; 2]; 3]> {
     };
     let (start, end) = (at(a)?, at(b)?);
     Ok([start.min(end), at((a + b) / 2.)?, start.max(end)])
+}
+
+/// Parts of a curve in front of and behind a mesh.
+fn proved(c: Curve, show: bool, triangles: &[[[f64; 3]; 3]], tolerance: f64, work: &mut usize) -> Result<Vec<(f64, f64, bool)>> {
+    let mut pieces = Vec::new();
+    if show {
+        pieces.push((c, false));
+    } else {
+        clip(c, triangles, tolerance, work, &mut pieces, 0)?;
+    }
+    // Subdivision proves visibility; merge consecutive equal states back
+    // into source trims instead of exporting thousands of tiny SVG paths.
+    let mut ranges: Vec<(f64, f64, bool)> = Vec::new();
+    for (piece, hidden) in pieces {
+        let [a, b] = piece.domain();
+        if let Some(last) = ranges.last_mut()
+            && last.2 == hidden
+            && last.1 == a
+        {
+            last.1 = b;
+        } else {
+            ranges.push((a, b, hidden));
+        }
+    }
+    Ok(ranges)
 }

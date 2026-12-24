@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v240: raw 24,373,253 bytes; outlines of curved faces and visibility by crossings in Solid drawings.
+  // Total assets raised by 20,000 bytes: the build is 17,197,769 bytes.
+  a024d1e8a5a8421b055007c42b489413d1d8fe97bdc5009ffa6e5d52cddde4cb: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 256,
+    geometryChunkBytes: 8_670_000,
+    totalAssetBytes: 17_210_000,
+    rawGeometryBytes: 24_375_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v239: raw 24,338,241 bytes; walls and infill of a printed body in the strength analysis.
   // Total assets raised by 10,000 bytes: the build is 17,184,143 bytes.
   '189ef31c6513e19d446d384f2612cdcb4af7b00a8a127004949cebd6bd304876': Object.freeze({
