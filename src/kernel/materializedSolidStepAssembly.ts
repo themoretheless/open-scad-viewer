@@ -1,6 +1,7 @@
 import { documentUnit, stepLengthUnitEntities } from '../app/documentUnits'
 import type { DirectDocument } from '../app/directModeling'
 import type { exportDirectStepV9 } from './cadNurbsStep'
+import type { StepFaceAttributes } from './stepThreads'
 import { solidMaterialRgb } from './solidMaterial'
 import { quoted } from './solidStepStrings'
 
@@ -15,6 +16,7 @@ export function exportMaterializedSolidStepAssembly(
   snapshot: DirectDocument,
   groupNames: readonly string[],
   writeBody: typeof exportDirectStepV9,
+  attributesOf: (body: DirectDocument['bodies'][number]) => StepFaceAttributes[] = () => [],
 ): string {
   const rows: string[] = []
   let next = 1
@@ -69,7 +71,7 @@ export function exportMaterializedSolidStepAssembly(
     attach(parent ? groups.get(parent)! : root, group, `group:${name}`, name)
   }
   for (const body of snapshot.bodies) {
-    const exported = writeBody(body.brep!, units).text
+    const exported = writeBody(body.brep!, units, attributesOf(body)).text
     const data = exported.split('\nDATA;\n')[1]?.split('\nENDSEC;')[0]
     if (!data) throw Error('Unexpected native STEP export format.')
     const offset = next - 1

@@ -6,6 +6,7 @@
  * Constructor analytic STEP stays in `cadAnalyticStep.ts`.
  * Faceted STEP stays in `cadStep.ts`.
  */
+import type { StepFaceAttributes } from './stepThreads'
 import { callGeometryRust as callGeometryKernel } from './geometry/kernel'
 import type { DocumentLengthUnit } from '../app/documentUnits'
 import { preflightStepInput } from '../language/parserInputBudgets'
@@ -274,8 +275,12 @@ export interface DirectStepV9Import extends Omit<DirectStepV8Import, 'certificat
   certificate: DirectStepV9Certificate
 }
 /** Append-only retained geometry-product closure. */
-export function exportDirectStepV9(model: NurbsBrep, units: DocumentLengthUnit = 'mm'): DirectStepV9Export {
-  return callGeometryRust('brep_nurbs_export_step_v9', { model, units })
+export function exportDirectStepV9(
+  model: NurbsBrep,
+  units: DocumentLengthUnit = 'mm',
+  attributes: StepFaceAttributes[] = [],
+): DirectStepV9Export {
+  return callGeometryRust('brep_nurbs_export_step_v9', { model, units, attributes })
 }
 /** Export authored local solids once each, keeping their assembly-space placements. */
 export function exportSharedStepAssembly(
@@ -290,12 +295,15 @@ export function exportSharedStepAssembly(
     colours?: ({ name: string; rgb: [number, number, number] } | null)[]
   },
   units: DocumentLengthUnit = 'mm',
+  /** For each definition. */
+  attributes: StepFaceAttributes[][] = [],
 ): string {
   return callGeometryRust<{ text: string }>('brep_nurbs_export_shared_step', {
     definitions,
     occurrences,
     ...hierarchy,
     units,
+    attributes,
   }).text
 }
 export function importDirectStepV9(text: string): DirectStepV9Import {

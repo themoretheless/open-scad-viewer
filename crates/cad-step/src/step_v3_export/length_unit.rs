@@ -40,7 +40,8 @@ impl StepLengthUnit {
 }
 
 #[derive(Default)]
-pub(super) struct Encoding {
+pub(super) struct Encoding<'a> {
     pub unit: StepLengthUnit,
     pub share_points: bool,
+    pub attributes: &'a [super::StepFaceAttributes],
 }

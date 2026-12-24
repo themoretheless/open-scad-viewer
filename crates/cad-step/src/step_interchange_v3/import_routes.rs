@@ -223,6 +223,22 @@ pub struct StepSharedAssembly {
     pub trim_repairs: Vec<crate::TrimRepair>,
     definitions: Vec<Model>,
     occurrences: Vec<StepAssemblyOccurrence>,
+    /// Attributes to write with the faces of each definition; may be shorter than `definitions`.
+    attributes: Vec<Vec<crate::StepFaceAttributes>>,
+}
+
+impl StepSharedAssembly {
+    /// Attributes that the next export writes for the faces of a definition.
+    pub fn set_face_attributes(&mut self, definition: usize, rows: Vec<crate::StepFaceAttributes>) -> Result<()> {
+        let model = self.definitions.get(definition).ok_or_else(|| refuse("Unknown STEP definition"))?;
+        rows.iter().try_for_each(|row| row.validate(model.faces.len()))?;
+        self.attributes.resize(self.definitions.len(), vec![]);
+        self.attributes[definition] = rows;
+        Ok(())
+    }
+    pub(crate) fn face_attributes(&self, definition: usize) -> &[crate::StepFaceAttributes] {
+        self.attributes.get(definition).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Directional changes of material in assembly coordinates.

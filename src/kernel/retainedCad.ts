@@ -1,3 +1,4 @@
+import type { DrawingJournal } from './drawingThreads'
 import { buildSurfaceBody, type SurfaceBodyRequest } from './surfaceBodyPreview'
 import { inspectSurface, type SurfaceInspection } from './surfaceInspection'
 import type { DirectBody, DirectDocument } from '../app/directModeling'
@@ -30,7 +31,12 @@ export interface FullRoundExchange {
 }
 export type StepExportRequest =
   | { scope: 'splines'; geometry: import('./cadStepSplines').StepSplineSet; units: DocumentLengthUnit }
-  | { scope: 'body'; body: Pick<DirectBody, 'brep' | 'exactFullRound'>; units?: DocumentLengthUnit | undefined }
+  | {
+      scope: 'body'
+      body: Pick<DirectBody, 'brep' | 'exactFullRound'>
+      journal?: DrawingJournal
+      units?: DocumentLengthUnit | undefined
+    }
   | { scope: 'assembly'; document: DirectDocument }
 
 export type RetainedCadJob =
@@ -86,7 +92,9 @@ async function step(request: StepExportRequest): Promise<{ text: string }> {
   }
   if (request.scope === 'body') {
     const { exportDirectStepV9 } = await import('./cadNurbsStep')
-    return { text: exportDirectStepV9(currentBody(request.body), request.units).text }
+    const { stepThreads } = await import('./stepThreads')
+    const brep = currentBody(request.body)
+    return { text: exportDirectStepV9(brep, request.units, stepThreads(request.journal, brep)).text }
   }
   if (request.scope !== 'assembly') throw Error('Unknown STEP export scope')
   const { writeStepAssembly } = await import('./writeStepAssembly')

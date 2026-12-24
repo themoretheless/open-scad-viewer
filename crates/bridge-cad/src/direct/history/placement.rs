@@ -38,7 +38,8 @@ pub(super) fn place(m: &Model, frame: Matrix) -> Result<Model> {
     Ok(placed)
 }
 
-/// The axis of a thread moves with the body. A scaled hole no longer has the sizes of its designation.
+/// The axis of a thread moves with the body. A scaled hole no longer has the sizes of its designation,
+/// and a mirrored one turns the other way.
 fn move_thread(thread: &mut Value, m: Matrix) -> Result<()> {
     let [origin, direction]: [[f64; 3]; 2] = [field(thread, "originMm")?, field(thread, "direction")?];
     let turned = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|i| (0..3).map(|k| m[i][k] * v[k]).sum::<f64>() + 0.) };
@@ -48,10 +49,13 @@ fn move_thread(thread: &mut Value, m: Matrix) -> Result<()> {
             (product - f64::from(u8::from(a == b))).abs() < 1e-9
         })
     });
+    let column = |k: usize| [m[0][k], m[1][k], m[2][k]];
+    let [a, b, c] = [column(0), column(1), column(2)];
+    let handed = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
     let at = turned(origin);
     thread["originMm"] = json!(std::array::from_fn::<f64, 3, _>(|i| at[i] + m[i][3]));
     thread["direction"] = json!(turned(direction));
-    if !rigid {
+    if !rigid || handed < 0. {
         thread["present"] = json!(false);
     }
     Ok(())

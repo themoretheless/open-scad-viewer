@@ -160,8 +160,11 @@ export function useSolidStepTools(context: StepToolsOptions) {
     return runExport(
       'edited-body.step',
       async signal => {
-        const { exportSolidStepCurrent } = await import('../../kernel/solidStepExchange')
-        return exportSolidStepCurrent(body, source.units, signal)
+        const [{ exportSolidStepCurrent }, { drawingJournals }] = await Promise.all([
+          import('../../kernel/solidStepExchange'),
+          import('../../kernel/drawingThreads'),
+        ])
+        return exportSolidStepCurrent(body, source.units, signal, drawingJournals(source, [body])[0])
       },
       async () => (await import('../../kernel/stepExportLosses')).stepBodyLosses(source, body),
     )

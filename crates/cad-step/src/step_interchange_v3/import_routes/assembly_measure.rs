@@ -421,6 +421,7 @@ impl StepSharedAssembly {
         let mut occurrences = Vec::new();
         let mut variants = BTreeMap::new();
         let mut source_definitions = Vec::new();
+        let mut attributes = Vec::new();
         for occurrence in self.occurrences() {
             let mut placement = occurrence.transform;
             let mut linear = identity;
@@ -436,6 +437,9 @@ impl StepSharedAssembly {
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let source = &self.definitions[occurrence.definition];
                     let index = definitions.len();
+                    // A scaled hole no longer has the sizes that its attributes name.
+                    let kept = if linear == identity { self.face_attributes(occurrence.definition) } else { &[] };
+                    attributes.push(kept.to_vec());
                     definitions.push(if linear == identity { source.clone() } else {
                         brep_core::transform::affine(source, linear)?
                     });
@@ -446,7 +450,8 @@ impl StepSharedAssembly {
             };
             occurrences.push(StepAssemblyOccurrence { definition, transform: placement });
         }
-        Ok((Self::from_placed_solids(definitions, occurrences)?, source_definitions))
+        let baked = Self { attributes, ..Self::from_placed_solids(definitions, occurrences)? };
+        Ok((baked, source_definitions))
     }
 
     pub fn materialize(&self, index: usize) -> Result<Model> {

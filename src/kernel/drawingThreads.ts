@@ -1,4 +1,5 @@
 import type { DirectBody, DirectDocument as SolidDocument } from '../app/directModeling'
+import { isRigidPlacement } from '../app/placementRelations'
 import { directHistory, type DirectDocument, type HoleThreadReport } from './geometry/brep/directEdit'
 
 /** The journal of a drawn body, or of the source of a linked one together with its placement. */
@@ -40,14 +41,6 @@ export function drawingJournals(document: SolidDocument, bodies: readonly Direct
   })
 }
 
-const rigid = (m: number[][]) =>
-  [0, 1, 2].every(a =>
-    [0, 1, 2].every(b => {
-      const product = [0, 1, 2].reduce((sum, k) => sum + m[k]![a]! * m[k]![b]!, 0)
-      return Math.abs(product - (a === b ? 1 : 0)) < 1e-9
-    }),
-  )
-
 function placed({ originMm, direction }: HoleThreadReport, m?: number[][]) {
   if (!m) return { originMm, direction }
   const turn = (v: readonly number[]) =>
@@ -61,7 +54,7 @@ function placed({ originMm, direction }: HoleThreadReport, m?: number[][]) {
 /** Threads that are still in the bodies, read by replaying the journals. */
 export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThread[] {
   return journals.flatMap(({ bodyId, journal, matrix }) => {
-    if (matrix && !rigid(matrix)) return []
+    if (matrix && !isRigidPlacement(matrix)) return []
     return directHistory({ action: 'replay', document: journal }).steps.flatMap(({ edit, report }) => {
       const thread = report?.thread
       if (edit.kind !== 'hole' || !edit.thread || !thread?.present) return []

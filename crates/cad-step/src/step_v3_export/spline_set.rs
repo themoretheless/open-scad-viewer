@@ -61,6 +61,7 @@ pub fn export_step_splines(
         },
         None,
         None,
+        None,
     )?;
     let mut text = String::from(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Bounded NURBS geometry'),'2;1');\nFILE_NAME('splines.step','',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n",

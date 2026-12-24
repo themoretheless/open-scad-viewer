@@ -24,6 +24,7 @@ const TEXT: Record<StepLossKind, readonly [string, string]> = {
     'Размеры, допуски и идентификаторы импортированного файла: они есть только в сохранённом оригинале',
     'Dimensions, tolerances and identifiers of the imported file: only the saved original has them',
   ],
+  thread: ['Обозначения резьбы: масштаб или отражение их меняет', 'Thread designations: scaling or mirroring changes them'],
   history: ['История правок', 'The history of edits'],
 }
 const SHOWN = 6

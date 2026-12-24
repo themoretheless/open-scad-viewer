@@ -268,15 +268,21 @@ impl Plan {
             reports.insert(s.id.clone(), report);
             Ok(next)
         })?;
-        for (id, report) in &mut reports {
-            // Later steps may fill or cut away the hole; a drawing marks only a thread that is still there.
+        for s in &self.steps {
+            let Some(report) = reports.get_mut(&s.id) else { continue };
             if report.get("thread").is_some() {
+                // Later steps may fill or cut away the hole: only walls that are still there count.
                 let model = &rebuilt.model;
-                let wall = |(i, name): (usize, &TopoId)| {
-                    owners.get(&name.to_string()) == Some(id)
-                        && model.faces[i].surface.degree_u.max(model.faces[i].surface.degree_v) > 1
-                };
-                report["thread"]["present"] = json!(model.1.faces.iter().enumerate().any(wall));
+                let mut faces = vec![];
+                for (i, name) in model.1.faces.iter().enumerate() {
+                    if owners.get(&name.to_string()) == Some(&s.id)
+                        && thread_wall(&model.faces[i].surface, &report["thread"], field(&s.edit, "diameterMm")?)?
+                    {
+                        faces.push(i);
+                    }
+                }
+                report["thread"]["present"] = json!(!faces.is_empty());
+                report["thread"]["faces"] = json!(faces);
             }
         }
         let mut steps = vec![];
@@ -297,4 +303,33 @@ impl Plan {
             owners,
         })
     }
+}
+
+/// A wall of the drilled cylinder that a designated thread is cut in, or one of the turns of a modeled thread.
+fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, drilled: f64) -> Result<bool> {
+    if surface.degree_u.max(surface.degree_v) < 2 {
+        return Ok(false);
+    }
+    let [origin, axis]: [[f64; 3]; 2] = [field(thread, "originMm")?, field(thread, "direction")?];
+    let [start, end]: [f64; 2] = field(thread, "spanMm")?;
+    let nominal = field::<f64>(thread, "minorDiameterMm")?.max(drilled) / 2.;
+    let modeled: bool = field(thread, "modeled")?;
+    let [us, vs] = [(&surface.knots_u, surface.degree_u), (&surface.knots_v, surface.degree_v)]
+        .map(|(knots, degree)| [knots[degree], knots[knots.len() - degree - 1]]);
+    for part in [0.2, 0.5, 0.7] {
+        let at = |[a, b]: [f64; 2], part: f64| a + (b - a) * part;
+        let p = surface.evaluate(at(us, part), at(vs, 1. - part))?.point;
+        let v: [f64; 3] = std::array::from_fn(|i| p[i] - origin[i]);
+        let along: f64 = (0..3).map(|i| v[i] * axis[i]).sum();
+        let radius = (0..3).map(|i| (v[i] - along * axis[i]).powi(2)).sum::<f64>().sqrt();
+        let wall = if modeled {
+            along > start - 1e-6 && along < end + 1e-6 && radius > nominal - 1e-3
+        } else {
+            (radius - drilled / 2.).abs() < 1e-6
+        };
+        if !wall {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

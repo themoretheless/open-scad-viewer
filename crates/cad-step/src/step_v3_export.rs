@@ -108,6 +108,8 @@ mod closed;
 mod representation;
 mod spline_set;
 pub use spline_set::export_step_splines;
+mod face_attributes;
+pub use face_attributes::StepFaceAttributes;
 mod length_unit;
 use length_unit::Encoding;
 pub use length_unit::StepLengthUnit;
@@ -159,7 +161,7 @@ fn export_step_direct_impl(
     capability: &'static str,
     semantic: Option<&StepSemanticMetadata>,
     assembly: Option<AssemblyExport<'_>>,
-    encoding: Encoding,
+    encoding: Encoding<'_>,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
     if let Some(semantic) = semantic {
         semantic.presentation.validate_for_model(model)?;
@@ -196,6 +198,9 @@ fn export_step_direct_impl(
     }
     if model.bodies.is_empty() && !model.shells.iter().any(|shell| !shell.closed) {
         return Err(refuse("STEP /9 export requires a solid body or open shell"));
+    }
+    for attributes in encoding.attributes {
+        attributes.validate(model.faces.len())?;
     }
     let mut w = Writer::new();
     w.unit = encoding.unit;
@@ -396,6 +401,7 @@ fn export_step_direct_impl(
             &mut w, unit, model.tolerance_mm,
             representation::RepresentationItems { geometry_type:None, faces: &face_entities, bodies: &body_entities, surface_models: &surface_models },
             semantic, assembly,
+            Some(representation::Attributes { rows: encoding.attributes, unit: encoding.unit, model }),
         )?;
     }
     if w.max_roundoff_mm > model.tolerance_mm * 0.125 {
@@ -561,6 +567,13 @@ pub fn export_step_v9_shared_points(model: &Model) -> Result<(String, StepV8Cert
 /// Convert only spatial coordinates, placements and lengths at emission.
 /// Identity digests cover the converted records, including rational poles.
 pub fn export_step_v9_in_units(model: &Model, unit: StepLengthUnit, share_points: bool) -> Result<(String, StepV8Certificate, StepV3Report)> {
+    export_step_v9_with_attributes(model, unit, share_points, &[])
+}
+
+/// The same with user-defined attributes of groups of faces.
+pub fn export_step_v9_with_attributes(
+    model: &Model, unit: StepLengthUnit, share_points: bool, attributes: &[StepFaceAttributes],
+) -> Result<(String, StepV8Certificate, StepV3Report)> {
     // Compatibility API follows STEP /9 source-preserving chart semantics.
     let mut certificate = certify_step_v8_topology(model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
@@ -572,7 +585,7 @@ pub fn export_step_v9_in_units(model: &Model, unit: StepLengthUnit, share_points
         "authored_nurbs_charts_preserved",
     ]);
     let (text, _, report) =
-        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, Encoding { unit, share_points })?;
+        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, Encoding { unit, share_points, attributes })?;
     Ok((text, certificate, report))
 }
 

@@ -5,6 +5,7 @@ import { identityGroupPlacement } from '../app/directGroupPlacement'
 import { isIdentityPlacement, isRigidPlacement } from '../app/placementRelations'
 import type { DirectDocument } from '../app/directModeling'
 import type { NurbsBrep } from './geometry/brep/core'
+import { drawingJournals } from './drawingThreads'
 import { solidMaterialRgb } from './solidMaterial'
 
 /** Products from the native writer, including variants created by baking scale. */
@@ -76,6 +77,9 @@ export async function writeStepAssembly(
     delete body.exactFullRound
   }
   const { exportDirectStepV9, exportSharedStepAssembly } = await import('./cadNurbsStep')
+  const { stepThreads } = await import('./stepThreads')
+  const journals = new Map(drawingJournals(snapshot, snapshot.bodies).map(row => [row.bodyId, row]))
+  const attributesOf = (body: DirectDocument['bodies'][number]) => stepThreads(journals.get(body.id), body.brep!)
   validateDirectGroupHierarchy(snapshot.groups ?? [])
   // Parents first: the native writer places each group in the frame of an earlier one.
   const groupNames = orderDirectGroups(
@@ -124,6 +128,7 @@ export async function writeStepAssembly(
         placements,
         hierarchy,
         snapshot.units,
+        definitions.map(attributesOf),
       )
       // Older kernels accept unknown request fields and can return a flat assembly.
       const retainsColours =
@@ -145,5 +150,5 @@ export async function writeStepAssembly(
       return labelSharedAssembly(labeledGroups, snapshot.bodies)
     }
   }
-  return exportMaterializedSolidStepAssembly(snapshot, groupNames, exportDirectStepV9)
+  return exportMaterializedSolidStepAssembly(snapshot, groupNames, exportDirectStepV9, attributesOf)
 }

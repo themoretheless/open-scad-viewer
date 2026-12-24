@@ -385,13 +385,17 @@ fn step_occurrences(v: Value) -> Result<Value> {
                 definition: field(row, "definition")?,
                 transform: field(row, "transform")?,
             })).collect::<Result<Vec<_>>>()?;
-            let assembly = cad_step::StepSharedAssembly::from_placed_solids(field(&v, "definitions")?, occurrences)?;
+            let mut assembly = cad_step::StepSharedAssembly::from_placed_solids(field(&v, "definitions")?, occurrences)?;
+            for (definition, rows) in v["attributes"].as_array().into_iter().flatten().enumerate() {
+                assembly.set_face_attributes(definition, bridge_cad::face_attributes(rows)?)?;
+            }
             let text = bridge_cad::write_assembly(&assembly, &v, bridge_cad::document_unit(&v)?)?;
             Ok(json!({"text":text}))
         }
         "brep_nurbs_export_step_v9" => {
-            let (text, cert, report) = cad_step::export_step_v9_in_units(
+            let (text, cert, report) = cad_step::export_step_v9_with_attributes(
                 &field(&v, "model")?, bridge_cad::document_unit(&v)?, false,
+                &bridge_cad::face_attributes(&v["attributes"])?,
             )?;
             let regularity=cert.regularity.iter().map(|row|json!({
                 "carrier":row.carrier,"parameterU":row.parameter_u,"parameterV":row.parameter_v,

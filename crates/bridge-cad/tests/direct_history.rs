@@ -556,6 +556,10 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
         (point("originMm"), point("direction"), point("spanMm"), t["present"] == true)
     };
     assert_eq!(axis(&two), (vec![15., 10., 12.], vec![0., 0., -1.], vec![0., 10.], true));
+    // The walls of the drilled cylinder carry the thread, the flat floor and the faces of the block do not.
+    let walls: Vec<usize> = field_list(&two["steps"][1]["report"]["thread"]);
+    let bored = model(&two);
+    assert!(!walls.is_empty() && walls.iter().all(|&i| bored.faces[i].surface.degree_u.max(bored.faces[i].surface.degree_v) > 1));
     // The axis moves with the body, and a scaled body has no thread of that size.
     let placed = |matrix: Value| {
         call(json!({"op":"brep_direct_history","action":"place","document":two["document"],"matrix":matrix}))
@@ -563,6 +567,7 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
     let turned = placed(json!([[0, -1, 0, 100], [1, 0, 0, 0], [0, 0, 1, -2], [0, 0, 0, 1]]));
     assert_eq!(axis(&turned), (vec![90., 15., 10.], vec![0., 0., -1.], vec![0., 10.], true));
     assert!(!axis(&placed(json!([[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]]))).3);
+    assert!(!axis(&placed(json!([[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]))).3);
     // A thread starts where the cone is as wide as the thread, or on the floor of the counterbore.
     for (head, start) in [("countersink", 2. * 4. / 5.2), ("counterbore", 2.)] {
         let mut sunk = hole.clone();
@@ -632,4 +637,8 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
 
 fn field(v: &Value, key: &str) -> f64 {
     v[key].as_f64().unwrap()
+}
+
+fn field_list(thread: &Value) -> Vec<usize> {
+    bridge_codec::field(thread, "faces").unwrap()
 }

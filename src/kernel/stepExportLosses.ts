@@ -1,5 +1,6 @@
 import type { DirectBody, DirectDocument } from '../app/directModeling'
 import { isIdentityPlacement, isRigidPlacement } from '../app/placementRelations'
+import { drawingJournals } from './drawingThreads'
 import { quoted } from './solidStepStrings'
 
 export type StepLossKind =
@@ -11,6 +12,7 @@ export type StepLossKind =
   | 'group-frame'
   | 'drawing'
   | 'retained-data'
+  | 'thread'
   | 'history'
 export interface StepLoss {
   readonly kind: StepLossKind
@@ -56,6 +58,11 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
       ([, id, definition]) => [id!, definition!],
     ),
   )
+  const reshaped = new Set(
+    drawingJournals(document, document.bodies)
+      .filter(({ matrix }) => matrix && !isRigidPlacement(matrix))
+      .map(({ bodyId }) => bodyId),
+  )
   const definition = (id: string) => definitions.get(written(id))
   const groups = document.groups ?? []
   // Independent copies share one identity transformation, so their groups have no frames.
@@ -82,6 +89,11 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
             ({ matrix }) => matrix && !isIdentityPlacement(matrix) && !(framed && isRigidPlacement(matrix)),
           ),
         ),
+      },
+      {
+        // A scaled or mirrored hole no longer matches the designation of its thread.
+        kind: 'thread',
+        names: names(document.bodies.filter(body => reshaped.has(body.id))),
       },
       {
         kind: 'drawing',

@@ -26,6 +26,29 @@ pub fn document_unit(v: &Value) -> Result<StepUnit> {
     }
 }
 
+/// Rows of `{name, faces, texts: [{name, value}], lengthsMm: [{name, value}]}`; absent means none.
+pub fn face_attributes(v: &Value) -> Result<Vec<cad_step::StepFaceAttributes>> {
+    let Some(rows) = v.as_array() else {
+        return if v.is_null() { Ok(vec![]) } else { Err(input("Expected an array of face attributes")) };
+    };
+    if rows.len() > 256 {
+        return Err(input("At most 256 groups of faces may have attributes"));
+    }
+    fn named<T: for<'a> value_codec::Deserialize<'a>>(row: &Value, key: &str) -> Result<Vec<(String, T)>> {
+        let rows: Vec<Value> = field(row, key)?;
+        rows.iter().map(|v| Ok((field(v, "name")?, field(v, "value")?))).collect()
+    }
+    let read = |row: &Value| {
+        Ok(cad_step::StepFaceAttributes {
+            faces: field(row, "faces")?,
+            name: field(row, "name")?,
+            texts: named(row, "texts")?,
+            lengths_mm: named(row, "lengthsMm")?,
+        })
+    };
+    rows.iter().map(read).collect()
+}
+
 pub fn write_assembly(a: &StepSharedAssembly, v: &Value, unit: StepUnit) -> Result<String> {
     let grouped = ["groups", "parents", "colours"]
         .iter()

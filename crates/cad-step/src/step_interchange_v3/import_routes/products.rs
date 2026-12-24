@@ -486,5 +486,5 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
         }
         Some((name(root)?, representations.into_iter().map(name).collect::<Result<_>>()?))
     } else { None };
-    Ok((StepSharedAssembly { definitions, occurrences, trim_repairs }, names))
+    Ok((StepSharedAssembly { definitions, occurrences, trim_repairs, attributes: vec![] }, names))
 }

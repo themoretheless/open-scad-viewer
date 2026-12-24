@@ -79,5 +79,6 @@ mod kernel_exchange;
 mod kernel_fixtures;
 
 pub use step_interchange_v3::MAX_OCCURRENCES as MAX_STEP_OCCURRENCES;
+pub use step_v3_export::{StepFaceAttributes, export_step_v9_with_attributes};
 pub use step_v3_export::{StepLengthUnit, export_step_v9_in_units, export_step_shared_assembly_in_units};
 pub use step_v3_export::{StepAssemblyGroup, StepOccurrenceColour, export_nested_step_assembly_in_units, export_named_styled_step_assembly, export_styled_step_assembly, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_named_step_assembly, export_step_shared_assembly};

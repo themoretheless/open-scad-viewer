@@ -81,6 +81,8 @@ export interface HoleThreadReport {
   spanMm: [number, number]
   /** In a journal: later steps left the hole in the body, and its placement keeps the size. */
   present?: boolean
+  /** In a journal: faces of the final body that the thread is cut in. */
+  faces?: number[]
 }
 /** A hole square to a planar face. The center is projected on the face. A through hole ignores its depth
  * and point; sizes of an unused head are kept so that a later revision can switch it back on. */

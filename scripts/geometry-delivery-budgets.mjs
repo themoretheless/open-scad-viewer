@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v228: raw 24,160,583 bytes; attributes of faces in STEP and the walls of threads.
+  '54cfc3b3b6d7b1682f5aed765019ff99a16375d48e10362fd76005175cafbf5b': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 244,
+    geometryChunkBytes: 8_590_000,
+    totalAssetBytes: 17_085_000,
+    rawGeometryBytes: 24_162_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 515_000,
+    }),
+  }),
   // Runtime v227: raw 24,150,245 bytes; threads of drawings and their axes, without seams of smooth walls.
   '76fd700f87d34e7d85cf7074f42a451a663c98fac81808678f8cdd80370c1e35': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

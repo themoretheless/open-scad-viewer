@@ -151,9 +151,19 @@ fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&
         .map(|occurrence| (occurrence.definition, occurrence.transform))
         .collect();
     let model = crate::compose_step_v7_occurrences(definitions)?;
+    let mut attributes = Vec::new();
+    let mut first = 0;
+    for (index, definition) in definitions.iter().enumerate() {
+        for mut row in assembly.face_attributes(index).iter().cloned() {
+            row.validate(definition.faces.len())?;
+            row.faces.iter_mut().for_each(|face| *face += first);
+            attributes.push(row);
+        }
+        first += definition.faces.len();
+    }
     let tolerances: Vec<_> = definitions.iter().map(|model| model.tolerance_mm).collect();
     let (text, _, _) = export_step_direct_impl(
-        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), Encoding { unit, share_points: true },
+        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), Encoding { unit, share_points: true, attributes: &attributes },
     )?;
     Ok(text)
 }

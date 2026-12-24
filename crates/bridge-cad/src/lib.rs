@@ -12,7 +12,7 @@ mod edge_chords;
 mod editing;
 pub use edge_chords::edge_chord_report;
 mod exchange;
-pub use exchange::{document_unit, trim_repairs, write_assembly};
+pub use exchange::{document_unit, face_attributes, trim_repairs, write_assembly};
 mod faces;
 mod feature_history;
 mod free_edges;

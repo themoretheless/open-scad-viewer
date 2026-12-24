@@ -1,3 +1,4 @@
+import type { DrawingJournal } from './drawingThreads'
 import { stepExport } from './retainedCadClient'
 import type { DocumentLengthUnit } from '../app/documentUnits'
 import { importStepForWorkbench, exportRetainedStepForWorkbench, type StepCapabilityReport } from './cadStepRouting'
@@ -95,10 +96,20 @@ export async function exportSolidStepOriginal(units?: DocumentLengthUnit) {
 }
 
 /** Export the selected body's current B-rep, independent of the retained source file. */
-export function exportSolidStepCurrent(body: DirectBody, units?: DocumentLengthUnit, signal?: AbortSignal) {
+export function exportSolidStepCurrent(
+  body: DirectBody,
+  units?: DocumentLengthUnit,
+  signal?: AbortSignal,
+  journal?: DrawingJournal,
+) {
   const { brep, exactFullRound } = body
   return stepExport(
-    { scope: 'body', body: { ...(brep && { brep }), ...(exactFullRound && { exactFullRound }) }, units },
+    {
+      scope: 'body',
+      body: { ...(brep && { brep }), ...(exactFullRound && { exactFullRound }) },
+      units,
+      ...(journal && { journal }),
+    },
     signal,
   )
 }

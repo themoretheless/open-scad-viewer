@@ -8,6 +8,13 @@ pub(super) struct RepresentationItems<'a> {
     pub surface_models: &'a [usize],
 }
 
+/// Attributes by faces of the written model, which in an assembly holds one body per definition.
+pub(super) struct Attributes<'a> {
+    pub rows: &'a [StepFaceAttributes],
+    pub unit: StepLengthUnit,
+    pub model: &'a Model,
+}
+
 pub(super) fn write_representation(
     w: &mut Writer,
     unit: usize,
@@ -15,6 +22,7 @@ pub(super) fn write_representation(
     items: RepresentationItems<'_>,
     semantic: Option<&StepSemanticMetadata>,
     assembly: Option<AssemblyExport<'_>>,
+    attributes: Option<Attributes<'_>>,
 ) -> Result<()> {
     let RepresentationItems {
         geometry_type,
@@ -78,6 +86,7 @@ pub(super) fn write_representation(
     w.emit(format!(
         "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
     ));
+    let mut owners = vec![face_attributes::Owner { shape, representation, context: definition_context_id }];
     if let Some(assembly) = assembly {
         let assembly_product = w.emit(format!(
             "PRODUCT('planet-set',{},'',(#{product_context}))",
@@ -125,6 +134,7 @@ pub(super) fn write_representation(
                 "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
             ));
             definitions.push((representation, definition));
+            owners.push(face_attributes::Owner { shape, representation, context });
         }
         let root = AssemblyFrame {
             definition: assembly_definition,
@@ -147,6 +157,15 @@ pub(super) fn write_representation(
             root,
             body_entities,
         )?;
+    }
+    for (number, row, attributes) in attributes.iter().flat_map(|a| a.rows.iter().enumerate().map(move |(i, row)| (i, row, a))) {
+        let body = attributes.model.bodies.iter().position(|body| {
+            let mut shells = std::iter::once(&body.outer_shell).chain(&body.inner_shells);
+            shells.any(|&s| attributes.model.shells[s].faces.iter().any(|f| f.face == row.faces[0]))
+        });
+        // A single product holds all its bodies.
+        let owner = if owners.len() == 1 { owners[0] } else { owners[body.unwrap_or(0)] };
+        face_attributes::write(w, row, number + 1, owner, (attributes.unit, unit), face_entities);
     }
     if let Some(semantic) = semantic {
         crate::step_interchange_v3::step_presentation::emit(
@@ -341,7 +360,7 @@ fn write_placements(
     Ok(())
 }
 
-fn quote(value: &str) -> String {
+pub(super) fn quote(value: &str) -> String {
     format!(
         "'{}'",
         crate::step_interchange_v3::step_xde::encode_step_string(value).replace('\'', "''")
