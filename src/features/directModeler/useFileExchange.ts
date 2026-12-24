@@ -18,11 +18,7 @@ import { formatMeshImportNotice } from '../../exchange/meshImportReport'
 import { stringifyMeshJson } from '../../exchange/meshJson'
 import type { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { download, type Pane } from './helpers'
-import {
-  documentUnit,
-  stlExportPositionsFromMillimetres,
-  stlImportPositionsToMillimetres,
-} from '../../app/documentUnits'
+import { documentUnit } from '../../app/documentUnits'
 import { useSvgExchange } from './useSvgExchange'
 
 export interface UseFileExchangeOptions {
@@ -73,8 +69,6 @@ export interface UseFileExchangeOptions {
   fit: (pane: Pane, selectedOnly?: boolean) => void
   pickObject: (id: string, pane: Pane, additive?: boolean) => void
 }
-
-const isStlFormat = (format: MeshExportFormat) => format === 'stl' || format === 'stl_binary'
 
 export function useFileExchange(options: UseFileExchangeOptions) {
   const {
@@ -271,15 +265,10 @@ export function useFileExchange(options: UseFileExchangeOptions) {
       const artifact = await historyWorker.run(
         {
           kind: 'meshExport',
-          // STL has no unit field: write its coordinates in the document unit.
-          mesh: isStlFormat(format)
-            ? {
-                positions: stlExportPositionsFromMillimetres(body.mesh.positions, documentUnit(before)),
-                indices: body.mesh.indices,
-              }
-            : body.mesh,
+          mesh: body.mesh,
           target: format,
-          options: {},
+          // Formats without a unit field get the coordinates in the document unit.
+          options: { unit: documentUnit(before) },
         },
         {
           onProgress: progress => {
@@ -325,7 +314,12 @@ export function useFileExchange(options: UseFileExchangeOptions) {
           kind: 'meshImport',
           fileName: file.name,
           input: bytes,
-          options: { weld: preferences.importWeldEpsilonMm, repair: preferences.importRepair },
+          options: {
+            weld: preferences.importWeldEpsilonMm,
+            repair: preferences.importRepair,
+            // For files that name no unit; the imported positions are in millimetres.
+            unit: documentUnit(before),
+          },
         },
         {
           onProgress: progress => {
@@ -337,18 +331,13 @@ export function useFileExchange(options: UseFileExchangeOptions) {
       // Publishing the document must not make its watcher cancel this completed import.
       historyPending.value = false
       const id = crypto.randomUUID()
-      // STL coordinates are unitless and read in the document unit; the kernel stores millimetres.
-      const positions =
-        imported.format === 'stl'
-          ? stlImportPositionsToMillimetres(imported.positions, documentUnit(before))
-          : imported.positions
       await commitInWorker(
         () => {
           const d = history.document
           d.bodies.push({
             id,
             name: stripMeshExtension(file.name) || imported.format.toUpperCase(),
-            mesh: { positions, indices: imported.indices },
+            mesh: { positions: imported.positions, indices: imported.indices },
           })
           return d
         },

@@ -723,7 +723,11 @@ it('imports a mesh through the Solid worker with Full manifold repair', async ()
   await input.props.onChange({ target })
   await nextTick()
   expect(previewWorkerRun).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: 'meshImport', fileName: 'open.obj', options: { weld: 1e-4, repair: 'full' } }),
+    expect.objectContaining({
+      kind: 'meshImport',
+      fileName: 'open.obj',
+      options: { weld: 1e-4, repair: 'full', unit: 'mm' },
+    }),
     expect.objectContaining({ onProgress: expect.any(Function) }),
   )
   expect(target.value).toBe('')
@@ -788,7 +792,7 @@ it('exports the selected Solid body through the worker', async () => {
   await ui.click('Cube')
   await ui.click('Download')
   expect(previewWorkerRun).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: 'meshExport', target: 'stl_binary', options: {} }),
+    expect.objectContaining({ kind: 'meshExport', target: 'stl_binary', options: { unit: 'mm' } }),
     expect.objectContaining({ onProgress: expect.any(Function) }),
   )
   expect(downloadArtifactBytes).toHaveBeenCalledWith(expect.any(Uint8Array), expect.any(String), 'Cube.stl')
@@ -14617,9 +14621,15 @@ it('N5 STL import and export use the document unit', async () => {
   await ui.click('Download')
   const job = previewWorkerRun.mock.calls.map(c => c[0]).find(j => j.kind === 'meshExport')!
   expect(job.target).toBe('stl_binary')
-  Array.from(job.mesh.positions as Float64Array).forEach((v, i) =>
-    expect(v).toBeCloseTo(cube.mesh.positions[i]! / 25.4, 12),
+  expect(job.options).toEqual({ unit: 'in' })
+  const { exportMesh } = await import('../src/exchange/meshConvert')
+  const written = await exportMesh(job.mesh, 'stl_binary', job.options)
+  const data = new DataView(new Uint8Array(written.data as Uint8Array).buffer)
+  const largestX = Math.max(
+    ...Array.from({ length: data.getUint32(80, true) }, (_, t) => data.getFloat32(84 + 50 * t + 12, true)),
   )
+  const cubeX = Array.from(cube.mesh.positions as Float64Array).filter((_, i) => i % 3 === 0)
+  expect(largestX).toBeCloseTo(Math.max(...cubeX) / 25.4, 6)
 })
 
 it('N5 sketch dimension labels show the document unit', async () => {

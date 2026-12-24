@@ -1,4 +1,5 @@
 /** Native mesh artifact transport. The host only copies the committed byte buffer. */
+import type { DocumentLengthUnit } from '../../app/documentUnits'
 import { callGeometryRust, kernelRuntime } from './kernel'
 type Mesh = { positions: ArrayLike<number>; indices: ArrayLike<number> }
 /** `colors`: one `0x01RRGGBB` per triangle of a single body. 3MF, OBJ and PLY write them. */
@@ -41,10 +42,13 @@ export function export3mfInKernel(mesh: PaintedMesh & { parts?: Mesh[] }, compre
 export function exportMeshArtifactInKernel(
   mesh: PaintedMesh,
   format: 'stl' | 'stl_binary' | 'obj' | 'ply' | 'off' | 'amf',
+  /** Unit of the written coordinates; the mesh itself is in millimetres. */
+  unit: DocumentLengthUnit = 'mm',
 ): Uint8Array {
   const result = callGeometryRust<number>('mesh_export_format', {
     mesh: { positions: mesh.positions, indices: mesh.indices },
     format,
+    ...(unit === 'mm' ? {} : { unit }),
     ...paint(mesh),
   })
   return copyArtifact(result)

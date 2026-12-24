@@ -3,6 +3,7 @@ import {
   export3mfModelInKernel,
   exportMeshArtifactInKernel,
 } from '../kernel/geometry/meshArtifactExport'
+import { fromMillimetres, type DocumentLengthUnit } from '../app/documentUnits'
 import { type NurbsMesh } from '../kernel/geometry/tessellation'
 import type { ExportPartMetadata } from './meshExportAdapter'
 import { MESH_EXPORT_FORMATS, type MeshExportFormat } from './meshFormats'
@@ -251,10 +252,18 @@ function build3mfZip(
   return out
 }
 
-function buildNamedObj(mesh: ExportMesh): Uint8Array {
+const UNIT_NAMES: Readonly<Record<DocumentLengthUnit, string>> = {
+  mm: 'millimeter',
+  cm: 'centimeter',
+  m: 'meter',
+  in: 'inch',
+}
+
+function buildNamedObj(mesh: ExportMesh, unit: DocumentLengthUnit): Uint8Array {
   const parts = mesh.parts!
   const partMeta = mesh.partMeta!
-  const lines: string[] = ['# RushGraph; units: millimeter']
+  const lines: string[] = [`# RushGraph; units: ${UNIT_NAMES[unit]}`]
+  const at = (value: number) => formatNumber(fromMillimetres(value, unit))
   let currentGroup: string | undefined
   let vertexBase = 1
   for (let i = 0; i < parts.length; i++) {
@@ -267,7 +276,7 @@ function buildNamedObj(mesh: ExportMesh): Uint8Array {
     lines.push(`o ${sanitizeObjIdent(meta.name)}`)
     const p = part.positions
     for (let v = 0; v < p.length; v += 3) {
-      lines.push(`v ${formatNumber(p[v]!)} ${formatNumber(p[v + 1]!)} ${formatNumber(p[v + 2]!)}`)
+      lines.push(`v ${at(p[v]!)} ${at(p[v + 1]!)} ${at(p[v + 2]!)}`)
     }
     const idx = part.indices
     for (let t = 0; t < idx.length; t += 3) {
@@ -323,14 +332,15 @@ function hasPartMetadata(mesh: ExportMesh): boolean {
 function exportNon3mf(
   mesh: ExportMesh,
   format: Exclude<MeshExportFormat, '3mf'>,
+  unit: DocumentLengthUnit,
 ): {
   data: Uint8Array
   mimeType: string
   extension: string
 } {
   if (format === 'obj') {
-    const raw = exportMeshArtifactInKernel(mesh, 'obj')
-    const data = hasPartMetadata(mesh) ? buildNamedObj(mesh) : raw
+    const raw = exportMeshArtifactInKernel(mesh, 'obj', unit)
+    const data = hasPartMetadata(mesh) ? buildNamedObj(mesh, unit) : raw
     return { data, mimeType: 'model/obj', extension: 'obj' }
   }
   if (format === 'amf') {
@@ -340,7 +350,7 @@ function exportNon3mf(
         : exportMeshArtifactInKernel(mesh, 'amf')
     return { data, mimeType: 'application/amf+xml', extension: 'amf' }
   }
-  const data = exportMeshArtifactInKernel(mesh, format)
+  const data = exportMeshArtifactInKernel(mesh, format, unit)
   const mimeType = format === 'stl' || format === 'stl_binary' ? 'model/stl' : 'application/octet-stream'
   return { data, mimeType, extension: format === 'stl_binary' ? 'stl' : format }
 }
@@ -361,9 +371,10 @@ function checkArtifact<T extends { data: Uint8Array }>(artifact: T): T {
   return artifact
 }
 
-export function exportMeshFormat(mesh: ExportMesh, format: MeshExportFormat) {
+/** `unit` is that of the written coordinates. 3MF and AMF declare millimetres and ignore it. */
+export function exportMeshFormat(mesh: ExportMesh, format: MeshExportFormat, unit: DocumentLengthUnit = 'mm') {
   if (!MESH_EXPORT_FORMATS.includes(format)) throw new Error('Unsupported mesh export format.')
-  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format))
+  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit))
   if (!hasPartMetadata(mesh)) {
     return checkArtifact({ data: export3mfInKernel(mesh, false), mimeType: 'model/3mf', extension: '3mf' })
   }
@@ -377,9 +388,13 @@ export function exportMeshFormat(mesh: ExportMesh, format: MeshExportFormat) {
 }
 
 /** Rust owns geometry validation; lossless DEFLATE packages standard or enriched 3MF. */
-export async function exportMeshFormatCompressed(mesh: ExportMesh, format: MeshExportFormat) {
+export async function exportMeshFormatCompressed(
+  mesh: ExportMesh,
+  format: MeshExportFormat,
+  unit: DocumentLengthUnit = 'mm',
+) {
   if (!MESH_EXPORT_FORMATS.includes(format)) throw new Error('Unsupported mesh export format.')
-  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format))
+  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit))
   if (!hasPartMetadata(mesh)) {
     return checkArtifact({ data: export3mfInKernel(mesh, true), mimeType: 'model/3mf', extension: '3mf' })
   }

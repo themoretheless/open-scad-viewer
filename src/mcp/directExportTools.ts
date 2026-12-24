@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
 import type { DirectBody, DirectDocument } from '../app/directModeling'
+import { DOCUMENT_LENGTH_UNITS, documentUnit } from '../app/documentUnits'
 import type { MeshData } from '../core/mesh'
 import type { ExportSceneMesh } from '../exchange/meshExportAdapter'
 import {
@@ -9,6 +10,7 @@ import {
   meshExportBase64,
   type MeshExportFormat,
 } from '../exchange/meshExportFormats'
+import { meshFormatDeclaresUnit } from '../exchange/meshFormats'
 import { warmGeometryKernel } from '../kernel/geometry/kernel'
 import { inspectNurbsMesh, type NurbsMesh } from '../kernel/geometry/tessellation'
 import { solidMaterialRgb } from '../kernel/solidMaterial'
@@ -144,7 +146,7 @@ function registerDirectExportTool(server: McpServer): void {
     {
       title: 'Export DirectDocument to STEP AP242 or printing mesh',
       description:
-        'Export a serialized Solid DirectDocument to ISO 10303-21 STEP (preserving nested groups, instances, and colours) or STL/3MF/OBJ/PLY/OFF/AMF with an embedded MCP resource.',
+        'Export a serialized Solid DirectDocument to ISO 10303-21 STEP (preserving nested groups, instances, and colours) or STL/3MF/OBJ/PLY/OFF/AMF with an embedded MCP resource. STEP, STL, OBJ, PLY and OFF use the document unit; 3MF and AMF are in millimetres.',
       inputSchema: z
         .object({
           document: z
@@ -158,6 +160,7 @@ function registerDirectExportTool(server: McpServer): void {
       outputSchema: toolOutputSchema(
         z.object({
           format: z.enum(DIRECT_EXPORT_FORMATS),
+          units: z.enum(DOCUMENT_LENGTH_UNITS),
           mime_type: z.string(),
           extension: z.string(),
           byte_length: z.number().int().nonnegative(),
@@ -187,6 +190,7 @@ function registerDirectExportTool(server: McpServer): void {
           const bytes = Buffer.from(stepText, 'utf8')
           const structured = {
             format: 'step' as const,
+            units: documentUnit(doc),
             mime_type: 'model/step',
             extension: 'step',
             byte_length: bytes.byteLength,
@@ -211,9 +215,14 @@ function registerDirectExportTool(server: McpServer): void {
           }
         }
         const sceneMesh = buildDirectExportSceneMesh(doc)
-        const artifact = await exportMeshFormatCompressed(sceneMesh, input.format as MeshExportFormat)
+        const artifact = await exportMeshFormatCompressed(
+          sceneMesh,
+          input.format as MeshExportFormat,
+          documentUnit(doc),
+        )
         const structured = {
           format: input.format,
+          units: meshFormatDeclaresUnit(input.format as MeshExportFormat) ? ('mm' as const) : documentUnit(doc),
           mime_type: artifact.mimeType,
           extension: artifact.extension,
           byte_length: artifact.data.byteLength,

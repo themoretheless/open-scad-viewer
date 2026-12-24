@@ -148,10 +148,11 @@ fn handle(v: Value) -> Result<Value> {
         "mesh_boundary_curves" => encode(boundary_curves(&field(&v, "mesh")?)?),
         "mesh_export_stl" => encode(field::<Mesh>(&v, "mesh")?.export_stl()?),
         "mesh_export_format" => {
-            let bytes = polygon_core::mesh_export::export_colored(
+            let bytes = polygon_core::mesh_export::export_in_unit(
                 &field(&v, "mesh")?,
                 &field::<String>(&v, "format")?,
                 &colors(&v)?,
+                v["unit"].as_str().unwrap_or("mm"),
             )?;
             encode(mesh_analysis::store(
                 mesh_analysis::AnalysisBuffers::Bytes { bytes },

@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v236: raw 24,273,716 bytes; one tolerance budget through sewing, healing and scaling; mesh files in the unit of the document; lattice rods keep their volume.
+  // Total assets raised by 10,000 bytes: the build is 17,137,867 bytes.
+  '64f4314714f5489af819c6bc2d6292fd6e3c0028d58235aecfd41fee2927adb5': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 252,
+    geometryChunkBytes: 8_625_000,
+    totalAssetBytes: 17_140_000,
+    rawGeometryBytes: 24_275_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v235: raw 24,264,205 bytes; face colours in OBJ, PLY and 3MF, and through mesh repair.
   c1715dec7322e6d48e833cd6e024a64de09135da43d61821dbc6047bc91c8c7c: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

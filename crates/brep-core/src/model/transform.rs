@@ -81,6 +81,14 @@ fn affine_validated(model: &Model, matrix: [[f64; 4]; 4]) -> Result<Model> {
         }
     }
     crate::transform_plane_charts::reexpress(model, &mut result)?;
+    // Deviations grow with the geometry, so the local bounds grow too.
+    let stretch = stretch_bound(&matrix);
+    if stretch > 1. + 1e-9 {
+        for local in result.1.local_tolerances_mm.values_mut() {
+            // Every entity fits the body tolerance too, which has this limit.
+            *local = (*local * stretch).min(MAX_TOLERANCE_MM);
+        }
+    }
     if determinant < 0. {
         for shell in &mut result.shells {
             for face in &mut shell.faces {
@@ -88,8 +96,40 @@ fn affine_validated(model: &Model, matrix: [[f64; 4]; 4]) -> Result<Model> {
             }
         }
     }
-    result.validate()?;
-    Ok(result)
+    let Err(error) = result.validate() else {
+        return Ok(result);
+    };
+    // A body that uses up its tolerance (a sewn or an imported one) needs the
+    // stretched tolerance. An accurate body keeps the tighter one.
+    if stretch <= 1. + 1e-9 {
+        return Err(error);
+    }
+    let needed = result.tolerance_mm * stretch;
+    result.tolerance_mm = needed.min(MAX_TOLERANCE_MM);
+    match result.validate() {
+        Ok(_) => Ok(result),
+        Err(_) if needed > MAX_TOLERANCE_MM => Err(nurbs_core::Error::new(
+            "BREP_TOLERANCE_CONTRACT_REFUSED",
+            format!(
+                "Scaling this body needs a tolerance of {needed} mm, above the limit of {MAX_TOLERANCE_MM} mm"
+            ),
+        )),
+        Err(error) => Err(error),
+    }
+}
+
+/// The loosest tolerance a valid B-rep may carry.
+const MAX_TOLERANCE_MM: f64 = 1e-2;
+
+/// Upper bound of the factor by which the matrix stretches any length: the
+/// root of the largest row sum of the Gram matrix. Exact for a rotation with a
+/// uniform scale and for a scale along the axes.
+fn stretch_bound(matrix: &[[f64; 4]; 4]) -> f64 {
+    let gram = |a: usize, b: usize| (0..3).map(|i| matrix[i][a] * matrix[i][b]).sum::<f64>();
+    (0..3)
+        .map(|a| (0..3).map(|b| gram(a, b).abs()).sum::<f64>())
+        .fold(0., f64::max)
+        .sqrt()
 }
 
 /// Maps local XY and its cross-product normal into a sketch workplane.

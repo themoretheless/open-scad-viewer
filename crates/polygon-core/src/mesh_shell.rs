@@ -437,6 +437,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     values[id.x] = max(source, material);
 }
 "##;
+
+/// Radius to sample so that the faceted rod has the cross-section of a round one of `radius`.
+/// Facets are chords, so the plain radius gives rods up to a tenth too light. Measured on single
+/// rods the loss of radius is 0.08 (slanted) to 0.12 (along an axis) of `step² / radius`.
+fn facet_radius(radius: f64, step: f64) -> f64 {
+    radius + 0.1 * step * step / radius
+}
+
 /// A bounded spatial graph of rounded struts, optionally blended into a skin.
 pub fn lattice(
     mesh: &Mesh,
@@ -539,12 +547,15 @@ pub fn lattice_accelerated(
                 a,
                 d,
                 length2,
-                radius
-                    * if organic {
-                        1.0 + 0.3 * ((i * 73 % 101) as f64 / 100.)
-                    } else {
-                        1.
-                    },
+                facet_radius(
+                    radius
+                        * if organic {
+                            1.0 + 0.3 * ((i * 73 % 101) as f64 / 100.)
+                        } else {
+                            1.
+                        },
+                    step,
+                ),
             )
         })
         .collect();

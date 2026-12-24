@@ -222,3 +222,28 @@ it('counts indexed components and positive volumes independently of remote place
   expect(() => latticeComponents({ ...b, mesh: { positions: [0, 0, 0], indices: [0, 1, 2] } })).toThrow()
   expect(JSON.stringify(input)).toBe(before)
 })
+it.each(['spatial', 'bone', 'bcc', 'octet'] as const)(
+  'keeps an array of %s cells inside the body, joined to its faces and stable under a finer step',
+  pattern => {
+    const measured = [1, 0.5].map(step => {
+      const { mesh } = lightenSolid(box(), { ...o, pattern, step })
+      const extent = [0, 1, 2].map(axis => {
+        const values = mesh.positions.filter((_, i) => i % 3 === axis)
+        return [Math.min(...values), Math.max(...values)]
+      })
+      return { extent, volume: inspectPolygonMesh(mesh).signedVolumeMm3 }
+    })
+    for (const { extent } of measured)
+      extent.forEach(([low, high], axis) => {
+        const size = [16, 12, 10][axis]!
+        // Rods end on the faces of the body: neither past them nor short of them.
+        expect(low).toBeGreaterThanOrEqual(-1e-6)
+        expect(high).toBeLessThanOrEqual(size + 1e-6)
+        expect(low).toBeLessThan(0.05)
+        expect(high).toBeGreaterThan(size - 0.05)
+      })
+    const [coarse, fine] = measured.map(({ volume }) => volume)
+    expect(Math.abs(coarse! / fine! - 1)).toBeLessThan(0.06)
+  },
+  60000,
+)

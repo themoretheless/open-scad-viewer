@@ -42,12 +42,16 @@ pub(super) fn sew(mut v: Value) -> Result<Value> {
             max_candidates: field(&v, "maxCandidates")?,
         },
     )?;
+    // A rolled-back run publishes the input unchanged, so nothing moved.
+    let measured = certified
+        .tolerance_handoff
+        .map_or(0., |handoff| handoff.measured_output_mm);
     let run = certified.run;
     let complete = run.report.status == HealingStatus::Complete;
     let changed = complete && run.report.input_hash != run.report.output_hash;
     Ok(
         json!({"model": run.model, "report": run.report, "complete":complete, "changed":changed,
         "inputToleranceMm":model.tolerance_mm,"outputToleranceMm":run.model.tolerance_mm,
-        "measuredOutputMm":certified.tolerance_handoff.measured_output_mm}),
+        "measuredOutputMm":measured}),
     )
 }

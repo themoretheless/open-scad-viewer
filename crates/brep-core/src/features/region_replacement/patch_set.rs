@@ -623,20 +623,13 @@ fn author_identities(
     for (i, &v) in new_vertices.iter().enumerate() {
         let old = model.1.vertices[v];
         let id = derive(TopoKind::Vertex, &format!("vertex-{i}"));
-        if let Some(t) = model.1.local_tolerances_mm.remove(&old) {
-            model.1.local_tolerances_mm.insert(id, t);
-        }
+        model.1.carry_marks(&old, id);
         model.1.vertices[v] = id;
     }
     for (i, &e) in new_edges.iter().enumerate() {
         let old = model.1.edges[e];
         let id = derive(TopoKind::Edge, &format!("interface-{i}"));
-        if let Some(t) = model.1.local_tolerances_mm.remove(&old) {
-            model.1.local_tolerances_mm.insert(id, t);
-        }
-        if model.1.sewed_edges.remove(&old) {
-            model.1.sewed_edges.insert(id);
-        }
+        model.1.carry_marks(&old, id);
         model.1.edges[e] = id;
     }
     for (i, &f) in patch_faces.iter().enumerate() {

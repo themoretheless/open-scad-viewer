@@ -352,6 +352,9 @@ mod sewing {
     pub struct SewingPreconditions {
         pub tolerance: BodyTolerance,
         pub input_tolerance_mm: f64,
+        /// Loosest effective tolerance among the entities with gaps, never
+        /// below `input_tolerance_mm`.
+        pub effective_tolerance_mm: f64,
         pub euler_poincare: i64,
         pub max_gap_mm: f64,
         pub gap_count: usize,
@@ -379,8 +382,8 @@ mod sewing {
                 "Sewing contract requires a complete defect audit",
             ));
         }
-        let limit_entity = tolerance.max_entity_mm(model) * SEW_GAP_TOLERANCE_FACTOR;
-        let limit = limit_entity.min(budget.user_cap_mm);
+        let edge_at: BTreeMap<_, _> = model.1.edges.iter().zip(0..).collect();
+        let mut effective_tolerance_mm = model.tolerance_mm;
         let mut max_gap_mm: f64 = 0.;
         let mut gap_count = 0;
         for defect in report
@@ -390,6 +393,15 @@ mod sewing {
         {
             gap_count += 1;
             let gap = defect.measured.unwrap_or(f64::INFINITY);
+            // A loose tolerance elsewhere in the body does not admit this gap.
+            let entity_mm = defect
+                .entities
+                .iter()
+                .filter_map(|id| edge_at.get(id))
+                .map(|&edge| tolerance.edge_mm(model, edge))
+                .fold(tolerance.body_mm, f64::max);
+            let limit_entity = entity_mm * SEW_GAP_TOLERANCE_FACTOR;
+            let limit = limit_entity.min(budget.user_cap_mm);
             if !(gap <= limit) {
                 return Err(Error::new(
                     "BREP_SEW_GAP_EXCEEDS_TOLERANCE",
@@ -400,10 +412,12 @@ mod sewing {
                 ));
             }
             max_gap_mm = max_gap_mm.max(gap);
+            effective_tolerance_mm = effective_tolerance_mm.max(entity_mm);
         }
         Ok(SewingPreconditions {
             tolerance,
             input_tolerance_mm: model.tolerance_mm,
+            effective_tolerance_mm,
             euler_poincare: euler_poincare(model),
             max_gap_mm,
             gap_count,
@@ -471,7 +485,7 @@ mod sewing {
         let ceiling = pre
             .input_tolerance_mm
             .max(pre.max_gap_mm)
-            .min(pre.input_tolerance_mm * TOLERANCE_GROWTH_LIMIT);
+            .min(pre.effective_tolerance_mm * TOLERANCE_GROWTH_LIMIT);
         if !(out_tol >= pre.input_tolerance_mm && out_tol <= ceiling) {
             return Err(fail(format!(
                 "output tolerance {out_tol} mm outside [{}, {ceiling}] mm",

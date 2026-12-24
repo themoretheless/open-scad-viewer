@@ -140,21 +140,6 @@ export function parseDocumentLengthUnit(value: unknown): DocumentLengthUnit {
   )
 }
 
-/** STL carries no units: its coordinates are read in the document unit and converted to millimetres. */
-export function stlImportPositionsToMillimetres(positions: ArrayLike<number>, unit: DocumentLengthUnit): Float64Array {
-  const factor = MM_PER_UNIT[unit]
-  return Float64Array.from(positions, v => (unit === 'mm' ? v : v * factor))
-}
-
-/** STL export writes coordinates in the document unit. */
-export function stlExportPositionsFromMillimetres(
-  positions: ArrayLike<number>,
-  unit: DocumentLengthUnit,
-): Float64Array {
-  const factor = MM_PER_UNIT[unit]
-  return Float64Array.from(positions, v => (unit === 'mm' ? v : v / factor))
-}
-
 const STEP_SI_PREFIX: Readonly<Record<string, DocumentLengthUnit>> = { $: 'm', '.MILLI.': 'mm', '.CENTI.': 'cm' }
 const STEP_ENTITY = /#(\d+)\s*=\s*((?:[^;']|'(?:[^']|'')*')*);/g
 

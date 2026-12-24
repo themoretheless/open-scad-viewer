@@ -279,6 +279,18 @@ pub struct TopologyIds {
     /// Persistent identities marked by successful tolerant sewing.
     pub sewed_edges: BTreeSet<TopoId>,
 }
+impl TopologyIds {
+    /// Moves the local tolerance and the sewing mark of an entity to its new
+    /// identity: an edit that renames an entity keeps what is known about it.
+    pub(crate) fn carry_marks(&mut self, old: &TopoId, new: TopoId) {
+        if let Some(tolerance) = self.local_tolerances_mm.remove(old) {
+            self.local_tolerances_mm.insert(new, tolerance);
+        }
+        if self.sewed_edges.remove(old) {
+            self.sewed_edges.insert(new);
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TopologyLineageRecord {
     pub operation: String,

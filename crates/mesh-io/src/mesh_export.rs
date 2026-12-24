@@ -17,6 +17,69 @@ impl Write for Output {
     }
 }
 
+/// Length unit of the coordinates in a file whose format has no unit field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileUnit {
+    Millimeter,
+    Centimeter,
+    Meter,
+    Inch,
+}
+
+impl FileUnit {
+    pub fn parse(code: &str) -> Result<Self> {
+        match code {
+            "mm" => Ok(Self::Millimeter),
+            "cm" => Ok(Self::Centimeter),
+            "m" => Ok(Self::Meter),
+            "in" => Ok(Self::Inch),
+            _ => Err(error("Mesh file unit must be mm, cm, m or in.")),
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Self::Millimeter => "millimeter",
+            Self::Centimeter => "centimeter",
+            Self::Meter => "meter",
+            Self::Inch => "inch",
+        }
+    }
+    fn millimeters(self) -> f64 {
+        match self {
+            Self::Millimeter => 1.,
+            Self::Centimeter => 10.,
+            Self::Meter => 1000.,
+            Self::Inch => 25.4,
+        }
+    }
+}
+
+/// [`export_colored`] of a millimeter mesh with the coordinates in `unit`. STL, OBJ and PLY
+/// name the unit in their header or comment; OFF has no agreed place for it. AMF has a unit
+/// field, so it always stays in millimeters.
+pub fn export_in_unit(
+    mesh: &MeshView<'_>,
+    format: &str,
+    colors: &[u32],
+    unit: FileUnit,
+) -> Result<Vec<u8>> {
+    check(
+        format != "amf" || unit == FileUnit::Millimeter,
+        "AMF declares its own unit; export it in millimeters.",
+    )?;
+    if unit == FileUnit::Millimeter {
+        return write(mesh, format, colors, unit);
+    }
+    let factor = unit.millimeters();
+    let positions: Vec<f64> = mesh.positions.iter().map(|v| v / factor).collect();
+    let scaled = MeshView {
+        positions: &positions,
+        indices: mesh.indices,
+        uv: None,
+    };
+    write(&scaled, format, colors, unit)
+}
+
 pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
     export_colored(mesh, format, &[])
 }
@@ -24,6 +87,11 @@ pub fn export(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
 /// PLY holds a colour for every face. OBJ holds colours at vertices, so a vertex between two
 /// colours is written twice and an exact weld joins it again. The other formats ignore colours.
 pub fn export_colored(mesh: &MeshView<'_>, format: &str, colors: &[u32]) -> Result<Vec<u8>> {
+    write(mesh, format, colors, FileUnit::Millimeter)
+}
+
+fn write(mesh: &MeshView<'_>, format: &str, colors: &[u32], unit: FileUnit) -> Result<Vec<u8>> {
+    let unit = unit.name();
     color::admit(colors, mesh.indices.len() / 3)?;
     check(
         matches!(format, "stl" | "stl_binary" | "obj" | "ply" | "off" | "amf"),
@@ -47,15 +115,16 @@ pub fn export_colored(mesh: &MeshView<'_>, format: &str, colors: &[u32]) -> Resu
         )?;
     }
     if format == "stl" {
-        let text = crate::export_stl(mesh)?;
+        // The name of an ASCII solid is free text up to the end of its line.
+        let text = crate::export_stl(mesh)?.replacen('\n', &format!(" units: {unit}\n"), 1);
         check(text.len() <= MAX_BYTES, "Export exceeds 4 MiB.")?;
         return Ok(text.into_bytes());
     }
     if format == "stl_binary" {
-        return binary_stl(mesh);
+        return binary_stl(mesh, unit);
     }
     if format == "obj" && !colors.is_empty() {
-        return colored_obj(mesh, colors);
+        return colored_obj(mesh, colors, unit);
     }
     let v_count = mesh.positions.len() / 3;
     let f_count = mesh.indices.len() / 3;
@@ -70,8 +139,8 @@ pub fn export_colored(mesh: &MeshView<'_>, format: &str, colors: &[u32]) -> Resu
     let mut out = Output(Vec::with_capacity(est_cap));
     let written = (|| -> fmt::Result {
         match format {
-            "obj" => out.write_str("# RushGraph; units: millimeter\n")?,
-            "ply" => write!(out, "ply\nformat ascii 1.0\ncomment units millimeter\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar int vertex_indices\n{}end_header\n", mesh.positions.len()/3, mesh.indices.len()/3, if colors.is_empty() { "" } else { "property uchar red\nproperty uchar green\nproperty uchar blue\n" })?,
+            "obj" => writeln!(out, "# RushGraph; units: {unit}")?,
+            "ply" => write!(out, "ply\nformat ascii 1.0\ncomment units {unit}\nelement vertex {}\nproperty double x\nproperty double y\nproperty double z\nelement face {}\nproperty list uchar int vertex_indices\n{}end_header\n", mesh.positions.len()/3, mesh.indices.len()/3, if colors.is_empty() { "" } else { "property uchar red\nproperty uchar green\nproperty uchar blue\n" })?,
             "off" => writeln!(out, "OFF\n{} {} 0", mesh.positions.len()/3, mesh.indices.len()/3)?,
             "amf" => out.write_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?><amf unit=\"millimeter\" version=\"1.1\"><object id=\"0\"><mesh><vertices>")?,
             _ => unreachable!(),
@@ -114,12 +183,12 @@ pub fn export_colored(mesh: &MeshView<'_>, format: &str, colors: &[u32]) -> Resu
     Ok(out.0)
 }
 
-fn colored_obj(mesh: &MeshView<'_>, colors: &[u32]) -> Result<Vec<u8>> {
+fn colored_obj(mesh: &MeshView<'_>, colors: &[u32], unit: &str) -> Result<Vec<u8>> {
     let mut ids = BTreeMap::new();
     let mut out = Output(Vec::new());
     let mut faces = Output(Vec::new());
     let written = (|| -> fmt::Result {
-        out.write_str("# RushGraph; units: millimeter; colours at vertices\n")?;
+        writeln!(out, "# RushGraph; units: {unit}; colours at vertices")?;
         for (t, &color) in mesh.indices.as_chunks::<3>().0.iter().zip(colors) {
             faces.write_str("f")?;
             for &vertex in t {
@@ -170,7 +239,7 @@ pub fn export_print_mesh(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
     }
 }
 
-fn binary_stl(mesh: &MeshView<'_>) -> Result<Vec<u8>> {
+fn binary_stl(mesh: &MeshView<'_>, unit: &str) -> Result<Vec<u8>> {
     let size = 84 + mesh.indices.len() / 3 * 50;
     check(size <= MAX_BYTES, "Export exceeds 4 MiB.")?;
     let positions: Vec<f64> = mesh.positions.iter().map(|&v| (v as f32) as f64).collect();
@@ -195,8 +264,8 @@ fn binary_stl(mesh: &MeshView<'_>) -> Result<Vec<u8>> {
         .try_reserve_exact(size)
         .map_err(|_| error("Export allocation failed."))?;
     bytes.resize(84, 0);
-    let header = b"RushGraph mesh; coordinates in millimeters";
-    bytes[..header.len()].copy_from_slice(header);
+    let header = format!("RushGraph mesh; units: {unit}");
+    bytes[..header.len()].copy_from_slice(header.as_bytes());
     bytes[80..84].copy_from_slice(&((mesh.indices.len() / 3) as u32).to_le_bytes());
     for t in mesh.indices.as_chunks::<3>().0 {
         // Declare the normal of the triangle that is actually stored. Near
@@ -355,6 +424,38 @@ mod tests {
                 .message
                 .contains("reverse a facet")
         );
+    }
+
+    #[test]
+    fn every_unit_scales_the_coordinates_and_names_itself() {
+        let positions = [0., 0., 0., 254., 0., 0., 0., 254., 0., 0., 0., 254.];
+        let indices = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3];
+        let view = MeshView::new(&positions, &indices);
+        for (code, name, edge) in [
+            ("mm", "millimeter", 254.),
+            ("cm", "centimeter", 25.4),
+            ("m", "meter", 0.254),
+            ("in", "inch", 10.),
+        ] {
+            let unit = FileUnit::parse(code).unwrap();
+            for format in ["stl", "stl_binary", "obj", "ply", "off"] {
+                let bytes = export_in_unit(&view, format, &[], unit).unwrap();
+                let head = String::from_utf8_lossy(&bytes[..bytes.len().min(80)]).into_owned();
+                assert_eq!(head.contains(name), format != "off", "{format} {head}");
+                let mesh = match format {
+                    "ply" => crate::import::ply(&bytes),
+                    "obj" => crate::import::obj(&bytes),
+                    "off" => crate::import::off(&bytes),
+                    _ => crate::import::stl(&bytes),
+                }
+                .unwrap();
+                let longest = mesh.positions.iter().copied().fold(0., f64::max);
+                assert!((longest - edge).abs() < edge * 1e-7, "{format} {code} {longest}");
+            }
+        }
+        assert!(FileUnit::parse("ft").is_err());
+        assert!(export_in_unit(&view, "amf", &[], FileUnit::Inch).is_err());
+        assert!(export_in_unit(&view, "amf", &[], FileUnit::Millimeter).is_ok());
     }
 
     #[test]

@@ -7,6 +7,12 @@ pub fn export(mesh: &Mesh, format: &str) -> Result<Vec<u8>> {
 pub fn export_colored(mesh: &Mesh, format: &str, colors: &[u32]) -> Result<Vec<u8>> {
     mesh_io::mesh_export::export_colored(&mesh.view(), format, colors).map_err(crate::mesh_error)
 }
+/// The mesh is in millimetres; the file gets its coordinates in `unit` (mm, cm, m or in).
+pub fn export_in_unit(mesh: &Mesh, format: &str, colors: &[u32], unit: &str) -> Result<Vec<u8>> {
+    mesh_io::mesh_export::FileUnit::parse(unit)
+        .and_then(|unit| mesh_io::mesh_export::export_in_unit(&mesh.view(), format, colors, unit))
+        .map_err(crate::mesh_error)
+}
 pub fn export_print_mesh(mesh: &Mesh, format: &str) -> Result<Vec<u8>> {
     mesh_io::export_print_mesh(&mesh.view(), format).map_err(crate::mesh_error)
 }

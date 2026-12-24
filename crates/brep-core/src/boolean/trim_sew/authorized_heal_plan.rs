@@ -488,6 +488,7 @@ fn refit_incident_edges(model: &mut Model, affected_edges: &[usize], vertex: usi
             &signature,
         );
         model.1.edges[edge_index] = child;
+        model.1.carry_marks(&parent, child);
         model.1.change_set.nodes.insert(child, TopoKind::Edge);
         model.1.change_set.changes.push(TopologyChange {
             kind: ChangeKind::Modified,
@@ -607,6 +608,7 @@ pub(crate) fn apply_authorized_heal_checked(
             TopoKind::Edge => next.1.edges[index] = new_id,
             _ => unreachable!(),
         }
+        next.1.carry_marks(&old_id, new_id);
         next.1.change_set.nodes.insert(new_id, kind);
         next.1.change_set.changes.push(TopologyChange {
             kind: ChangeKind::Modified,

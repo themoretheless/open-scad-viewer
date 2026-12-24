@@ -1,3 +1,5 @@
+import type { DocumentLengthUnit } from '../app/documentUnits'
+
 /**
  * Lightweight mesh format registry shared by the toolbar, the workbenches, the
  * converter and the MCP tool. Keep this module free of decoders so eager
@@ -47,6 +49,31 @@ export const MESH_FORMAT_LABELS: Readonly<Record<MeshExportFormat | MeshImportFo
   amf: 'AMF',
   '3mf': '3MF',
 })
+
+/** Formats with a unit field of their own; the writers fill it with millimetres. */
+export function meshFormatDeclaresUnit(format: MeshExportFormat | MeshImportFormat): boolean {
+  return format === 'amf' || format === '3mf'
+}
+
+const FILE_UNITS: Readonly<Record<string, DocumentLengthUnit>> = {
+  millimeter: 'mm',
+  centimeter: 'cm',
+  meter: 'm',
+  inch: 'in',
+}
+
+/** Unit named in the comment or header of an STL, OBJ or PLY file, as our writers put it there. */
+export function namedMeshUnit(format: MeshImportFormat, bytes: Uint8Array): DocumentLengthUnit | null {
+  if (format !== 'stl' && format !== 'obj' && format !== 'ply') return null
+  const line =
+    format === 'stl'
+      ? /^[^\r\n]*/u.exec(asciiPrefix(bytes, 80))?.[0]
+      : asciiPrefix(bytes, 512)
+          .split(/[\r\n]+/u)
+          .find(text => /^(#|comment\s).*\bunits\b/iu.test(text))
+  const name = /\bunits:?\s+(millimeter|centimeter|meter|inch)\b/iu.exec(line ?? '')?.[1]
+  return name ? FILE_UNITS[name.toLowerCase()]! : null
+}
 
 /** Formats whose writers require closed, consistently oriented geometry. */
 export const MESH_PRINTING_FORMATS: readonly MeshExportFormat[] = Object.freeze(['stl', 'stl_binary', '3mf', 'amf'])

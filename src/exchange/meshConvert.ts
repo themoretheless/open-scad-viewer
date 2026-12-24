@@ -4,6 +4,7 @@
  * (`meshExportFormats`). Geometry and triangle colours (OBJ, PLY, 3MF) go across;
  * textures, units metadata and per-object identities do not.
  */
+import type { DocumentLengthUnit } from '../app/documentUnits'
 import type { MeshData } from '../core/mesh'
 import type { PolygonMesh } from '../kernel/geometry/polygon'
 import { inspectNurbsMesh, type NurbsMesh } from '../kernel/geometry/tessellation'
@@ -38,8 +39,10 @@ export interface MeshExportOptions {
   readonly title?: string | undefined
   /** One `0x01RRGGBB` per triangle of a single mesh, 0 for the default. 3MF, OBJ and PLY keep them. */
   readonly triangleColors?: Uint32Array | undefined
+  /** Unit of the written coordinates; default millimetres. 3MF and AMF always declare millimetres. */
+  readonly unit?: DocumentLengthUnit | undefined
 }
-export interface MeshConvertOptions extends MeshImportOptions, MeshExportOptions {}
+export interface MeshConvertOptions extends MeshImportOptions, Omit<MeshExportOptions, 'unit'> {}
 export type MeshExportArtifact = Awaited<ReturnType<typeof exportMeshFormatCompressed>>
 export interface MeshExportProgress {
   readonly phase: 'inspect' | 'export'
@@ -104,7 +107,9 @@ export async function exportMesh(
   if (!isMeshExportFormat(target)) throw new Error(`Unsupported target format ${JSON.stringify(target)}.`)
   onProgress?.({ phase: 'inspect', completed: 0, total: 2 })
   const serialize = (prepared: NurbsMesh) =>
-    (options.compressed ?? true) ? exportMeshFormatCompressed(prepared, target) : exportMeshFormat(prepared, target)
+    (options.compressed ?? true)
+      ? exportMeshFormatCompressed(prepared, target, options.unit)
+      : exportMeshFormat(prepared, target, options.unit)
 
   const quality = options.quality ?? 'viewport'
   const source = typeof options.source === 'string' ? options.source.trim() : ''

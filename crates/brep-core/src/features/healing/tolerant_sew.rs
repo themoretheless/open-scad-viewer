@@ -100,21 +100,13 @@ pub(crate) fn sew_before_shell_repair(model: &Model, budget: SewingBudget) -> Re
 #[derive(Clone, Debug)]
 pub struct CertifiedSewingRun {
     pub run: HealingRun,
-    pub tolerance_handoff: crate::ModelToleranceHandoff,
+    /// Absent when the run rolled back: the input is published unchanged and
+    /// `run.report` names the reason.
+    pub tolerance_handoff: Option<crate::ModelToleranceHandoff>,
 }
 
 pub fn sew_tolerant_certified(model: &Model, budget: SewingBudget) -> Result<CertifiedSewingRun> {
-    let input_mm = model.tolerance_mm;
-    let (mut run, handoff) = sew_tolerant_inner(model, budget, false)?;
-    let tolerance_handoff = match handoff {
-        Some(tolerance_handoff) => tolerance_handoff,
-        None => crate::enforce_model_tolerance_handoff(
-            cad_predicates::OperationBoundary::Sewing,
-            input_mm,
-            0.,
-            &mut run.model,
-        )?,
-    };
+    let (run, tolerance_handoff) = sew_tolerant_inner(model, budget, false)?;
     Ok(CertifiedSewingRun {
         run,
         tolerance_handoff,
@@ -330,7 +322,22 @@ fn sew_tolerant_inner(
     });
     append_skip_reasons(&mut run.report);
     let tolerance_handoff = if run.report.status == HealingStatus::Complete {
-        let measured_output_mm = measured.into_iter().fold(0.0_f64, f64::max);
+        let measured_output_mm = measured.iter().copied().fold(0.0_f64, f64::max);
+        // The allowance counts from the effective tolerance at the vertex that
+        // moved most, exactly as the sewing precondition admits its gap.
+        let effective = crate::tolerance_hierarchy::BodyTolerance::of(model)?;
+        let admitted_mm = operations
+            .iter()
+            .zip(&measured)
+            .filter(|(_, actual)| **actual == measured_output_mm)
+            .filter_map(|(operation, _)| match operation {
+                AutoRepairOperation::SnapVertex { vertex, .. } => Some(*vertex),
+                _ => None,
+            })
+            .flat_map(|vertex| incident_edges(model, vertex))
+            .map(|edge| effective.edge_mm(model, edge))
+            .fold(measured_output_mm, f64::min);
+        let input_mm = input_mm.max(admitted_mm);
         let handoff = crate::enforce_model_tolerance_handoff(
             cad_predicates::OperationBoundary::Sewing,
             input_mm,

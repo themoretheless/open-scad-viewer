@@ -1,13 +1,19 @@
 //! STEP and IGES import entry points that apply the kernel import policy after parsing.
 use brep_core::import_policy::{ImportBudget, ImportOutcome, ImportPolicy, ImportResult, apply_import_policy};
 
-/// Additive STEP facade; legacy `import_step_v*` signatures are unchanged.
+/// STEP of any retained protocol (AP203, AP214, AP242) with analytic, B-spline and
+/// rational carriers. The versioned `import_step_v*` entry points stay as they are.
 pub fn import_step_with_policy(
     text: &str,
     policy: ImportPolicy,
     budget: ImportBudget,
 ) -> ImportResult<ImportOutcome> {
-    let (model, _, _) = crate::step_interchange_v3::import_step_v3(text)?;
+    use crate::step_interchange_v3::{import_step_geometry, import_step_v3};
+    let model = match import_step_geometry(text) {
+        Ok(import) => import.model,
+        // Files of our `/3` writer select no product, which the general reader requires.
+        Err(error) => import_step_v3(text).map_err(|_| error)?.0,
+    };
     apply_import_policy(model, policy, budget)
 }
 
@@ -24,6 +30,21 @@ pub fn import_iges_v2_with_policy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_exports_with_curved_faces_pass_the_policy() {
+        let tool = brep_core::cuboid([1., -5., -1.], [6., 5., 12.]).unwrap();
+        let cylinder = brep_core::cylinder(3., 10.).unwrap();
+        let cut = brep_core::boolean(&cylinder, &tool, "difference").unwrap();
+        for model in [cylinder, cut] {
+            let (text, _, _) = crate::export_step_v9(&model).unwrap();
+            let outcome =
+                import_step_with_policy(&text, ImportPolicy::Strict, ImportBudget::default())
+                    .unwrap();
+            assert_eq!(outcome.model.faces.len(), model.faces.len());
+            assert!(outcome.defects.defects.is_empty());
+        }
+    }
 
     #[test]
     fn clean_step_file_passes_every_policy() {

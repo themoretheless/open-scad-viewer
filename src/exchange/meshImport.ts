@@ -31,8 +31,11 @@ import {
   detectMeshImportFormat,
   MESH_IMPORT_FORMATS,
   MESH_IMPORT_MAX_BYTES,
+  meshFormatDeclaresUnit,
+  namedMeshUnit,
   type MeshImportFormat,
 } from './meshFormats'
+import { toMillimetres, type DocumentLengthUnit } from '../app/documentUnits'
 
 export {
   detectMeshImportFormat,
@@ -100,6 +103,8 @@ export interface MeshImportOptions {
    * With `weld: false`, repair defaults to `none` so file indexing is preserved. */
   readonly repair?: MeshImportRepairMode
   readonly maxBytes?: number
+  /** Unit of an STL, OBJ, PLY or OFF file that does not name one; default millimetres. */
+  readonly unit?: DocumentLengthUnit | undefined
 }
 
 export interface MeshImportProgress {
@@ -132,7 +137,7 @@ export async function importMeshFile(
   }
   onProgress?.({ phase: 'decode', completed: 0, total: 5 })
   await warmGeometryKernel()
-  const raw = await decode(format, fileName, bytes)
+  const raw = inMillimetres(await decode(format, fileName, bytes), format, bytes, options.unit)
   onProgress?.({ phase: 'finalize', completed: 1, total: 5 })
   const repair = options.repair ?? (options.weld === false ? 'none' : 'conservative')
   return finalize(format, raw, options.weld ?? 0, repair, onProgress)
@@ -144,6 +149,18 @@ export async function importMeshFromFile(
   options: MeshImportOptions = {},
 ): Promise<ImportedMesh> {
   return importMeshFile(file.name ?? 'mesh', await file.arrayBuffer(), options)
+}
+
+/** Before welding: its tolerance is in millimetres. AMF and 3MF are decoded in millimetres already. */
+function inMillimetres(
+  raw: RawMesh,
+  format: MeshImportFormat,
+  bytes: Uint8Array,
+  fallback: DocumentLengthUnit = 'mm',
+): RawMesh {
+  const unit = meshFormatDeclaresUnit(format) ? 'mm' : (namedMeshUnit(format, bytes) ?? fallback)
+  if (unit === 'mm') return raw
+  return { ...raw, positions: Float64Array.from(raw.positions, value => toMillimetres(value, unit)) }
 }
 
 interface RawMesh {
