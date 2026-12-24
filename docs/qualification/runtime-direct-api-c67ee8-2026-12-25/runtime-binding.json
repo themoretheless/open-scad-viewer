@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "qualificationClaim": "none",
+  "scope": "Fresh Node host, two cube builds using the measured embedded geometry artifact; not browser or full qualification",
+  "artifactBytes": 24399800,
+  "artifactSha256": "c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+  "publicArtifactSha256": "c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+  "publicArtifactMatches": true,
+  "compilerLoads": 1,
+  "records": [
+    {
+      "engineClass": "mesh",
+      "manifestVersion": "own-rust-node-v243",
+      "declaredQualification": "qualified",
+      "declaredKernelFingerprint": "sha256:c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+      "observedKernelFingerprint": "sha256:c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+      "manifestIntegrityMatches": true,
+      "descriptorMatchesManifest": true,
+      "artifactMatchesManifest": true,
+      "runtimeEvidence": true,
+      "matches": true,
+      "meshCount": 1,
+      "volumeMm3": 1
+    },
+    {
+      "engineClass": "brep",
+      "manifestVersion": "brep-closed-v243",
+      "declaredQualification": "qualified",
+      "declaredKernelFingerprint": "sha256:c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+      "observedKernelFingerprint": "sha256:c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589",
+      "manifestIntegrityMatches": true,
+      "descriptorMatchesManifest": true,
+      "artifactMatchesManifest": true,
+      "runtimeEvidence": true,
+      "matches": true,
+      "meshCount": 1,
+      "volumeMm3": 1
+    }
+  ],
+  "matches": true
+}

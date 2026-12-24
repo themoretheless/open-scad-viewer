@@ -42,6 +42,34 @@ pub(crate) fn dispatch(v: Value) -> Result<Value> {
     }))
 }
 
+/// Levels of a whole scene in one call: item `i` uses `ladders[ladder[i]]`, shows level `current[i]`
+/// (-1 for none) and covers `pixelsPerUnit[i]`. A refused item answers -1 and keeps what it shows.
+pub(crate) fn dispatch_scene(v: Value) -> Result<Value> {
+    let ladders = field::<Vec<Vec<[f64; 2]>>>(&v, "ladders")?
+        .into_iter()
+        .map(|ladder| {
+            let level = |[count, error_upper]: [f64; 2]| Level { triangle_count: count as usize, error_upper };
+            ladder.into_iter().map(level).collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let ladder: Vec<usize> = field(&v, "ladder")?;
+    let current: Vec<i64> = field(&v, "current")?;
+    let scale: Vec<f64> = field(&v, "pixelsPerUnit")?;
+    if ladder.len() != current.len() || ladder.len() != scale.len() || ladder.iter().any(|&i| i >= ladders.len()) {
+        return Err(input("Viewer LOD scene arrays do not match"));
+    }
+    let (pixel_budget, triangle_budget, hysteresis) =
+        (field(&v, "pixelBudget")?, field(&v, "triangleBudget")?, field(&v, "hysteresis")?);
+    let levels: Vec<i64> = (0..ladder.len())
+        .map(|i| {
+            let request = Request { pixels_per_unit: scale[i], pixel_budget, triangle_budget, hysteresis };
+            lod::select(&ladders[ladder[i]], usize::try_from(current[i]).ok(), request)
+                .map_or(-1, |selection| selection.level as i64)
+        })
+        .collect();
+    Ok(json!({ "levels": levels }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +104,19 @@ mod tests {
         let held = dispatch(request(three(), json!(1), 12.)).unwrap();
         assert_eq!(held["level"], 1);
         assert_eq!(held["reason"], "hysteresis-hold");
+    }
+
+    #[test]
+    fn a_scene_answers_like_its_items_and_refuses_them_one_by_one() {
+        let ask = |ladder: Value| {
+            dispatch_scene(json!({
+                "ladders": [[[100, 0.4], [400, 0.1], [1600, 0.025]], [[100, 0.4]]],
+                "ladder": ladder, "current": [-1, 2, 1, 0], "pixelsPerUnit": [20., 0.5, 12., 20.],
+                "pixelBudget": 1., "triangleBudget": 100_000, "hysteresis": 1.5}))
+        };
+        assert_eq!(ask(json!([0, 0, 0, 1])).unwrap()["levels"], json!([2, 1, 1, -1]));
+        assert!(ask(json!([0, 0, 0, 2])).is_err());
+        assert!(ask(json!([0, 0])).is_err());
     }
 
     #[test]

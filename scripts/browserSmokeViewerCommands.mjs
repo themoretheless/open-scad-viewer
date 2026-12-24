@@ -40,12 +40,16 @@ export async function viewerCommandEffects({ browser, origin, errors }) {
     }
     const calls = ({ before, after }, method) => (after.calls[method] ?? 0) - (before.calls[method] ?? 0)
 
+    /** The frame draws exactly what the display level plan allows, whatever the camera did. */
+    const levelsFollowPlan = async when => assert.deepEqual((await state()).levels.problems, [], `${when}: levels`)
+    await levelsFollowPlan('first frame')
     const home = (await state()).camera
     const checked = []
     for (const [name, expected] of Object.entries(VIEWS)) {
       const { camera } = (await run(name)).after
       for (const [axis, value] of Object.entries(expected))
         assert.ok(turn(camera[axis] - value) < 0.02, `${name}: ${axis} ${camera[axis]} ≠ ${value}`)
+      await levelsFollowPlan(name)
       checked.push(name)
     }
     const iso = (await run('Изометрия')).after.camera

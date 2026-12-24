@@ -98,6 +98,11 @@ export class MeshDisplayController {
             budget: this.budget,
             store,
           })
+          // The selector steps down one level per query: ask again until nothing moves.
+          if (changed.length) {
+            this.lastKey = ''
+            this.requestRender()
+          }
         } catch {
           // A refused selection keeps the bound geometry; it is still a valid display.
           changed = []

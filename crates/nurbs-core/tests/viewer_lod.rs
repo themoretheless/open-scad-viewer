@@ -128,3 +128,13 @@ fn downgrade_never_leaves_the_pixel_budget_and_settles() {
     }
     assert_eq!(seen, vec![2, 2, 2, 2, 2, 2]);
 }
+
+#[test]
+fn a_close_view_takes_the_finest_level_when_none_is_good_enough() {
+    let levels = levels();
+    for current in [None, Some(0), Some(1), Some(2)] {
+        let close = lod::select(&levels, current, request(100.)).unwrap();
+        assert_eq!(close.level, 2, "from {current:?}");
+        assert!(!close.within_pixel_budget);
+    }
+}

@@ -295,12 +295,7 @@ describe('progressive level store', () => {
 
 describe('meshLod with display planning', () => {
   it('shows the base, refines progressively and caps far meshes', () => {
-    vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-      level: levels.length - 1,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => levels.length - 1))
     const { dev } = device()
     const idle = manualScheduler(),
       cache = picking()
@@ -322,12 +317,7 @@ describe('meshLod with display planning', () => {
   })
 
   it('marks bounding-box entities as box proxies unless the budget turns them off', () => {
-    vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-      level: levels.length - 1,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => levels.length - 1))
     const { dev } = device()
     const cache = picking()
     const near = mesh([level(4, 0.4), level(16, 0.1)], { center: [0, 0, 5] })

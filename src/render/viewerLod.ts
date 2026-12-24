@@ -1,5 +1,5 @@
 /**
- * Screen-size inputs for the native viewer LOD selector (`nurbs_viewer_lod_select`).
+ * Screen-size inputs for the native viewer LOD selector (`nurbs_viewer_lod_scene`).
  * Levels and their error bounds belong to the caller; this module only measures
  * how many screen pixels one model unit covers and forwards the choice to Rust.
  */
@@ -13,18 +13,11 @@ export interface ViewerLodLevel {
   readonly errorUpper: number
 }
 
-export interface ViewerLodRequest {
-  readonly pixelsPerUnit: number
+export interface ViewerLodPolicy {
+  /** Allowed projected geometric error in screen pixels. */
   readonly pixelBudget: number
   readonly triangleBudget: number
   readonly hysteresis: number
-}
-
-export interface ViewerLodSelection {
-  readonly level: number
-  readonly projectedError: number
-  readonly withinPixelBudget: boolean
-  readonly reason: 'initial' | 'pixel-budget' | 'hysteresis-hold' | 'triangle-budget'
 }
 
 export interface ViewerLodCamera {
@@ -65,11 +58,24 @@ export function pixelsPerUnit(camera: ViewerLodCamera, center: Vec3, radius: num
   return (camera.viewportHeightPx * camera.eyeDistance) / (2 * depth * halfHeight)
 }
 
-/** Picks one of two or three existing levels; hysteresis and budgets are enforced natively. */
-export function selectViewerLod(
-  levels: readonly ViewerLodLevel[],
-  current: number | null,
-  request: ViewerLodRequest,
-): ViewerLodSelection {
-  return callGeometryRust<ViewerLodSelection>('nurbs_viewer_lod_select', { levels, current, request })
+export interface ViewerLodItem {
+  readonly levels: readonly ViewerLodLevel[]
+  readonly current: number | null
+  /** Screen pixels per unit of the levels' own error bounds. */
+  readonly pixelsPerUnit: number
+}
+
+/** Levels for every mesh of a frame in one kernel call; null where the ladder is refused. */
+export function selectSceneLods(items: readonly ViewerLodItem[], policy: ViewerLodPolicy): (number | null)[] {
+  if (!items.length) return []
+  const index = new Map<readonly ViewerLodLevel[], number>()
+  for (const { levels } of items) if (!index.has(levels)) index.set(levels, index.size)
+  const { levels } = callGeometryRust<{ levels: number[] }>('nurbs_viewer_lod_scene', {
+    ladders: [...index.keys()].map(ladder => ladder.map(level => [level.triangleCount, level.errorUpper])),
+    ladder: items.map(item => index.get(item.levels)!),
+    current: items.map(item => item.current ?? -1),
+    pixelsPerUnit: items.map(item => item.pixelsPerUnit),
+    ...policy,
+  })
+  return levels.map(level => (level < 0 ? null : level))
 }

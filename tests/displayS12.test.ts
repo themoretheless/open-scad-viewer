@@ -266,12 +266,7 @@ describe('bounding-box draw path', () => {
   })
 
   it('marks meshes on the bounding-box representation for the frame encoder', () => {
-    vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-      level: levels.length - 1,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => levels.length - 1))
     const { dev } = device()
     const near = mesh({ levels: [level(4, 0.4), level(16, 0.1)], center: [0, 0, 5] })
     const far = mesh({ levels: [level(4, 0.4), level(16, 0.1)], center: [0, 0, -5000] })
@@ -366,12 +361,7 @@ describe('levels produced on demand', () => {
   })
 
   it('never binds a placeholder through the synchronous path', async () => {
-    vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-      level: levels.length - 1,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => levels.length - 1))
     const fake = fakeProvider(summary)
     const source = new OnDemandLevelSource(fake.provider, geometryKey)
     const m = mesh({ assetId: 'asset:a', native: snapshot() })
@@ -386,12 +376,7 @@ describe('levels produced on demand', () => {
   })
 
   it('drives summaries, selection and boxes through the display controller', async () => {
-    vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-      level: levels.length - 1,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => levels.length - 1))
     const fake = fakeProvider(summary)
     const requestRender = vi.fn()
     const controller = new MeshDisplayController(requestRender, () => fake.provider)

@@ -12,6 +12,8 @@ import { DEFAULT_DISPLAY_BUDGET, sameDisplayBudget, type DisplayBudget } from '.
 import { carryMeshPublication, deltaMeshFromMeshData, diffSceneEntities } from './sceneDelta'
 import { countOperation } from '../dev/operationCounters'
 import { InstancedSceneBuffers, instancePickId, resolveInstancePick, type InstancingMetrics } from './instancedScene'
+import { RecordingLevels, type RecordedLevelState } from './recordingLevels'
+import { computeOrbitCameraFrame } from './orbitCameraProjection'
 import { RecordingInstanceSteps, type InstanceStepMetrics } from './recordingInstanceSteps'
 import { CameraHistory, cameraStatesEqual, type CameraHistorySnapshot, type CameraState } from './cameraHistory'
 import { clampGestureDistance, computeOrbitUpdate, computePanUpdate, computeWheelDistance } from './cameraGestures'
@@ -35,7 +37,7 @@ import {
   type SetMeshesOptions,
   type ShadingModel,
 } from './rendererContracts'
-import type { WebGPUFrameDiagnostics } from './types'
+import { FOV_Y, type WebGPUFrameDiagnostics } from './types'
 import { ISO_PITCH, ISO_YAW, standardViewOrientation, type ProjectionMode, type StandardView } from './viewportModel'
 import type { GpuBufferArena, GpuCsgTree, GpuWboitRenderer, SlicerResult, WebGPURenderer } from './webgpuRenderer'
 import { DEFAULT_ANTI_ALIASING_MODE, type AntiAliasingMode } from './antiAliasing'
@@ -64,6 +66,8 @@ export interface RecordingSceneState {
   readonly sceneUploads: number
   readonly measuring: boolean
   readonly displayBudget: DisplayBudget
+  /** What the last frame drew of the display level plan. */
+  readonly levels: RecordedLevelState
   readonly calls: Readonly<Record<string, number>>
 }
 
@@ -131,6 +135,8 @@ export class RecordingRenderer implements PublicRenderer {
   /** Shadow, section cap, transparent and edge instance-step runs; staged only while instancing is on. */
   private readonly instanceSteps = new RecordingInstanceSteps()
   private section = false
+  private readonly levels = new RecordingLevels(() => this.requestRender())
+  private fovY = FOV_Y
 
   private record(method: string) {
     this.callCounts.set(method, (this.callCounts.get(method) ?? 0) + 1)
@@ -200,6 +206,7 @@ export class RecordingRenderer implements PublicRenderer {
       sceneUploads: this.sceneUploads,
       measuring: this.measurement !== null,
       displayBudget: this.displayBudget,
+      levels: this.levels.state,
       calls: Object.fromEntries(this.callCounts),
     }
   }
@@ -221,6 +228,7 @@ export class RecordingRenderer implements PublicRenderer {
     this.canvas = null
     this.instanced.destroy()
     this.instanceSteps.clear()
+    this.levels.dispose()
     this.setStatus({ status: 'destroyed' })
   }
 
@@ -324,6 +332,7 @@ export class RecordingRenderer implements PublicRenderer {
       this.raf = 0
       if (this.status.status !== 'ready') return
       this.framesDrawn++
+      this.drawLevels()
       countOperation('viewportFrames')
       const token = this.pendingFrameToken
       this.pendingFrameToken = null
@@ -364,9 +373,34 @@ export class RecordingRenderer implements PublicRenderer {
       reusedEntities: meshes.length - uploaded.length,
     }
     this.instanced.stage(meshes)
+    this.levels.stage(meshes)
     if (this.displayMode === 'edges') this.ensureInspectionEdges()
     this.pendingFrameToken = options.frameToken ?? null
     this.requestRender()
+  }
+
+  /** Choose and bind display levels as the WebGPU frame does before it encodes. */
+  private drawLevels() {
+    const height = this.canvas?.height || this.canvas?.clientHeight || 0
+    if (!(height > 0)) return
+    const { yaw, pitch, distance, target, projection } = this.camera
+    const width = this.canvas?.width || this.canvas?.clientWidth || height
+    const view = computeOrbitCameraFrame({
+      yaw,
+      pitch,
+      distance,
+      target: [...target],
+      aspect: width / height,
+      fovY: this.fovY,
+      projection,
+      bounds: this.levels.boundsOf(this.isolated ? this.selected : null),
+      backgroundRadius: 1,
+    })
+    const { visibility, isolated, selected } = this
+    this.levels.frame(
+      { eye: view.eye, distance, eyeDistance: view.eyeDistance, fovY: this.fovY, projection, viewportHeightPx: height },
+      index => visibility[index] !== false && (!isolated || index === selected),
+    )
   }
 
   /** Stage the instance-step passes the WebGPU frame would encode with the current state. */
@@ -486,8 +520,9 @@ export class RecordingRenderer implements PublicRenderer {
     return this.commitCamera({ ...this.camera, yaw, pitch })
   }
 
-  setPerspectiveFieldOfView(_radians: number) {
+  setPerspectiveFieldOfView(radians: number) {
     this.record('setPerspectiveFieldOfView')
+    if (Number.isFinite(radians) && radians >= 0.005 && radians <= Math.PI * 0.85) this.fovY = radians
     this.requestRender()
   }
 
@@ -611,6 +646,7 @@ export class RecordingRenderer implements PublicRenderer {
     this.record('setDisplayBudget')
     if (sameDisplayBudget(this.displayBudget, budget)) return
     this.displayBudget = budget
+    this.levels.setBudget(budget)
     this.requestRender()
   }
   getDisplayBudget(): DisplayBudget {

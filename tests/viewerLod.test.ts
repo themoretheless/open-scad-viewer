@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pixelsPerUnit, selectViewerLod, type ViewerLodCamera } from '../src/render/viewerLod'
+import { pixelsPerUnit, selectSceneLods, type ViewerLodCamera } from '../src/render/viewerLod'
 
 const camera = (overrides: Partial<ViewerLodCamera> = {}): ViewerLodCamera => ({
   eye: [0, 0, 10],
@@ -46,24 +46,23 @@ describe('native viewer LOD selection', () => {
     { triangleCount: 400, errorUpper: 0.1 },
     { triangleCount: 1600, errorUpper: 0.025 },
   ]
-  const request = (pixelsPerUnit: number) => ({
-    pixelsPerUnit,
-    pixelBudget: 1,
-    triangleBudget: 100_000,
-    hysteresis: 1.5,
-  })
+  const policy = { pixelBudget: 1, triangleBudget: 100_000, hysteresis: 1.5 }
+  const select = (...items: [current: number | null, pixelsPerUnit: number, levels?: typeof levels][]) =>
+    selectSceneLods(
+      items.map(([current, pixelsPerUnit, own = levels]) => ({ levels: own, current, pixelsPerUnit })),
+      policy,
+    )
 
   it('selects through the installed kernel and holds inside the hysteresis band', () => {
-    expect(selectViewerLod(levels, null, request(20))).toMatchObject({
-      level: 2,
-      reason: 'initial',
-      withinPixelBudget: true,
-    })
-    expect(selectViewerLod(levels, 1, request(12))).toMatchObject({ level: 1, reason: 'hysteresis-hold' })
-    expect(selectViewerLod(levels, 2, request(0.5))).toMatchObject({ level: 1, reason: 'pixel-budget' })
+    expect(select([null, 20], [1, 12], [2, 0.5])).toEqual([2, 1, 1])
+    expect(select()).toEqual([])
   })
 
-  it('refuses a single level', () => {
-    expect(() => selectViewerLod(levels.slice(0, 1), null, request(1))).toThrow()
+  it('takes the finest level when the view is too close for any', () => {
+    expect(select([null, 1000], [0, 1000], [2, 1000])).toEqual([2, 2, 2])
+  })
+
+  it('refuses a single level without spoiling its neighbours', () => {
+    expect(select([null, 20, levels.slice(0, 1)], [null, 20])).toEqual([null, 2])
   })
 })

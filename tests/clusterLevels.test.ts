@@ -104,12 +104,7 @@ const camera: ViewerLodCamera = {
 const picking = () => ({ release: vi.fn(), query: vi.fn(() => null) }) as unknown as NativePickingCache
 const flushTimers = () => new Promise(resolve => setTimeout(resolve, 0))
 const selectLevel = (pick: (count: number) => number) =>
-  vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation(levels => ({
-    level: pick(levels.length),
-    projectedError: 0,
-    withinPixelBudget: true,
-    reason: 'initial',
-  }))
+  vi.spyOn(viewerLod, 'selectSceneLods').mockImplementation(items => items.map(({ levels }) => pick(levels.length)))
 
 beforeEach(() => vi.stubGlobal('GPUBufferUsage', { VERTEX: 1, INDEX: 2, COPY_DST: 4 }))
 afterEach(() => {

@@ -40,7 +40,8 @@ pub struct Selection {
 
 /// Levels are ordered coarse to fine, with strictly increasing triangle counts
 /// and strictly decreasing error bounds. Budget-forced changes bypass the
-/// hysteresis band. At least one existing level must fit the triangle budget.
+/// hysteresis band. When no level meets the pixel budget, the finest one is
+/// taken. At least one existing level must fit the triangle budget.
 pub fn select(levels: &[Level], current: Option<usize>, request: Request) -> Result<Selection> {
     check(
         (2..=3).contains(&levels.len()),
@@ -89,7 +90,8 @@ pub fn select(levels: &[Level], current: Option<usize>, request: Request) -> Res
             .copied()
             .filter(|&index| projected(index) <= limit)
             .last()
-            .unwrap_or(eligible[0])
+            // Nothing is good enough: the closest to it is the finest level, not the coarsest.
+            .unwrap_or(eligible[eligible.len() - 1])
     };
     let base = finest_within(request.pixel_budget);
     let current_valid = current.filter(|&index| eligible.contains(&index));

@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v243: raw 24,399,800 bytes; display levels of a whole scene in one call; the finest level when no level is good enough.
+  // Budgets are those of v242: the build is 17,235,978 bytes.
+  c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 259,
+    geometryChunkBytes: 8_680_000,
+    totalAssetBytes: 17_245_000,
+    rawGeometryBytes: 24_401_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+    }),
+  }),
   // Runtime v242: raw 24,397,612 bytes; a sweep faces a guide curve and names what is wrong with it.
   // Total assets raised by 10,000 bytes, the geometry chunk by 10,000 to 8,680,000: it is 8,670,978 bytes.
   '25fe2ca3684c4578b8050b69d18d7ac800351e07ad7fc50f5fe304a00e9986fa': Object.freeze({

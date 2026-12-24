@@ -120,12 +120,9 @@ describe('mesh LOD binding', () => {
   it('selects by projected error with world scale and skips hidden meshes', () => {
     const { dev } = device(),
       cache = picking()
-    const select = vi.spyOn(viewerLod, 'selectViewerLod').mockImplementation((levels, current) => ({
-      level: current === null ? levels.length - 1 : 0,
-      projectedError: 0,
-      withinPixelBudget: true,
-      reason: 'initial',
-    }))
+    const select = vi
+      .spyOn(viewerLod, 'selectSceneLods')
+      .mockImplementation(items => items.map(({ levels, current }) => (current === null ? levels.length - 1 : 0)))
     const m = mesh([level(4, 0.4), level(16, 0.1)]),
       hidden = mesh([level(4, 0.4), level(16, 0.1)])
     hidden.visible = false
@@ -138,8 +135,10 @@ describe('mesh LOD binding', () => {
       viewportHeightPx: 1000,
     }
     expect(updateMeshLods(dev, [m, hidden], camera, cache)).toEqual([m])
-    expect(select.mock.calls[0][0].map(l => l.errorUpper)).toEqual([0.8, 0.2])
-    expect(select.mock.calls[0][2].pixelsPerUnit).toBeCloseTo((1000 * 10) / (2 * 9 * 10), 9)
+    // The body is twice as large as its levels, so their errors cover twice the pixels.
+    expect(select.mock.calls[0]![0]).toHaveLength(1)
+    expect(select.mock.calls[0]![0][0]!.levels).toBe(m.lod!.levels)
+    expect(select.mock.calls[0]![0][0]!.pixelsPerUnit).toBeCloseTo((2 * 1000 * 10) / (2 * 9 * 10), 9)
     expect(m.lod?.current).toBe(1)
     expect(updateMeshLods(dev, [m], camera, cache)).toEqual([m])
     expect(m.lod?.current).toBe(0)

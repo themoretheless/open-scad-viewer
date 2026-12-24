@@ -31,6 +31,7 @@ const OPS: &[&str] = &[
     "brep_nurbs_display",
     "brep_nurbs_to_polygon",
     "nurbs_viewer_lod_select",
+    "nurbs_viewer_lod_scene",
     "brep_nurbs_display_levels",
 ];
 
@@ -181,6 +182,7 @@ fn handle(mut v: Value) -> Result<Value> {
         )?),
         "brep_nurbs_display" => brep_display::dispatch(v),
         "nurbs_viewer_lod_select" => viewer_lod::dispatch(v),
+        "nurbs_viewer_lod_scene" => viewer_lod::dispatch_scene(v),
         "brep_nurbs_display_levels" => brep_display::dispatch_levels(v),
         "brep_nurbs_to_polygon" => {
             let t = brep::nurbs(&take_field(&mut v, "model")?, field(&v, "segments")?)?;

@@ -16,7 +16,7 @@ import {
   type ProgressiveLevelStore,
 } from './displayScheduler'
 import { isDeferredLevel } from './deferredLevels'
-import { pixelsPerUnit, selectViewerLod, type ViewerLodCamera } from './viewerLod'
+import { pixelsPerUnit, selectSceneLods, type ViewerLodCamera, type ViewerLodPolicy } from './viewerLod'
 
 export interface GMeshLodState {
   readonly levels: readonly MeshLodLevel[]
@@ -29,14 +29,7 @@ export interface GMeshLodState {
   >
 }
 
-export interface MeshLodPolicy {
-  /** Allowed projected geometric error in screen pixels. */
-  readonly pixelBudget: number
-  readonly triangleBudget: number
-  readonly hysteresis: number
-}
-
-export const DEFAULT_MESH_LOD_POLICY: MeshLodPolicy = { pixelBudget: 0.75, triangleBudget: 200_000, hysteresis: 1.5 }
+export const DEFAULT_MESH_LOD_POLICY: ViewerLodPolicy = { pixelBudget: 0.75, triangleBudget: 200_000, hysteresis: 1.5 }
 
 export function createMeshLodState(
   mesh: GMesh,
@@ -158,25 +151,28 @@ export function updateMeshLods(
   meshes: readonly GMesh[],
   camera: ViewerLodCamera,
   nativePicking: NativePickingCache,
-  policy: MeshLodPolicy = DEFAULT_MESH_LOD_POLICY,
+  policy: ViewerLodPolicy = DEFAULT_MESH_LOD_POLICY,
   display: MeshLodDisplayOptions = {},
 ): GMesh[] {
   const changed: GMesh[] = []
   const plan = display.budget ? planDisplayCaps(meshes, camera, display.budget) : null
-  for (const mesh of meshes) {
-    const lod = mesh.lod
-    if (!lod || !mesh.visible) continue
-    const { center, radius } = mesh.worldBounds
-    const selection = selectViewerLod(
-      lod.levels.map(level => ({
-        triangleCount: level.triangleCount,
-        errorUpper: level.errorUpper * worldScale(mesh.transform),
-      })),
-      lod.current,
-      { pixelsPerUnit: pixelsPerUnit(camera, center, radius), ...policy },
-    )
+  const items = meshes.flatMap(mesh => (mesh.lod && mesh.visible ? [{ mesh, lod: mesh.lod }] : []))
+  const selected = selectSceneLods(
+    items.map(({ mesh, lod }) => ({
+      levels: lod.levels,
+      current: lod.current,
+      // The bounds are in model units, which the transform stretches.
+      pixelsPerUnit:
+        pixelsPerUnit(camera, mesh.worldBounds.center, mesh.worldBounds.radius) * worldScale(mesh.transform),
+    })),
+    policy,
+  )
+  for (const [index, { mesh, lod }] of items.entries()) {
+    const level = selected[index] ?? null
+    // A refused ladder keeps the bound geometry, which is still a valid display.
+    if (level === null) continue
     const entry = plan?.get(mesh)
-    const target = Math.min(selection.level, entry?.maxLevel ?? selection.level)
+    const target = Math.min(level, entry?.maxLevel ?? level)
     let rebound: boolean
     if (display.store && !isBaseLevel(lod, lod.levels[target])) {
       const resolved = display.store.resolve(dev, mesh, target)
