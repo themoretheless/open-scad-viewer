@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import {ref,watch} from 'svet'
+import CadQuantityInput from './CadQuantityInput.svt'
+import {readSolidImage,SOLID_PATTERNS,type SolidPattern,type SolidTexture} from '../kernel/solidTexture'
+import {ENV_PRESETS} from '../render/rendererContracts'
+import {dimensionLabel} from '../app/documentQuantity'
+import type {DocumentLengthUnit} from '../app/documentUnits'
+
+const props=defineProps<{texture?:SolidTexture;environment:string;gpu:boolean;locale:'ru'|'en';unit?:DocumentLengthUnit}>()
+const emit=defineEmits<{texture:[SolidTexture|undefined];environment:[string]}>()
+const label=(ru:string,en:string)=>props.locale==='ru'?ru:en
+const NAMES:Record<SolidPattern,[string,string,number]>={
+  wood:['Дерево','Wood',8],brushed:['Шлифованный металл','Brushed metal',10],carbon:['Углеткань','Carbon weave',8],
+  knurl:['Накатка','Knurl',2],layers:['Слои печати','Print layers',.4],checker:['Клетка','Checker',10],image:['Своя картинка…','Own picture…',50],
+}
+const ENVIRONMENTS:Record<string,string>={none:'Обычный свет','studio-softbox':'Студия','outdoor-sky':'Небо',workshop:'Мастерская'}
+const file=ref<HTMLInputElement|null>(null),error=ref('')
+watch(()=>props.texture,()=>{error.value=''})
+function choose(event:Event){
+  const select=event.target as HTMLSelectElement,pattern=select.value as SolidPattern|''
+  if(pattern==='image'){
+    // The list goes back to what the body has: nothing changes until a picture is read.
+    select.value=props.texture?.pattern??''
+    file.value?.click()
+  }else emit('texture',pattern?{pattern,sizeMm:NAMES[pattern][2]}:undefined)
+}
+async function load(event:Event){
+  const input=event.target as HTMLInputElement,picture=input.files?.[0]
+  input.value=''
+  if(!picture)return
+  try{
+    const image=await readSolidImage(picture)
+    emit('texture',{pattern:'image',sizeMm:props.texture?.pattern==='image'?props.texture.sizeMm:NAMES.image[2],image})
+  }catch{error.value=label('Не удалось прочитать картинку. Нужен файл PNG, JPEG или WebP.','The picture could not be read. Choose a PNG, JPEG or WebP file.')}
+}
+const change=(part:Partial<SolidTexture>)=>{if(props.texture)emit('texture',{...props.texture,...part})}
+function turn(event:Event){
+  const value=(event.target as HTMLInputElement).valueAsNumber
+  if(Number.isFinite(value)&&Math.abs(value)<=360)change({angleDeg:value})
+}
+</script>
+<template>
+  <div class="material-texture">
+    <label>{{ label('Рисунок поверхности','Surface pattern') }}
+      <select :value="texture?.pattern??''" data-material-pattern @change="choose">
+        <option value="">{{ label('Нет','None') }}</option>
+        <option v-for="pattern in SOLID_PATTERNS" :key="pattern" :value="pattern">{{ label(NAMES[pattern][0],NAMES[pattern][1]) }}</option>
+      </select>
+    </label>
+    <input ref="file" type="file" accept="image/png,image/jpeg,image/webp" hidden data-material-picture @change="load">
+    <template v-if="texture">
+      <label>{{ dimensionLabel(label('Размер рисунка, мм','Pattern size, mm'),unit) }}
+        <CadQuantityInput :unit="unit" :model-value="texture.sizeMm" :locale="locale" :min=".01" :max="10000" :aria-label="dimensionLabel(label('Размер рисунка, мм','Pattern size, mm'),unit)" @update:model-value="value=>change({sizeMm:value})" />
+      </label>
+      <label>{{ label('Поворот, °','Turn, °') }}
+        <input type="number" min="-360" max="360" step="15" :value="texture.angleDeg??0" data-material-turn @change="turn">
+      </label>
+    </template>
+    <label>{{ label('Свет вокруг сцены','Light around the scene') }}
+      <select :value="environment" data-scene-environment @change="emit('environment',($event.target as HTMLSelectElement).value)">
+        <option v-for="preset in ENV_PRESETS" :key="preset.id" :value="preset.id">{{ label(ENVIRONMENTS[preset.id]??preset.name,preset.name) }}</option>
+      </select>
+    </label>
+    <small v-if="!gpu">{{ label('Рисунок и свет видны при работе WebGPU. Они сохранены в проекте.','The pattern and the light need WebGPU to be seen. They are kept in the project.') }}</small>
+    <p v-if="error" role="alert">{{ error }}</p>
+  </div>
+</template>
+<style scoped>
+.material-texture,.material-texture label{display:grid;gap:4px;min-width:0}
+.material-texture{gap:8px;padding:8px 0}
+.material-texture select,.material-texture input{min-width:0;width:100%}
+.material-texture small{color:var(--text-dim)}
+.material-texture p{margin:0}
+</style>

@@ -7,7 +7,7 @@ import {
   type AntiAliasingMode,
 } from '../render/antiAliasing'
 import type { SolidGpuBody } from './solidGpuMesh'
-export { smoothTriangleList, type SolidGpuBody } from './solidGpuMesh'
+export type { SolidGpuBody } from './solidGpuMesh'
 /**
  * Smooth GPU display for the Solid workspace.
  *
@@ -15,16 +15,20 @@ export { smoothTriangleList, type SolidGpuBody } from './solidGpuMesh'
  * `viewBox`. This layer draws the same bodies with WebGPU underneath that SVG using an identical mapping, so the
  * SVG keeps picking, gizmos and previews while the surfaces get dense tessellation and per-pixel shading.
  */
-import { solidRotationColumns, type SolidGpuView } from './solidGpuCamera'
-import { solidGpuPipelineFactory } from './solidGpuPipeline'
-import { buildSolidTransparentBsp } from './solidGpuTransparency'
+import { isSolidGpuSupported, solidRotationColumns, type SolidGpuView } from './solidGpuCamera'
+import { SolidGpuLooks } from './solidGpuLooks'
+import { solidGpuPipelineFactory, SOLID_VERTEX_FLOATS } from './solidGpuPipeline'
+import { buildSolidTransparentBsp, transparentIndexes } from './solidGpuTransparency'
 export { solidRotationColumns, type SolidGpuView } from './solidGpuCamera'
 
 const scratchRotation = new Float32Array(12)
 const scratchUniforms = new Float32Array(20)
 
-export function isSolidGpuSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'gpu' in navigator && !!navigator.gpu
+function lowestCorner(positions: Float32Array | undefined): [number, number, number] {
+  const corner: [number, number, number] = [Infinity, Infinity, Infinity]
+  if (!positions?.length) return [0, 0, 0]
+  for (let i = 0; i < positions.length; i++) corner[i % 3] = Math.min(corner[i % 3]!, positions[i]!)
+  return corner
 }
 
 export class SolidGpuLayer {
@@ -35,7 +39,10 @@ export class SolidGpuLayer {
   private transparentBindGroup: GPUBindGroup | null = null
   private transparentVertices: GPUBuffer | null = null
   private transparentTree: TransparentBsp | null = null
-  private transparentData: Float32Array | null = null
+  private transparentOrder: Uint32Array | null = null
+  private transparentIndexBuffer: GPUBuffer | null = null
+  private looks: SolidGpuLooks | null = null
+  private environment = 'none'
   private transparentDirection: number[] | null = null
   private opaqueCount = 0
   private transparentTriangles: Array<{ first: number; body: string }> = []
@@ -120,14 +127,16 @@ export class SolidGpuLayer {
         size: 48 + 16 + 16,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       })
-      this.bindGroup = device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
-      })
-      this.transparentBindGroup = device.createBindGroup({
-        layout: this.transparentPipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
-      })
+      // A picture that does not load must not take the display down: the body keeps its plain colour.
+      this.looks = new SolidGpuLooks(
+        device,
+        () => {
+          this.bindGroup = this.transparentBindGroup = null
+          this.requestFrame()
+        },
+        error => this.canvas.setAttribute?.('data-texture-error', String(error)),
+      )
+      void this.looks.setEnvironment(this.environment)
       this.unsubscribeAA = subscribeAntiAliasingMode(mode => this.setAntiAliasingMode(mode))
       this.deviceLost = false
       device.lost
@@ -169,7 +178,7 @@ export class SolidGpuLayer {
       if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw Error('Invalid material opacity')
       total += body.positions.length / 3
     }
-    const data = new Float32Array(total * 13)
+    const data = new Float32Array(total * SOLID_VERTEX_FLOATS)
     this.opaqueCount = 0
     this.transparentTriangles = []
     this.transparentBodyIds.clear()
@@ -187,16 +196,19 @@ export class SolidGpuLayer {
     }
     this.ranges = new Map()
     let offset = 0
-    for (const body of ordered) {
+    this.looks?.setBodies(
+      ordered.map(({ id, texture, positions }) => ({ id, texture, anchor: lowestCorner(texture && positions) })),
+    )
+    for (const [look, body] of ordered.entries()) {
       const count = body.positions.length / 3
-      this.ranges.set(body.id, { start: offset / 13, count })
+      this.ranges.set(body.id, { start: offset / SOLID_VERTEX_FLOATS, count })
       const alpha = body.opacity ?? 1
       if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) throw Error('Invalid material opacity')
       if (alpha === 1) this.opaqueCount += count
       else if (alpha > 0) {
         this.transparentBodyIds.add(body.id)
         for (let i = 0; i < count; i += 3) {
-          this.transparentTriangles.push({ first: offset / 13 + i, body: body.id })
+          this.transparentTriangles.push({ first: offset / SOLID_VERTEX_FLOATS + i, body: body.id })
         }
       }
       const c0 = body.color ? body.color[0] : 1
@@ -220,6 +232,7 @@ export class SolidGpuLayer {
         data[offset++] = met
         data[offset++] = rough
         data[offset++] = alpha
+        data[offset++] = look
       }
     }
     this.vertexBuffer?.destroy()
@@ -263,21 +276,22 @@ export class SolidGpuLayer {
       if (!range) continue
       if (this.transparentBodyIds.has(id)) touchedTransparent = true
       this.dragOffsets.set(id, deltaCopy)
-      const needed = range.count * 13
+      const needed = range.count * SOLID_VERTEX_FLOATS
       if (!this.dragScratch || this.dragScratch.length < needed) {
         this.dragScratch = new Float32Array(needed)
       }
       const slice = this.dragScratch.length === needed ? this.dragScratch : this.dragScratch.subarray(0, needed)
       for (let i = 0; i < range.count; i++) {
-        const from = (range.start + i) * 13,
-          to = i * 13
+        const from = (range.start + i) * SOLID_VERTEX_FLOATS,
+          to = i * SOLID_VERTEX_FLOATS
         slice[to] = packed[from]! + dx
         slice[to + 1] = packed[from + 1]! + dy
         slice[to + 2] = packed[from + 2]! + dz
-        for (let k = 3; k < 13; k++) slice[to + k] = packed[from + k]!
+        for (let k = 3; k < SOLID_VERTEX_FLOATS; k++) slice[to + k] = packed[from + k]!
       }
-      device.queue.writeBuffer(buffer, range.start * 13 * 4, slice)
+      device.queue.writeBuffer(buffer, range.start * SOLID_VERTEX_FLOATS * 4, slice)
     }
+    this.looks?.setDragOffset(ids, deltaCopy)
     if (touchedTransparent) {
       try {
         this.rebuildTransparency()
@@ -291,6 +305,7 @@ export class SolidGpuLayer {
 
   private rebuildTransparency(): void {
     this.transparentVertices?.destroy()
+    this.transparentIndexBuffer?.destroy()
     this.transparentDirection = null
     const built = buildSolidTransparentBsp({
       device: this.device,
@@ -305,8 +320,9 @@ export class SolidGpuLayer {
       },
     })
     this.transparentTree = built.tree
-    this.transparentData = built.data
+    this.transparentOrder = built.order
     this.transparentVertices = built.buffer
+    this.transparentIndexBuffer = built.indexes
   }
 
   setAntiAliasingMode(mode: AntiAliasingMode): void {
@@ -347,26 +363,34 @@ export class SolidGpuLayer {
     })
   }
 
+  private bind(pipeline: GPURenderPipeline): GPUBindGroup {
+    return this.device!.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.uniformBuffer! } }, ...this.looks!.entries()],
+    })
+  }
+
+  /** Picture of the surroundings that lights the scene; `none` keeps the plain light. */
+  setEnvironment(id: string): void {
+    this.environment = id
+    void this.looks?.setEnvironment(id)
+  }
+
   private render(): void {
     const device = this.device,
       context = this.context
-    if (this.deviceLost || !device || !context || !this.pipeline || !this.uniformBuffer || !this.bindGroup) return
+    if (this.deviceLost || !device || !context || !this.pipeline || !this.uniformBuffer || !this.looks) return
     const width = this.canvas.width,
       height = this.canvas.height
     const sc = resolveAntiAliasingSpec(this.antiAliasingMode).sampleCount
     if (this.pipelineSampleCount !== sc && this.makePipeline) {
       this.pipeline = this.makePipeline(false, sc)
       this.transparentPipeline = this.makePipeline(true, sc)
-      this.bindGroup = device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
-      })
-      this.transparentBindGroup = device.createBindGroup({
-        layout: this.transparentPipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
-      })
+      this.bindGroup = this.transparentBindGroup = null
       this.pipelineSampleCount = sc
     }
+    this.bindGroup ??= this.bind(this.pipeline)
+    this.transparentBindGroup ??= this.bind(this.transparentPipeline!)
     const pipeline = this.pipeline!
     if (!this.depth || !this.depthView || this.depthSampleCount !== sc) {
       this.depth?.destroy()
@@ -390,7 +414,7 @@ export class SolidGpuLayer {
     uniforms[16] = width
     uniforms[17] = height
     uniforms[18] = this.pixelRatio
-    uniforms[19] = 0
+    uniforms[19] = this.looks.lit ? 1 : 0
     device.queue.writeBuffer(this.uniformBuffer, 0, uniforms)
     const swapchainView = context.getCurrentTexture().createView()
     const aa =
@@ -419,7 +443,7 @@ export class SolidGpuLayer {
       pass.draw(this.opaqueCount)
       drawCalls++
       triangles += (this.opaqueCount / 3) | 0
-      if (this.transparentVertices && this.transparentPipeline && this.transparentBindGroup) {
+      if (this.transparentVertices && this.transparentPipeline) {
         const direction = [rotation[2]!, rotation[6]!, rotation[10]!] as [number, number, number]
         if (
           !this.transparentDirection ||
@@ -427,14 +451,15 @@ export class SolidGpuLayer {
           direction[1] !== this.transparentDirection[1] ||
           direction[2] !== this.transparentDirection[2]
         ) {
-          this.transparentTree!.writeOrdered(direction, this.transparentData!)
-          device.queue.writeBuffer(this.transparentVertices, 0, this.transparentData!)
+          const indexes = transparentIndexes(this.transparentTree!, direction, this.transparentOrder!)
+          device.queue.writeBuffer(this.transparentIndexBuffer!, 0, indexes)
           this.transparentDirection = direction
         }
         pass.setPipeline(this.transparentPipeline)
         pass.setBindGroup(0, this.transparentBindGroup)
         pass.setVertexBuffer(0, this.transparentVertices)
-        pass.draw(this.transparentTree!.fragmentCount * 3)
+        pass.setIndexBuffer(this.transparentIndexBuffer!, 'uint32')
+        pass.drawIndexed(this.transparentTree!.fragmentCount * 3)
         drawCalls++
         triangles += this.transparentTree!.fragmentCount
       }
@@ -465,6 +490,9 @@ export class SolidGpuLayer {
     this.vertexBuffer?.destroy()
     this.depth?.destroy()
     this.transparentVertices?.destroy()
+    this.transparentIndexBuffer?.destroy()
+    this.looks?.destroy()
+    this.looks = null
     this.uniformBuffer?.destroy()
     try {
       this.context?.unconfigure()
@@ -487,7 +515,8 @@ export class SolidGpuLayer {
     this.dragScratch = null
     this.packed = null
     this.transparentTree = null
-    this.transparentData = null
+    this.transparentOrder = null
+    this.transparentIndexBuffer = null
     this.transparentDirection = null
     this.transparentTriangles = []
     this.ranges.clear()

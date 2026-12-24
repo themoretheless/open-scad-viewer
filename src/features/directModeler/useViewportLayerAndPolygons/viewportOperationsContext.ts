@@ -1,7 +1,7 @@
 import type { DirectMaterial } from '../../../app/directModeling'
 import { type ComputedRef, type Ref } from 'svet'
 import { SolidDisplayQueue } from '../../../kernel/solidDisplayQueue'
-import { SolidGpuLayer } from '../../../kernel/solidGpuView'
+import type { SolidGpuLayer } from '../../../kernel/solidGpuView'
 import type { UseViewportLayerAndPolygonsOptions } from '../useViewportLayerAndPolygons'
 export interface ViewportOperationsContext {
   fpsPrevious: number

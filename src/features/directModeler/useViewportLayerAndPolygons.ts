@@ -18,11 +18,13 @@ import type { Vec3 } from '../../app/directSketchGeometry'
 import type { PolygonMesh } from '../../kernel/geometry/polygon'
 import { SolidDisplayCache } from '../../kernel/solidDisplayCache'
 import { SolidDisplayQueue } from '../../kernel/solidDisplayQueue'
-import { smoothTriangleList, SolidGpuLayer, type SolidGpuBody } from '../../kernel/solidGpuView'
+import { smoothTriangleList, type SolidGpuBody } from '../../kernel/solidGpuMesh'
+import type { SolidGpuLayer } from '../../kernel/solidGpuView'
 import { solidMaterialRgb } from '../../kernel/solidMaterial'
 import { createSolidPreviewWorker, releaseIdleSolidWorkers } from '../../kernel/solidPreviewWorker'
 import type { SolidSurfaceDisplayQueue } from '../../kernel/solidSurfaceDisplayQueue'
 import { TransparentBsp } from '../../render/transparentBsp'
+import { CpuOrbitScene } from '../../render/cpuOrbitScene'
 import { type Pane } from './helpers'
 
 export interface UseViewportLayerAndPolygonsOptions {
@@ -401,6 +403,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
           hatched: isRemovedMaterial(b.id, preview),
           roughness: b.material?.roughness,
           opacity: preview ? (preview === 2 ? 0.28 : 0.45) : b.material?.opacity,
+          texture: preview ? undefined : b.material?.texture,
         },
       ]
     })
@@ -437,6 +440,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
         hatched: false,
         roughness: undefined,
         opacity: preview ? 0.45 : 0.72,
+        texture: undefined,
       })
     }
     surfaceGpuCache = retainedSurfaceMeshes
@@ -444,6 +448,9 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
   })
 
   watch(gpuBodies, bodies => gpuLayer?.setBodies(bodies), { flush: 'post' })
+  watch([gpuActive, () => options.document.value.environment], ([active, environment]) => {
+    if (active) gpuLayer?.setEnvironment(environment ?? 'none')
+  })
   watchEffect(() => {
     if (!gpuActive.value) return
     const size = options.views.value['3d']
@@ -505,11 +512,16 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
     }
   })
 
+  const cpuOrbitReady = ref(false)
   let restingPolygons: ReturnType<typeof meshPolygons> = []
   const polygonView = computed(() => {
     let limited = false
     if (gpuActive.value && (options.cameraDragging.value || settling.value) && restingPolygons.length) {
       return { items: restingPolygons, limited }
+    }
+    // The canvas draws the turn, so the SVG faces wait for the camera to stop here as well.
+    if (cpuOrbitReady.value && options.cameraDragging.value) {
+      return { items: restingPolygons, limited: !!cpuTransparency.value && !cpuTransparency.value.tree }
     }
     const projectPoint = createDirectProjector(options.camera.value)
     const transparent = cpuTransparency.value
@@ -569,21 +581,43 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
   })
 
   const polygons = computed(() => polygonView.value.items)
-  const cpuOrbitReady = ref(false)
   const cpuOrbitActive = computed(
     () => !gpuActive.value && options.cameraDragging.value && polygons.value.length > 1200,
   )
 
-  const cpuOrbitTriangles = computed(() =>
-    cpuOrbitActive.value
-      ? polygons.value.map(p => ({
+  // Built once per turn: nothing here reads the camera.
+  const cpuOrbitScene = computed(() => {
+    if (!cpuOrbitActive.value) return null
+    const transparent = cpuTransparency.value
+    const items =
+      transparent?.items ?? options.renderBodies.value.flatMap(b => meshPolygons(b, 0, worldPointProjection, true))
+    return new CpuOrbitScene(
+      items.map(p => {
+        const opacity = p.preview ? (p.preview === 2 ? 0.28 : 0.45) : p.surface ? 0.72 : (p.material?.opacity ?? 1)
+        const solid = !p.preview && !p.surface && opacity === 1
+        const color = (shade: number) => polygonColor({ ...p, shade })
+        return {
           vertices: p.vertices,
-          color: polygonColor(p),
-          opacity: p.preview ? (p.preview === 2 ? 0.28 : 0.45) : p.surface ? 0.72 : (p.material?.opacity ?? 1),
-          stroke: !p.preview && !p.surface && (p.material?.opacity ?? 1) === 1,
-        }))
-      : [],
-  )
+          normal: p.normal,
+          opacity,
+          stroke: solid,
+          cull: solid && p.closed,
+          style: color(50),
+          color,
+        }
+      }),
+      transparent?.tree ?? null,
+    )
+  })
+  const cpuOrbitFrame = computed(() => {
+    const axes = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ].map(axis => projectDirectPoint(axis, options.camera.value))
+    const row = (k: 0 | 1 | 2) => axes.map(axis => axis[k])
+    return cpuOrbitScene.value?.frame([row(0), row(1), row(2)]) ?? null
+  })
 
   let restingSurfacePolygons: ReturnType<typeof meshPolygons> = []
   const nurbsSurfacePolygons = computed(() => {
@@ -630,7 +664,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
     cpuOrbitActive,
     polygonColor,
     isRemovedMaterial,
-    cpuOrbitTriangles,
+    cpuOrbitFrame,
     surfacePolygons,
     nurbsSurfacePolygons,
     ghostPolygons,

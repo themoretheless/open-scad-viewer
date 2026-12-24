@@ -1,13 +1,8 @@
-export interface CpuPaintTriangle {
-  vertices: readonly (readonly number[])[]
-  color: string
-  opacity: number
-  stroke: boolean
-}
+import type { CpuOrbitFrame } from './cpuOrbitScene'
 /** Uses the already ordered/projected scene, including its transparency splits. */
 export function paintCpuOrbit(
   ctx: CanvasRenderingContext2D,
-  triangles: readonly CpuPaintTriangle[],
+  { count, points, colors, opacities, strokes }: CpuOrbitFrame,
   width: number,
   height: number,
   size: number,
@@ -20,15 +15,19 @@ export function paintCpuOrbit(
   ctx.setTransform(width / size, 0, 0, height / size, (-left * width) / size, (-top * height) / size)
   ctx.lineWidth = size / cssWidth
   ctx.lineJoin = 'round'
-  for (const triangle of triangles) {
-    ctx.globalAlpha = triangle.opacity
-    ctx.fillStyle = ctx.strokeStyle = triangle.color
+  // Setting a colour parses its text, so it is set only when it changes.
+  let color = '',
+    opacity = -1
+  for (let i = 0, o = 0; i < count; i++, o += 6) {
+    if (opacities[i] !== opacity) ctx.globalAlpha = opacity = opacities[i]!
+    if (colors[i] !== color) ctx.fillStyle = ctx.strokeStyle = color = colors[i]!
     ctx.beginPath()
-    ctx.moveTo(triangle.vertices[0]![0]!, triangle.vertices[0]![1]!)
-    for (let i = 1; i < triangle.vertices.length; i++) ctx.lineTo(triangle.vertices[i]![0]!, triangle.vertices[i]![1]!)
+    ctx.moveTo(points[o]!, points[o + 1]!)
+    ctx.lineTo(points[o + 2]!, points[o + 3]!)
+    ctx.lineTo(points[o + 4]!, points[o + 5]!)
     ctx.closePath()
     ctx.fill()
-    if (triangle.stroke) ctx.stroke()
+    if (strokes[i]) ctx.stroke()
   }
   ctx.globalAlpha = 1
 }

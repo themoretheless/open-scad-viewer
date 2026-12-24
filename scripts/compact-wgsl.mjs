@@ -29,7 +29,7 @@ export function compactWgslPlugin() {
         }
       }),map:null}
     }
-    if (!/\/src\/services\/(shaders\/generated\/sources|solidGpuView|gpu[A-Za-z0-9]+|geometryCompute)\.ts$/.test(id)) return
+    if (!/\/src\/(render\/(shaders\/generated\/sources|gpu[A-Za-z0-9]+)|kernel\/(solidGpu[A-Za-z0-9]+|geometryCompute))\.ts$/.test(id)) return
     return {code:compactWgslLiterals(source),map:null}
   }}
 }

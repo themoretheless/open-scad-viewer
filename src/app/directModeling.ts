@@ -2,6 +2,7 @@ import { matchesDirectJournal } from './directJournal'
 import { isFeatureHistory, type DirectFeatureHistory } from './directFeatureHistory'
 import { assertBrepMeshBounds } from '../kernel/brepMeshBounds'
 import { materialChannelsValid } from '../forma/paletteKernel.mjs'
+import { validSolidTexture, type SolidTexture } from '../kernel/solidTexture'
 import { historyTransition } from '../forma/paletteKernel.mjs'
 import { validateDirectGroups } from './directGroupHierarchy'
 import { isDirectExactFullRound } from './directExactFullRound'
@@ -68,6 +69,7 @@ export interface DirectMaterial {
   metallic?: number
   roughness?: number
   opacity?: number
+  texture?: SolidTexture
 }
 export interface DirectBody {
   id: string
@@ -115,6 +117,8 @@ export interface DirectDocument {
   version: 1
   blenderProjectId?: string
   units?: DocumentLengthUnit
+  /** Picture that lights the Solid scene; absent for the plain light. */
+  environment?: string
   pivots?: DirectPivot[]
   cplane?: DirectCPlane
   sketches: DirectSketch[]
@@ -217,6 +221,9 @@ function* directDocumentValidation(
   )
     throw Error('Invalid Blender project identity.')
   if (d.units !== undefined) parseDocumentLengthUnit(d.units)
+  // An unknown name only means the plain light, so projects survive a changed set of pictures.
+  if (d.environment !== undefined && (typeof d.environment !== 'string' || d.environment.length > 100))
+    throw Error('Invalid scene environment.')
   if (d.sourceBodies !== undefined && (!Array.isArray(d.sourceBodies) || d.sourceBodies.length > 200))
     throw Error('Invalid source Body collection.')
   const sourceCount = d.sourceBodies?.length ?? 0
@@ -388,6 +395,8 @@ function* directDocumentValidation(
     )
       throw Error('Invalid body material.')
     if (b.material && !materialChannelsValid(b.material.metallic, b.material.roughness, b.material.opacity))
+      throw Error('Invalid body material.')
+    if (b.material?.texture !== undefined && !validSolidTexture(b.material.texture))
       throw Error('Invalid body material.')
     if (b.group !== undefined && (typeof b.group !== 'string' || b.group.length === 0 || b.group.length > 100)) {
       throw new Error('Invalid body group.')

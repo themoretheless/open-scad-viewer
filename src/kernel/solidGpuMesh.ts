@@ -1,4 +1,5 @@
 import { smoothTriangleListInKernel } from './geometry/meshAnalysis'
+import type { SolidTexture } from './solidTexture'
 
 export interface SolidGpuBody {
   /** Identifies this body so a drag can move it without re-uploading the scene. */
@@ -16,6 +17,7 @@ export interface SolidGpuBody {
   hatched?: boolean | undefined
   roughness?: number | undefined
   opacity?: number | undefined
+  texture?: SolidTexture | undefined
 }
 
 /**

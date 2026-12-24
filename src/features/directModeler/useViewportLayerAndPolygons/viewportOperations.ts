@@ -4,7 +4,7 @@ import type { DirectDocument } from '../../../app/directModeling'
 import { directExtrusionTool, directFaceShade, projectDirectPoint } from '../../../app/directModelingTools'
 import type { PolygonMesh } from '../../../kernel/geometry/polygon'
 import { type DisplayMesh } from '../../../kernel/solidDisplayCache'
-import { isSolidGpuSupported, SolidGpuLayer } from '../../../kernel/solidGpuView'
+import { isSolidGpuSupported } from '../../../kernel/solidGpuCamera'
 import { solidMaterialRgb } from '../../../kernel/solidMaterial'
 import type { SolidNurbsSurface } from '../../../kernel/solidNurbs'
 import { prepareVrPolygons } from '../../../render/vrScene'
@@ -199,31 +199,35 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       )
       context.options.setNotice(context.gpuFailureNotice.value)
     }
+    void startGpuLayer(canvas, generation, unavailable).catch(unavailable)
+  }
+  async function startGpuLayer(canvas: HTMLCanvasElement, generation: number, unavailable: () => void) {
+    // Only browsers with WebGPU load the renderer and its shaders.
+    const { SolidGpuLayer } = await import('../../../kernel/solidGpuView')
+    if (generation !== context.gpuGeneration) return
     const layer = new SolidGpuLayer(canvas, unavailable)
     context.gpuLayer = layer
-    void layer.init().then(ok => {
-      if (generation !== context.gpuGeneration) {
-        layer.destroy()
-        return
-      }
-      if (!ok || !layer.ready) {
-        layer.destroy()
-        unavailable()
-        return
-      }
-      const wrap = canvas.parentElement
-      if (wrap) {
-        context.gpuResize = new ResizeObserver(() =>
-          layer.resize(wrap.clientWidth, wrap.clientHeight, window.devicePixelRatio || 1),
-        )
-        context.gpuResize.observe(wrap)
-        layer.resize(wrap.clientWidth, wrap.clientHeight, window.devicePixelRatio || 1)
-      }
-      context.gpuInitializing.value = false
-      context.gpuRetryVisible.value = false
-      context.gpuActive.value = true
-      if (context.options.getNotice() === context.gpuFailureNotice.value) context.options.setNotice('')
-    })
+    const ok = await layer.init()
+    if (generation !== context.gpuGeneration) {
+      layer.destroy()
+      return
+    }
+    if (!ok || !layer.ready) {
+      layer.destroy()
+      unavailable()
+      return
+    }
+    const wrap = canvas.parentElement
+    if (wrap) {
+      const resize = () => layer.resize(wrap.clientWidth, wrap.clientHeight, window.devicePixelRatio || 1)
+      context.gpuResize = new ResizeObserver(resize)
+      context.gpuResize.observe(wrap)
+      resize()
+    }
+    context.gpuInitializing.value = false
+    context.gpuRetryVisible.value = false
+    context.gpuActive.value = true
+    if (context.options.getNotice() === context.gpuFailureNotice.value) context.options.setNotice('')
   }
   function mountGpuCanvas(el: Element | ComponentPublicInstance | null) {
     if (

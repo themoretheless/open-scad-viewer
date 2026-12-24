@@ -28,3 +28,7 @@ export function solidRotationColumns(camera: OrbitCamera, out?: Float32Array): F
   target[11] = 0
   return target
 }
+
+export function isSolidGpuSupported(): boolean {
+  return typeof navigator !== 'undefined' && 'gpu' in navigator && !!navigator.gpu
+}

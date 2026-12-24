@@ -73,7 +73,7 @@ describe('shape of a surface under editing', () => {
 interface Ui {
   tag: string
   text: string
-  props: Record<string, any>
+  props: Record<string, unknown> & Record<`on${string}`, (event?: unknown) => void>
   children: Ui[]
   parent: Ui | null
 }

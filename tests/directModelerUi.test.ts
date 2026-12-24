@@ -678,6 +678,36 @@ it('edits physical material parameters without losing color or history, then res
   expect(restored.doc().bodies[0].material).toEqual({ name: 'Custom', color: '#b87333', metallic: 1, roughness: 0.2 })
 })
 
+it('puts a pattern on the selected body, keeps it when the color changes and lights the scene', async () => {
+  const ui = await mount()
+  await vi.waitFor(() => expect(ui.all().some(n => n.tag === 'button' && n.props['aria-label'] === 'Cube')).toBe(true))
+  await ui.click('Cube')
+  await ui.click('Properties')
+  const control = (name: string) => ui.all().find(n => name in n.props)!
+  const change = async (name: string, target: object) => {
+    await vi.waitFor(() => expect(control(name)).toBeDefined())
+    control(name).props.onChange({ target })
+    await flushClearance()
+  }
+  await change('data-material-pattern', { value: 'carbon' })
+  await change('data-material-turn', { valueAsNumber: 45 })
+  ui.all()
+    .find(n => n.props['aria-label'] === 'Material color')!
+    .props.onChange({ target: { value: '#b87333' } })
+  await flushClearance()
+  expect(ui.doc().bodies[0].material).toEqual({
+    name: 'Custom',
+    color: '#b87333',
+    texture: { pattern: 'carbon', sizeMm: 8, angleDeg: 45 },
+  })
+  await change('data-scene-environment', { value: 'outdoor-sky' })
+  expect(ui.doc().environment).toBe('outdoor-sky')
+  await change('data-scene-environment', { value: 'none' })
+  expect('environment' in ui.doc()).toBe(false)
+  await change('data-material-pattern', { value: '' })
+  expect(ui.doc().bodies[0].material).toEqual({ name: 'Custom', color: '#b87333' })
+})
+
 it('queues worker-validated material commits in order and drops a commit overtaken by Undo', async () => {
   const ui = await mount()
   await vi.waitFor(() => expect(ui.all().some(n => n.tag === 'button' && n.props['aria-label'] === 'Cube')).toBe(true))

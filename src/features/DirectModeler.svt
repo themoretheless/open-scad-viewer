@@ -47,7 +47,7 @@ import solidLayout from '../../forma-studio/project/solid-workbench.json'
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, ShellOpeningControls, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -94,6 +94,7 @@ import {isSolidBodyEdit} from '../kernel/solidBodyEditOperation'
 import type {SolidBodyEditOptions} from '../kernel/solidBodyEdit'
 import {canRedoFullRound,canUndoFullRound,fullRoundSourceSelection} from '../app/directExactFullRound'
 import type {SolidFullRoundAction} from '../kernel/solidFullRound'
+import type { SolidTexture } from '../kernel/solidTexture'
 import {assignSolidMaterial} from '../kernel/solidMaterial'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { PickCycle, pickDirectMesh, pickDirectMeshHits, type PickHit } from '../app/directPicking'
@@ -618,6 +619,13 @@ function changeBodyMaterial(event:Event) {
 function changeMaterialParameter(key:'metallic'|'roughness'|'opacity',event:Event){
  const value=Number((event.target as HTMLInputElement).value)
  void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value,{name:'Custom',color:'#7094ba',...selectedBody.value?.material,[key]:value}))
+}
+function changeMaterialTexture(texture:SolidTexture|undefined){
+ const {texture:_,...material}={name:'Custom',color:'#7094ba',...selectedBody.value?.material}
+ void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value,texture?{...material,texture}:material))
+}
+function changeSceneEnvironment(id:string){
+ void commitInWorker(()=>{const d=history.document;if(id==='none')delete d.environment;else d.environment=id;return d})
 }
 function resetBodyMaterial(){void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value))}
 const selectedBody = computed(() => document.value.bodies.find(s => s.id === selection.value))
@@ -1192,7 +1200,7 @@ const {
   cpuOrbitActive,
   polygonColor,
   isRemovedMaterial,
-  cpuOrbitTriangles,
+  cpuOrbitFrame,
   surfacePolygons,
   nurbsSurfacePolygons,
   ghostPolygons,

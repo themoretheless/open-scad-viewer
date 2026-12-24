@@ -8,7 +8,7 @@ await mkdir(output,{recursive:true})
 const normalize=(s:string)=>s.replace(/\/\/[^\r\n]*/g,'').replace(/\s+/g,' ').trim()
 const sources=[] as {name:string;code:string}[]
 let saved=0
-for(const file of ['src/render/shaders/generated/sources.ts','src/kernel/solidGpuView.ts']){
+for(const file of ['src/render/shaders/generated/sources.ts','src/kernel/solidGpuPipeline.ts']){
  const original=await readFile(file,'utf8'),compact=compactWgslLiterals(original)
  saved+=Buffer.byteLength(original)-Buffer.byteLength(compact)
  const literals=(s:string)=>Array.from(s.matchAll(/const (\w+) = \/\* wgsl \*\/\s*`([^`]*)`/g),m=>({name:m[1],code:m[2]}))
@@ -29,7 +29,7 @@ for(const body of ['let a = ${expression};','/* nested /* comment */ */ let a=1;
  const source='const s=/* wgsl */`'+body+'`';assert.equal(compactWgslLiterals(source),source)
 }
 const {playwright}=await loadQualificationPlaywrightPackage()
-const browser=await playwright.chromium.launch({headless:false,args:['--enable-unsafe-webgpu']})
+const browser=await playwright.chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,headless:process.env.SOLID_GPU_HEADED!=='1',args:['--enable-unsafe-webgpu']})
 try{
  const page=await browser.newPage()
  // A local secure origin is required for WebGPU.

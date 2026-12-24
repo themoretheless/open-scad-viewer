@@ -128,7 +128,7 @@ export function executeDirectTransaction(document: DirectDocument, text: string)
               value[edit.id] = ids.map(id => list.find(e => e[key] === id))
             } else if (edit.collection === 'metadata') {
               if (
-                !['interchange', 'blenderProjectId', 'units', 'pivots', 'cplane'].includes(edit.id) ||
+                !['interchange', 'blenderProjectId', 'units', 'pivots', 'cplane', 'environment'].includes(edit.id) ||
                 !sameEntity(value[edit.id], edit.before)
               )
                 throw Error('Recorded metadata no longer matches the source.')
@@ -220,7 +220,7 @@ export function appendDirectDocumentEdit(
       bOrder = b.map(e => e[key])
     if (!sameEntity(aOrder, bOrder)) edits.push({ collection: 'order', id: collection, before: aOrder, after: bOrder })
   }
-  for (const id of ['interchange', 'blenderProjectId', 'units', 'pivots', 'cplane'] as const)
+  for (const id of ['interchange', 'blenderProjectId', 'units', 'pivots', 'cplane', 'environment'] as const)
     if (!sameEntity(before[id] ?? null, after[id] ?? null))
       edits.push({
         collection: 'metadata',

@@ -58,16 +58,20 @@ export class TransparentBsp {
     })
     return output
   }
-  /** Writes into caller-owned storage without allocating per-vertex copies. */
-  writeOrdered(towardEye: readonly [number, number, number], target: Float32Array): void {
-    const { vertices, width, count } = this.tree,
-      stride = width * 3
-    if (target.length !== count * stride) throw Error('Invalid transparency output size')
+  /** All corners of all fragments, three per fragment; they stay in place whatever the camera. */
+  get vertices(): Float64Array {
+    return this.tree.vertices
+  }
+  /** Input triangle every fragment was cut from. */
+  get ownerIndexes(): Uint32Array {
+    return this.tree.owners
+  }
+  /** Writes the fragments from far to near as their numbers, without touching the corners. */
+  writeOrder(towardEye: readonly [number, number, number], target: Uint32Array): void {
+    if (target.length !== this.tree.count) throw Error('Invalid transparency output size')
     let offset = 0
     this.visit(towardEye, index => {
-      const src = index * stride
-      for (let k = 0; k < stride; k++) target[offset + k] = vertices[src + k]!
-      offset += stride
+      target[offset++] = index
     })
   }
   private visit(towardEye: readonly [number, number, number], accept: (fragment: number) => void): void {

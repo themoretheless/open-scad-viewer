@@ -89,22 +89,21 @@ it('builds 1000 parallel layers within the existing work limit in both input ord
   }
 })
 
-it('writes the same attributes into reusable packed storage for changing cameras', () => {
+it('writes the order of the same fragments into reusable storage for changing cameras', () => {
   const tree = new TransparentBsp([red, blue]),
-    target = new Float32Array(tree.fragmentCount * 9)
+    target = new Uint32Array(tree.fragmentCount)
   for (const direction of [
     [0, 0, 1],
     [0, 0, -1],
     [1, 1, 1],
   ] as const) {
-    target.fill(NaN)
-    tree.writeOrdered(direction, target)
-    expect(target).toEqual(Float32Array.from(tree.ordered(direction).flatMap(f => f.triangle.flatMap(v => [...v]))))
+    target.fill(999)
+    tree.writeOrder(direction, target)
+    expect([...target].flatMap(i => [...tree.vertices.slice(i * 9, i * 9 + 9)])).toEqual(
+      tree.ordered(direction).flatMap(f => f.triangle.flatMap(v => [...v])),
+    )
   }
-  target.fill(999)
-  tree.writeOrdered([0, 0, 1], target)
-  expect(target.includes(999)).toBe(false)
-  expect(() => tree.writeOrdered([0, 0, 1], new Float32Array(1))).toThrow('output size')
+  expect(() => tree.writeOrder([0, 0, 1], new Uint32Array(1))).toThrow('output size')
 })
 
 it('matches independent ray depths across spatially partitioned crossing planes, scales and input orders', () => {
@@ -398,7 +397,7 @@ it('handles empty and degenerate buffers and leaves failed builds reusable', () 
   const empty = new TransparentBsp([])
   expect(empty.fragmentCount).toBe(0)
   expect(empty.ordered([0, 0, 1])).toEqual([])
-  empty.writeOrdered([0, 0, 1], new Float32Array())
+  empty.writeOrder([0, 0, 1], new Uint32Array())
   expect(
     new TransparentBsp([
       {

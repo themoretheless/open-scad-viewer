@@ -107,15 +107,17 @@ const profiles = Object.freeze({
   }),
   // Runtime v241: raw 24,387,944 bytes; zebra lines, curvature combs and seam continuity while a control point moves.
   // Total assets raised by 15,000 bytes: the build is 17,210,665 bytes. DirectModeler raised by 3,000 to 519,000.
+  // Then surface patterns and scene light: total +10,000 (the build is 17,221,847 bytes), DirectModeler lowered to 506,000
+  // because the WebGPU layer is its own chunk.
   dbe3e632e104af6bcec9af380fd9f6d732f12fbb5b7763509cc40ed51032fffd: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
     version: 257,
     geometryChunkBytes: 8_670_000,
-    totalAssetBytes: 17_225_000,
+    totalAssetBytes: 17_235_000,
     rawGeometryBytes: 24_389_000,
     namedJsChunkBytes: Object.freeze({
       ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
-      DirectModeler: 519_000,
+      DirectModeler: 506_000,
     }),
   }),
   // Runtime v240: raw 24,373,253 bytes; outlines of curved faces and visibility by crossings in Solid drawings.
