@@ -2,6 +2,7 @@
 use bridge_codec::{Result, Value, field};
 use brep_core::analysis::surface_classify::{SurfaceClass, classify_surface};
 use brep_core::{Model, cylinder_unwrap::{Roll, unwrap_wall}, cylinder_wrap::wrap_profile};
+use brep_core::drilled_hole::relief::{is_shaft, join_relief};
 use nurbs_core::{Error, curve::Curve};
 use value_codec::json;
 
@@ -51,6 +52,32 @@ fn carrier(model: &Model, origin: V3, normal: V3) -> Result<Carrier> {
     Ok(best.ok_or_else(none)?.1)
 }
 
+fn placed(model: &Model, [out, around, axis, point]: [V3; 4]) -> Result<Model> {
+    let row = |i: usize| [out[i], around[i], axis[i], point[i]];
+    brep_core::transform::affine(model, [row(0), row(1), row(2), [0., 0., 0., 1.]])
+}
+
+/// Faces of the body on this cylinder.
+fn wall_faces(model: &Model, at: &Carrier) -> Result<Vec<usize>> {
+    let mut out = Vec::new();
+    for (i, face) in model.faces.iter().enumerate() {
+        let found = classify_surface(&face.surface, model.tolerance_mm.max(1e-6), &Default::default())?;
+        if let (SurfaceClass::Cylinder, Some(axis), Some(radius)) = (found.class, found.axis, found.radius)
+            && same_cylinder(at, axis.point, axis.direction, radius)
+        {
+            out.push(i);
+        }
+    }
+    Ok(out)
+}
+
+fn same_cylinder(at: &Carrier, point: V3, axis: V3, radius: f64) -> bool {
+    let q = along(at.point, point, -1.);
+    let far = along(q, axis, -dot(q, axis));
+    let turned = cross(at.axis, axis);
+    (at.radius - radius).abs() < 1e-6 && dot(far, far) < 1e-12 && dot(turned, turned) < 1e-14
+}
+
 pub(super) fn run(v: Value) -> Result<Value> {
     let model: Model = field(&v, "model")?;
     let mut loops: Vec<Vec<Curve>> = field(&v, "loops")?;
@@ -71,11 +98,29 @@ pub(super) fn run(v: Value) -> Result<Value> {
             *wire = wire.iter().rev().map(Curve::reverse).collect::<std::result::Result<_, _>>()?;
         }
     }
-    let between = if height < 0. { [radius + height, radius] } else { [radius, radius + height] };
+    let outward = [radius, radius + height.abs()];
+    let inward = [radius - height.abs(), radius];
+    let join: Option<String> = v.get("join").filter(|x| !x.is_null()).map(|_| field(&v, "join")).transpose()?;
+    if let Some(operation) = join {
+        let cut = match operation.as_str() {
+            "union" => false,
+            "difference" => true,
+            _ => return Err(Error::new("BREP_WRAP_RELIEF", "A relief is added to its wall or cut out of it")),
+        };
+        // The side of the wall follows from the operation, not from the sign of the height.
+        let wall = wall_faces(&model, &found)?;
+        let roll = Roll { point, axis, out, radius };
+        let first = *wall.first().ok_or_else(|| Error::new("BREP_WRAP_CARRIER", "The body has no wall for the relief"))?;
+        let between = if is_shaft(&model, first, &roll)? == cut { inward } else { outward };
+        let wrapped = wrap_profile(&loops, radius, between)?;
+        let relief = placed(&wrapped.model, [out, around, axis, point])?;
+        let joined = join_relief(&model, &wall, &roll, &relief, between)?;
+        return Ok(json!({"brep": joined, "radiusMm": radius, "errorMm": wrapped.error}));
+    }
+    let between = if height < 0. { inward } else { outward };
     let wrapped = wrap_profile(&loops, radius, between)?;
-    let row = |i: usize| [out[i], around[i], axis[i], point[i]];
-    let placed = brep_core::transform::affine(&wrapped.model, [row(0), row(1), row(2), [0., 0., 0., 1.]])?;
-    Ok(json!({"brep": placed, "radiusMm": radius, "errorMm": wrapped.error}))
+    let relief = placed(&wrapped.model, [out, around, axis, point])?;
+    Ok(json!({"brep": relief, "radiusMm": radius, "errorMm": wrapped.error}))
 }
 
 /// The outline of the cylindrical wall under a facet of the displayed body, in the coordinates of the sketch plane.
@@ -95,12 +140,7 @@ pub(super) fn unwrap(v: Value) -> Result<Value> {
             let far = along(q, axis.direction, -dot(q, axis.direction));
             dot(far, far).sqrt()
         };
-        let same = |c: &Carrier| {
-            (c.radius - radius).abs() < 1e-6
-                && away(c.point) < 1e-6
-                && dot(cross(c.axis, axis.direction), cross(c.axis, axis.direction)) < 1e-14
-        };
-        if let Some(wall) = walls.iter_mut().find(|w| same(&w.1)) {
+        if let Some(wall) = walls.iter_mut().find(|w| same_cylinder(&w.1, axis.point, axis.direction, radius)) {
             wall.2.push(i);
             continue;
         }
@@ -211,6 +251,30 @@ mod tests {
             assert!((area(hole).abs() - mouth).abs() < 1e-4, "{} {mouth}", area(hole));
         }
         assert_eq!(brep_core::bezier_profile::orient_even_odd(&loops, 1e-7).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_joined_drawing_changes_the_volume_of_its_body() {
+        let turned = [[0., 1., 0., 0.], [0., 0., 1., 0.], [1., 0., 0., 5.], [0., 0., 0., 1.]];
+        let body = |m: Model| transform::affine(&m, turned).unwrap();
+        let volume = |m: &Model| brep_core::analysis::mass_properties(m, 1e-7, 1_000_000).unwrap().signed_volume_mm3;
+        let wire = || polygon_wire(vec![[-4., 2.], [4., 2.], [4., 6.], [-4., 6.]]).unwrap();
+        let shaft = body(brep_core::cylinder(10., 20.).unwrap());
+        let bore = body(brep_core::tube(30., 10., 20.).unwrap());
+        for (model, z, sides) in [(&shaft, 16., [12., 8.]), (&bore, 16., [8., 12.])] {
+            for (join, side, sign) in [("union", sides[0], 1.), ("difference", sides[1], -1.)] {
+                for height in [2., -2.] {
+                    let plane = [[0., 0., z], [1., 0., 0.], [0., 1., 0.]];
+                    let result = run(json!({"model": model, "loops": [wire()], "plane": plane, "height": height, "join": join})).unwrap();
+                    let joined: Model = field(&result, "brep").unwrap();
+                    let expected = sign * 32. * f64::abs(side * side - 100.) / 20.;
+                    let found = volume(&joined) - volume(model);
+                    assert!((found - expected).abs() < 1e-2, "{join} {z}: {found} instead of {expected}");
+                }
+            }
+        }
+        let plane = [[0., 0., 16.], [1., 0., 0.], [0., 1., 0.]];
+        assert!(run(json!({"model": shaft, "loops": [wire()], "plane": plane, "height": 2., "join": "intersection"})).is_err());
     }
 
     #[test]

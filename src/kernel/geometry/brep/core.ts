@@ -322,14 +322,18 @@ export const createBrepTube = (outerRadius: number, innerRadius: number, height:
 /** Exact extrusion of oriented 2D NURBS line/circular-arc loops; outer CCW, holes CW. */
 export const extrudeBrepCurves = (loops: NurbsCurve[][], zMin: number, zMax: number): NurbsBrep =>
   callGeometryRust('brep_nurbs_extrude_curves', { loops, zMin, zMax })
-/** Wraps oriented loops of the plane [origin, u, v] on the nearest parallel cylinder of a body without stretching. */
+/**
+ * Wraps oriented loops of the plane [origin, u, v] on the nearest parallel cylinder of a body without stretching.
+ * With `join` the relief becomes a part of that body, and the operation chooses the side of the wall.
+ */
 export const wrapBrepProfile = (
   model: NurbsBrep,
   loops: NurbsCurve[][],
   plane: readonly (readonly number[])[],
   height: number,
+  join?: 'union' | 'difference' | 'intersection',
 ): { brep: NurbsBrep; radiusMm: number; errorMm: number } =>
-  callGeometryRust('brep_wrap_profile', { model, loops, plane, height })
+  callGeometryRust('brep_wrap_profile', { model, loops, plane, height, ...(join ? { join } : {}) })
 /** Rolls out the cylindrical wall under a facet of the body, in the coordinates of the plane [origin, u, v]. */
 export const unwrapBrepWall = (
   model: NurbsBrep,

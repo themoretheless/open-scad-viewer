@@ -832,6 +832,7 @@
                   <template #segments><label>{{ label('Сегменты', 'Segments') }}<input v-model.number="revolveSegments" type="number" min="8" max="128"></label></template>
                 </FormaRegion>
                 <label v-if="extrusionMode !== 'new'">{{ label('Тело', 'Body') }}<select v-model="targetBody"><option v-for="b in document.bodies" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
+                <label v-if="operation === 'extrude' && (extrusionMode === 'union' || extrusionMode === 'difference')"><input v-model="wrapBody" type="checkbox" data-field="wrapRelief" :true-value="targetBody" false-value="">{{ label('Обернуть рисунок на цилиндр тела', 'Wrap the drawing on the cylinder of the body') }}</label>
                 <fieldset v-if="extrusionMode !== 'new' && extraTargetChoices.length" class="profile-choices" data-extra-targets><legend>{{ label('Также применить к телам', 'Also apply to bodies') }}</legend><label v-for="b in extraTargetChoices" :key="b.id"><input v-model="extraTargetBodies" type="checkbox" :value="b.id">{{ b.name }}</label><small>{{ label('Каждое тело комбинируется с инструментом отдельно.', 'Each body is combined with the tool separately.') }}</small></fieldset>
                 <small v-if="previewError" id="solid-preview-error" role="alert">{{ previewError }}</small>
                 <small v-if="previewError && previewBody" data-preview-retained>{{ label('Показан последний корректный предпросмотр.', 'Showing the last valid preview.') }}</small>

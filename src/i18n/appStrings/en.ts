@@ -386,6 +386,10 @@ export const en = {
   'kernelError.wrapOverlap':
     'The drawing is wider than one turn of the cylinder and meets itself {place} mm along the circumference from the line of contact ({code}).',
   'kernelStep.moveWrap': 'Choose another body or a sketch plane along the axis of its cylinder.',
+  'kernelError.wrapRelief':
+    'The relief cannot become a part of this wall: it meets its edge, a hole or another face ({code}).',
+  'kernelStep.fitRelief':
+    'Make the drawing or the depth smaller, move it away from the edges or create a separate body.',
   'kernelStep.fitWrap': 'Make the drawing narrower than the circumference.',
   'kernelError.unwrapWall': 'Only a cylindrical wall along the sketch plane can be rolled out ({code}).',
   'kernelStep.chooseWall': 'Choose a flat face, or a plane along the axis of the cylinder.',

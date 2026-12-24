@@ -60,6 +60,27 @@ describe('a sketch wrapped on a cylinder', () => {
     expect(Math.min(...far)).toBeCloseTo(10, 6)
     expect(Math.max(...far)).toBeCloseTo(12, 6)
   })
+  it('becomes a part of the wall or is cut out of it', () => {
+    const frame = [rectangle('frame', -20, 5, 40, 10), rectangle('window', -15, 7, 30, 6)]
+    const before = 2000 * Math.PI
+    for (const [operation, height, area] of [
+      ['union', 2, 12 ** 2 - 10 ** 2],
+      ['difference', -1, 9 ** 2 - 10 ** 2],
+    ] as const) {
+      const next = build(frame, { operation, height, targetId: 'rod' })
+      expect(next.bodies).toHaveLength(1)
+      const [rod] = next.bodies
+      expect(rod!.brep!.bodies).toHaveLength(1)
+      expect(analyzeNurbsBrep(rod!.brep!).signedVolumeMm3 - before).toBeCloseTo((220 * area) / 20, 2)
+    }
+    let refusal: unknown
+    try {
+      build([rectangle('tall', 0, 15, 5, 10)], { operation: 'union', targetId: 'rod' })
+    } catch (error) {
+      refusal = error
+    }
+    expect(presentKernelError(refusal, 'ru').message).toMatch(/задевает её край/)
+  })
   it('rolls a drilled wall out on the plane with its lengths', () => {
     const plain = createBrepCylinder(10, 20)
     const circle: AnalyticCurve = { kind: 'circle', center: [4, 10], radius: 3, start: 0, sweep: 360 }

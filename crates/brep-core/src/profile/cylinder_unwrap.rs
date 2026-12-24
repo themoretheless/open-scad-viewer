@@ -22,8 +22,10 @@ pub struct UnwrappedWall {
 /// Allowed distance between a flat curve and the rolled out edge.
 const FIT: f64 = 1e-6;
 
-type P2 = [f64; 2];
-type Use = (usize, usize);
+pub(crate) type P2 = [f64; 2];
+pub(crate) type Use = (usize, usize);
+/// A cubic piece of a curve over a part of its parameters.
+pub(crate) type Piece = ([f64; 2], [P2; 4]);
 
 fn refused(message: impl Into<String>) -> Error {
     Error::new("BREP_UNWRAP_REFUSED", message)
@@ -39,7 +41,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 impl Roll {
     /// Angle from the line of contact, height, and their derivatives.
-    fn jet(&self, p: &[f64], d: &[f64]) -> [f64; 4] {
+    pub(crate) fn jet(&self, p: &[f64], d: &[f64]) -> [f64; 4] {
         let around = cross(self.axis, self.out);
         let q = std::array::from_fn(|i| p[i] - self.point[i]);
         let d = [d[0], d[1], d[2]];
@@ -49,7 +51,28 @@ impl Roll {
     }
 
     /// Flat pieces of an edge. The angle goes on from `*angle`, so an edge may pass any generator.
-    fn flatten(&self, curve: &Curve, angle: &mut f64, error: &mut f64) -> Result<Vec<Curve>> {
+    pub(crate) fn flatten(&self, curve: &Curve, angle: &mut f64, error: &mut f64) -> Result<Vec<Curve>> {
+        let r = self.radius;
+        let pieces = self.pieces(curve, angle, error, FIT, &|j| [r * j[0], j[1], r * j[2], j[3]])?;
+        let (first, last) = (pieces[0].1[0], pieces[pieces.len() - 1].1[3]);
+        let chord = [last[0] - first[0], last[1] - first[1]];
+        let length = chord[0].hypot(chord[1]);
+        let straight = |p: &P2| ((p[0] - first[0]) * chord[1] - (p[1] - first[1]) * chord[0]).abs() <= FIT * length;
+        if pieces.iter().flat_map(|p| &p.1).all(straight) {
+            return Ok(vec![line(first, last)]);
+        }
+        Ok(pieces.iter().map(|p| bezier(&p.1)).collect())
+    }
+
+    /// Cubic pieces of an edge on a chart of the cylinder. The chart takes the angle, the height and their derivatives.
+    pub(crate) fn pieces(
+        &self,
+        curve: &Curve,
+        angle: &mut f64,
+        error: &mut f64,
+        fit: f64,
+        chart: &dyn Fn([f64; 4]) -> [f64; 4],
+    ) -> Result<Vec<Piece>> {
         let [start, end] = curve.domain();
         let mut knots: Vec<f64> = curve.knots.iter().copied().filter(|t| (start..=end).contains(t)).collect();
         knots.dedup();
@@ -58,8 +81,7 @@ impl Roll {
             Ok(self.jet(&e.point, &e.d1.ok_or_else(|| refused("An edge of the wall has no direction"))?))
         };
         let near = |a: f64, b: f64| a + (b - a + PI).rem_euclid(TAU) - PI;
-        let r = self.radius;
-        let mut out: Vec<[P2; 4]> = Vec::new();
+        let mut out: Vec<Piece> = Vec::new();
         let whole = end - start;
         // As few pieces as the edge allows: a refused piece is split at its middle knot, then in halves.
         let mut stack = vec![[start, end]];
@@ -73,12 +95,15 @@ impl Roll {
             for t in [0.2, 0.35, 0.5, 0.65, 0.8] {
                 let g = at(a + (b - a) * t)?;
                 on = near(on, g[0]);
-                seen.push((t, [r * on, g[1]]));
+                let g = chart([on, g[1], 0., 0.]);
+                seen.push((t, [g[0], g[1]]));
             }
             q[0] = near(on, q[0]);
+            let end = q[0];
+            (p, q) = (chart(p), chart(q));
             let h = (b - a) / 3.;
-            let [p0, p3] = [[r * p[0], p[1]], [r * q[0], q[1]]];
-            let bezier = [p0, [p0[0] + h * r * p[2], p0[1] + h * p[3]], [p3[0] - h * r * q[2], p3[1] - h * q[3]], p3];
+            let [p0, p3] = [[p[0], p[1]], [q[0], q[1]]];
+            let bezier = [p0, [p0[0] + h * p[2], p0[1] + h * p[3]], [p3[0] - h * q[2], p3[1] - h * q[3]], p3];
             let mut worst: f64 = 0.;
             for (t, g) in seen {
                 let s = 1. - t;
@@ -86,7 +111,7 @@ impl Roll {
                 let f: P2 = std::array::from_fn(|k| (0..4).map(|i| w[i] * bezier[i][k]).sum());
                 worst = worst.max((f[0] - g[0]).hypot(f[1] - g[1]));
             }
-            if worst > FIT {
+            if worst > fit {
                 if b - a < 1e-9 * whole {
                     return Err(refused("An edge of the wall is too sharp to be rolled out"));
                 }
@@ -96,21 +121,14 @@ impl Roll {
                 continue;
             }
             *error = error.max(worst);
-            *angle = q[0];
-            out.push(bezier);
+            *angle = end;
+            out.push(([a, b], bezier));
         }
-        let (first, last) = (out[0][0], out[out.len() - 1][3]);
-        let chord = [last[0] - first[0], last[1] - first[1]];
-        let length = chord[0].hypot(chord[1]);
-        let straight = |p: &P2| ((p[0] - first[0]) * chord[1] - (p[1] - first[1]) * chord[0]).abs() <= FIT * length;
-        if out.iter().flatten().all(straight) {
-            return Ok(vec![line(first, last)]);
-        }
-        Ok(out.iter().map(|b| bezier(b)).collect())
+        Ok(out)
     }
 }
 
-fn bezier(points: &[P2]) -> Curve {
+pub(crate) fn bezier(points: &[P2]) -> Curve {
     let n = points.len();
     Curve {
         degree: n - 1,
@@ -155,7 +173,7 @@ fn ends(wire: &[Curve]) -> [P2; 2] {
     [[first[0], first[1]], [last[0], last[1]]]
 }
 
-fn range(wire: &[Curve]) -> P2 {
+pub(crate) fn range(wire: &[Curve]) -> P2 {
     let xs = wire.iter().flat_map(|c| &c.control_points).map(|p| p[0]);
     xs.fold([f64::INFINITY, f64::NEG_INFINITY], |b, x| [b[0].min(x), b[1].max(x)])
 }
@@ -165,7 +183,7 @@ fn shift(wire: &mut [Curve], by: f64) {
 }
 
 /// Even-odd test against the outlines; the curves are followed closely enough for the middle of a facet.
-fn inside(wires: &[&Vec<Curve>], at: P2) -> bool {
+pub(crate) fn inside(wires: &[&Vec<Curve>], at: P2) -> bool {
     let mut odd = false;
     for wire in wires {
         for c in *wire {
@@ -183,7 +201,7 @@ fn inside(wires: &[&Vec<Curve>], at: P2) -> bool {
 }
 
 /// Borders of the union of `faces`: a common edge goes away unless it is in `kept`.
-fn borders(model: &Model, faces: &[usize], kept: &[usize]) -> Vec<Vec<Use>> {
+pub(crate) fn borders(model: &Model, faces: &[usize], kept: &[usize]) -> Vec<Vec<Use>> {
     let mut uses: HashMap<usize, Vec<Use>> = HashMap::new();
     let wires: Vec<usize> = faces
         .iter()

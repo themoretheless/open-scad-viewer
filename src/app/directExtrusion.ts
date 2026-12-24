@@ -131,11 +131,25 @@ export function extrudeSketchProfile(sketches: readonly DirectSketch[], height: 
     [0, 0, 0, 1],
   ])
 }
-/** C30: the profile wrapped on the nearest parallel cylinder of a body, outward for a positive height. */
-function wrapSketchProfile(sketches: readonly DirectSketch[], height: number, body: DirectBody | undefined): NurbsBrep {
+/**
+ * C30: the profile wrapped on the nearest parallel cylinder of a body. A new body goes outward for a positive height;
+ * other operations change the wall of the body itself.
+ */
+function wrapSketchProfile(
+  sketches: readonly DirectSketch[],
+  height: number,
+  body: DirectBody | undefined,
+  operation: DirectExtrusionOperation,
+): NurbsBrep {
   const { origin, u, v } = checkedPlane(sketches, height, 0)
   if (!body?.brep) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
-  return wrapBrepProfile(body.brep, sketchLoops(sketches), [origin, u, v], height).brep
+  return wrapBrepProfile(
+    body.brep,
+    sketchLoops(sketches),
+    [origin, u, v],
+    height,
+    operation === 'new' ? undefined : operation,
+  ).brep
 }
 export type ExtrudeUpToSide = 'near' | 'far'
 /**
@@ -312,7 +326,7 @@ export interface DirectExtrusionOptions {
   operation: DirectExtrusionOperation
   targetId: string
   targetIds?: string[]
-  /** Body with a cylinder to wrap the profile on; only for a new body. */
+  /** Body with a cylinder to wrap the profile on. An operation on a body wraps the profile on its own target. */
   wrapId?: string
   id: string
   segments?: number
@@ -359,18 +373,19 @@ export function buildDirectExtrusion(document: DirectDocument, options: DirectEx
     if (!s) throw new DirectInputError('DIRECT_PROFILE_MISSING', 'Profile contour no longer exists.', undefined, [id])
     return s
   })
-  const tool =
-    options.wrapId && options.operation === 'new'
-      ? wrapSketchProfile(
-          sketches,
-          options.height,
-          document.bodies.find(b => b.id === options.wrapId),
-        )
-      : extrudeSketchProfile(sketches, options.height, options.offset)
+  const tool = options.wrapId
+    ? wrapSketchProfile(
+        sketches,
+        options.height,
+        document.bodies.find(b => b.id === (options.operation === 'new' ? options.wrapId : options.targetId)),
+        options.operation,
+      )
+    : extrudeSketchProfile(sketches, options.height, options.offset)
   const target = document.bodies.find(b => b.id === options.targetId)
   if (options.operation !== 'new' && !target) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
   let brep: NurbsBrep | undefined = tool
-  if (options.operation !== 'new' && target?.brep) brep = booleanNurbsBrep(target.brep, tool, options.operation)
+  if (options.operation !== 'new' && !options.wrapId && target?.brep)
+    brep = booleanNurbsBrep(target.brep, tool, options.operation)
   if (!brep.bodies.length) return null
   const mesh = tessellateNurbsBrep(brep, options.segments ?? 8)
   let positions: Float64Array = mesh.positions.slice(),

@@ -105,6 +105,18 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v234: raw 24,256,320 bytes; reliefs joined with cylindrical walls.
+  '0b7303b6ec224b29e61b4f9c8d86ad58277c68c69ef2637c55ebfaa8acbabd05': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 250,
+    geometryChunkBytes: 8_625_000,
+    totalAssetBytes: 17_125_000,
+    rawGeometryBytes: 24_258_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v233: raw 24,221,736 bytes; face ids carried through mesh Booleans.
   a760b09dc923c0aaf6d58fb4935e9c8f85aeb91f5564df71ffeece5607ef7781: Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,

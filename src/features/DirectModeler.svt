@@ -1630,7 +1630,7 @@ function sweepBodyOptions(operation:string|null,a:typeof advanced.value){
  return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value,pathTolerance:a.sweepPathTolerance}}
 }
 function setSweepResult(mode:SweepResultMode){const a=advanced.value;a.sweepResult=mode;if(mode!=='surface'&&mode!=='new'&&!document.value.bodies.some(b=>b.id===a.sweepTarget))a.sweepTarget=document.value.bodies.find(b=>b.brep)?.id??document.value.bodies[0]?.id??''}
-function extrusionOptions(id='preview') { return {sketchIds:[...profileIds.value],height:height.value,offset:baseZ.value,operation:extrusionMode.value,targetId:targetBody.value,targetIds:[...extraTargetIds.value],wrapId:wrapBody.value,id,segments:brepSegments.value} }
+function extrusionOptions(id='preview') { return {sketchIds:[...profileIds.value],height:height.value,offset:baseZ.value,operation:extrusionMode.value,targetId:targetBody.value,targetIds:[...extraTargetIds.value],wrapId:extrusionMode.value==='intersection'?'':wrapBody.value,id,segments:brepSegments.value} }
 // C2: the result mode is one tab stop; arrow keys move the checked radio (roving tabindex).
 const extrudeModes = computed(() => extrusionModeOptions.map(({id,ru,en}) => ({
   id: id as ExtrusionMode, label:label(ru,en), active:extrusionMode.value===id, tab:extrusionMode.value===id?0:-1,

@@ -13,6 +13,7 @@ use crate::direct_edit::{cross, dot};
 use nurbs_core::{Error, Result, curve::Curve, practical_operations::split_curve_at_many, surface::Surface};
 
 mod boss;
+pub mod relief;
 mod threaded;
 pub use boss::{Boss, ThreadedBoss, boss, boss_thread, thread_boss};
 pub use threaded::{Thread, ThreadRoom, ThreadedBody, hole_axis, thread_face, thread_head_face, thread_room};
