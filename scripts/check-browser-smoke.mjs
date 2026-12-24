@@ -34,12 +34,6 @@ const updateBaseline = process.argv.includes('--update-baseline')
 // axe-core (devDependency) is injected into the page only by this smoke run, never bundled.
 const AXE_SCRIPT = path.resolve('node_modules/axe-core/axe.min.js')
 const AXE_ROUTE = '/__smoke/axe.min.js'
-const baselineDirectory = path.resolve('tests/browser/baselines')
-// Font rasterization differs per OS, so each platform keeps its own baseline.
-const baselineFile = path.join(baselineDirectory, `keyboard-shortcuts-${process.platform}.png`)
-// Fraction of pixels allowed to differ by more than CHANNEL_THRESHOLD in any channel.
-const PIXEL_TOLERANCE = 0.01
-const CHANNEL_THRESHOLD = 48
 // Budgets for one Apply of each command, measured with the recording seam.
 const BUDGET = {
   historyCommitsPerApply: 1,
@@ -358,11 +352,7 @@ try {
     directory,
     openAndCloseModal,
     openShortcuts,
-    baselineFile,
     updateBaseline,
-    CHANNEL_THRESHOLD,
-    PIXEL_TOLERANCE,
-    baselineDirectory,
     operations,
     viewport,
     delta,
@@ -479,14 +469,21 @@ try {
     })
   })
 
-  await step('opened workbenches, menus and dialogs pass the axe-core audit in both themes', async () => {
-    budgets.accessibilityStates = await auditOpenedSurfaces({
-      browser,
-      origin: `http://127.0.0.1:${server.address().port}`,
-      axeRoute: AXE_ROUTE,
-      errors,
-    })
-  })
+  await step(
+    'opened workbenches, menus and dialogs pass the axe-core audit and look the same in both themes',
+    async () => {
+      const { audited, visual } = await auditOpenedSurfaces({
+        browser,
+        directory,
+        updateBaseline,
+        origin: `http://127.0.0.1:${server.address().port}`,
+        axeRoute: AXE_ROUTE,
+        errors,
+      })
+      budgets.accessibilityStates = audited
+      budgets.visualSurfaces = visual
+    },
+  )
 
   assert.deepEqual(errors, [], 'no console errors or page errors')
   assert.equal(budgets.exampleBuild.outcome.status, 'published', budgets.exampleBuild.outcome.message)

@@ -1,5 +1,6 @@
-// P7: axe-core WCAG 2.1 A/AA audit of the opened workbenches, menus and dialogs in both themes.
+// P7: axe-core WCAG 2.1 A/AA audit of the opened workbenches, menus and dialogs in both themes, and P5: their look.
 import assert from 'node:assert/strict'
+import { compareSurface } from './browserSmokeVisual.mjs'
 import { solidUi } from './browserSmokeControlModels.mjs'
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -18,9 +19,11 @@ export const axeViolations = page =>
     }))
   }, TAGS)
 
-export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors }) {
+export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors, directory, updateBaseline }) {
   const found = {}
   const audited = []
+  const visual = []
+  const changed = []
   for (const colorScheme of ['light', 'dark']) {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -68,19 +71,29 @@ export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors })
         audited.push(`${colorScheme}: ${name}`)
         if (violations.length) found[`${colorScheme}: ${name}`] = violations
       }
+      // Panels and dialogs only: canvases carry timings and depend on the renderer.
+      const look = async (name, surface) => {
+        const options = { page, surface, name: `${name}-${colorScheme}`, directory, updateBaseline }
+        await compareSurface(options).then(
+          result => visual.push(result),
+          error => changed.push(String(error.message)),
+        )
+      }
       await ui.edit('rectangle', () => ui.rectangle(0, 0, 10, 6))
       const [sketch] = await ui.names()
       await page.keyboard.press('Escape')
       await ui.pick(sketch)
       await ui.edit('extrude', () => ui.extrude(4))
       await page.keyboard.press('Escape')
-      for (const tab of ['Сцена', 'Свойства']) {
+      for (const tab of ['Свойства', 'Сцена']) {
         await ui.tab(tab)
         await audit(`Solid, ${tab}`)
       }
+      await look('solid-scene', page.locator('.side-dock'))
       await ui.pick(sketch)
       await ui.command('Extrude')
       await audit('Solid, open command')
+      await look('solid-extrude', page.locator('.operation-card'))
       await page.keyboard.press('Escape')
 
       await page.getByRole('button', { name: 'Команды ⌘K', exact: true }).click()
@@ -100,11 +113,19 @@ export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors })
         assert.equal(await menus.nth(i).getAttribute('open'), null, `Escape closes the menu ${label}`)
       }
 
-      for (const name of [/SK.DIS · Вороной/, /^Генераторы/]) {
+      for (const [name, shot] of [
+        [/SK.DIS · Вороной/, 'skadis-dialog'],
+        [/^Генераторы/, 'generators-dialog'],
+      ]) {
         await page.getByRole('button', { name }).first().click()
         const dialog = page.locator('dialog[open], [role=dialog][aria-modal=true]').first()
         await dialog.waitFor()
         await audit(`dialog ${name.source}`)
+        assert.ok(
+          await dialog.evaluate(element => element.scrollWidth <= element.clientWidth),
+          `the dialog ${name.source} fits its width`,
+        )
+        await look(shot, dialog)
         await page.keyboard.press('Escape')
         await dialog.waitFor({ state: 'hidden' })
       }
@@ -121,5 +142,6 @@ export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors })
     }
   }
   assert.deepEqual(found, {}, `axe-core violations:\n${JSON.stringify(found, null, 2)}`)
-  return audited
+  assert.deepEqual(changed, [], 'visual fixtures')
+  return { audited, visual }
 }

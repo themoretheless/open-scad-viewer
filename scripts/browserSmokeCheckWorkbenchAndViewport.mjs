@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { tsImport } from 'tsx/esm/api'
+import { compareSurface } from './browserSmokeVisual.mjs'
 import path from 'node:path'
-import { readFile, access, mkdir, copyFile } from 'node:fs/promises'
 
 export async function checkWorkbenchAndViewport({
   step,
@@ -10,11 +10,7 @@ export async function checkWorkbenchAndViewport({
   directory,
   openAndCloseModal,
   openShortcuts,
-  baselineFile,
   updateBaseline,
-  CHANNEL_THRESHOLD,
-  PIXEL_TOLERANCE,
-  baselineDirectory,
   operations,
   viewport,
   delta,
@@ -147,64 +143,15 @@ export async function checkWorkbenchAndViewport({
     await openShortcuts()
     const dialog = page.getByRole('dialog').last()
     await dialog.waitFor({ state: 'visible' })
-    await page.evaluate(() => document.fonts.ready)
-    const actualFile = path.join(directory, path.basename(baselineFile))
-    await dialog.screenshot({ path: actualFile, animations: 'disabled', caret: 'hide' })
+    budgets.visual = await compareSurface({
+      page,
+      surface: dialog,
+      name: 'keyboard-shortcuts',
+      directory,
+      updateBaseline,
+    })
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
-    const hasBaseline = await access(baselineFile).then(
-      () => true,
-      () => false,
-    )
-    if (updateBaseline || !hasBaseline) {
-      if (updateBaseline) {
-        await mkdir(baselineDirectory, { recursive: true })
-        await copyFile(actualFile, baselineFile)
-      }
-      budgets.visual = {
-        baseline: path.relative(process.cwd(), baselineFile),
-        status: updateBaseline ? 'updated' : 'missing-baseline',
-      }
-      if (!updateBaseline) console.warn(`No visual baseline for ${process.platform}; captured ${actualFile}`)
-      return
-    }
-    const [actual, expected] = await Promise.all([readFile(actualFile), readFile(baselineFile)])
-    const comparison = await page.evaluate(
-      async ([a, b, threshold]) => {
-        const decode = async base64 => {
-          const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob())
-          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-          const context = canvas.getContext('2d')
-          context.drawImage(bitmap, 0, 0)
-          return {
-            width: bitmap.width,
-            height: bitmap.height,
-            data: context.getImageData(0, 0, bitmap.width, bitmap.height).data,
-          }
-        }
-        const [x, y] = await Promise.all([decode(a), decode(b)])
-        if (x.width !== y.width || x.height !== y.height)
-          return { sizeMismatch: [x.width, x.height, y.width, y.height], ratio: 1 }
-        let differing = 0
-        for (let i = 0; i < x.data.length; i += 4) {
-          if (
-            Math.abs(x.data[i] - y.data[i]) > threshold ||
-            Math.abs(x.data[i + 1] - y.data[i + 1]) > threshold ||
-            Math.abs(x.data[i + 2] - y.data[i + 2]) > threshold ||
-            Math.abs(x.data[i + 3] - y.data[i + 3]) > threshold
-          )
-            differing++
-        }
-        return { ratio: differing / (x.width * x.height), width: x.width, height: x.height }
-      },
-      [actual.toString('base64'), expected.toString('base64'), CHANNEL_THRESHOLD],
-    )
-    budgets.visual = { baseline: path.relative(process.cwd(), baselineFile), status: 'compared', ...comparison }
-    assert.ok(!comparison.sizeMismatch, `visual fixture size changed: ${comparison.sizeMismatch}`)
-    assert.ok(
-      comparison.ratio <= PIXEL_TOLERANCE,
-      `visual fixture differs in ${(comparison.ratio * 100).toFixed(2)}% of pixels`,
-    )
   })
 
   await step('build an example in the source viewport through the recording renderer', async () => {
