@@ -11,6 +11,7 @@ pub(crate) use bridge_codec::{
 
 pub mod bonded_solid;
 pub mod print_strength;
+pub mod solid_strength;
 pub mod structural_sections;
 pub mod truss;
 
@@ -23,6 +24,7 @@ pub fn dispatch(v: Value) -> Routed {
         "truss_modal" => truss::modal(v),
         "truss_nonlinear" => truss::nonlinear(v),
         "truss_topology" => truss::topology(v),
+        "solid_strength" => solid_strength::solve(v),
         "bonded_solid_solve" => bonded_solid::solve(v),
         "truss_screen" => print_strength::screening(v),
         "print_strength_profile" => print_strength::profile(v),

@@ -392,6 +392,8 @@ async function execute(
       return screenTrussMembers(job.model, job.responses, job.limits)
     case 'printStrengthProfile':
       return validatePrintStrengthProfile(job.profile)
+    case 'solidStrength':
+      return (await import('./solidStrength')).solveSolidStrength(job.request)
     case 'thermalStrength':
       return evaluateThermalStrength(job.request)
     case 'trussTopology':

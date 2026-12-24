@@ -52,7 +52,7 @@ const {
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
   CurveOffsetConstructionInfo, CurveOffsetControls, CoonsPreparationControls, ShellDistanceSummary,
-  SolidVolumeWitness, SolidVolumeDistance, MaterialPathCheck, BodyArrayRoundControls, HoleControls, NurbsSweepRebuildControls
+  SolidVolumeWitness, SolidVolumeDistance, MaterialPathCheck, SolidStrengthPanel, BodyArrayRoundControls, HoleControls, NurbsSweepRebuildControls
 }=createAsyncPanels()
 import {useBooleanOperations} from './directModeler/useBooleanOperations'
 import {prepareDocumentCommit} from './directModeler/prepareDocumentCommit'

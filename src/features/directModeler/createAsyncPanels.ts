@@ -48,6 +48,7 @@ const HoleControls = defineAsyncComponent({
   loader: () => import('../../components/HoleControls.svt'),
   loadingComponent: PanelLoading,
 })
+const SolidStrengthPanel = defineAsyncComponent(() => import('../../components/SolidStrengthPanel.svt'))
 const MaterialPathCheck = defineAsyncComponent(() => import('../../components/MaterialPathCheck.svt'))
 
 const panels = {
@@ -80,6 +81,7 @@ const panels = {
   SolidVolumeWitness,
   SolidVolumeDistance,
   MaterialPathCheck,
+  SolidStrengthPanel,
   BodyArrayRoundControls,
   HoleControls,
   NurbsSweepRebuildControls,

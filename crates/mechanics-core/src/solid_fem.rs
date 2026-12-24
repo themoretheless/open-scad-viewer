@@ -189,10 +189,10 @@ pub struct Solution {
     pub cg_iterations: usize,
 }
 
-type B = SMatrix<f64, 6, 12>;
+pub(crate) type B = SMatrix<f64, 6, 12>;
 type Block = [[f64; 3]; 3];
 
-fn gradients(p: &[Vector3<f64>; 4]) -> Result<(B, f64)> {
+pub(crate) fn gradients(p: &[Vector3<f64>; 4]) -> Result<(B, f64)> {
     let m = Matrix3::from_columns(&[p[1] - p[0], p[2] - p[0], p[3] - p[0]]);
     let det = m.determinant();
     if !(det.is_finite() && det > 0.) {
@@ -222,14 +222,14 @@ fn gradients(p: &[Vector3<f64>; 4]) -> Result<(B, f64)> {
     Ok((b, det / 6.))
 }
 
-struct BlockCsr {
+pub(crate) struct BlockCsr {
     row_start: Vec<usize>,
     cols: Vec<usize>,
     vals: Vec<Block>,
 }
 
 impl BlockCsr {
-    fn new(n: usize, tets: &[[usize; 4]]) -> Self {
+    pub(crate) fn new<const N: usize>(n: usize, tets: &[[usize; N]]) -> Self {
         let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
         for t in tets {
             for &a in t {
@@ -257,7 +257,15 @@ impl BlockCsr {
             .binary_search(&c)
             .unwrap()
     }
-    fn mul(&self, x: &[f64], y: &mut [f64]) {
+    pub(crate) fn add(&mut self, row: usize, col: usize, value: impl Fn(usize, usize) -> f64) {
+        let s = self.slot(row, col);
+        for (i, line) in self.vals[s].iter_mut().enumerate() {
+            for (j, x) in line.iter_mut().enumerate() {
+                *x += value(i, j);
+            }
+        }
+    }
+    pub(crate) fn mul(&self, x: &[f64], y: &mut [f64]) {
         for r in 0..self.row_start.len() - 1 {
             let mut acc = [0.; 3];
             for s in self.row_start[r]..self.row_start[r + 1] {
@@ -272,7 +280,7 @@ impl BlockCsr {
     }
 }
 
-fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -> Result<(Vec<f64>, usize)> {
+pub(crate) fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -> Result<(Vec<f64>, usize)> {
     let n = fixed.len();
     let mut precond = vec![Matrix3::zeros(); n];
     for r in 0..n {
@@ -344,7 +352,7 @@ fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -> Result<(V
     Ok((u, iterations))
 }
 
-fn von_mises(s: &[f64; 6]) -> f64 {
+pub(crate) fn von_mises(s: &[f64; 6]) -> f64 {
     let (xx, yy, zz, xy, yz, zx) = (s[0], s[1], s[2], s[3], s[4], s[5]);
     (0.5 * ((xx - yy).powi(2) + (yy - zz).powi(2) + (zz - xx).powi(2))
         + 3. * (xy * xy + yz * yz + zx * zx))

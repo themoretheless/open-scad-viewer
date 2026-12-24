@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v237: raw 24,314,153 bytes; strength of a finished printed body on quadratic tetrahedra with layer limits.
+  // Total assets raised by 30,000 bytes: the build is 17,165,146 bytes.
+  '43f1eea1852c79734f5a51a5449b8014705365503bb2aab5d7097fda86a8c1ef': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 253,
+    geometryChunkBytes: 8_645_000,
+    totalAssetBytes: 17_170_000,
+    rawGeometryBytes: 24_316_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 516_000,
+    }),
+  }),
   // Runtime v236: raw 24,273,716 bytes; one tolerance budget through sewing, healing and scaling; mesh files in the unit of the document; lattice rods keep their volume.
   // Total assets raised by 10,000 bytes: the build is 17,137,867 bytes.
   '64f4314714f5489af819c6bc2d6292fd6e3c0028d58235aecfd41fee2927adb5': Object.freeze({

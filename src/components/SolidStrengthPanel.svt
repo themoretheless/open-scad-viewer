@@ -1,0 +1,161 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,shallowRef,watch} from 'svet'
+import type {DirectBody} from '../app/directModeling'
+import type {SolidFace} from '../app/directSolidTools'
+import type {SolidStrengthResult,StrengthMaterial,StrengthMode} from '../kernel/solidStrength'
+import {latticeMaterials} from '../fabrication/latticeStrength'
+import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
+import {presentKernelError} from '../i18n/kernelErrors'
+import {strengthEnvelope,type StrengthEnvelope} from '../kernel/strengthCases'
+import {projectStrengthField,strengthColor} from '../render/strengthMapPaint'
+const props=defineProps<{ru:boolean;body?:DirectBody|undefined;faces:readonly SolidFace[];picked:readonly number[]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const SIZE=260
+const presets=latticeMaterials().filter(m=>m.process==='fdm')
+/** Shear limit from the pull limit of the layers by the von Mises rule, until it is measured. */
+const propertiesOf=(m:(typeof presets)[number]):StrengthMaterial=>({youngMpa:m.EParallel,layerYoungMpa:m.EPerp,poisson:0.35,tensionMpa:m.sigmaYield,compressionMpa:m.sigmaYield,layerTensionMpa:m.sigmaInterlayer,layerShearMpa:Math.round(m.sigmaInterlayer/Math.sqrt(3)*10)/10})
+const fields:[keyof StrengthMaterial,string,string][]=[
+ ['youngMpa','Модуль E в слое, МПа','Modulus E in the layer, MPa'],['layerYoungMpa','Модуль E поперёк слоёв, МПа','Modulus E across the layers, MPa'],['poisson','Коэффициент Пуассона','Poisson ratio'],
+ ['tensionMpa','Предел растяжения в слое, МПа','Tension limit in the layer, MPa'],['compressionMpa','Предел сжатия, МПа','Compression limit, MPa'],
+ ['layerTensionMpa','Предел отрыва слоёв, МПа','Layer separation limit, MPa'],['layerShearMpa','Предел сдвига слоёв, МПа','Layer shear limit, MPa'],
+]
+const presetId=ref(presets[0]!.id),material=ref<StrengthMaterial>(propertiesOf(presets[0]!)),source=ref('')
+interface LoadCase{loaded:number[];force:number;direction:string}
+const MAX_CASES=6
+const newCase=():LoadCase=>({loaded:[],force:50,direction:'inward'})
+const cases=ref<LoadCase[]>([newCase()]),caseIndex=ref(0)
+const current=computed(()=>cases.value[caseIndex.value]!)
+const loaded=computed({get:()=>current.value.loaded,set:v=>{current.value.loaded=v}})
+const fixed=ref<number[]>([]),layers=ref('z'),fine=ref(false)
+function addCase(){cases.value.push(newCase());caseIndex.value=cases.value.length-1}
+function removeCase(){const i=caseIndex.value;caseIndex.value=Math.max(0,i-1);cases.value.splice(i,1)}
+const pending=ref(false),error=ref(''),results=shallowRef<SolidStrengthResult[]>([]),envelope=shallowRef<StrengthEnvelope|null>(null)
+const yaw=ref(-0.6),pitch=ref(0.45),canvas=ref<HTMLCanvasElement|null>(null)
+const worker=createSolidPreviewWorker()
+let run=0
+function stop(){run++;worker.cancel();pending.value=false}
+function reset(){stop();results.value=[];envelope.value=null;error.value=''}
+onUnmounted(()=>{run++;worker.dispose()})
+watch(()=>props.body?.mesh,()=>{reset();fixed.value=[];cases.value=[newCase()];caseIndex.value=0})
+watch(()=>[JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),layers.value,fine.value],reset,{flush:'sync'})
+watch(presetId,id=>{const preset=presets.find(m=>m.id===id);if(preset){material.value=propertiesOf(preset);source.value=''}})
+const typical=computed(()=>{const preset=presets.find(m=>m.id===presetId.value);return !!preset&&JSON.stringify(propertiesOf(preset))===JSON.stringify(material.value)})
+const sourceNote=computed(()=>typical.value?label('Типичные значения для печати, не паспорт пластика.','Typical values for printing, not a data sheet.'):source.value.trim()||label('Свои значения без указанного источника.','Your own values, no source given.'))
+const names=(faces:number[])=>faces.length?faces.map(i=>i+1).join(', '):label('не выбраны','none')
+function take(target:'fixed'|'loaded'){
+ const chosen=[...props.picked],rest=(faces:number[])=>faces.filter(i=>!chosen.includes(i))
+ if(target==='loaded'){fixed.value=rest(fixed.value);loaded.value=chosen;return}
+ for(const item of cases.value)item.loaded=rest(item.loaded)
+ fixed.value=chosen
+}
+const ready=computed(()=>fixed.value.length>0&&cases.value.every(item=>item.loaded.length>0))
+const triangles=(faces:number[])=>faces.flatMap(i=>props.faces[i]?.triangles??[])
+const AXES:Record<string,[number,number,number]>={x:[1,0,0],y:[0,1,0],z:[0,0,1]}
+/** Against the average outward normal of the loaded faces, each triangle by its area. */
+function inward(faces:number[]):[number,number,number]{
+ const mesh=props.body!.mesh,sum=[0,0,0]
+ for(const t of triangles(faces)){
+  const [a,b,c]=[0,1,2].map(k=>{const v=mesh.indices[3*t+k]!;return [0,1,2].map(j=>mesh.positions[3*v+j]!)}) as [number[],number[],number[]]
+  const u=b.map((x,j)=>x-a[j]!),v=c.map((x,j)=>x-a[j]!)
+  sum[0]!-=u[1]!*v[2]!-u[2]!*v[1]!;sum[1]!-=u[2]!*v[0]!-u[0]!*v[2]!;sum[2]!-=u[0]!*v[1]!-u[1]!*v[0]!
+ }
+ const length=Math.hypot(...sum)
+ if(length<1e-9)throw Error(label('Нормали выбранных граней гасят друг друга. Задайте направление по оси.','The normals of the picked faces cancel out. Choose a direction along an axis.'))
+ return sum.map(x=>x/length) as [number,number,number]
+}
+/** What to change here; the shared texts of these codes only name the family. */
+function explain(e:unknown):string{
+ const code=e&&typeof e==='object'&&'code' in e?String(e.code):''
+ if(code==='SOLID_STRENGTH_TOO_DETAILED')return label('У тела слишком много мелких граней для расчёта. Упростите его или выключите мелкую сетку.','The body has too many small faces to analyse. Simplify it or turn off the fine mesh.')
+ if(code==='SOLID_STRENGTH_INVALID_INPUT')return label('Расчёт не принял данные. Проверьте силу и свойства материала; если выбранная грань очень мала, включите мелкую сетку.','The analysis refused the input. Check the force and the material; if a picked face is very small, turn on the fine mesh.')
+ if(code==='SOLID_MESH_INVALID_INPUT')return label('Не удалось заполнить тело сеткой: оно незамкнуто или тоньше клетки. Почините тело или включите мелкую сетку.','The body could not be meshed: it is open or thinner than a cell. Repair it or turn on the fine mesh.')
+ return presentKernelError(e,props.ru?'ru':'en').message
+}
+async function solve(){
+ reset()
+ const body=props.body;if(!body)return
+ const ticket=run
+ try{
+  const requests=cases.value.map(({loaded:faces,force,direction})=>{
+   if(!(Number.isFinite(force)&&force>0))throw Error(label('Введите силу больше нуля.','Enter a force above zero.'))
+   const sign=direction[0]==='-'?-1:1
+   const along=direction==='inward'?inward(faces):AXES[direction.slice(1)]!.map(x=>x*sign)
+   return {mesh:body.mesh,fixed:triangles(fixed.value),loaded:triangles(faces),forceN:along.map(x=>x*force) as [number,number,number],buildDir:AXES[layers.value]!,cells:fine.value?5000:1500,material:{...material.value}}
+  })
+  pending.value=true
+  const solved:SolidStrengthResult[]=[]
+  for(const request of requests){
+   solved.push(await worker.run({kind:'solidStrength',request},{timeoutMs:120000}))
+   if(ticket!==run)return
+  }
+  envelope.value=strengthEnvelope(solved,body.mesh,triangles([...fixed.value,...cases.value.flatMap(item=>item.loaded)]))
+  results.value=solved
+ }catch(e){if(ticket===run)error.value=explain(e)}
+ finally{if(ticket===run)pending.value=false}
+}
+const worst=computed(()=>results.value.reduce((most,item,i,all)=>item.levels[1].maxUse>all[most]!.levels[1].maxUse?i:most,0))
+const result=computed(()=>results.value[worst.value])
+const last=computed(()=>result.value?.levels[1])
+const resolved=computed(()=>results.value.every(item=>item.bodyResolved)),unsettled=computed(()=>results.value.find(item=>!item.settled))
+const reserve=computed(()=>last.value&&last.value.maxUse>0?1/last.value.maxUse:Infinity)
+const modeName=(mode:StrengthMode)=>({tension:label('растяжение внутри слоя','tension in the layer'),compression:label('сжатие','compression'),'layer-tension':label('отрыв слоёв','layers pulled apart'),'layer-shear':label('сдвиг слоёв','layers sliding')})[mode]
+const percent=(x:number)=>(x*100).toFixed(x<0.1?1:0)+' %'
+function draw(){
+ const element=canvas.value,field=envelope.value?.field,ctx=field&&element?.getContext?.('2d')
+ if(!element||!ctx)return
+ const ratio=globalThis.devicePixelRatio||1
+ element.width=element.height=Math.round(SIZE*ratio)
+ ctx.scale(ratio,ratio);ctx.lineWidth=0.6
+ for(const t of projectStrengthField(field,yaw.value,pitch.value,SIZE)){
+  ctx.fillStyle=ctx.strokeStyle=t.color
+  ctx.beginPath();t.points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();ctx.stroke()
+ }
+}
+watch([canvas,envelope,yaw,pitch],draw,{flush:'post'})
+const turn=(x:number,y:number)=>{yaw.value+=x;pitch.value=Math.min(1.5,Math.max(-1.5,pitch.value+y))}
+function drag(e:PointerEvent){if(e.buttons&1)turn(e.movementX/90,e.movementY/90)}
+function key(e:KeyboardEvent){
+ const move=({ArrowLeft:[-0.2,0],ArrowRight:[0.2,0],ArrowUp:[0,-0.2],ArrowDown:[0,0.2]} as Record<string,[number,number]>)[e.key]
+ if(move){e.preventDefault();e.stopPropagation();turn(...move)}
+}
+</script>
+<template>
+<details class="solid-strength"><summary>{{label('Прочность печатной детали','Strength of the printed part')}}</summary>
+ <p v-if="!body" role="status">{{label('Выберите тело.','Select a body.')}}</p>
+ <template v-else>
+  <p>{{label('Выберите грани в сцене (режим граней) и назначьте их кнопками.','Pick faces in the scene (face mode) and assign them with the buttons.')}}</p>
+  <div class="row"><button type="button" :disabled="!picked.length" @click="take('fixed')">{{label('Закрепить выбранные','Fix the picked')}}</button><output data-strength="fixed">{{label('Закреплены: ','Fixed: ')}}{{names(fixed)}}</output></div>
+  <div class="row"><button type="button" :disabled="!picked.length" @click="take('loaded')">{{label('Нагрузить выбранные','Load the picked')}}</button><output data-strength="loaded">{{label('Нагружены: ','Loaded: ')}}{{names(loaded)}}</output></div>
+  <div class="row" role="group" :aria-label="label('Случаи нагрузки','Load cases')"><button v-for="(_,i) in cases" :key="i" type="button" :aria-pressed="i===caseIndex" @click="caseIndex=i">{{label('Нагрузка ','Load ')}}{{i+1}}</button><button type="button" :disabled="cases.length>=MAX_CASES" @click="addCase">{{label('Ещё нагрузка','Another load')}}</button><button v-if="cases.length>1" type="button" @click="removeCase">{{label('Убрать эту','Remove this')}}</button></div>
+  <label>{{label('Сила, Н','Force, N')}}<input v-model.number="current.force" type="number" min="0" step="any"></label>
+  <label>{{label('Направление силы','Force direction')}}<select v-model="current.direction"><option value="inward">{{label('давит на грань','presses on the face')}}</option><option v-for="d in ['-z','+z','-x','+x','-y','+y']" :key="d" :value="d">{{d.toUpperCase()}}</option></select></label>
+  <label>{{label('Слои при печати растут вдоль','Layers stack up along')}}<select v-model="layers"><option v-for="a in ['z','x','y']" :key="a" :value="a">{{a.toUpperCase()}}</option></select></label>
+  <label>{{label('Пластик','Plastic')}}<select v-model="presetId"><option v-for="m in presets" :key="m.id" :value="m.id">{{ru?m.ru:m.en}}</option></select></label>
+  <details><summary>{{label('Свойства материала','Material properties')}}</summary>
+   <label v-for="[name,nameRu,nameEn] in fields" :key="name">{{label(nameRu,nameEn)}}<input v-model.number="material[name]" type="number" min="0" step="any"></label>
+   <label v-if="!typical">{{label('Источник значений','Source of the values')}}<input v-model="source" type="text" maxlength="200"></label>
+  </details>
+  <small data-strength="source">{{sourceNote}}</small>
+  <label class="check"><input v-model="fine" type="checkbox">{{label('Мелкая сетка (дольше)','Fine mesh (slower)')}}</label>
+  <button type="button" :disabled="pending||!ready" @click="solve">{{label('Рассчитать прочность','Analyse strength')}}</button>
+  <button v-if="pending" type="button" @click="stop">{{label('Отмена','Cancel')}}</button>
+  <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}</small>
+  <p v-if="error" role="alert">{{error}}</p>
+  <section v-if="result&&last" :aria-label="label('Результат расчёта прочности','Strength result')">
+   <p :role="reserve<1?'alert':'status'" :class="{bad:reserve<1}"><strong>{{reserve<1?label('Расчётный предел превышен, запас','Beyond the calculated limit, factor'):label('Запас прочности','Safety factor')}}: {{reserve===Infinity?'∞':reserve.toFixed(2)}}</strong></p>
+   <p>{{label('Слабое место','Weak spot')}}: {{last.criticalMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{modeName(last.mode)}} · {{percent(last.maxUse)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{worst+1}}</template></p>
+   <p>{{label('Наибольший прогиб','Largest deflection')}}: {{last.maxDisplacementMm.toPrecision(3)}} {{label('мм','mm')}}</p>
+   <p v-if="!resolved" role="alert">{{label('Сетка не передаёт тонкие места детали, расчёту верить нельзя. Включите мелкую сетку.','The mesh loses thin places of the part, so do not rely on this result. Turn on the fine mesh.')}}</p>
+   <p v-else-if="unsettled" role="alert">{{label('На более мелкой сетке результат меняется: прогиб на ','The result changes on a finer mesh: deflection by ')}}{{percent(unsettled.displacementChange)}}, {{label('напряжение на ','stress by ')}}{{percent(unsettled.useChange)}}. {{label('У закреплённого края и острого внутреннего угла напряжение растёт без предела.','At a fixed edge and a sharp inner corner the stress grows without limit.')}}</p>
+   <template v-if="envelope?.spots.length"><p>{{label('Слабые места вдали от закреплённых и нагруженных граней (дальше ','Weak spots away from the fixed and loaded faces (beyond ')}}{{envelope.zoneMm.toFixed(1)}} {{label('мм)','mm)')}}:</p>
+   <ol><li v-for="(spot,i) in envelope.spots" :key="i">{{spot.pointMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{percent(spot.use)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{spot.loadCase+1}}</template></li></ol></template>
+   <canvas ref="canvas" tabindex="0" role="img" :aria-label="label('Карта нагрузки материала, поворот стрелками','Map of the material use, turn with the arrow keys')" :style="{width:SIZE+'px',height:SIZE+'px'}" @pointermove="drag" @keydown="key"></canvas>
+   <div class="legend" aria-hidden="true"><span v-for="share in [0,0.25,0.5,0.75,1]" :key="share" :style="{background:strengthColor(share)}">{{share*100}}</span></div>
+   <small>{{label('Процент предела материала. Сплошная деталь, статическая сила, малые прогибы; заполнение, удар, усталость, ползучесть и потеря устойчивости не учтены.','Per cent of the material limit. Solid part, static force, small deflections; infill, impact, fatigue, creep and buckling are not included.')}}</small>
+  </section>
+ </template>
+</details>
+</template>
+<style scoped>
+.solid-strength{font-size:12px;margin:8px 0;padding:0 12px;min-width:0}ol{margin:6px 0;padding-left:20px}[aria-pressed=true]{border-color:var(--accent)}p{line-height:1.4;margin:6px 0;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}label{display:flex;flex-direction:column;gap:3px;margin:6px 0}.check{flex-direction:row;align-items:center}.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}input,select,button{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border);border-radius:4px;padding:4px 6px;max-width:100%}canvas{display:block;touch-action:none;cursor:grab;max-width:100%}.bad{color:var(--danger)}.legend{display:flex}.legend span{flex:1;text-align:center;color:#fff;text-shadow:0 0 2px #000}
+</style>

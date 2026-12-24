@@ -163,6 +163,7 @@ export interface MainSolidResults {
   trussScreening: AxialScreeningRow[]
   printStrengthProfile: ValidatedPrintProfile
   thermalStrength: ThermalStrengthResult
+  solidStrength: import('../solidStrength').SolidStrengthResult
   trussTopology: TrussTopologyResponse
   structuralProfiles: StructuralProfileProperties[]
   latticeGraph: NominalLatticeGraph

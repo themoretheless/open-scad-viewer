@@ -203,6 +203,7 @@ export type MainSolidJob =
   | { kind: 'trussScreening'; model: TrussInput; responses: TrussResponse[]; limits: AxialLimits }
   | { kind: 'printStrengthProfile'; profile: PrintStrengthProfile }
   | { kind: 'thermalStrength'; request: ThermalStrengthRequest }
+  | { kind: 'solidStrength'; request: import('../solidStrength').SolidStrengthRequest }
   | {
       kind: 'trussTopology'
       model: Omit<TrussModel, 'forcesN'>
@@ -332,6 +333,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   trussScreening: true,
   printStrengthProfile: true,
   thermalStrength: true,
+  solidStrength: true,
   trussTopology: true,
   structuralProfiles: true,
   latticeGraph: true,
