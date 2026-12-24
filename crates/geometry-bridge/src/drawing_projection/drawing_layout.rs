@@ -17,6 +17,8 @@ pub fn drawing(v: &Value) -> Result<Value> {
         return Err(input("Invalid drawing occlusion mode"));
     }
     let tolerance = if occlusion == "brep" { 1e-5 } else { 0.02 };
+    // An edge next to its own faces has to stay inside the band of the visibility test.
+    let closeness = (tolerance * 0.5f64).min(1e-3);
     let mut faces = Vec::new();
     let mut triangles = Vec::new();
     let mut curves = Vec::new();
@@ -88,15 +90,7 @@ pub fn drawing(v: &Value) -> Result<Value> {
                         curves.push(c);
                     } else {
                         approximate = true;
-                        let report = nurbs_core::tessellation::curve_tessellation::tessellate(
-                            &c, 0.01, 8192,
-                        )?;
-                        if !report.within_tolerance {
-                            return Err(input("Drawing curve projection tolerance is unresolved"));
-                        }
-                        for s in report.segments {
-                            curves.push(Curve::from_polyline(s.points.to_vec())?);
-                        }
+                        cubics::fit(&c, closeness, &mut curves)?;
                     }
                 }
             }
@@ -122,6 +116,7 @@ pub fn drawing(v: &Value) -> Result<Value> {
     if curves.len() > 20000 {
         return Err(input("Drawing exceeds 20000 edge spans"));
     }
+    let faces = silhouettes::Shade::all(faces);
     let covered = |point, along| {
         let mesh: &[_] = if occlusion == "mesh" { &triangles } else { &[] };
         let mut own = work.get();

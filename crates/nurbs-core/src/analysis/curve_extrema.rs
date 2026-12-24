@@ -23,7 +23,7 @@ pub(crate) fn binomial(n: usize, k: usize) -> f64 {
 }
 
 /// Bernstein coefficient product: c_k = Σ C(m,i)C(n,k−i)/C(m+n,k) a_i b_{k−i}.
-pub(crate) fn bernstein_product(first: &[f64], second: &[f64]) -> Vec<f64> {
+pub fn bernstein_product(first: &[f64], second: &[f64]) -> Vec<f64> {
     let m = first.len() - 1;
     let n = second.len() - 1;
     (0..=m + n)

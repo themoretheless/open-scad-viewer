@@ -105,6 +105,19 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v244: raw 24,409,575 bytes; gears on drawings: edges of high degree as cubic spans with a proved distance.
+  // Budgets are those of v243.
+  '1e67189fc2ea2261fe182bb034d9524e3f4c737d9da280554fc978aeaad3f5c7': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 260,
+    geometryChunkBytes: 8_680_000,
+    totalAssetBytes: 17_245_000,
+    rawGeometryBytes: 24_411_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+    }),
+  }),
   // Runtime v243: raw 24,399,800 bytes; display levels of a whole scene in one call; the finest level when no level is good enough.
   // Budgets are those of v242: the build is 17,235,978 bytes.
   c67ee8d4059f69164e0fedb0833f97b17221ecdbef1fe6b70b961686f2a95589: Object.freeze({

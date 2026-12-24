@@ -5,6 +5,8 @@ use nurbs_core::curve::Curve;
 use polygon_core::Mesh;
 use std::fmt::Write;
 use value_codec::{Value, json};
+/// Steps one drawing may spend on asking the surfaces what they hide: about 0.4 µs each.
+const MAX_SURFACE_WORK: usize = 8_000_000;
 #[inline(always)]
 fn project(p: &[f64], view: &str) -> [f64; 3] {
     match view {
@@ -158,6 +160,11 @@ struct PlanarFace {
     boundaries: Vec<Curve>,
 }
 impl PlanarFace {
+    /// Of the whole chart, whose trimmed part is the face.
+    fn corners(&self) -> [[f64; 3]; 4] {
+        [[0., 0.], [1., 0.], [0., 1.], [1., 1.]]
+            .map(|[s, t]| std::array::from_fn(|k| self.origin[k] + s * self.u[k] + t * self.v[k]))
+    }
     fn state(&self, c: &Curve, tolerance: f64, work: &mut usize) -> Result<i8> {
         let det = self.u[0] * self.v[1] - self.u[1] * self.v[0];
         if det.abs()
@@ -244,7 +251,7 @@ impl PlanarFace {
         }
         let classification = self.domain.classify(uv, 4096)?;
         *work += classification.cells;
-        if *work > 2000000 {
+        if *work > MAX_SURFACE_WORK {
             return Err(input("B-rep trim classification work budget exceeded"));
         }
         match classification.location {
@@ -267,7 +274,7 @@ impl RetainedFace {
         if let Self::Boundary(edges) = self {
             for edge in edges {
                 *work += 1;
-                if *work > 2000000 {
+                if *work > MAX_SURFACE_WORK {
                     return Err(input("B-rep boundary coverage work budget exceeded"));
                 }
                 for fixed in 0..2 {
@@ -360,7 +367,7 @@ impl RetainedFace {
         }) {
             return Ok(0);
         }
-        if *work >= 2000000 - 64 {
+        if *work >= MAX_SURFACE_WORK - 64 {
             return Err(input("B-rep surface occlusion work budget exceeded"));
         }
         *work += 64;
@@ -370,20 +377,20 @@ impl RetainedFace {
             if domain.contains_closed_rectangle(cover) || domain.on_linear_boundary(cover) {
                 return Ok(1);
             }
-            let classified = domain.classify(cover, (2000000 - *work).min(4096))?;
+            let classified = domain.classify(cover, (MAX_SURFACE_WORK - *work).min(4096))?;
             *work += classified.cells;
             if classified.location == nurbs_core::trim_domain::Location::Inside {
                 return Ok(1);
             }
         }
-        if *work >= 2000000 {
+        if *work >= MAX_SURFACE_WORK {
             return Err(input("B-rep surface occlusion work budget exceeded"));
         }
         let report = nurbs_core::surface_occlusion::inspect(
             surface,
             curve,
             tolerance,
-            (2000000 - *work).min(512),
+            (MAX_SURFACE_WORK - *work).min(512),
         )?;
         *work += report.cells;
         let mut uncertain = false;
@@ -393,7 +400,7 @@ impl RetainedFace {
             .map(|uv| (uv, true))
             .chain(report.unresolved.into_iter().map(|uv| (uv, false)))
         {
-            if *work >= 2000000 {
+            if *work >= MAX_SURFACE_WORK {
                 return Err(input("B-rep trim classification work budget exceeded"));
             }
             *work += 1;
@@ -407,10 +414,10 @@ impl RetainedFace {
             if cover && domain.on_linear_boundary(uv) {
                 return Ok(1);
             }
-            if *work >= 2000000 {
+            if *work >= MAX_SURFACE_WORK {
                 return Err(input("B-rep trim classification work budget exceeded"));
             }
-            let classification = domain.classify(uv, (2000000 - *work).min(4096))?;
+            let classification = domain.classify(uv, (MAX_SURFACE_WORK - *work).min(4096))?;
             *work += classification.cells;
             match classification.location {
                 nurbs_core::trim_domain::Location::Inside if cover => return Ok(1),
@@ -560,7 +567,8 @@ fn clip(
             .fold(f64::NEG_INFINITY, f64::max)
     };
     let bounds = [min(0), min(1), max(0), max(1)];
-    let mut uncertain = false;
+    // A triangle that decides nothing about the whole curve decides nothing about its halves.
+    let mut open = Vec::new();
     for t in triangles {
         if (0..2).any(|k| {
             t.iter().all(|p| p[k] < bounds[k] - tol) || t.iter().all(|p| p[k] > bounds[k + 2] + tol)
@@ -578,18 +586,18 @@ fn clip(
                 output.push((c, true));
                 return Ok(());
             }
-            -1 => uncertain = true,
+            -1 => open.push(*t),
             _ => {}
         }
     }
-    if !uncertain || (bounds[2] - bounds[0]).hypot(bounds[3] - bounds[1]) <= tol {
+    if open.is_empty() || (bounds[2] - bounds[0]).hypot(bounds[3] - bounds[1]) <= tol {
         output.push((c, false));
         return Ok(());
     }
     let domain = c.domain();
     let [a, b] = c.split((domain[0] + domain[1]) * 0.5)?;
-    clip(a, triangles, tol, work, output, depth + 1)?;
-    clip(b, triangles, tol, work, output, depth + 1)
+    clip(a, &open, tol, work, output, depth + 1)?;
+    clip(b, &open, tol, work, output, depth + 1)
 }
 fn topology_signature(model: &brep_core::Model) -> String {
     format!(
@@ -757,6 +765,8 @@ mod silhouette_tests;
 #[path = "drawing_projection/drawing_layout.rs"]
 mod drawing_layout;
 pub use drawing_layout::drawing;
+#[path = "drawing_projection/cubics.rs"]
+mod cubics;
 #[path = "drawing_projection/thread_marks.rs"]
 mod thread_marks;
 #[path = "drawing_projection/seams.rs"]
