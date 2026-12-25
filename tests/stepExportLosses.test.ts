@@ -40,7 +40,9 @@ it('lists drawings, scaled group axes, finish and data of the imported file', as
   body!.group = 'Turned'
   document.groups = [{ name: 'Turned', source: 'cube(1);', matrix: placed([2, 0, 0, 5]) }]
   document.sketches = [{ id: 's', name: 'Contour', points: [], closed: false }]
-  document.interchange = { step: { retained: true } } as unknown as DirectDocument['interchange'] & object
+  document.interchange = {
+    step: { route: 'retained-ap242-brep', retained: true },
+  } as unknown as DirectDocument['interchange'] & object
   expect(await losses(document)).toEqual([
     { kind: 'opacity', names: [body!.name] },
     { kind: 'surface-finish', names: [body!.name] },

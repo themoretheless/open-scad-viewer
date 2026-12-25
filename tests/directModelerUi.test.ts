@@ -10,6 +10,7 @@ import * as stepStore from '../src/kernel/cadStepIndexedDb'
 import * as geometryKernel from '../src/kernel/geometry/kernel'
 import * as transparencyKernel from '../src/kernel/geometry/transparentBspKernel'
 import { useModelingGrid } from '../src/app/modelingGrid'
+import { cylindricalDiameter } from '../src/features/directModeler/diameterEdit'
 import DirectModeler from '../src/features/DirectModeler.svt'
 import type { MainSolidJob } from '../src/kernel/mainSolidProtocol'
 import type { MainSolidRunOptions } from '../src/kernel/mainSolidWorkerClient'
@@ -388,6 +389,9 @@ class Node {
   focus() {}
   select() {}
   scrollIntoView() {}
+  querySelectorAll(): Node[] {
+    return []
+  }
   querySelector() {
     return null
   }
@@ -15275,6 +15279,39 @@ describe('retained CAD bodies', () => {
     await vi.waitFor(() => expect(current()!.cursor).toBe(3))
   }, 300000)
 
+  it('N4 candidate shows cylinder diameter, edits it through a signed half-offset and drives undo/redo', async () => {
+    const { ui, item, press, choose, wait, apply, current } = await directPanel()
+    await choose('mode', 'tube')
+    await press('preview')
+    await apply(0)
+    const inner = () => ui.doc().bodies[0]!.brep!.faces.findIndex(face => cylindricalDiameter(face.surface) === 12)
+    const seen = () => ui.doc().bodies[0]!.brep!.faces.map(face => cylindricalDiameter(face.surface))
+    expect(inner()).toBeGreaterThanOrEqual(0)
+    await choose('kind', 'offset')
+    item('selection')!.props.onInput({ target: { value: String(inner() + 1) } })
+    await settle()
+    const diameter = () => item('diameter')
+    expect(diameter()).toBeDefined()
+    diameter()!.props['onUpdate:modelValue']('1.4cm')
+    await settle()
+    await press('preview')
+    await wait('apply')
+    expect(ui.all().find(n => n.props['data-testid'] === 'direct-driven')).toBeDefined()
+    await apply(1)
+    expect(current()!.events[0]!.change).toMatchObject({ type: 'append', edit: { kind: 'offset', distanceMm: 1 } })
+    const count = (target: number) =>
+      seen().filter(value => value !== undefined && Math.abs(value - target) < 1e-6).length
+    expect(count(14)).toBe(4)
+    expect(count(22)).toBe(4)
+    await press('undo')
+    await apply(0)
+    expect(count(12)).toBe(4)
+    expect(count(20)).toBe(4)
+    await press('redo')
+    await apply(1)
+    expect(count(14)).toBe(4)
+  }, 240000)
+
   it('N4 candidate removes a recognized fillet after preview and protects the producer in the tree', async () => {
     const { ui, item, press, choose, wait, apply, current } = await directPanel()
     await press('preview')
@@ -15597,5 +15634,67 @@ describe('retained CAD bodies', () => {
     await press('undo')
     await apply(3)
     expect(ui.doc().bodies[0]!.brep!.edges.length).toBe(13)
+  }, 240000)
+
+  it('N4 candidate warns before a geometry-copy export of the shared M5 definition and cancel keeps the file', async () => {
+    const { ui } = await directPanel()
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const text = readFileSync(resolve('tests/fixtures/m5-shared-assembly-ap214.step'), 'utf8')
+    const input = ui
+      .all()
+      .find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input' && n.props.accept === '.step,.stp')!
+    expect(input).toBeDefined()
+    await input.props.onChange({
+      target: { files: [{ size: Buffer.byteLength(text), text: async () => text }], value: 'm5.step' },
+    })
+    await vi.waitFor(() => expect(ui.doc().bodies).toHaveLength(2), { timeout: 60000 })
+    expect(ui.doc().bodies[1]!.instance?.sourceId).toBe(ui.doc().bodies[0]!.id)
+    const before = JSON.stringify(ui.doc())
+    const exportButton = () => ui.all().find(n => n.props['data-testid'] === 'step-export-assembly')!
+    expect(exportButton()).toBeDefined()
+
+    const blobs: Blob[] = []
+    let clicks = 0
+    const anchor = { href: '', download: '', click: () => clicks++ }
+    vi.stubGlobal('window', { document: { createElement: () => anchor } })
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+      blobs.push(blob as Blob)
+      return 'blob:step-export'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      exportButton().props.onClick({})
+      await vi.waitFor(() => expect(ui.all().some(n => n.props['data-step-loss'] === 'source-metadata')).toBe(true), {
+        timeout: 45000,
+      })
+      const warning = ui.all().find(n => n.props['data-step-loss'] === 'source-metadata')!
+      expect(ui.text(warning)).toContain('was not read from the source file')
+      expect(ui.text(warning)).not.toContain('shared part')
+      expect(clicks).toBe(0)
+      ui.all()
+        .find(n => n.props['data-testid'] === 'step-loss-cancel')!
+        .props.onClick({})
+      await nextTick()
+      expect(ui.all().some(n => n.props['data-step-loss'] === 'source-metadata')).toBe(false)
+      expect(clicks).toBe(0)
+      expect(JSON.stringify(ui.doc())).toBe(before)
+
+      exportButton().props.onClick({})
+      await vi.waitFor(() => expect(ui.all().some(n => n.props['data-step-loss'] === 'source-metadata')).toBe(true), {
+        timeout: 45000,
+      })
+      ui.all()
+        .find(n => n.props['data-testid'] === 'step-loss-save')!
+        .props.onClick({})
+      await vi.waitFor(() => expect(clicks).toBe(1), { timeout: 60000 })
+      expect(anchor.download).toBe('edited-scene.step')
+      const exported = await blobs[0]!.text()
+      expect((exported.match(/=MANIFOLD_SOLID_BREP\(/g) ?? []).length).toBe(1)
+      expect((exported.match(/=NEXT_ASSEMBLY_USAGE_OCCURRENCE\(/g) ?? []).length).toBe(2)
+      expect(JSON.stringify(ui.doc())).toBe(before)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   }, 240000)
 })

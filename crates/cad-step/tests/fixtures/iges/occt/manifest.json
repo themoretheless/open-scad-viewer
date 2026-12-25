@@ -1,0 +1,125 @@
+{
+  "comment": "OCCT 8.0.1.0 (OCP) IGESControl_Reader measurement of the frozen fixtures. Box files generated with IGESControl_Writer('MM', mode) from BRepPrimAPI_MakeBox(4,5,6); M1 files come from references/models.py plate(4,20) mode 0/1.",
+  "files": [
+    {
+      "name": "box-0.igs",
+      "sha256": "6f47493895c377597c69650f631e561888ba42e848eba537a9f27b1d03ad4ce0",
+      "bytes": 12393,
+      "occt": {
+        "valid": true,
+        "faces": 6,
+        "solids": 0,
+        "shells": 0,
+        "area_mm2": 148.0
+      }
+    },
+    {
+      "name": "box-1.igs",
+      "sha256": "bc0afcc484f547deb79b7515b96c3331036380d91fc29b3b438d9c20d1895399",
+      "bytes": 13365,
+      "occt": {
+        "valid": true,
+        "faces": 6,
+        "solids": 1,
+        "shells": 1,
+        "area_mm2": 148.0,
+        "volume_mm3": 120.0,
+        "centroid_mm": [
+          2.0,
+          2.4999999999999996,
+          3.0
+        ]
+      }
+    },
+    {
+      "name": "M1-before-sheets.igs",
+      "sha256": "7d59c074103b9fd2fad70747b7bf1aea6f75dfd1ff1710af1a7e991e321ebb82",
+      "bytes": 18306,
+      "occt": {
+        "valid": true,
+        "faces": 7,
+        "solids": 0,
+        "shells": 0,
+        "area_mm2": 11321.061929821124
+      }
+    },
+    {
+      "name": "M1-before-solid.igs",
+      "sha256": "a6586d9a493eac405bdf1d85f503d43c00f0dc0976e3d55ae62feebad22f4524",
+      "bytes": 17901,
+      "occt": {
+        "valid": true,
+        "faces": 7,
+        "solids": 1,
+        "shells": 1,
+        "area_mm2": 11321.061929829746,
+        "volume_mm3": 47396.814210510754,
+        "centroid_mm": [
+          40.254525878811265,
+          25.0,
+          6.0
+        ]
+      }
+    },
+    {
+      "name": "cylinder-0.igs",
+      "sha256": "ab5b5207f93d1e8712d3e5de437a29def2c245feb56c07c0af6676f7762cf6b8",
+      "bytes": 7047,
+      "occt": {
+        "valid": true,
+        "faces": 3,
+        "solids": 0,
+        "shells": 0,
+        "area_mm2": 207.34511513261617
+      }
+    },
+    {
+      "name": "cylinder-1.igs",
+      "sha256": "9abac23ac39bc745a3b71c02d438b738d7e4b893ce2c590cc90fc4efdecd9480",
+      "bytes": 7857,
+      "occt": {
+        "valid": true,
+        "faces": 3,
+        "solids": 1,
+        "shells": 1,
+        "area_mm2": 207.34511513692638,
+        "volume_mm3": 226.19467105846508,
+        "centroid_mm": [
+          -5.8113838624271675e-16,
+          2.2707191909920798e-16,
+          4.000000000000001
+        ]
+      }
+    },
+    {
+      "name": "sphere-0.igs",
+      "sha256": "8bddb331d8de520299a9ac18da36b5ad9c6ca20d8fd83b44fbe3ee55165a0b19",
+      "bytes": 4131,
+      "occt": {
+        "valid": true,
+        "faces": 1,
+        "solids": 0,
+        "shells": 0,
+        "area_mm2": 314.1592653499999
+      }
+    },
+    {
+      "name": "sphere-1.igs",
+      "sha256": "91c69200fd1ae4bb12cda85f2b29550047b697c84c76c2a8728156b6f51b4f2d",
+      "bytes": 4617,
+      "occt": {
+        "valid": true,
+        "faces": 1,
+        "solids": 1,
+        "shells": 1,
+        "area_mm2": 314.1592653589794,
+        "volume_mm3": 523.598775598299,
+        "centroid_mm": [
+          3.130234960457071e-17,
+          -1.1127863561900768e-17,
+          -1.49213974509621e-16
+        ]
+      }
+    }
+  ]
+}

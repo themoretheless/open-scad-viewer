@@ -1,0 +1,121 @@
+component ViewerToolbar {
+  tokens {
+    gap: "4px";
+  }
+  Row {
+    class: state.toolbarClass;
+    gap: tokens.gap;
+    IconButton {
+      class: "view-btn icon-only";
+      ariaLabel: state.fitLabel;
+      title: state.fitLabel;
+      clicked -> actions.fitView();
+      SvgIcon {
+        path: "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4";
+        path2: "M9 9h6v6H9z";
+      }
+    }
+    IconButton {
+      class: "view-btn icon-only";
+      ariaLabel: state.resetLabel;
+      title: state.resetLabel;
+      clicked -> actions.resetView();
+      SvgIcon {
+        path: "M3 12a9 9 0 1 0 3-6.7L3 8";
+        path2: "M3 3v5h5";
+      }
+    }
+    IconButton {
+      class: "view-btn icon-only";
+      ariaLabel: state.previousViewLabel;
+      title: state.previousViewTitle;
+      disabled: !state.canPreviousView;
+      clicked -> actions.previousView();
+      SvgIcon {
+        path: "M19 12H5";
+        path2: "M12 19l-7-7 7-7";
+      }
+    }
+    Slot {
+      name: "standardViewSelect";
+    }
+    IconButton {
+      class: "view-btn icon-only";
+      ariaLabel: state.projectionLabel;
+      title: state.projectionTitle;
+      active: state.isOrthographic;
+      ariaPressed: state.isOrthographic;
+      clicked -> actions.toggleProjection();
+      SvgIcon {
+        path: state.isOrthographic ? "M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" : "M5 6h14l3 12H2L5 6z";
+        path2: state.isOrthographic ? "M12 12l8-4.5M12 12v9M12 12L4 7.5" : "M9 6l-1.5 12M15 6l1.5 12M3.5 12h17";
+      }
+    }
+    IconButton {
+      class: "view-btn icon-only";
+      ariaLabel: state.gridLabel;
+      title: state.gridLabel;
+      active: state.gridVisible;
+      ariaPressed: state.gridVisible;
+      clicked -> actions.toggleGrid();
+      SvgIcon {
+        path: "M3 3h18v18H3z";
+        path2: "M3 9h18M3 15h18M9 3v18M15 3v18";
+      }
+    }
+    Slot {
+      name: "gridAndMaterial";
+    }
+    Slot {
+      name: "scanToggle";
+    }
+    Divider {
+    }
+    Row {
+      class: "display-modes";
+      role: "group";
+      ariaLabel: state.displayLabel;
+      SegmentButton {
+        class: "btn view-btn icon-only";
+        ariaLabel: state.shadedLabel;
+        title: state.shadedLabel;
+        active: state.displayMode === "shaded";
+        ariaPressed: state.displayMode === "shaded";
+        clicked -> actions.setDisplayMode("shaded");
+        SvgIcon {
+          fill: "currentColor";
+          path: "M12 2.5 20.5 7.2v9.6L12 21.5 3.5 16.8V7.2L12 2.5z";
+        }
+      }
+      SegmentButton {
+        class: "btn view-btn icon-only";
+        ariaLabel: state.edgesLabel;
+        title: state.edgesLabel;
+        active: state.displayMode === "edges";
+        ariaPressed: state.displayMode === "edges";
+        clicked -> actions.setDisplayMode("edges");
+        SvgIcon {
+          path: "M12 3l8 4.5v9L12 21l-8-4.5v-9z";
+          path2: "M12 12l8-4.5M12 12v9M12 12L4 7.5";
+        }
+      }
+      SegmentButton {
+        class: "btn view-btn icon-only";
+        ariaLabel: state.xrayLabel;
+        title: state.xrayLabel;
+        active: state.displayMode === "xray";
+        ariaPressed: state.displayMode === "xray";
+        clicked -> actions.setDisplayMode("xray");
+        SvgIcon {
+          path: "M4 8l8-5 8 5v8l-8 5-8-5V8z";
+          path2: "M12 3v18M4 16l8-5 8 5";
+        }
+      }
+    }
+    Divider {
+    }
+    Slot {
+      name: "dockToggle";
+    }
+  }
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'svet'
 import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepPmiAttribute, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
-import { pmiDrawing, suggestStepLayouts, type StepPmiMesh, type Projection } from '../kernel/stepPmiDrawing'
+import { inspectPmiBindings, pmiDrawing, suggestStepLayouts, type StepPmiMesh, type Projection } from '../kernel/stepPmiDrawing'
 import { stepPmiInWorker } from '../kernel/retainedCadClient'
 import { download } from '../features/directModeler/helpers'
 import { presentKernelError } from '../i18n/kernelErrors'
@@ -36,6 +36,7 @@ const ready=computed(()=>!busy.value&&valid.value&&face(target.value)&&(form.val
     (optional.value||refs.value.length>0)&&refs.value.every(d=>face(d.face)&&d.face!==target.value&&/^[A-Z0-9]{1,16}$/.test(d.label))&&
     new Set(refs.value.map(d=>d.face)).size===refs.value.length&&new Set(refs.value.map(d=>d.label)).size===refs.value.length)))
 const drawing=computed(()=>current.value?pmiDrawing(current.value.report,base.value?.mesh,projection.value,visible.value):null)
+const lostBindings=computed(()=>current.value?inspectPmiBindings(current.value.report).lost:[])
 const number=(id:string)=>ids.value.indexOf(id)+1
 const group=ref<number[]>([])
 const described=computed(()=>(model.value?.shapeAspects??[]).flatMap(a=>a.attributes?.length&&a.candidateFaceIds.length
@@ -121,6 +122,7 @@ function save(){
       <p v-if="current.report.error" role="alert">{{current.report.error.kind}} · {{current.report.error.message}}</p>
       <template v-if="model">
         <p v-for="note in model.diagnostics.slice(0,8)" :key="note.kind+'-'+note.entity" class="warn">{{note.message}}</p>
+        <p v-for="b in lostBindings" :key="'lost-'+b.entity" role="alert" data-testid="pmi-lost-binding">{{label('Утрачена привязка грани','Lost face binding')}} · #{{b.entity}} ({{b.faceId}})</p>
         <div v-if="drawing">
           <div class="row">
             <select v-model="projection" :aria-label="label('Вид','View')"><option value="iso">{{label('Изометрия','Isometric')}}</option><option value="xy">XY</option><option value="xz">XZ</option><option value="yz">YZ</option></select>

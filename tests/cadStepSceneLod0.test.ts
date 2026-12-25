@@ -9,7 +9,10 @@ const { bridge, tessellate } = vi.hoisted(() => ({
     throw Error('exact tessellation must not be used for mixed LOD-0')
   }),
 }))
-vi.mock('../src/kernel/geometry/kernel', () => ({ callGeometryRust: bridge }))
+vi.mock('../src/kernel/geometry/kernel', async importOriginal => ({
+  ...(await importOriginal<typeof import('../src/kernel/geometry/kernel')>()),
+  callGeometryRust: bridge,
+}))
 vi.mock('../src/kernel/geometry/brep', async importOriginal => ({
   ...(await importOriginal<typeof import('../src/kernel/geometry/brep')>()),
   tessellateNurbsBrep: tessellate,

@@ -8,6 +8,7 @@ import {
   type DirectDocument,
   type DirectSketch,
 } from './directModeling'
+import { bodyOccurrencePath, type PersistentFaceRef } from './persistentFaceSelection'
 import { cross3, xyPlane, type SketchPlane } from './directSketchGeometry'
 import {
   booleanNurbsBrep,
@@ -43,22 +44,67 @@ export function sameSketchPlane(a: SketchPlane = xyPlane(), b: SketchPlane = xyP
 /** True when two non-adjacent edges of a closed polygon cross or touch. */
 export function polygonSelfIntersects(points: readonly (readonly number[])[]): boolean {
   const n = points.length
-  if (n < 4 || n > 4096) return false
-  const orient = (a: readonly number[], b: readonly number[], c: readonly number[]) =>
-    (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!)
+  if (n < 4) return false
   const eps = 1e-12
+  const ax = new Float64Array(n),
+    ay = new Float64Array(n),
+    bx = new Float64Array(n),
+    by = new Float64Array(n),
+    minX = new Float64Array(n),
+    maxX = new Float64Array(n),
+    minY = new Float64Array(n),
+    maxY = new Float64Array(n)
   for (let i = 0; i < n; i++) {
-    const a = points[i]!,
-      b = points[(i + 1) % n]!
+    const p = points[i]!,
+      q = points[(i + 1) % n]!
+    const px = p[0]!,
+      py = p[1]!,
+      qx = q[0]!,
+      qy = q[1]!
+    ax[i] = px
+    ay[i] = py
+    bx[i] = qx
+    by[i] = qy
+    minX[i] = px < qx ? px : qx
+    maxX[i] = px > qx ? px : qx
+    minY[i] = py < qy ? py : qy
+    maxY[i] = py > qy ? py : qy
+  }
+  const orient = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    (qx - px) * (ry - py) - (qy - py) * (rx - px)
+  for (let i = 0; i < n; i++) {
+    const axi = ax[i]!,
+      ayi = ay[i]!,
+      bxi = bx[i]!,
+      byi = by[i]!,
+      minXi = minX[i]!,
+      maxXi = maxX[i]!,
+      minYi = minY[i]!,
+      maxYi = maxY[i]!
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue
-      const c = points[j]!,
-        d = points[(j + 1) % n]!
-      const o1 = orient(a, b, c),
-        o2 = orient(a, b, d),
-        o3 = orient(c, d, a),
-        o4 = orient(c, d, b)
+      const minXj = minX[j]!,
+        maxXj = maxX[j]!,
+        minYj = minY[j]!,
+        maxYj = maxY[j]!
+      if (maxXi < minXj - eps || maxXj < minXi - eps || maxYi < minYj - eps || maxYj < minYi - eps) continue
+      const cx = ax[j]!,
+        cy = ay[j]!,
+        dx = bx[j]!,
+        dy = by[j]!
+      const o1 = orient(axi, ayi, bxi, byi, cx, cy),
+        o2 = orient(axi, ayi, bxi, byi, dx, dy),
+        o3 = orient(cx, cy, dx, dy, axi, ayi),
+        o4 = orient(cx, cy, dx, dy, bxi, byi)
       if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) && ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps)))
+        return true
+      if (Math.abs(o1) <= eps && cx >= minXi - eps && cx <= maxXi + eps && cy >= minYi - eps && cy <= maxYi + eps)
+        return true
+      if (Math.abs(o2) <= eps && dx >= minXi - eps && dx <= maxXi + eps && dy >= minYi - eps && dy <= maxYi + eps)
+        return true
+      if (Math.abs(o3) <= eps && axi >= minXj - eps && axi <= maxXj + eps && ayi >= minYj - eps && ayi <= maxYj + eps)
+        return true
+      if (Math.abs(o4) <= eps && bxi >= minXj - eps && bxi <= maxXj + eps && byi >= minYj - eps && byi <= maxYj + eps)
         return true
     }
   }
@@ -206,19 +252,28 @@ export function extrudeHeightUpToPlane(
 export interface PlanarFaceTarget extends ExtrudeUpToPlane {
   bodyId: string
   face: number
+  faceId?: string
+  binding?: PersistentFaceRef
 }
 /**
  * Planar faces of a body. A B-rep body lists its faces whose control net is flat (curved faces are
  * left out, never approximated by their tessellation); a mesh-only body lists coplanar triangle groups.
  */
-export function planarFaceTargets(body: Pick<DirectBody, 'id' | 'mesh' | 'brep'>, limit = 64): PlanarFaceTarget[] {
+export function planarFaceTargets(
+  body: Pick<DirectBody, 'id' | 'mesh' | 'brep' | 'instance'>,
+  limit = 64,
+): PlanarFaceTarget[] {
   const out: PlanarFaceTarget[] = []
   if (body.brep) {
     const tol = Math.max(body.brep.toleranceMm * 10, 1e-6)
+    const faceIds = body.brep.topologyIds?.faces
     body.brep.faces.forEach((face, i) => {
       if (out.length >= limit) return
       const plane = brepFacePlane(face.surface.controlPoints, tol)
-      if (plane) out.push({ bodyId: body.id, face: i, ...plane })
+      if (!plane) return
+      const faceId = faceIds?.[i]
+      const binding = faceId ? { bodyId: body.id, occurrencePath: bodyOccurrencePath(body), faceId } : undefined
+      out.push({ bodyId: body.id, face: i, ...(faceId ? { faceId } : {}), ...(binding ? { binding } : {}), ...plane })
     })
     return out
   }
@@ -226,16 +281,31 @@ export function planarFaceTargets(body: Pick<DirectBody, 'id' | 'mesh' | 'brep'>
     idx = body.mesh.indices,
     groups = new Map<string, PlanarFaceTarget>()
   for (let t = 0; t + 2 < idx.length && groups.size < limit; t += 3) {
-    const a = [0, 1, 2].map(k => pos[idx[t]! * 3 + k]!),
-      b = [0, 1, 2].map(k => pos[idx[t + 1]! * 3 + k]!),
-      c = [0, 1, 2].map(k => pos[idx[t + 2]! * 3 + k]!)
-    const nn = cross3([b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!], [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!]),
-      l = Math.hypot(nn[0], nn[1], nn[2])
+    const i0 = idx[t]! * 3,
+      i1 = idx[t + 1]! * 3,
+      i2 = idx[t + 2]! * 3
+    const ax = pos[i0]!,
+      ay = pos[i0 + 1]!,
+      az = pos[i0 + 2]!
+    const abx = pos[i1]! - ax,
+      aby = pos[i1 + 1]! - ay,
+      abz = pos[i1 + 2]! - az
+    const acx = pos[i2]! - ax,
+      acy = pos[i2 + 1]! - ay,
+      acz = pos[i2 + 2]! - az
+    const nx = aby * acz - abz * acy,
+      ny = abz * acx - abx * acz,
+      nz = abx * acy - aby * acx
+    const l = Math.hypot(nx, ny, nz)
     if (!(l > 1e-12)) continue
-    const u = nn.map(x => x / l),
-      d = u[0]! * a[0]! + u[1]! * a[1]! + u[2]! * a[2]!
-    const key = [...u.map(x => Math.round(x * 1e5)), Math.round(d * 1e4)].join(',')
-    if (!groups.has(key)) groups.set(key, { bodyId: body.id, face: groups.size, origin: a, normal: u })
+    const inv = 1 / l
+    const ux = nx * inv,
+      uy = ny * inv,
+      uz = nz * inv
+    const d = ux * ax + uy * ay + uz * az
+    const key = `${Math.round(ux * 1e5)},${Math.round(uy * 1e5)},${Math.round(uz * 1e5)},${Math.round(d * 1e4)}`
+    if (!groups.has(key))
+      groups.set(key, { bodyId: body.id, face: groups.size, origin: [ax, ay, az], normal: [ux, uy, uz] })
   }
   return [...groups.values()]
 }
@@ -244,12 +314,30 @@ export function planarFaceTargets(body: Pick<DirectBody, 'id' | 'mesh' | 'brep'>
  * curved face (its tangent plane is never offered in place of the face) or the index is out of range.
  */
 export function planarFaceTargetAtTriangle(
-  body: Pick<DirectBody, 'id' | 'mesh' | 'brep'>,
+  body: Pick<DirectBody, 'id' | 'mesh' | 'brep' | 'instance'>,
   triangle: number,
 ): PlanarFaceTarget | null {
   const pos = body.mesh.positions,
     idx = body.mesh.indices
   if (!Number.isInteger(triangle) || triangle < 0 || triangle * 3 + 2 >= idx.length) return null
+  const meshFaceIds = (body.mesh as { topologyFaceIds?: readonly string[] }).topologyFaceIds
+  const brepFaceIds = body.brep?.topologyIds?.faces
+  if (body.brep && brepFaceIds && meshFaceIds && triangle < meshFaceIds.length) {
+    const faceId = meshFaceIds[triangle]!
+    const faceIdx = brepFaceIds.indexOf(faceId)
+    if (faceIdx >= 0) {
+      const tol = Math.max(body.brep.toleranceMm * 10, 1e-6)
+      const plane = brepFacePlane(body.brep.faces[faceIdx]!.surface.controlPoints, tol)
+      if (!plane) return null
+      return {
+        bodyId: body.id,
+        face: faceIdx,
+        faceId,
+        binding: { bodyId: body.id, occurrencePath: bodyOccurrencePath(body), faceId },
+        ...plane,
+      }
+    }
+  }
   const pts = [0, 1, 2].map(k => {
     const v = idx[triangle * 3 + k]!
     return [pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!]
@@ -397,11 +485,21 @@ export function buildDirectExtrusion(document: DirectDocument, options: DirectEx
     brep = undefined
     if (!indices.length) return null
   }
-  return {
-    ...(options.operation === 'new' ? { id: options.id, name: `${sketches[0]!.name} · 3D` } : target!),
-    mesh: { positions, indices },
-    ...(brep ? { brep } : {}),
+  if (options.operation === 'new') {
+    return {
+      id: options.id,
+      name: `${sketches[0]!.name} · 3D`,
+      mesh: { positions, indices },
+      ...(brep ? { brep } : {}),
+    }
   }
+  const updated: DirectBody = { ...target!, mesh: { positions, indices } }
+  delete updated.directJournal
+  delete updated.featureHistory
+  delete updated.exactFullRound
+  if (brep) updated.brep = brep
+  else delete updated.brep
+  return updated
 }
 /** All targets are computed before the document changes, so a refusal on any target leaves every body intact. */
 export function applyDirectExtrusionProfile(document: DirectDocument, options: DirectExtrusionOptions): DirectDocument {

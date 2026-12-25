@@ -95,9 +95,68 @@ export interface SolverExtras {
   check?: (points: readonly Point2[]) => boolean
 }
 
+export class SketchConstraintConflictError extends Error {
+  readonly elements: readonly string[]
+  constructor(message: string, elements: readonly string[]) {
+    super(message)
+    this.name = 'SketchConstraintConflictError'
+    this.elements = [...new Set(elements)]
+  }
+}
+
+function solverTermResidual(pointById: ReadonlyMap<string, Point2>, term: SolverConstraint): number {
+  const get = (id: string) => pointById.get(id)
+  if (term.kind === 'fix') {
+    const p = get(term.point)
+    return p ? Math.hypot(p[0] - term.at[0], p[1] - term.at[1]) : Infinity
+  }
+  if (!('a' in term) || !('b' in term)) return 0
+  const a = get(term.a),
+    b = get(term.b)
+  if (!a || !b) return Infinity
+  const ux = b[0] - a[0],
+    uy = b[1] - a[1]
+  if (term.kind === 'distance') return Math.abs(Math.hypot(ux, uy) - term.value)
+  if (term.kind === 'coincident') return Math.hypot(ux, uy)
+  if (term.kind === 'horizontal') return Math.abs(uy)
+  if (term.kind === 'vertical') return Math.abs(ux)
+  if (!('c' in term) || !('d' in term)) return 0
+  const c = get(term.c),
+    d = get(term.d)
+  if (!c || !d) return Infinity
+  const wx = d[0] - c[0],
+    wy = d[1] - c[1]
+  const lu = Math.hypot(ux, uy),
+    lw = Math.hypot(wx, wy)
+  if (term.kind === 'equal_length') return Math.abs(lu - lw)
+  if (!(lu > 0 && lw > 0)) return Infinity
+  return Math.abs(term.kind === 'parallel' ? (ux * wy - uy * wx) / lw : (ux * wx + uy * wy) / lw)
+}
+
+function identifyConflictingElements(
+  constraints: readonly SketchConstraint[],
+  extras: readonly SolverConstraint[],
+  solved: ReturnType<typeof solveRushGraphSketch>,
+): string[] {
+  const found = new Set<string>(solved.degenerate_constraints)
+  const pointById = new Map(solved.points.map(p => [p.id, p.position]))
+  const solvedPoints = solved.points.map(p => p.position)
+  constraints.forEach((c, i) => {
+    if (sketchConstraintResidual(solvedPoints, c) > SKETCH_CONSTRAINT_TOLERANCE_MM) found.add(`constraint-${i}`)
+  })
+  for (const term of extras) {
+    if (solverTermResidual(pointById, term) > SKETCH_CONSTRAINT_TOLERANCE_MM) found.add(term.id)
+  }
+  if (!found.size) {
+    constraints.forEach((_, i) => found.add(`constraint-${i}`))
+    for (const term of extras) found.add(term.id)
+  }
+  return [...found]
+}
+
 /**
  * Solves points so every persistent constraint and the given extra constraints hold.
- * Throws a conflict error when the set is inconsistent or the solver does not converge.
+ * Throws a conflict error naming conflicting element IDs when inconsistent or non-convergent.
  */
 export function solveConstrainedPoints(
   points: readonly Point2[],
@@ -119,19 +178,37 @@ export function solveConstrainedPoints(
     solved.status === 'not_converged' ||
     solved.degenerate_constraints.length ||
     solved.maximum_residual_mm > SKETCH_CONSTRAINT_TOLERANCE_MM
-  )
-    throw Error('Sketch constraints conflict or did not converge.')
+  ) {
+    const elements = identifyConflictingElements(constraints, extras.constraints, solved)
+    throw new SketchConstraintConflictError(
+      `Sketch constraints conflict or did not converge: ${elements.join(', ')}.`,
+      elements,
+    )
+  }
   const result = solved.points.slice(0, points.length).map(p => p.position)
-  if (extras.check && !extras.check(result)) throw Error('Sketch constraints conflict or did not converge.')
+  if (extras.check && !extras.check(result)) {
+    const elements = identifyConflictingElements(constraints, extras.constraints, solved)
+    throw new SketchConstraintConflictError(
+      `Sketch constraints conflict or did not converge: ${elements.join(', ')}.`,
+      elements,
+    )
+  }
   // A segment collapsed to a point satisfies every direction equation; treat it as a conflict.
   const length = (a: number, b: number) => Math.hypot(result[b]![0] - result[a]![0], result[b]![1] - result[a]![1])
   const n = result.length
-  const collapsed = constraints.some(c =>
-    c.kind === 'coincident'
-      ? [c.a, c.b].some(k => (k + 1 < n && length(k, k + 1) <= 1e-4) || (k > 0 && length(k - 1, k) <= 1e-4))
-      : length(c.a, c.b) <= 1e-4 || ('c' in c && length(c.c, c.d) <= 1e-4),
-  )
-  if (collapsed) throw Error('Sketch constraints conflict: a constrained segment collapsed to a point.')
+  const collapsedIds = constraints.flatMap((c, i) => {
+    const bad =
+      c.kind === 'coincident'
+        ? [c.a, c.b].some(k => (k + 1 < n && length(k, k + 1) <= 1e-4) || (k > 0 && length(k - 1, k) <= 1e-4))
+        : length(c.a, c.b) <= 1e-4 || ('c' in c && length(c.c, c.d) <= 1e-4)
+    return bad ? [`constraint-${i}`] : []
+  })
+  if (collapsedIds.length) {
+    throw new SketchConstraintConflictError(
+      `Sketch constraints conflict: a constrained segment collapsed to a point (${collapsedIds.join(', ')}).`,
+      collapsedIds,
+    )
+  }
   return result
 }
 

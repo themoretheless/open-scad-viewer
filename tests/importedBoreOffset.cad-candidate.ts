@@ -4,6 +4,8 @@ import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { exportRetainedStepForWorkbench, importStepForWorkbench } from '../src/kernel/cadStepRouting'
 import { analyzeNurbsBrep, type NurbsBrep } from '../src/kernel/geometry/brep/core'
 import { directEditInWorker } from '../src/kernel/retainedCadClient'
+import { cylindricalDiameter } from '../src/features/directModeler/diameterEdit'
+import { retainedFaceBinding } from '../src/features/directModeler/useRetainedFaceSelection'
 
 beforeAll(async () => {
   await warmGeometryKernel()
@@ -75,6 +77,17 @@ it('resizes an AP214 bore, replays history, then edits its returned AP242 solid 
   const second = await resize(copy.retainedModel!, -1)
   verify(second.model, 4)
   verify(model, 4)
+})
+
+it('reads the imported bore diameter for the Solid dimension editor', () => {
+  const imported = importStepForWorkbench(readFileSync('crates/cad-step/tests/fixtures/offset-bore-ap214.step', 'utf8'))
+  const model = imported.retainedModel!
+  const diameters = model.faces
+    .map(face => cylindricalDiameter(face.surface))
+    .filter((value): value is number => value !== undefined)
+  expect(diameters).toContainEqual(expect.closeTo(8, 9))
+  expect(diameters).toHaveLength(1)
+  expect(retainedFaceBinding(imported.bodies[0])).not.toBeNull()
 })
 
 it('rejects a touching, crossing or swallowed adjacent hole before returning a preview', async () => {

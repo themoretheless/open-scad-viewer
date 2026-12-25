@@ -316,7 +316,7 @@ impl Builder<'_> {
             if assigned.contains(&face) || !(standard(e) || e.directory.ty == 144) {
                 continue;
             }
-            if e.directory.status.subordinate != Subordinate::Independent {
+            if e.directory.status.subordinate == Subordinate::Physical {
                 return Err(trimmed_unsupported(
                     id,
                     "unattached subordinate trimmed face",

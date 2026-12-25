@@ -7,7 +7,7 @@ import type { NurbsSurface } from './nurbsSurface'
  * Patches have no topology or implicit trim. */
 export type StepSplineSet = { kind: 'curves'; curves: NurbsCurve[] } | { kind: 'surfaces'; surfaces: NurbsSurface[] }
 export interface StepSplineReport {
-  protocol: 'AP242'
+  protocol: 'AP203' | 'AP214' | 'AP242'
   kind: StepSplineSet['kind']
   count: number
   controlPoints: number

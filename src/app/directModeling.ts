@@ -41,6 +41,8 @@ import type { NurbsBrep } from '../kernel/geometry/brep'
 import type { DirectStepDisplay, DirectStepSceneProduct, DirectStepSceneTree } from '../kernel/cadNurbsStep'
 import { BrepInspectionCache } from '../kernel/brepInspectionCache'
 import { parseDocumentLengthUnit, type DocumentLengthUnit } from './documentUnits'
+import { validateLivePatternInput } from './liveBodyPattern'
+import { isValidPinnedMeasurements, type PinnedMeasurement } from './pinnedMeasurements'
 import { validateSlotDefinition, type SlotDefinition } from './sketchPrimitives'
 
 export type Point2 = [number, number]
@@ -127,6 +129,7 @@ export interface DirectDocument {
   surfaces?: SolidNurbsSurface[]
   groups?: DirectGroup[]
   interchange?: DirectInterchangeMetadata
+  pinnedMeasurements?: PinnedMeasurement[]
 }
 export const emptyDirectDocument = (): DirectDocument => ({
   version: 1,
@@ -224,6 +227,8 @@ function* directDocumentValidation(
   // An unknown name only means the plain light, so projects survive a changed set of pictures.
   if (d.environment !== undefined && (typeof d.environment !== 'string' || d.environment.length > 100))
     throw Error('Invalid scene environment.')
+  if (d.pinnedMeasurements !== undefined && !isValidPinnedMeasurements(d.pinnedMeasurements))
+    throw Error('Invalid pinned measurements.')
   if (d.sourceBodies !== undefined && (!Array.isArray(d.sourceBodies) || d.sourceBodies.length > 200))
     throw Error('Invalid source Body collection.')
   const sourceCount = d.sourceBodies?.length ?? 0
@@ -376,6 +381,17 @@ function* directDocumentValidation(
       throw new Error('Invalid sketch.')
     if (s.dimensions !== undefined) {
       if (!Array.isArray(s.dimensions)) throw Error('Invalid sketch dimensions.')
+      for (const dim of s.dimensions) {
+        if (
+          dim &&
+          typeof dim === 'object' &&
+          'expression' in dim &&
+          dim.expression !== undefined &&
+          (typeof dim.expression !== 'string' || !dim.expression.trim() || dim.expression.length > 256)
+        ) {
+          throw Error('Invalid sketch dimension expression.')
+        }
+      }
       sketchDimensions(s)
     }
     validateSketchConstraints(s)
@@ -413,6 +429,10 @@ function* directDocumentValidation(
       throw Error('Invalid B-rep feature history.')
     if (b.exactFullRound !== undefined && (!isDirectExactFullRound(b.exactFullRound) || b.brep || b.instance))
       throw new Error('Invalid Full Round body history.')
+    if (b.livePattern !== undefined) {
+      if (b.instance) throw Error('Live patterns require an independent source body.')
+      validateLivePatternInput(b.livePattern, b.id)
+    }
     // A compact instance omits both caches. Partially supplied caches still fail validation.
     if (b.instance && b.mesh === undefined && b.brep === undefined) {
       yield

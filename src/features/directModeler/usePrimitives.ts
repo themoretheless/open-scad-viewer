@@ -1,4 +1,4 @@
-import solidLayout from '../../../forma-studio/project/solid-workbench.json'
+import solidLayout from '../../../forma-studio/project/viewport/solid-workbench.json'
 import type { CommitInWorker } from './prepareDocumentCommit'
 import { documentUnit, formatDimensionValue } from '../../app/documentUnits'
 import { primitiveCreationError } from '../../app/primitiveCreationError'

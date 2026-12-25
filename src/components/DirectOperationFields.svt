@@ -8,6 +8,7 @@ import GearToothFields from './GearToothFields.svt'
 import EdgeBlendFields from './EdgeBlendFields.svt'
 import HoleThreadFields from './HoleThreadFields.svt'
 import CadQuantityInput from './CadQuantityInput.svt'
+import {cylindricalDiameter,diameterOffsetMm} from '../features/directModeler/diameterEdit'
 
 const props=defineProps<{edit:DirectOperation; model:NurbsBrep; ru:boolean; unit:DocumentLengthUnit; revising:boolean}>()
 const emit=defineEmits<{validity:[string,boolean]; replace:[DirectReplacement]}>()
@@ -20,6 +21,20 @@ const selection=computed(()=>{
  return typeof ref==='number'?ref:ref?(isEdge.value?props.model.topologyIds!.edges:props.model.topologyIds!.faces).indexOf(ref):-1
 })
 const address=computed(()=>isEdge.value?props.model.topologyIds!.edges:props.model.topologyIds!.faces)
+const diameterBase=computed(()=>{
+ if(props.edit.kind!=='offset')return undefined
+ const index=selection.value
+ return index>=0&&props.model.faces[index]?cylindricalDiameter(props.model.faces[index]!.surface):undefined
+})
+const diameter=computed(()=>{
+ const edit=props.edit
+ return edit.kind==='offset'&&diameterBase.value!==undefined?diameterBase.value+2*edit.distanceMm:0
+})
+function setDiameter(value:number){
+ const edit=props.edit
+ if(edit.kind!=='offset'||diameterBase.value===undefined)return
+ edit.distanceMm=diameterOffsetMm(diameterBase.value,value)
+}
 function select(event:Event){
  const n=Number((event.target as HTMLInputElement).value)-1
  const edit=props.edit
@@ -28,6 +43,7 @@ function select(event:Event){
  if(!ok||props.revising)return
  if('face'in edit)edit.face=n
  if('edge'in edit)edit.edge=n
+ if(edit.kind==='offset'&&props.model.faces[n]&&cylindricalDiameter(props.model.faces[n]!.surface)!==undefined)edit.distanceMm=0
  if(edit.kind==='split-face')edit.vertices=faceDiagonal(props.model,n)
  if(edit.kind==='hole'){const next=holeEdit(props.model,n);if(next.kind==='hole')edit.centerMm=next.centerMm}
  if(edit.kind==='boss-thread')Object.assign(edit,bossThreadEdit(props.model,n),{face:n})
@@ -234,6 +250,9 @@ watch(()=>props.edit,e=>{
     </label>
     <label v-if="'distanceMm' in edit">{{edit.kind==='chamfer'?t('Ширина фаски','Chamfer width'):t('Расстояние со знаком','Signed distance')}}
       <CadQuantityInput v-model="edit.distanceMm" :locale="language" :unit="unit" data-testid="direct-distance" @validity="valid('distance',$event)" />
+    </label>
+    <label v-if="diameterBase!==undefined">⌀ {{t('Диаметр','Diameter')}}
+      <CadQuantityInput :model-value="diameter" :min="1e-9" :locale="language" :unit="unit" data-testid="direct-diameter" @update:model-value="setDiameter($event)" @validity="valid('diameter',$event)" />
     </label>
     <label v-if="edit.kind==='fillet'">{{t('Радиус','Radius')}}
       <CadQuantityInput v-model="edit.radiusMm" :min="1e-7" :locale="language" :unit="unit" data-testid="direct-radius" @validity="valid('radius',$event)" />

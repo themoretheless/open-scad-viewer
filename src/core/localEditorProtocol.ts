@@ -24,6 +24,10 @@ export type EditorBridgeCommandRequest =
       readonly width?: number
       readonly height?: number
     }
+  | {
+      readonly action: 'animate_meshes'
+      readonly spec: Record<string, unknown>
+    }
 
 export interface EditorTabSelectionSummary {
   readonly selected_mesh_index: number | null

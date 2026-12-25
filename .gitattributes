@@ -18,3 +18,7 @@ docs/qualification/sweep-publication-native-owned-2026-10-04/logs/*.log -diff
 *.lock text eol=lf
 *.py text eol=lf
 docs/qualification/main-integration-20261010/native.log -diff
+# These published originals have CRLF line ends and pinned hashes.
+crates/cad-step/tests/fixtures/caxif-pdi-0-e5-ap242.stp -text
+crates/cad-step/tests/fixtures/nist-ctc-01-ap242-e1.stp -text
+crates/cad-step/tests/fixtures/nist-ftc-11-ap203.stp -text

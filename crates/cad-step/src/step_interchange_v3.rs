@@ -11,7 +11,7 @@ use crate::step_part21::{
 };
 pub(crate) use crate::step_v3_export::{
     STEP_V6_AUTHORED_CHART_MARKER, Writer, certify_periodic_surface,
-    certify_step_v8_topology, emit_curve_source, emit_surface_source, refs_text,
+    certify_step_v8_topology, certify_step_v8_topology_validated, emit_curve_source, emit_surface_source, refs_text,
 };
 #[cfg(test)] use crate::step_v3_export::canonical_face_senses;
 pub use crate::step_v3_export::{
@@ -24,7 +24,7 @@ use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 mod correspondence;
-use correspondence::verify_correspondence;
+use correspondence::{verify_correspondence, verify_correspondence_within};
 mod pcurve_binding;
 pub mod spline_set;
 mod angular_edges;
@@ -97,6 +97,9 @@ const DEFAULT_STEP_TOLERANCE_MM: f64 = 1e-7;
 type TopologyMapping = Vec<(TopoKind, usize, usize)>;
 
 struct DirectBuildOptions {
+    /// Model-space tolerance declared for this exchange file (mm); direct
+    /// edge pullbacks are certified within it, not at a kernel-default floor.
+    tolerance_mm: f64,
     analytic_surfaces: bool,
     ap242_composition: bool,
     allow_degenerate: bool,
@@ -125,6 +128,28 @@ pub(crate) fn refuse(message: impl Into<String>) -> Error {
     Error::new("BREP_STEP_V3_REFUSED", message)
 }
 
+/// How the imported model's spatial scale and tolerance were derived from the
+/// exchange file. `source` is `"declared_uncertainty"` when the file carries a
+/// `GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT`, otherwise `"default"`.
+#[derive(Clone, Debug)]
+pub struct StepToleranceProvenance {
+    pub length_scale_to_mm: Option<f64>,
+    pub declared_uncertainty_mm: Option<f64>,
+    pub tolerance_mm: f64,
+    pub source: &'static str,
+}
+
+impl Default for StepToleranceProvenance {
+    fn default() -> Self {
+        Self {
+            length_scale_to_mm: None,
+            declared_uncertainty_mm: None,
+            tolerance_mm: 0.,
+            source: "default",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StepV3Report {
     pub trim_repairs: Vec<crate::TrimRepair>,
@@ -137,6 +162,7 @@ pub struct StepV3Report {
     pub occurrence_identities: Vec<String>,
     pub product_hierarchy: Vec<String>,
     pub external_references: Vec<String>,
+    pub tolerance: StepToleranceProvenance,
 }
 
 /// Lossless `/10` product envelope. The parsed B-rep is a derived editing
@@ -152,6 +178,7 @@ pub struct StepV10Document {
     pub product_hierarchy: Vec<String>,
     pub operator_identities: Vec<String>,
     pub metadata_loss: Vec<String>,
+    pub ignored_entities: Vec<String>,
 }
 
 /// Algebraic, whole-parameter-domain evidence carried by STEP `/8`.
@@ -579,6 +606,11 @@ fn analytic_surface_limits(
         std::f64::consts::TAU,
         std::f64::consts::TAU,
     ];
+    let semi = if ty == "CONICAL_SURFACE" {
+        number(&a[3], "cone semi-angle")?
+    } else {
+        0.
+    };
     let (v_angles, wv, kv) = if matches!(ty, "SPHERICAL_SURFACE") {
         (
             vec![
@@ -609,7 +641,17 @@ fn analytic_surface_limits(
     } else if ty == "TOROIDAL_SURFACE" {
         (angles.to_vec(), wu.to_vec(), ku.clone())
     } else {
-        (vec![v_min, v_max], vec![1., 1.], vec![v_min,v_min,v_max,v_max])
+        // A cone chart parameterized over both signs of v is a double cone
+        // with a singular apex inside the span. Restrict the chart to the
+        // single nappe from its apex so the apex is a collapsed boundary and
+        // the net stays regular on the open domain.
+        let low = if ty == "CONICAL_SURFACE" {
+            let slope = semi.tan();
+            if slope.abs() > 1e-12 { v_min.max(-radius / slope) } else { v_min }
+        } else {
+            v_min
+        };
+        (vec![low, v_max], vec![1., 1.], vec![low, low, v_max, v_max])
     };
     let minor = if ty == "TOROIDAL_SURFACE" {
         let r = number(&a[3], "torus minor radius")? * scale;
@@ -619,11 +661,6 @@ fn analytic_surface_limits(
         r
     } else {
         radius
-    };
-    let semi = if ty == "CONICAL_SURFACE" {
-        number(&a[3], "cone semi-angle")?
-    } else {
-        0.
     };
     let mut cps = Vec::new();
     let mut weights = Vec::new();
@@ -1315,262 +1352,15 @@ fn reachable_transform(
 
 mod bounded;
 
-fn direct_circle_arc(
-    origin: &[f64],
-    x: &[f64],
-    y: &[f64],
-    radius: f64,
-    start: f64,
-    mut end: f64,
-) -> Result<Curve> {
-    if !radius.is_finite() || radius <= 0. {
-        return Err(refuse("AP242 direct CIRCLE radius must be positive"));
-    }
-    while end <= start {
-        end += std::f64::consts::TAU;
-    }
-    if end - start > std::f64::consts::TAU + 1e-10 {
-        return Err(refuse("AP242 direct CIRCLE sweep exceeds one revolution"));
-    }
-    let pieces = ((end - start) / std::f64::consts::FRAC_PI_2).ceil().max(1.) as usize;
-    let mut control_points = Vec::new();
-    let mut weights = Vec::new();
-    let mut knots = vec![0., 0., 0.];
-    for piece in 0..pieces {
-        let a = start + (end - start) * piece as f64 / pieces as f64;
-        let b = start + (end - start) * (piece + 1) as f64 / pieces as f64;
-        let middle = (a + b) / 2.;
-        let weight = ((b - a) / 2.).cos();
-        let point = |angle: f64, factor: f64| {
-            (0..3)
-                .map(|axis| {
-                    origin[axis] + factor * radius * (x[axis] * angle.cos() + y[axis] * angle.sin())
-                })
-                .collect::<Vec<_>>()
-        };
-        if piece == 0 {
-            control_points.push(point(a, 1.));
-            weights.push(1.);
-        }
-        control_points.push(point(middle, 1. / weight));
-        weights.push(weight);
-        control_points.push(point(b, 1.));
-        weights.push(1.);
-        if piece + 1 < pieces {
-            knots.extend([(piece + 1) as f64; 2]);
-        }
-    }
-    knots.extend([pieces as f64; 3]);
-    let curve = Curve {
-        degree: 2,
-        knots,
-        control_points,
-        weights,
-        periodic: false,
-    };
-    curve.validate()?;
-    Ok(curve)
-}
-
-/// Bound an AP242 direct LINE/CIRCLE exclusively by its authored edge vertices.
-/// The unbounded basis is never retained as an edge, and no length-based trim is
-/// invented. Point inversion and the circular branch selection are unique.
-fn direct_bounded_curve(
-    entities: &BTreeMap<usize, Entity>,
-    geometry: usize,
-    start: &[f64],
-    end: &[f64],
-    closed: bool,
-    same_sense: bool,
-    scale: f64,
-) -> Result<Curve> {
-    let parts = components(entities, geometry)?;
-    let mut direct_types = parts
-        .iter()
-        .filter_map(|(kind, _)| matches!(*kind, "LINE" | "CIRCLE").then_some(*kind));
-    let kind = direct_types
-        .next()
-        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE geometry must be LINE or CIRCLE"))?;
-    if direct_types.next().is_some() {
-        return Err(refuse(
-            "AP242 direct EDGE_CURVE has ambiguous curve components",
-        ));
-    }
-    if kind == "LINE" {
-        let args = component(&parts, "LINE").unwrap();
-        if args.len() != 3 {
-            return Err(refuse("LINE argument count mismatch"));
-        }
-        let origin = point(entities, one_ref(&args[1], "LINE point")?, 3, scale)?;
-        let axis = vector(entities, one_ref(&args[2], "LINE vector")?, 3, scale)?;
-        let length = axis[0].hypot(axis[1]).hypot(axis[2]);
-        let direction = axis.iter().map(|x| x / length).collect::<Vec<_>>();
-        let station = |p: &[f64]| -> Result<f64> {
-            let t: f64 = (0..3).map(|i| (p[i] - origin[i]) * direction[i]).sum();
-            let residual: f64 = (0..3).map(|i| (p[i] - origin[i] - t * direction[i]).powi(2)).sum();
-            if !t.is_finite() || !residual.is_finite() || residual > 1e-14 {
-                return Err(refuse("AP242 direct EDGE_CURVE vertex is not uniquely on LINE: outside its support"));
-            }
-            Ok(t)
-        };
-        let a = station(start)?;
-        let b = station(end)?;
-        if a == b || (b > a) != same_sense {
-            return Err(refuse("AP242 direct EDGE_CURVE vertex is not uniquely on LINE in the declared orientation: empty or reversed interval"));
-        }
-        return Curve::from_polyline(vec![start.to_vec(), end.to_vec()]);
-    }
-    let mut basis = curve_v5(entities, geometry, 3, scale, true)?;
-    if !same_sense && closed {
-        basis = basis.reverse()?;
-    }
-    if kind == "CIRCLE" && closed {
-        return Ok(basis);
-    }
-    let parameter = |target: &[f64]| -> Result<f64> {
-        if kind == "CIRCLE" {
-            let (_, args) = parts.iter().find(|(name, _)| *name == "CIRCLE").ok_or_else(|| refuse("AP242 direct CIRCLE component is missing"))?;
-            let (origin, x, y) = axis2(
-                entities,
-                one_ref(&args[1], "direct CIRCLE placement")?,
-                3,
-                scale,
-            )?;
-            let radius = number(&args[2], "direct CIRCLE radius")? * scale;
-            if !radius.is_finite() || radius <= 0. {
-                return Err(refuse("AP242 direct CIRCLE radius must be positive"));
-            }
-            let z = [
-                x[1] * y[2] - x[2] * y[1],
-                x[2] * y[0] - x[0] * y[2],
-                x[0] * y[1] - x[1] * y[0],
-            ];
-            let relative = std::array::from_fn::<_, 3, _>(|axis| target[axis] - origin[axis]);
-            let dot = |axis: &[f64]| relative.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>();
-            let u = dot(&x);
-            let v = dot(&y);
-            let residual = (u * u + v * v).sqrt() - radius;
-            if !residual.is_finite() || residual.abs() > 1e-7 || dot(&z).abs() > 1e-7 {
-                return Err(refuse(
-                    "AP242 direct CIRCLE vertex is not on the authored circle",
-                ));
-            }
-            let mut angle = v.atan2(u);
-            if !same_sense {
-                angle = -angle;
-            }
-            if angle < 0. {
-                angle += std::f64::consts::TAU;
-            }
-            return Ok(angle);
-        }
-        isolate_curve_point(&basis, target).map_err(|error| {
-            refuse(format!(
-                "AP242 direct EDGE_CURVE vertex is not uniquely on {kind}: {}",
-                error.message
-            ))
-        })
-    };
-    let start_parameter = parameter(start)?;
-    let end_parameter = parameter(end)?;
-    let (_, args) = parts.iter().find(|(name, _)| *name == "CIRCLE").ok_or_else(|| refuse("AP242 direct CIRCLE component is missing"))?;
-    let (origin, x, mut y) = axis2(
-        entities,
-        one_ref(&args[1], "direct CIRCLE placement")?,
-        3,
-        scale,
-    )?;
-    if !same_sense {
-        y.iter_mut().for_each(|value| *value = -*value);
-    }
-    let radius = number(&args[2], "direct CIRCLE radius")? * scale;
-    direct_circle_arc(&origin, &x, &y, radius, start_parameter, end_parameter)
-}
-
-fn direct_project(c3: &Curve, surface: &Surface) -> Result<nurbs_core::curve_pullback::Report> {
-    nurbs_core::curve_pullback::project(
-        c3,
-        surface,
-        nurbs_core::curve_pullback::Limits {
-            tolerance: 1e-5,
-            max_segments: 256,
-            max_iterations: 32,
-            agreement_cells: 100_000,
-        },
-    )
-    .map_err(|error| {
-        refuse(format!(
-            "AP242 direct EDGE_CURVE surface pullback failed: {}",
-            error.message
-        ))
-    })
-}
-
-/// Seed a direct ruling from each authored quarter-turn chart. The trimmed
-/// chart only proposes UV coordinates in the original parameter system; the
-/// complete original-surface correspondence check below remains authoritative.
-fn direct_quarter_seed_chart(surface: &Surface, piece: usize) -> Option<Surface> {
-    if piece >= 4
-        || surface.degree_u != 2
-        || surface.control_points.len() != 9
-        || surface.knots_u.len() != 12
-        || surface.control_points[0] != surface.control_points[8]
-        || surface.weights[0] != surface.weights[8]
-    {
-        return None;
-    }
-    let start = surface.knots_u[2];
-    let end = surface.knots_u[9];
-    let span = (end - start) / 4.;
-    if !span.is_finite()
-        || span <= 0.
-        || (0..4).any(|piece| surface.knots_u[2 + piece * 2] != start + piece as f64 * span)
-    {
-        return None;
-    }
-    surface
-        .trim([
-            start + piece as f64 * span,
-            start + (piece + 1) as f64 * span,
-            surface.knots_v[surface.degree_v],
-            surface.knots_v[surface.knots_v.len() - surface.degree_v - 1],
-        ])
-        .ok()
-}
-
-pub fn direct_edge_pcurve(c3: &Curve, surface: &Surface, reversed: bool) -> Result<Curve> {
-    let mut projection = direct_project(c3, surface)?;
-    for piece in 0..4 {
-        if projection.within_tolerance {
-            break;
-        }
-        let Some(chart) = direct_quarter_seed_chart(surface, piece) else {
-            break;
-        };
-        let alternative = direct_project(c3, &chart)?;
-        if alternative.within_tolerance {
-            projection = alternative;
-        }
-    }
-    if !projection.within_tolerance {
-        return Err(refuse(
-            "AP242 direct EDGE_CURVE surface pullback was not certified",
-        ));
-    }
-    let mut pcurve = projection
-        .pcurve
-        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE certified pullback has no pcurve"))?;
-    if reversed {
-        pcurve = pcurve.reverse()?;
-    }
-    verify_correspondence(c3, &pcurve, surface, reversed, false, false)?;
-    Ok(pcurve)
-}
+mod direct_curves;
+pub use direct_curves::direct_edge_pcurve;
+pub(crate) use direct_curves::direct_bounded_curve;
 
 struct DirectBuilder<'a> {
     angle: f64,
     entities: &'a BTreeMap<usize, Entity>,
     scale: f64,
+    tolerance_mm: f64,
     analytic_surfaces: bool,
     ap242_composition: bool,
     allow_degenerate: bool,
@@ -1599,6 +1389,9 @@ struct DirectBuilder<'a> {
     loop_entity: Vec<usize>,
     faces: Vec<Face>,
     face_entity: Vec<usize>,
+    /// Shell-side orientation of each built face. A mirrored closed surface
+    /// already carries the face orientation, so no second flip is recorded.
+    face_use_reversed: Vec<bool>,
     shells: Vec<Shell>,
     shell_entity: Vec<usize>,
     bodies: Vec<Body>,
@@ -1641,7 +1434,7 @@ impl<'a> DirectBuilder<'a> {
         let direct = self.ap242_composition
             && components(self.entities, geometry)?
                 .iter()
-                .any(|(kind, _)| matches!(*kind, "LINE" | "CIRCLE"));
+                .any(|(kind, _)| matches!(*kind, "LINE" | "CIRCLE" | "B_SPLINE_CURVE_WITH_KNOTS"));
         let (gty, ga) = if direct {
             ("", &[][..])
         } else {
@@ -1682,7 +1475,8 @@ impl<'a> DirectBuilder<'a> {
                     va == vb,
                     same_sense,
                     self.scale,
-                )?
+                )
+                .map_err(|e| refuse(format!("EDGE_CURVE #{id} on surface #{surface_id}: {}", e.message)))?
             } else if self.ap242_composition {
                 curve_v5(
                     self.entities,
@@ -1759,7 +1553,12 @@ impl<'a> DirectBuilder<'a> {
             false
         };
         let pc = if direct {
-            direct_edge_pcurve(&c3, surface, reversed)
+            // The forward pullback already certifies the complete world
+            // curve; the opposite coedge traversal is its exact reversal.
+            // Reversing the admitted pcurve avoids a second full proof for
+            // the same EDGE_CURVE/surface pair.
+            direct_edge_pcurve(&c3, surface, false, self.tolerance_mm)
+                .and_then(|pcurve| if reversed { pcurve.reverse() } else { Ok(pcurve) })
         } else {
             let edge_use = pcurve_binding::EdgeUse { world: &c3, surface, reversed, degenerate };
             self.select_pcurve((id, surface_id), gty, matching, edge_use, require_exact)
@@ -1974,6 +1773,18 @@ impl<'a> DirectBuilder<'a> {
             self.remaining_trim_work -= replay.work;
             self.trim_repairs.extend(replay.changes);
         }
+        let mirrored_in_place = self.ap242_composition
+            && !preserve_authored_chart
+            && !whole_sphere
+            && !(external_implicit_outer || inferred)
+            && !authored_mirror;
+        let carries_own_orientation = mirrored_in_place
+            && (surface.closed_u()
+                || surface.closed_v()
+                || surface.periodic_u
+                || surface.periodic_v);
+        self.face_use_reversed
+            .push(!same_sense && !carries_own_orientation);
         let index = self.faces.len();
         self.faces.push(Face {
             surface,
@@ -2000,11 +1811,9 @@ impl<'a> DirectBuilder<'a> {
         let mut faces = Vec::new();
         for f in list(&a[1], "shell faces")? {
             let fid = one_ref(f, "shell face")?;
-            let (_, fa) = call(self.entities, fid)?;
-            faces.push(FaceUse {
-                face: self.face(fid)?,
-                reversed: !boolean(&fa[3], "ADVANCED_FACE sense")?,
-            });
+            let face = self.face(fid)?;
+            let reversed = self.face_use_reversed[face];
+            faces.push(FaceUse { face, reversed });
         }
         let index = self.shells.len();
         self.shells.push(Shell { faces, closed });
@@ -2140,6 +1949,7 @@ fn build_direct_roots(
     options: DirectBuildOptions,
 ) -> Result<(Model, TopologyMapping, Vec<crate::TrimRepair>)> {
     let DirectBuildOptions {
+        tolerance_mm,
         analytic_surfaces,
         ap242_composition,
         allow_degenerate,
@@ -2156,6 +1966,7 @@ fn build_direct_roots(
         angle,
         entities,
         scale,
+        tolerance_mm,
         analytic_surfaces,
         ap242_composition,
         allow_degenerate,
@@ -2180,6 +1991,7 @@ fn build_direct_roots(
         loop_entity: vec![],
         faces: vec![],
         face_entity: vec![],
+        face_use_reversed: vec![],
         shells: vec![],
         shell_entity: vec![],
         bodies: vec![],

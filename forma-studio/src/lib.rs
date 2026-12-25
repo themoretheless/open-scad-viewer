@@ -2,97 +2,157 @@
     all(target_arch = "wasm32", not(feature = "web-window")),
     allow(dead_code)
 )]
+// Studio passes a fresh snapshot to each preview process. Standalone builds
+// keep using the embedded files, including when no project directory exists.
+macro_rules! project_json {
+    ($path:literal) => {{
+        let embedded = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/project/", $path));
+        #[cfg(feature = "native")]
+        let embedded = crate::project::PREVIEW_FILES
+            .get()
+            .and_then(|files| files.get(concat!("project/", $path)))
+            .map_or(embedded, String::as_str);
+        embedded
+    }};
+}
+
+#[path = "modeling/body_edges.rs"]
 mod body_edges;
 #[cfg(not(feature = "web-window"))]
+#[path = "modeling/face_edit.rs"]
 mod face_edit;
+#[path = "surfaces/surface_match.rs"]
 mod surface_match;
+#[path = "surfaces/sweep_body.rs"]
 mod sweep_body;
 
 #[cfg(feature = "web-window")]
+#[path = "selection/body_pick.rs"]
 mod body_pick;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "integration/bridge.rs"]
 mod bridge;
 #[cfg(feature = "web-window")]
+#[path = "commands/command_panel.rs"]
 mod command_panel;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/curve_match.rs"]
 mod curve_match;
 #[cfg(feature = "web-window")]
+#[path = "shell/dock.rs"]
 mod dock;
 #[cfg(feature = "web-window")]
+#[path = "selection/edge_selection.rs"]
 mod edge_selection;
 #[cfg(feature = "web-window")]
+#[path = "export/export.rs"]
 mod export;
 #[cfg(feature = "web-window")]
+#[path = "export/export_dialog.rs"]
 mod export_dialog;
 #[cfg(feature = "web-window")]
+#[path = "generator/cup_generator.rs"]
 mod cup_generator;
 #[cfg(feature = "web-window")]
+#[path = "generator/generator_dialog.rs"]
 mod generator_dialog;
 #[cfg(feature = "web-window")]
+#[path = "generator/generator_state.rs"]
 mod generator_state;
 #[cfg(feature = "web-window")]
+#[path = "modeling/extrusion.rs"]
 mod extrusion;
 #[cfg(feature = "web-window")]
+#[path = "viewport/floor_grid.rs"]
 mod floor_grid;
 #[cfg(feature = "web-window")]
+#[path = "modeling/split_plane.rs"]
 mod split_plane;
 #[cfg(feature = "web-window")]
+#[path = "selection/subtract_selection.rs"]
 mod subtract_selection;
 #[cfg(feature = "web-window")]
+#[path = "viewport/view_fit.rs"]
 mod view_fit;
 #[cfg(feature = "native")]
 use polygon_core::orbit_projection;
 #[cfg(feature = "native")]
+#[path = "viewport/gpu_viewport.rs"]
 mod gpu_viewport;
 #[cfg(feature = "web-window")]
+#[path = "scene/group_edit.rs"]
 mod group_edit;
 #[cfg(feature = "web-window")]
+#[path = "state/history.rs"]
 mod history;
 #[cfg(feature = "web-window")]
+#[path = "state/history_timeline.rs"]
 mod history_timeline;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/loft.rs"]
 mod loft;
 #[cfg(feature = "web-window")]
+#[path = "scene/material.rs"]
 mod material;
 #[cfg(feature = "web-window")]
+#[path = "state/model.rs"]
 mod model;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/nurbs.rs"]
 mod nurbs;
 #[cfg(feature = "web-window")]
+#[path = "commands/palette.rs"]
 mod palette;
 #[cfg(feature = "web-window")]
+#[path = "commands/palette_search.rs"]
 mod palette_search;
 #[cfg(feature = "web-window")]
+#[path = "shell/project.rs"]
 mod project;
 #[cfg(feature = "web-window")]
+#[path = "modeling/revolution.rs"]
 mod revolution;
 #[cfg(feature = "web-window")]
+#[path = "scene/scene_bodies.rs"]
 mod scene_bodies;
 #[cfg(feature = "web-window")]
+#[path = "scene/scene_groups.rs"]
 mod scene_groups;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/section_order.rs"]
 mod section_order;
 #[cfg(feature = "web-window")]
+#[path = "sketch/sketch_canvas.rs"]
 mod sketch_canvas;
 #[cfg(feature = "web-window")]
+#[path = "sketch/sketch_document.rs"]
 mod sketch_document;
 #[cfg(feature = "web-window")]
+#[path = "sketch/sketch_outline.rs"]
 mod sketch_outline;
 #[cfg(feature = "web-window")]
+#[path = "sketch/sketch_pick.rs"]
 mod sketch_pick;
 #[cfg(feature = "web-window")]
+#[path = "sketch/slot.rs"]
 mod slot;
 #[cfg(feature = "web-window")]
+#[path = "sketch/slot_draft.rs"]
 mod slot_draft;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/sweep.rs"]
 mod sweep;
 #[cfg(feature = "web-window")]
+#[path = "surfaces/sweep_frames.rs"]
 mod sweep_frames;
 #[cfg(feature = "web-window")]
+#[path = "viewport/viewport.rs"]
 mod viewport;
 #[cfg(feature = "native")]
+#[path = "shell/window.rs"]
 mod window;
 #[cfg(feature = "web-window")]
+#[path = "shell/workbench.rs"]
 mod workbench;
 #[cfg(feature = "web-window")]
 use model::Model;
@@ -253,6 +313,31 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "native")]
     if args.is_empty() || args.as_slice() == ["native"] {
         return window::run().map_err(Into::into);
+    }
+    #[cfg(feature = "native")]
+    if matches!(
+        args.first().map(String::as_str),
+        Some("studio-preview" | "studio-states")
+    ) {
+        let overrides = serde_json::from_reader(std::io::stdin().lock())?;
+        project::PREVIEW_FILES
+            .set(overrides)
+            .map_err(|_| "Preview already initialized")?;
+        if args[0] == "studio-states" {
+            println!("{}", preview::catalog()?);
+            return Ok(());
+        }
+        let model = preview::model(args.get(1).map_or("default", String::as_str))?;
+        let (width, height) = (1280, 800);
+        let scene = viewport::window_scene(&model, [width, height])?;
+        let runtime = forma::Runtime::from_scene_ir(&scene.ir)?;
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        runtime.paint_rgba(&mut pixels, width, height, 1., true)?;
+        let mut encoder = png::Encoder::new(std::io::stdout().lock(), width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&pixels)?;
+        return Ok(());
     }
     if args.as_slice() == ["serve-actions"] {
         let mut studio = Studio {
@@ -636,3 +721,7 @@ mod web {
         }
     }
 }
+
+#[cfg(feature = "native")]
+#[path = "shell/preview.rs"]
+mod preview;

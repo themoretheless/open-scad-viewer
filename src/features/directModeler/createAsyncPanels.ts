@@ -38,6 +38,7 @@ const CoonsPreparationControls = defineAsyncComponent(() => import('../../compon
 const ShellDistanceSummary = defineAsyncComponent(() => import('../../components/ShellDistanceSummary.svt'))
 const SolidVolumeWitness = defineAsyncComponent(() => import('../../components/SolidVolumeWitness.svt'))
 const SolidVolumeDistance = defineAsyncComponent(() => import('../../components/SolidVolumeDistance.svt'))
+const PinnedMeasurementsPanel = defineAsyncComponent(() => import('../../components/PinnedMeasurementsPanel.svt'))
 const BodyArrayRoundControls = defineAsyncComponent({
   loader: () => import('../../components/BodyArrayRoundControls.svt'),
   loadingComponent: PanelLoading,
@@ -84,6 +85,7 @@ const panels = {
   ShellDistanceSummary,
   SolidVolumeWitness,
   SolidVolumeDistance,
+  PinnedMeasurementsPanel,
   MaterialPathCheck,
   SolidStrengthPanel,
   BodyArrayRoundControls,

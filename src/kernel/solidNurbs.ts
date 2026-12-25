@@ -1,4 +1,4 @@
-import primitives from '../../forma-studio/project/nurbs-primitives.json'
+import primitives from '../../forma-studio/project/modeling/surfaces/nurbs-primitives.json'
 import { matchSolidCurve } from './solidCurveMatching'
 import { matchSolidSurface } from './solidSurfaceMatching'
 import type { DirectDocument, DirectSketch, Point2 } from '../app/directModeling'

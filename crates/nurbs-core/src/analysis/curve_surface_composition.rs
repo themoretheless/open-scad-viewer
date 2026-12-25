@@ -207,6 +207,24 @@ pub(crate) fn upper_cell(
         ],
     )
 }
+
+/// Convex-hull UV bounds from an already restricted homogeneous pcurve net.
+/// Valid for polynomial (or equal-positive-weight) pcurves, where the
+/// dehomogenized control points bound the curve segment.
+fn polynomial_uv_bounds(h: &[Poly]) -> Option<Vec<Interval>> {
+    let mut out = Vec::with_capacity(2);
+    for axis in 0..2 {
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (numerator, weight) in h[axis].iter().zip(&h[2]) {
+            let value = numerator.exact_div(*weight).ok()?;
+            lo = lo.min(value.lo);
+            hi = hi.max(value.hi);
+        }
+        out.push(Interval::new(lo, hi).ok()?);
+    }
+    Some(out)
+}
+
 /// Endpoint intervals describe an affine relation on the ORIGINAL curves.
 pub(crate) fn upper_mapped_cell(
     c: &Curve,
@@ -229,15 +247,30 @@ pub(crate) fn upper_mapped_cell(
         pcurve_ends[0].lo.min(pcurve_ends[1].lo),
         pcurve_ends[0].hi.max(pcurve_ends[1].hi),
     )?;
-    let uv = crate::curve_surface_agreement::curve_bounds(p, range)?;
+    // The restricted homogeneous control net already bounds the pcurve on
+    // this cell. Dividing out its weights avoids repeating the interval
+    // restriction inside `curve_bounds` for every cell of a polynomial
+    // Hermite proposal; non-positive or non-constant weights fall back.
+    let constant_weights = p
+        .weights
+        .first()
+        .is_some_and(|first| *first > 0. && p.weights.iter().all(|weight| weight == first));
+    let uv = if constant_weights && p.control_points.iter().all(|point| point.len() == 2) {
+        match polynomial_uv_bounds(&h) {
+            Some(bounds) => bounds,
+            None => crate::curve_surface_agreement::curve_bounds(p, range)?,
+        }
+    } else {
+        crate::curve_surface_agreement::curve_bounds(p, range)?
+    };
     let domains = [
         [s.knots_u[du], s.knots_u[s.control_points.len()]],
         [s.knots_v[dv], s.knots_v[s.control_points[0].len()]],
     ];
-    let Some(us) = crate::periodic_chart::charts(uv[0], domains[0], s.periodic_u)? else {
+    let Some(us) = crate::periodic_chart::charts(uv[0], domains[0], s.periodic_u || s.closed_u())? else {
         return Ok(None);
     };
-    let Some(vs) = crate::periodic_chart::charts(uv[1], domains[1], s.periodic_v)? else {
+    let Some(vs) = crate::periodic_chart::charts(uv[1], domains[1], s.periodic_v || s.closed_v())? else {
         return Ok(None);
     };
     let mut maximum = 0_f64;

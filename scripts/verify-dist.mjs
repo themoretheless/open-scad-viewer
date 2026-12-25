@@ -147,7 +147,7 @@ const jsChunkBudgets = [
   // Native sweep Solid admission and boundary proof adapters: measured 150,489 bytes.
   [/^assets\/mainSolid\.worker-[^/]+\.js$/, 177_338], // Mixed wall transport measured 177,215; retain 123-byte margin. Owned pole transport measured 174,559; retain 123-byte margin.  Retained gap transport: measured 172,262 bytes; retain 123-byte margin. Previously regular refinement counters: measured 169,974 bytes; retain 123-byte margin.  Pole proof counters: measured 169,389 bytes; retain 123-byte margin. Previously: Factored-normal transport: measured 168817 bytes; retain 123-byte margin.
   // Native sweep/miter adapters and acknowledged preview lifecycle: measured 569,369 bytes.
-  [/^assets\/geometry\.worker-[^/]+\.js$/, 580_000],
+  [/^assets\/geometry\.worker-[^/]+\.js$/, 584_000], // Retained STEP and IGES reading, pinned measurements: measured 583,030 bytes (was 580,000).
   // Theme uniforms + default-material setters added ~0.8 kB; measured: 100,763 bytes.
   // Textured matcap (group-2 capture binding, texture loading, material alpha)
   // adds ~4 kB; measured: 107,981 bytes.

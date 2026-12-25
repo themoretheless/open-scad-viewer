@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { DocumentLengthUnit } from '../app/documentUnits'
 import { dimensionLabel, displayQuantity, lengthUnitText } from '../app/documentQuantity'
-import sweepResults from '../../forma-studio/project/sweep-results.json'
+import sweepResults from '../../forma-studio/project/modeling/surfaces/sweep-results.json'
 import FormaRegion from './FormaRegion.svt'
-import sweepOrientationUi from '../../forma-studio/project/SweepOrientation.ui?raw'
+import sweepOrientationUi from '../../forma-studio/project/modeling/surfaces/SweepOrientation.ui?raw'
 import CadQuantityInput from './CadQuantityInput.svt'
 import type { DirectBody } from '../app/directModeling'
 import type { SolidNurbsCurve, SolidNurbsSurface } from '../kernel/solidNurbs'

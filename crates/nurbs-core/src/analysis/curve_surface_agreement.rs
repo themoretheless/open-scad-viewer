@@ -45,6 +45,14 @@ pub(crate) fn mapped(c: &Curve, t: Interval, reversed: bool) -> Result<Interval>
 }
 pub(crate) fn mapped_range(domain: [f64;2], t: Interval, reversed: bool) -> Result<Interval> {
     let [a,b] = domain;
+    // The normalized clock is the native clock. Returning it directly keeps
+    // the common case allocation-free and preserves the literal cell grid.
+    if a == 0. && b == 1. && !reversed {
+        return Ok(t);
+    }
+    if let Some(mapped) = exact_mapped_range(a, b, t, reversed) {
+        return mapped.intersect(a, b);
+    }
     let t = if reversed {
         Interval::point(1.).sub(t)?.intersect(0., 1.)?
     } else {
@@ -64,6 +72,46 @@ pub(crate) fn mapped_range(domain: [f64;2], t: Interval, reversed: bool) -> Resu
         .intersect(a, b)
 }
 
+/// Outward-rounded enclosure of `a + (b - a) * t` over both parameter bounds.
+/// The affine image of a normalized parameter is computed in exact rational
+/// arithmetic; evaluating the difference/product with interval arithmetic
+/// instead widens every cell boundary and leaves boundaries that should sit on
+/// a knot straddling both spans.
+fn exact_mapped_range(a: f64, b: f64, t: Interval, reversed: bool) -> Option<Interval> {
+    use num_rational::BigRational as Q;
+    use num_traits::ToPrimitive;
+    let exact = |x: f64| Q::from_float(x);
+    let (qa, qb, qlo, qhi) = (exact(a)?, exact(b)?, exact(t.lo)?, exact(t.hi)?);
+    let one = exact(1.)?;
+    let (tlo, thi) = if reversed {
+        (&one - &qhi, &one - &qlo)
+    } else {
+        (qlo, qhi)
+    };
+    let zero = exact(0.)?;
+    if tlo < zero || thi > one || tlo > thi {
+        return None;
+    }
+    let width = &qb - &qa;
+    let round = |value: &Q| -> Option<(f64, f64)> {
+        let approx = value.to_f64()?;
+        if !approx.is_finite() {
+            return None;
+        }
+        let nearest = exact(approx)?;
+        Some(match nearest.cmp(value) {
+            std::cmp::Ordering::Equal => (approx, approx),
+            std::cmp::Ordering::Less => (approx, approx.next_up()),
+            std::cmp::Ordering::Greater => (approx.next_down(), approx),
+        })
+    };
+    let lower = &qa + &width * &tlo;
+    let upper = &qa + &width * &thi;
+    let (lo, _) = round(&lower)?;
+    let (_, hi) = round(&upper)?;
+    Interval::new(lo, hi).ok()
+}
+
 fn distance(
     c: &Curve,
     p: &Curve,
@@ -72,16 +120,33 @@ fn distance(
     reversed: bool,
     source_interval: [f64;2],
 ) -> Result<Option<(f64, f64)>> {
-    let edge = curve_bounds(c, mapped(c, t, reversed)?)?;
-    let uv = curve_bounds(p, mapped_range(source_interval, t, false)?)?;
+    distance_from_ranges(
+        c,
+        p,
+        s,
+        mapped(c, t, reversed)?,
+        mapped_range(source_interval, t, false)?,
+    )
+}
+
+/// Distance boxes for explicit parameter ranges of the source curve and pcurve.
+fn distance_from_ranges(
+    c: &Curve,
+    p: &Curve,
+    s: &Surface,
+    edge_range: Interval,
+    uv_range: Interval,
+) -> Result<Option<(f64, f64)>> {
+    let edge = curve_bounds(c, edge_range)?;
+    let uv = curve_bounds(p, uv_range)?;
     let domain = [
         [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]],
         [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]],
     ];
-    let Some(us) = crate::periodic_chart::charts(uv[0], domain[0], s.periodic_u)? else {
+    let Some(us) = crate::periodic_chart::charts(uv[0], domain[0], s.periodic_u || s.closed_u())? else {
         return Ok(None);
     };
-    let Some(vs) = crate::periodic_chart::charts(uv[1], domain[1], s.periodic_v)? else {
+    let Some(vs) = crate::periodic_chart::charts(uv[1], domain[1], s.periodic_v || s.closed_v())? else {
         return Ok(None);
     };
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
@@ -266,6 +331,72 @@ fn verify_on_direct(
             }
             if complete {report.status=Status::WithinTolerance;return Ok(report);}
         }
+    }
+    // Identical native clocks need no normalized-to-source mapping at all.
+    // Starting from each curve's literal knot breakpoints avoids splitting
+    // every span out of a binary root cell and keeps the cell endpoints exact
+    // at the authored knots.
+    if !reversed && source_interval == p.domain() && p.domain() == c.domain()
+        && !c.periodic && !p.periodic {
+        let [a, b] = c.domain();
+        let mut breaks = vec![a, b];
+        for &knot in c.knots.iter().chain(p.knots.iter()) {
+            if knot > a && knot < b {
+                breaks.push(knot);
+            }
+        }
+        breaks.sort_by(f64::total_cmp);
+        breaks.dedup();
+        let mut stack: Vec<[f64; 2]> = breaks
+            .windows(2)
+            .filter(|window| window[0] < window[1])
+            .map(|window| [window[0], window[1]])
+            .collect();
+        while let Some([lo, hi]) = stack.pop() {
+            if report.cells == max_cells {
+                return Ok(report);
+            }
+            report.cells += 1;
+            let ends = [Interval::point(lo), Interval::point(hi)];
+            let cell_bound =
+                crate::curve_surface_composition::upper_mapped_cell(c, p, s, ends, ends);
+            if let Ok(Some(upper)) = cell_bound
+                && upper <= tolerance
+            {
+                continue;
+            }
+            if let Some((_, upper)) = distance_from_ranges(
+                c,
+                p,
+                s,
+                Interval::new(lo, hi)?,
+                Interval::new(lo, hi)?,
+            )? && upper <= tolerance
+            {
+                continue;
+            }
+            let mid = lo + (hi - lo) * 0.5;
+            if let Some((lower, upper)) = distance_from_ranges(
+                c,
+                p,
+                s,
+                Interval::point(mid),
+                Interval::point(mid),
+            )? && lower > tolerance
+            {
+                report.status = Status::Mismatch;
+                report.witness = Some((mid - a) / (b - a));
+                report.witness_distance = Some([lower, upper]);
+                return Ok(report);
+            }
+            if mid == lo || mid == hi {
+                return Ok(report);
+            }
+            stack.push([mid, hi]);
+            stack.push([lo, mid]);
+        }
+        report.status = Status::WithinTolerance;
+        return Ok(report);
     }
     let mut stack = vec![[0., 1.]];
     while let Some([lo, hi]) = stack.pop() {
@@ -713,3 +844,51 @@ pub use line_image::verify_axis_line_image;
 
 mod projective_image;
 pub use projective_image::verify_projective_image;
+
+#[cfg(test)]
+mod exact_affine_mapping_tests {
+    use super::*;
+    use num_rational::BigRational as Q;
+
+    fn contains(interval: Interval, value: &Q) -> bool {
+        let lo = Q::from_float(interval.lo).unwrap();
+        let hi = Q::from_float(interval.hi).unwrap();
+        lo <= *value && *value <= hi
+    }
+
+    #[test]
+    fn dyadic_knots_stay_exact_and_arbitrary_ratios_stay_enclosed() {
+        let at_knot = mapped_range([0., 2.], Interval::point(1. / 16.), false).unwrap();
+        assert_eq!(at_knot, Interval::point(1. / 8.));
+        let reversed = mapped_range([0., 2.], Interval::point(1. / 16.), true).unwrap();
+        assert_eq!(reversed, Interval::point(2. - 1. / 8.));
+
+        let domains = [
+            [0., 1.],
+            [0., 2.],
+            [0., 4.],
+            [-3., 5.],
+            [0.1, 2.7],
+            [1e-6, 7.3e5],
+            [-1e8, 3.5],
+        ];
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for [a, b] in domains {
+            for _ in 0..64 {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let t = (state >> 11) as f64 / (1u64 << 53) as f64;
+                for reversed in [false, true] {
+                    let interval = mapped_range([a, b], Interval::point(t), reversed).unwrap();
+                    let normalized = if reversed { 1. - t } else { t };
+                    let exact = Q::from_float(a).unwrap()
+                        + (Q::from_float(b).unwrap() - Q::from_float(a).unwrap())
+                            * Q::from_float(normalized).unwrap();
+                    assert!(contains(interval, &exact), "{a} {b} {t} {reversed} -> {interval:?}");
+                    assert!(interval.lo >= a && interval.hi <= b);
+                }
+            }
+        }
+    }
+}

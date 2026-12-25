@@ -8,7 +8,7 @@ use crate::{
     resource,
     surface::Surface,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::hash::{BuildHasherDefault, Hasher};
 
 /// Multiplicative bit mixer for exact `u`/`v` corner keys. Corner positions are
@@ -267,8 +267,10 @@ pub fn tessellate_with(
         let worst_index = errors
             .iter()
             .rposition(|error| error.to_bits() == worst_error.to_bits())
-            .unwrap();
-        let worst = &grid[worst_index];
+            .unwrap_or(0);
+        let Some(worst) = grid.get(worst_index) else {
+            break StopReason::PrecisionLimit;
+        };
         if worst_error <= tolerance {
             break StopReason::Tolerance;
         }
@@ -305,9 +307,11 @@ pub fn tessellate_with(
         // cells are never copied, and the grid only grows by `strip` per
         // refinement instead of being rebuilt from scratch. Ascending member
         // order reproduces the previous full-grid scan exactly.
-        let members = strips[axis]
-            .remove(&key)
-            .expect("refinement strip is registered");
+        let Some(members) = strips[axis].remove(&key) else {
+            return Err(crate::input(
+                "Tessellation refinement strip is missing",
+            ));
+        };
         let other = 1 - axis;
         let mut right_members = Vec::with_capacity(members.len());
         let mut measured = work as u64;
@@ -380,18 +384,23 @@ pub fn tessellate_with(
         let mut vertices = [0; 4];
         for (i, uv) in corners(c.domain).into_iter().enumerate() {
             let key = uv.map(|x| if x == 0. { 0 } else { x.to_bits() });
-            vertices[i] = *ids.entry(key).or_insert_with(|| {
-                let id = out.points.len();
-                // Corner positions live once in the evaluated-corner cache
-                // instead of being copied into every cell; every measured
-                // cell inserted all four of its corners there.
-                let point = *corners_cache
-                    .get(&corner_key(uv))
-                    .expect("measured cell corner");
-                out.points.push(point);
-                out.parameters.push(uv);
-                id
-            });
+            vertices[i] = match ids.entry(key) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => {
+                    // Corner positions live once in the evaluated-corner cache
+                    // instead of being copied into every cell; every measured
+                    // cell inserted all four of its corners there.
+                    let Some(point) = corners_cache.get(&corner_key(uv)).copied() else {
+                        return Err(crate::input(
+                            "Tessellation corner cache is missing a measured cell corner",
+                        ));
+                    };
+                    let id = out.points.len();
+                    out.points.push(point);
+                    out.parameters.push(uv);
+                    *entry.insert(id)
+                }
+            };
         }
         out.error_upper = out.error_upper.max(c.error);
         for order in [[0, 1, 2], [0, 2, 3]] {
@@ -472,4 +481,3 @@ mod tests {
         assert!(err.contains("surface-tessellation.refinement"), "{err}");
     }
 }
-

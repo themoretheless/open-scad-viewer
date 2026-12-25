@@ -12,8 +12,23 @@ pub(super) fn verify_correspondence(
     whole_domain: bool,
     require_exact: bool,
 ) -> Result<usize> {
+    verify_correspondence_within(c3, pc, s, reversed, whole_domain, require_exact, 1e-5)
+}
+
+/// Correspondence check at an explicit tolerance. Direct edges whose source
+/// file declares a coarser model uncertainty certify their reconstructed UV
+/// curve against that declared tolerance instead of the kernel default.
+pub(super) fn verify_correspondence_within(
+    c3: &Curve,
+    pc: &Curve,
+    s: &Surface,
+    reversed: bool,
+    whole_domain: bool,
+    require_exact: bool,
+    tolerance: f64,
+) -> Result<usize> {
     validated_trim(c3, pc, s, reversed, whole_domain, require_exact)?;
-    let proof = verify(c3, pc, s, reversed, 1e-5, 100_000)?;
+    let proof = verify(c3, pc, s, reversed, tolerance, 100_000)?;
     match proof.status {
         Status::WithinTolerance => Ok(proof.cells),
         Status::Mismatch => Err(refuse(format!(

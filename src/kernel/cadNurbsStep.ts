@@ -322,6 +322,7 @@ export interface DirectStepV10Document {
   productHierarchy: string[]
   operatorIdentities: string[]
   metadataLoss: string[]
+  ignoredEntities?: string[]
 }
 export interface DirectStepV10Import {
   pmi?: import('./cadStepPmi').StepPmiReport

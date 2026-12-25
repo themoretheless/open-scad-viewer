@@ -106,7 +106,7 @@ const splines = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('surfaces'), surfaces: z.array(surface).min(1).max(256) }),
 ])
 const splineReport = z.object({
-  protocol: z.literal('AP242'),
+  protocol: z.enum(['AP203', 'AP214', 'AP242']),
   kind: z.enum(['curves', 'surfaces']),
   count: entity.max(256),
   controlPoints: entity.max(60000),

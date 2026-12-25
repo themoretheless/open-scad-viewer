@@ -231,6 +231,40 @@ impl Surface {
         self.validate()?;
         self.evaluate_validated(u, v)
     }
+    /// A clamped chart whose boundary control rows coincide traces the same
+    /// geometric point twice: the axis closes on itself like a seam, and a
+    /// parameter one period away denotes the same location.  Exchange pcurves
+    /// of a full turn legitimately cross such a seam.
+    pub fn closed_u(&self) -> bool {
+        let last = self.control_points.len() - 1;
+        self.control_points[0] == self.control_points[last] && self.weights[0] == self.weights[last]
+    }
+    pub fn closed_v(&self) -> bool {
+        let last = self.control_points[0].len() - 1;
+        self.control_points.iter().all(|row| row[0] == row[last])
+            && self.weights.iter().all(|row| row[0] == row[last])
+    }
+    fn wrapped_parameter(closed: bool, value: f64, domain: [f64; 2]) -> f64 {
+        if !closed || (value >= domain[0] && value <= domain[1]) {
+            return value;
+        }
+        let period = domain[1] - domain[0];
+        if !period.is_finite() || period <= 0. {
+            return value;
+        }
+        domain[0] + (value - domain[0]).rem_euclid(period)
+    }
+    /// Evaluation for a curve that runs on past the seam of a closed axis: the
+    /// parameter comes back by whole periods. Plain evaluation stays strict.
+    pub fn evaluate_across_seam(&self, u: f64, v: f64) -> Result<Evaluation> {
+        let domain_u = [self.knots_u[self.degree_u], self.knots_u[self.control_points.len()]];
+        let domain_v = [self.knots_v[self.degree_v], self.knots_v[self.control_points[0].len()]];
+        let outside = |value: f64, domain: [f64; 2]| value < domain[0] || value > domain[1];
+        self.evaluate_validated(
+            Self::wrapped_parameter(outside(u, domain_u) && self.closed_u(), u, domain_u),
+            Self::wrapped_parameter(outside(v, domain_v) && self.closed_v(), v, domain_v),
+        )
+    }
     pub fn evaluate_validated(&self, u: f64, v: f64) -> Result<Evaluation> {
         let domain_u = [
             self.knots_u[self.degree_u],

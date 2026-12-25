@@ -102,6 +102,49 @@ export function pmiDrawing(
   return { areas, lines, box: [xmin - pad, ymin - pad, xmax - xmin + 2 * pad, ymax - ymin + 2 * pad].join(' ') }
 }
 
+export interface PmiBindingStatus {
+  readonly entity: number
+  readonly role: 'tolerance' | 'datum'
+  readonly faceId: string
+  readonly bound: boolean
+  readonly hasPresentation: boolean
+}
+
+/** Distinguish geometric face bindings, graphical presentation and semantic PMI entries. */
+export function inspectPmiBindings(report: StepPmiReport): {
+  readonly entries: readonly PmiBindingStatus[]
+  readonly lost: readonly PmiBindingStatus[]
+} {
+  const knownFaces = new Set(report.faceIds)
+  const presented = new Set(
+    (report.pmi?.presentationPolylines ?? [])
+      .map(line => line.semanticEntity)
+      .filter((entity): entity is number => entity !== null),
+  )
+  const entries: PmiBindingStatus[] = []
+  if (report.pmi) {
+    for (const tolerance of report.pmi.tolerances) {
+      entries.push({
+        entity: tolerance.entity,
+        role: 'tolerance',
+        faceId: tolerance.faceId,
+        bound: knownFaces.has(tolerance.faceId),
+        hasPresentation: presented.has(tolerance.entity),
+      })
+    }
+    for (const datum of report.pmi.datumFeatures) {
+      entries.push({
+        entity: datum.entity,
+        role: 'datum',
+        faceId: datum.faceId,
+        bound: knownFaces.has(datum.faceId),
+        hasPresentation: presented.has(datum.entity),
+      })
+    }
+  }
+  return { entries, lost: entries.filter(entry => !entry.bound) }
+}
+
 /** Suggested leader anchors are mesh nodes. The author may edit each
  * coordinate before requesting a labelled copy. */
 export function suggestStepLayouts(report: StepPmiReport, mesh: StepPmiMesh, height: number): StepPmiLayout[] {

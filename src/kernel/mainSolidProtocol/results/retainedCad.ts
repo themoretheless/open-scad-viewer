@@ -219,7 +219,7 @@ export function validSplineImport(value: unknown, family: 'curves' | 'surfaces')
   const { geometry, report, basisWindows } = value as unknown as import('../../cadStepSplines').StepSplineImport
   if (
     geometry?.kind !== family ||
-    report?.protocol !== 'AP242' ||
+    (report?.protocol !== 'AP242' && report?.protocol !== 'AP214' && report?.protocol !== 'AP203') ||
     report.kind !== family ||
     report.solid !== false ||
     !Number.isFinite(report.mmPerUnit) ||

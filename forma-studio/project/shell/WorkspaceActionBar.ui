@@ -1,0 +1,32 @@
+component WorkspaceActionBar {
+  tokens {
+    gap: "8px";
+  }
+  Row {
+    class: "workspace-action-bar";
+    gap: tokens.gap;
+    Slot {
+      name: "default";
+      Button {
+        text: state.cubeLabel || "+ Куб";
+        disabled: state.busy;
+        clicked -> actions.insertPrimitive("cube");
+      }
+      Button {
+        text: state.cylinderLabel || "+ Цилиндр";
+        disabled: state.busy;
+        clicked -> actions.insertPrimitive("cylinder");
+      }
+      Button {
+        text: state.sphereLabel || "+ Сфера";
+        disabled: state.busy;
+        clicked -> actions.insertPrimitive("sphere");
+      }
+      PrimaryButton {
+        text: state.booleanLabel || "Вычитание CSG";
+        disabled: state.busy;
+        clicked -> actions.applyBoolean("difference");
+      }
+    }
+  }
+}

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import {useTransientNotice} from './composables/useTransientNotice'
 import FormaRegion from './components/FormaRegion.svt'
-import fileActionsUi from '../forma-studio/project/FileActions.ui?raw'
-import shellActionsUi from '../forma-studio/project/ShellActions.ui?raw'
-import sourcePanelUi from '../forma-studio/project/SourcePanel.ui?raw'
-import topbarUi from '../forma-studio/project/Topbar.ui?raw'
-import editorToolbarUi from '../forma-studio/project/EditorToolbar.ui?raw'
-import editorStatsUi from '../forma-studio/project/EditorStats.ui?raw'
-import viewerToolbarUi from '../forma-studio/project/ViewerToolbar.ui?raw'
-import selectionModesUi from '../forma-studio/project/SelectionModes.ui?raw'
-import dockRailUi from '../forma-studio/project/DockRail.ui?raw'
-import computeInspectorUi from '../forma-studio/project/ComputeInspector.ui?raw'
-import statusbarUi from '../forma-studio/project/Statusbar.ui?raw'
+import fileActionsUi from '../forma-studio/project/shell/FileActions.ui?raw'
+import shellActionsUi from '../forma-studio/project/shell/ShellActions.ui?raw'
+import sourcePanelUi from '../forma-studio/project/editor/SourcePanel.ui?raw'
+import topbarUi from '../forma-studio/project/shell/Topbar.ui?raw'
+import editorToolbarUi from '../forma-studio/project/editor/EditorToolbar.ui?raw'
+import editorStatsUi from '../forma-studio/project/editor/EditorStats.ui?raw'
+import viewerToolbarUi from '../forma-studio/project/viewport/ViewerToolbar.ui?raw'
+import selectionModesUi from '../forma-studio/project/selection/SelectionModes.ui?raw'
+import dockRailUi from '../forma-studio/project/dock/DockRail.ui?raw'
+import computeInspectorUi from '../forma-studio/project/editor/ComputeInspector.ui?raw'
+import statusbarUi from '../forma-studio/project/shell/Statusbar.ui?raw'
 import SweepEvidenceStatus from './components/SweepEvidenceStatus.svt'
 import ParameterSuggestions from './components/ParameterSuggestions.svt'
 import GroupSourcePanel from './components/GroupSourcePanel.svt'
@@ -32,7 +32,7 @@ import ProjectFilesPanel from './components/ProjectFilesPanel.svt'
 import { useMainSourceHistory } from './composables/useMainSourceHistory'
 import { useCustomizerSource, useGeometryAnalysis } from './composables/useSourceInspection'
 import { useCommandDispatch, usePaletteCommands, type MainToolsHandle } from './composables/useAppCommands'
-import { useLocalEditorBridge } from './composables/useLocalEditorBridge'
+import { useLocalEditorBridge, type BridgeCommandEvent } from './composables/useLocalEditorBridge'
 import { useShellActions } from './composables/useShellActions'
 import VrControls from './components/VrControls.svt'
 import ModelingGridControls from './components/ModelingGridControls.svt'
@@ -278,8 +278,14 @@ const initialDockTab = storageGet('scad-dock-tab')
 const dockTab = ref<DockTab>(dockTabs.includes(initialDockTab as DockTab) ? (initialDockTab as DockTab) : 'scene')
 // On a phone the open dock would cover the model, so it starts closed until the user opens it once.
 const dockOpen = ref((storageGet('scad-dock-open') ?? String(!window.matchMedia('(max-width: 640px)').matches)) !== 'false')
+const editorPaneOpen = ref(storageGet('scad-editor-pane-open') !== 'false')
 watch(dockTab, tab => storageSet('scad-dock-tab', tab))
 watch(dockOpen, open => storageSet('scad-dock-open', String(open)))
+watch(editorPaneOpen, async open => {
+  storageSet('scad-editor-pane-open', String(open))
+  await nextTick()
+  getRenderer()?.resize()
+})
 const viewport = useViewportDisplayControls({
   viewportController, viewportState, sceneController, sceneState, sceneMeshes, meshVisibility, selectedMesh, selectedHit, hoveredHit, isolated, measurement,
   measureActive, renderedSource, code, surfaceArea, volume, mainCameraRevision, dockOpen, dockTab, getRenderer: () => getRenderer(), showNotice, translate: t
@@ -637,13 +643,43 @@ async function loadEditorDocument(example: string, nextFileName: string) {
   editor.focus({ preventScroll: true })
 }
 
+async function replaceLiveSourceInPlace(nextSource: string) {
+  if (nextSource === code.value) return
+  cancelSolidBuild()
+  editorDiagnostic.value = null
+  getRenderer()?.setSourceHighlight(null)
+  if (editor.mounted) {
+    editor.setText(nextSource, 'preserve')
+    code.value = editor.getText()
+  } else {
+    code.value = nextSource
+  }
+  await nextTick()
+  doRender('full')
+}
+
+const incomingCommands = ref<BridgeCommandEvent[]>([])
+function recordIncomingCommand(event: BridgeCommandEvent) {
+  incomingCommands.value = [event, ...incomingCommands.value].slice(0, 6)
+}
+
 useLocalEditorBridge({
   canReplaceDocument: () => !workspaceConflict.value && workspacePersistenceStatus.value !== 'error' && !isRestoringWorkspace() && !editor.isComposing() && !groupEdit.value,
+  updateLiveSourceInEditor: async (nextSource, nextFileName) => {
+    if (nextFileName !== fileName.value || !editorOpen.value || groupEdit.value) return
+    await replaceLiveSourceInPlace(nextSource)
+  },
+  animateMeshes: spec => getRenderer()?.animateMeshes(spec) ?? 0,
+  onCommandEvent: recordIncomingCommand,
   openSourceInEditor: async (nextSource, nextFileName, language) => {
     cancelSolidBuild(); groupEdit.value = null
     functionReferenceOpen.value = false; exampleGalleryOpen.value = false; mechanicalGeneratorOpen.value = false; skadisBoxOpen.value = false
+    if (nextFileName === fileName.value && editorOpen.value) {
+      await replaceLiveSourceInPlace(nextSource)
+      return
+    }
     if (!directModelerOpen.value && !meshModelerOpen.value) directModelerOpen.value = true
-    editorOpen.value = true; dockOpen.value = true
+    editorOpen.value = true
     dockTab.value = language === 'rush' ? 'params' : 'parameters'
     await loadEditorDocument(nextSource, nextFileName)
     doRender('full')
@@ -711,7 +747,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
 
 </script>
 
-<template src="../forma-studio/project/Workbench.template.html" />
+<template src="../forma-studio/project/shell/Workbench.template.html" />
 
 <style src="./styles/app-shell-global.css"></style>
 

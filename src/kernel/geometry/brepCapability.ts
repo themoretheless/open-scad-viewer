@@ -1,5 +1,5 @@
-import filletCapabilities from '../../../forma-studio/project/fillet-capabilities.json'
-import chamferCapability from '../../../forma-studio/project/chamfer-capability.json'
+import filletCapabilities from '../../../forma-studio/project/modeling/fillet-capabilities.json'
+import chamferCapability from '../../../forma-studio/project/modeling/chamfer-capability.json'
 import { NURBS_CAPABILITIES } from './nurbsCapability'
 
 export {

@@ -1,5 +1,5 @@
 import { choiceIndex } from '../../forma/paletteKernel.mjs'
-import solidLayout from '../../../forma-studio/project/solid-workbench.json'
+import solidLayout from '../../../forma-studio/project/viewport/solid-workbench.json'
 // Pure helpers of DirectModeler.svt: no component state, extracted by scripts/vue-extract-pure.mjs.
 import { type PolygonMesh } from '../../kernel/geometry/polygon'
 import { type DisplayMesh } from '../../kernel/solidDisplayCache'

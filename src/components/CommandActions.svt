@@ -6,7 +6,7 @@
  * direct modeler leaves it off because its workspace owns those keys.
  */
 import FormaRegion from './FormaRegion.svt'
-import commandActions from '../../forma-studio/project/CommandActions.ui?raw'
+import commandActions from '../../forma-studio/project/commands/CommandActions.ui?raw'
 const props = withDefaults(defineProps<{
   ready: boolean
   reason?: string

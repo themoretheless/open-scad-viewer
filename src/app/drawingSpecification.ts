@@ -1,5 +1,7 @@
 import type { DirectBody } from './directModeling'
 import type { DrawingSheet, DrawingSheetOptions } from './drawingSheets'
+import type { DrawingSpecificationRow } from '../kernel/drawingSheetTypes'
+export type { DrawingSpecificationRow }
 
 export interface DrawingPartMetadata {
   bodyId: string
@@ -7,15 +9,6 @@ export interface DrawingPartMetadata {
   description?: string
   material?: string
   note?: string
-}
-export interface DrawingSpecificationRow {
-  position: number
-  designation: string
-  description: string
-  quantity: number
-  material: string
-  note: string
-  bodyIds: string[]
 }
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)

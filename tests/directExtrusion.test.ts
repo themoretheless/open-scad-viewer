@@ -53,6 +53,7 @@ import {
   planarFaceTargets,
   planarFaceTargetAtTriangle,
   brepFacePlane,
+  polygonSelfIntersects,
   extrudeSketchProfile,
   buildDirectExtrusion,
 } from '../src/app/directExtrusion'
@@ -719,4 +720,115 @@ it('C9 region pick: finds the profile region under a point and skips holes', () 
   expect(sketchProfileRegionAt(profile, [2, 2])).toBe(-1)
   expect(sketchProfileRegionAt(profile, [5, 2])).toBe(-1)
   expect(sketchProfileRegionAt(profile, [20, 2])).toBe(-1)
+})
+
+describe('I-09 polygonSelfIntersects with AABB prefilter, touching and >4096 vertices', () => {
+  it('accepts simple polygons and rejects crossings, vertex touches and collinear overlaps', () => {
+    expect(
+      polygonSelfIntersects([
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+      ]),
+    ).toBe(false)
+    // Concave L-shape.
+    expect(
+      polygonSelfIntersects([
+        [0, 0],
+        [8, 0],
+        [8, 3],
+        [4, 3],
+        [4, 7],
+        [0, 7],
+      ]),
+    ).toBe(false)
+    // Figure-8 crossing.
+    expect(
+      polygonSelfIntersects([
+        [0, 0],
+        [4, 4],
+        [4, 0],
+        [0, 4],
+      ]),
+    ).toBe(true)
+    // Pinched polygon touching at vertex (2, 2).
+    expect(
+      polygonSelfIntersects([
+        [0, 0],
+        [4, 0],
+        [2, 2],
+        [4, 4],
+        [0, 4],
+        [2, 2],
+      ]),
+    ).toBe(true)
+    // Non-adjacent collinear overlapping edges along y = 0.
+    expect(
+      polygonSelfIntersects([
+        [0, 0],
+        [4, 0],
+        [4, 2],
+        [2, 2],
+        [2, 0],
+        [3, 0],
+        [3, 1],
+        [0, 1],
+      ]),
+    ).toBe(true)
+  })
+
+  it('checks contours beyond 4096 vertices instead of silently bypassing them', () => {
+    const n = 5000
+    const ring: [number, number][] = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2
+      return [Math.cos(a), Math.sin(a)]
+    })
+    expect(polygonSelfIntersects(ring)).toBe(false)
+    const crossed = ring.slice()
+    crossed[2500] = [2, 0]
+    crossed[2501] = [-2, 0]
+    expect(polygonSelfIntersects(crossed)).toBe(true)
+  })
+})
+
+describe('I-13 planarFaceTargets mesh-only scalar grouping', () => {
+  it('groups a subdivided 2000+ triangle mesh-only box into exactly 6 planar faces with unit normals', () => {
+    const positions: number[] = []
+    const indices: number[] = []
+    const grid = 14 // 6 * 14 * 14 * 2 = 2352 triangles
+    const pushFace = (o: [number, number, number], u: [number, number, number], v: [number, number, number]) => {
+      const base = positions.length / 3
+      for (let iy = 0; iy <= grid; iy++) {
+        for (let ix = 0; ix <= grid; ix++) {
+          const s = ix / grid,
+            t = iy / grid
+          positions.push(o[0] + u[0] * s + v[0] * t, o[1] + u[1] * s + v[1] * t, o[2] + u[2] * s + v[2] * t)
+        }
+      }
+      const stride = grid + 1
+      for (let iy = 0; iy < grid; iy++) {
+        for (let ix = 0; ix < grid; ix++) {
+          const a = base + iy * stride + ix
+          indices.push(a, a + 1, a + stride + 1, a, a + stride + 1, a + stride)
+        }
+      }
+    }
+    pushFace([0, 0, 0], [0, 1, 0], [1, 0, 0]) // -Z
+    pushFace([0, 0, 1], [1, 0, 0], [0, 1, 0]) // +Z
+    pushFace([0, 0, 0], [1, 0, 0], [0, 0, 1]) // -Y
+    pushFace([0, 1, 0], [0, 0, 1], [1, 0, 0]) // +Y
+    pushFace([0, 0, 0], [0, 0, 1], [0, 1, 0]) // -X
+    pushFace([1, 0, 0], [0, 1, 0], [0, 0, 1]) // +X
+    const targets = planarFaceTargets({
+      id: 'subdiv-box',
+      mesh: { positions: new Float64Array(positions), indices: new Uint32Array(indices) },
+    })
+    expect(indices.length / 3).toBe(2352)
+    expect(targets).toHaveLength(6)
+    for (const target of targets) {
+      expect(Math.hypot(target.normal[0]!, target.normal[1]!, target.normal[2]!)).toBeCloseTo(1, 9)
+      expect(target.origin).toHaveLength(3)
+    }
+  })
 })

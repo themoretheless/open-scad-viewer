@@ -21,7 +21,7 @@ pub fn wrapped_surface_parameters(surface: &Surface, uv: [f64; 2]) -> Result<[f6
     ];
     let mut out = uv;
     for k in 0..2 {
-        if [surface.periodic_u, surface.periodic_v][k] {
+        if [surface.periodic_u || surface.closed_u(), surface.periodic_v || surface.closed_v()][k] {
             let q = |v| Q::from_float(v).unwrap();
             let period = q(d[k][1]) - q(d[k][0]);
             let offset = q(uv[k]) - q(d[k][0]);

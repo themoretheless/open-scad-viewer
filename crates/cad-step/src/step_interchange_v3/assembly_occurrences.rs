@@ -179,6 +179,11 @@ pub(super) fn representation_occurrences(
     Ok(out)
 }
 
+/// True when the payload declares at least one product occurrence.
+pub(super) fn has_product_assembly(entities: &BTreeMap<usize, Entity>) -> Result<bool> {
+    Ok(!collect_product_assembly(entities)?.is_empty())
+}
+
 /// A retained product can contain several exact part definitions. Require every
 /// selected representation to belong to one explicit parent-to-child assembly.
 pub(super) fn single_product_assembly(entities: &BTreeMap<usize, Entity>, selected: &[usize]) -> Result<bool> {

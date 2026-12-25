@@ -1,0 +1,67 @@
+component Topbar {
+  tokens {
+    gap: "6px";
+  }
+  Row {
+    class: "topbar-left";
+    gap: tokens.gap;
+    Slot {
+      name: "fileMenu";
+    }
+  }
+  Row {
+    class: "mode-switch";
+    role: "group";
+    ariaLabel: state.workspaceModeGroupLabel;
+    for mode in state.modes key mode.id {
+      SegmentButton {
+        text: mode.label;
+        title: mode.hint;
+        active: state.workspaceMode === mode.id;
+        ariaPressed: state.workspaceMode === mode.id;
+        clicked -> actions.openWorkspaceMode(mode.id);
+      }
+    }
+  }
+  Row {
+    class: "topbar-right";
+    gap: tokens.gap;
+    Slot {
+      name: "generators";
+    }
+    Badge {
+      class: "kernel-badge";
+      text: "Manifold · Forma";
+    }
+    Slot {
+      name: "shellActions";
+    }
+    Slot {
+      name: "settingsMenu";
+    }
+  }
+  if state.workspaceConflict {
+    Row {
+      class: "persistence-conflict";
+      Text {
+        text: state.conflictWarning;
+      }
+      Button {
+        text: state.exportDraftLabel;
+        clicked -> actions.saveSource();
+      }
+      Button {
+        text: state.compareDraftsLabel;
+        clicked -> actions.compareDrafts();
+      }
+    }
+  }
+  if state.persistenceError {
+    Button {
+      class: "persistence-status persistence-error";
+      text: state.unsavedDraftLabel;
+      title: state.persistenceErrorTitle;
+      clicked -> actions.retryPersistence();
+    }
+  }
+}

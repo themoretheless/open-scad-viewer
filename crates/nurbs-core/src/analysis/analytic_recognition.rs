@@ -386,6 +386,11 @@ pub fn recognize_analytic_surface(
             distance_upper,
         })
     };
+    // A closed periodic ruled surface (degree 1 in V) cannot be a sphere or
+    // torus: both have nonzero Gaussian curvature. Skip the iterative sphere
+    // and torus fits, which otherwise run full Levenberg-Marquardt solves on
+    // every cylinder/cone chart.
+    let closed_ruled = surface.degree_v == 1 && (surface.periodic_u || surface.closed_u());
     if let Ok(f) = fit_plane(&points)
         && let Some(normal) = unit(f.normal)
         && let Some(r) = accept(AnalyticPrimitive::Plane {
@@ -395,7 +400,8 @@ pub fn recognize_analytic_surface(
     {
         return Ok(Some(r));
     }
-    if let Ok(f) = fit_sphere(&points)
+    if !closed_ruled
+        && let Ok(f) = fit_sphere(&points)
         && let Some(r) = accept(AnalyticPrimitive::Sphere {
             center: f.center,
             radius: f.radius,
@@ -426,7 +432,8 @@ pub fn recognize_analytic_surface(
     {
         return Ok(Some(r));
     }
-    if let Ok(f) = fit_torus(&points)
+    if !closed_ruled
+        && let Ok(f) = fit_torus(&points)
         && let Some(axis) = unit(f.axis)
     {
         return Ok(accept(AnalyticPrimitive::Torus {

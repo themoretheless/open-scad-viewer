@@ -453,8 +453,10 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
         let definition = match definition_indices.get(&key) {
             Some(&index) => index,
             None => {
+                let mut options = route.build_options(true);
+                options.tolerance_mm = tolerance;
                 let (mut model, identity, repairs) = build_direct_roots(
-                    &entities, &key.1, scale, angle, route.build_options(true),
+                    &entities, &key.1, scale, angle, options,
                 )?;
                 trim_repairs.extend(repairs);
                 model.tolerance_mm = tolerance;

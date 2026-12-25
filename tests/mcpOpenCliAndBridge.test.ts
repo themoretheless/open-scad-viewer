@@ -131,13 +131,17 @@ describe('STEP/Direct MCP completeness, bidirectional browser bridge, and OpenCL
   it('brokers bidirectional inspect_state, multi-format open_document, and capture_viewport through localEditorBridge', async () => {
     const plugin = localEditorBridge()
     let middlewareFn!: (req: IncomingMessage, res: ServerResponse, next: () => void) => void
-    const configure = plugin.configureServer as (srv: { middlewares: { use: typeof middlewareFn } }) => void
+    const configure = plugin.configureServer as (srv: {
+      middlewares: { use: typeof middlewareFn }
+      watcher: { on: () => void }
+    }) => void
     configure({
       middlewares: {
         use: fn => {
           middlewareFn = fn
         },
       },
+      watcher: { on: () => undefined },
     })
     const httpServer = createServer((req, res) => middlewareFn(req, res, () => res.writeHead(404).end()))
     await new Promise<void>(resolve => httpServer.listen(0, '127.0.0.1', resolve))
@@ -270,13 +274,17 @@ describe('STEP/Direct MCP completeness, bidirectional browser bridge, and OpenCL
   it('broadcasts open commands across hidden and visible tabs without letting a background tab starve the visible tab', async () => {
     const plugin = localEditorBridge()
     let middlewareFn!: (req: IncomingMessage, res: ServerResponse, next: () => void) => void
-    const configure = plugin.configureServer as (srv: { middlewares: { use: typeof middlewareFn } }) => void
+    const configure = plugin.configureServer as (srv: {
+      middlewares: { use: typeof middlewareFn }
+      watcher: { on: () => void }
+    }) => void
     configure({
       middlewares: {
         use: fn => {
           middlewareFn = fn
         },
       },
+      watcher: { on: () => undefined },
     })
     const httpServer = createServer((req, res) => middlewareFn(req, res, () => res.writeHead(404).end()))
     await new Promise<void>(resolve => httpServer.listen(0, '127.0.0.1', resolve))

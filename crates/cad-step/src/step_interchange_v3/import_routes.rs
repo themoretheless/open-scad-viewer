@@ -19,6 +19,12 @@ pub use products::*;
 
 pub(super) const UNREACHABLE_ALLOWLIST: &[&str] = &[
     "DRAUGHTING_PRE_DEFINED_CURVE_FONT", "PLANE_ANGLE_UNIT", "SOLID_ANGLE_UNIT", "REPRESENTATION_CONTEXT",
+    // NIST AP203 originals keep an orphaned global context next to the
+    // geometry context.  An unreachable unit or uncertainty cannot influence
+    // the imported geometry, so it is recorded as ignored document metadata
+    // instead of refusing an otherwise complete body.
+    "UNCERTAINTY_MEASURE_WITH_UNIT", "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT",
+    "LENGTH_MEASURE_WITH_UNIT", "MEASURE_WITH_UNIT", "SI_UNIT", "CONVERSION_BASED_UNIT",
     "GEOMETRIC_TOLERANCE_WITH_MODIFIERS", "GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE", "POSITION_TOLERANCE",
     "LINE_PROFILE_TOLERANCE", "COAXIALITY_TOLERANCE", "BETWEEN_SHAPE_ASPECT",
     "DATUM_REFERENCE", "LIST_REPRESENTATION_ITEM", "SET_REPRESENTATION_ITEM",
@@ -64,7 +70,8 @@ pub(super) const UNREACHABLE_ALLOWLIST: &[&str] = &[
     "COMPOUND_REPRESENTATION_ITEM", "ORIENTED_EDGE", "TESSELLATED_ANNOTATION_OCCURRENCE",
     "TOLERANCE_VALUE", "DRAUGHTING_MODEL_ITEM_ASSOCIATION_WITH_PLACEHOLDER", "EDGE_LOOP",
     "DRAUGHTING_CALLOUT", "PLUS_MINUS_TOLERANCE", "SHAPE_DIMENSION_REPRESENTATION",
-    "ANNOTATION_PLACEHOLDER_OCCURRENCE", "FACE_OUTER_BOUND", "ANNOTATION_CURVE_OCCURRENCE",
+    "ANNOTATION_PLACEHOLDER_OCCURRENCE", "ANNOTATION_PLACEHOLDER_OCCURRENCE_WITH_LEADER_LINE", "FACE_OUTER_BOUND", "ANNOTATION_CURVE_OCCURRENCE",
+    "APLL_POINT", "ANNOTATION_TO_MODEL_LEADER_LINE", "V5_UUID_ATTRIBUTE",
     "MEASURE_QUALIFICATION", "GEOMETRIC_ITEM_SPECIFIC_USAGE",
     "DIMENSIONAL_CHARACTERISTIC_REPRESENTATION", "GEOMETRIC_SET", "ADVANCED_FACE", "POLYLINE",
     "COMPOSITE_SHAPE_ASPECT", "CYLINDRICAL_SURFACE", "DIMENSIONAL_SIZE",
@@ -344,6 +351,15 @@ fn build_direct(
     let (definition_identities, occurrence_identities) = route.occurrence_identities(&occurrences)?;
     let product_hierarchy = route.product_hierarchy();
     let external_references = route.external_references();
+    // Units and tolerance provenance is recorded from the same reachable graph
+    // that scales the geometry; a conflicting unit context is localised here,
+    // before any model is built.
+    let mut unit_scope = linked.clone();
+    for occurrence in &occurrences {
+        unit_scope.extend(occurrence.linked.iter().copied());
+    }
+    let length_scale_to_mm = length_scale(&entities, &unit_scope, true).ok();
+    let declared_uncertainty_mm = uncertainty_mm(&entities, &unit_scope).ok().flatten();
     let (mut model, identity_map, mut trim_repairs) = if ap242_composition {
         route.build_occurrence_model(occurrences)?
     } else {
@@ -364,6 +380,7 @@ fn build_direct(
     if previous!=trim_repairs.len(){metadata_loss.push("topology.pole_edge_split".into());}
     let mut certificate_notes = route.certificate_notes();
     if retained_history {certificate_notes.push("product_topology_history")}
+    let tolerance_mm = model.tolerance_mm;
     let semantic = include_semantic.then(|| route.semantic_metadata(&identity_map, &placed)).transpose()?;
     if semantic.is_some() {
         certificate_notes.extend(["ap214_face_body_product_presentation", "typed_xde_product_attributes"]);
@@ -382,6 +399,16 @@ fn build_direct(
             occurrence_identities,
             product_hierarchy,
             external_references,
+            tolerance: StepToleranceProvenance {
+                length_scale_to_mm,
+                declared_uncertainty_mm,
+                tolerance_mm,
+                source: if declared_uncertainty_mm.is_some() {
+                    "declared_uncertainty"
+                } else {
+                    "default"
+                },
+            },
         },
         semantic,
         entities,
@@ -425,7 +452,7 @@ pub fn import_step_v7(text: &str) -> Result<(Model, FeatureCertificate, StepV3Re
 
 pub fn import_step_v8(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report)> {
     let (model, _, report) = import_step_direct(text, true, true, true, STEP_INTERCHANGE_V8_CAPABILITY)?;
-    let certificate = certify_step_v8_topology(&model)?;
+    let certificate = certify_step_v8_topology_validated(&model)?;
     Ok((model, certificate, report))
 }
 
@@ -440,14 +467,14 @@ pub struct StepGeometryImport {
 pub fn import_step_geometry(text:&str)->Result<StepGeometryImport>{
     let (protocol,payload)=exchange_structure::retained_payload(text,false)?;
     let (model,_,mut report,_,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,false)?;
-    certify_step_v8_topology(&model)?;
+    certify_step_v8_topology_validated(&model)?;
     if protocol!="AP242" {report.metadata_loss.push(format!("{}.geometry_only",protocol.to_ascii_lowercase()));}
     Ok(StepGeometryImport{model,protocol,report})
 }
 
 pub fn import_step_v9(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report)> {
     let (model, _, report) = import_step_direct(text, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY)?;
-    let mut certificate = certify_step_v8_topology(&model)?;
+    let mut certificate = certify_step_v8_topology_validated(&model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
     certificate.notes.extend([
         "certified_interior_point_selectors", "bounded_freeform_poles",
@@ -459,7 +486,7 @@ pub fn import_step_v9(text: &str) -> Result<(Model, StepV8Certificate, StepV3Rep
 pub fn import_step_v9_with_metadata(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report, StepSemanticMetadata)> {
     let (model, _, report, semantic, _, _) =
         import_step_direct_impl(text, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY, true)?;
-    let mut certificate = certify_step_v8_topology(&model)?;
+    let mut certificate = certify_step_v8_topology_validated(&model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
     certificate.notes.extend([
         "certified_interior_point_selectors", "bounded_freeform_poles",
@@ -518,7 +545,7 @@ type V10Read=(Model,StepV8Certificate,StepV10Document,BTreeMap<usize,Entity>,Top
 fn read_v10(text:&str)->Result<V10Read>{
     let (model, _, report, _, entities, map) =
         import_step_direct_impl(text, true, true, true, STEP_INTERCHANGE_V10_CAPABILITY, false)?;
-    let mut certificate = certify_step_v8_topology(&model)?;
+    let mut certificate = certify_step_v8_topology_validated(&model)?;
     certificate.notes.extend([
         "certified_interior_point_selectors", "bounded_freeform_poles",
         "general_affine_occurrences", "retained_open_shell_products",
@@ -543,6 +570,7 @@ fn read_v10(text:&str)->Result<V10Read>{
         product_hierarchy: report.product_hierarchy,
         operator_identities,
         metadata_loss: report.metadata_loss,
+        ignored_entities: report.ignored_entities,
     };
     Ok((model, certificate, document, entities, map))
 }

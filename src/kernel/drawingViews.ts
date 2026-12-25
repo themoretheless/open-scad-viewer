@@ -1,6 +1,6 @@
 import { callGeometryRust } from './geometry/kernel'
 import { diagnoseManifoldInKernel } from './geometry/manifoldAnalysis'
-import type { DrawingSheet } from '../app/drawingSheets'
+import type { DrawingSheet } from './drawingSheetTypes'
 
 /**
  * Orthographic drawing sheet of one triangle mesh: hidden-line views (visible
@@ -10,6 +10,16 @@ import type { DrawingSheet } from '../app/drawingSheets'
  * clearance via `diagnoseManifoldInKernel`). Output is deterministic.
  */
 export type DrawingViewName = 'front' | 'top' | 'right' | 'iso'
+export type DrawingLengthUnit = 'mm' | 'cm' | 'in' | 'm'
+
+export interface DrawingAnnotation {
+  readonly id: string
+  readonly label: string
+  readonly semanticValueMm: number | null
+  readonly displayText: string
+  readonly bindingStatus: 'resolved' | 'lost'
+  readonly bindingReason?: string
+}
 
 export interface DrawingMesh {
   positions: ArrayLike<number>
@@ -32,6 +42,9 @@ export interface DrawingViewsOptions {
   /** Faces overhanging more than this from vertical need support (degrees). */
   overhangAngleDeg?: number
   title?: string
+  unit?: DrawingLengthUnit
+  scale?: number
+  annotations?: readonly DrawingAnnotation[]
 }
 
 export interface DrawingSegment {
@@ -68,6 +81,8 @@ export interface DrawingViewsResult {
     edges: DrawingSegment[]
   } | null
   printChecks: DrawingPrintChecks
+  scale: number
+  unit: DrawingLengthUnit
 }
 
 interface RustDrawing {
@@ -77,6 +92,7 @@ interface RustDrawing {
 }
 
 const VIEW_LABELS: Record<DrawingViewName, string> = { front: 'FRONT', top: 'TOP', right: 'RIGHT', iso: 'ISO' }
+const UNIT_FACTOR: Record<DrawingLengthUnit, number> = { mm: 1, cm: 0.1, in: 1 / 25.4, m: 0.001 }
 
 function fmt(x: number): string {
   const r = Math.round(x * 1e4) / 1e4
@@ -125,8 +141,12 @@ function bounds(points: Iterable<[number, number]>): [number, number, number, nu
 export function createDrawingViews(mesh: DrawingMesh, options: DrawingViewsOptions = {}): DrawingViewsResult {
   const views = options.views ?? ['front', 'top', 'right', 'iso']
   const section = options.section
+  const unit: DrawingLengthUnit = options.unit ?? 'mm'
   if (section && !(Number.isFinite(section.offset) && (section.spacing ?? 2) > 0)) {
     throw new RangeError('Section offset and hatch spacing must be finite and positive.')
+  }
+  if (options.scale !== undefined && !(Number.isFinite(options.scale) && options.scale > 0)) {
+    throw new RangeError('Drawing scale must be finite and positive.')
   }
   const raw = callGeometryRust<RustDrawing>('drawing_views', {
     positions: Array.from(mesh.positions),
@@ -142,19 +162,27 @@ export function createDrawingViews(mesh: DrawingMesh, options: DrawingViewsOptio
     overhangAngleDeg: options.overhangAngleDeg ?? 45,
   })
   const printChecks = drawingPrintChecks(mesh, raw.overhang, options)
-  const svg = drawingSvg(raw, printChecks, options.title ?? 'Drawing')
-  return { svg, views: raw.views, section: raw.section, printChecks }
+  const { svg, scale } = drawingSvg(
+    raw,
+    printChecks,
+    options.title ?? 'Drawing',
+    unit,
+    options.scale,
+    options.annotations,
+  )
+  return { svg, views: raw.views, section: raw.section, printChecks, scale, unit }
 }
 
 /**
  * Overall width and height of one view cell as dimension lines below and to the
  * right of the projected extents (model mm, so ISO and SECTION get them too).
  */
-function overallDimensions(box: number[], scale: number, ox: number, oy: number): string {
-  const w = box[2]! - box[0]!
-  const h = box[3]! - box[1]!
-  const x1 = ox + w * scale
-  const y1 = oy + h * scale
+function overallDimensions(box: number[], scale: number, ox: number, oy: number, unit: DrawingLengthUnit): string {
+  const factor = UNIT_FACTOR[unit]
+  const w = (box[2]! - box[0]!) * factor
+  const h = (box[3]! - box[1]!) * factor
+  const x1 = ox + (box[2]! - box[0]!) * scale
+  const y1 = oy + (box[3]! - box[1]!) * scale
   const label = (x: number, y: number, value: number, rotate: boolean) =>
     `<text x="${fmt(x)}" y="${fmt(y)}"${rotate ? ` transform="rotate(-90 ${fmt(x)} ${fmt(y)})"` : ''} text-anchor="middle" fill="black" stroke="none" font-family="sans-serif" font-size="2.5">${fmt(value)}</text>`
   const parts: string[] = []
@@ -184,7 +212,14 @@ export function drawingViewsSheet(result: DrawingViewsResult, title = 'Drawing')
   return { svg: result.svg, width: Number(size[1]), height: Number(size[2]), title, kind: 'drawing' }
 }
 
-function drawingSvg(raw: RustDrawing, checks: DrawingPrintChecks, title: string): string {
+function drawingSvg(
+  raw: RustDrawing,
+  checks: DrawingPrintChecks,
+  title: string,
+  unit: DrawingLengthUnit,
+  fixedScale?: number,
+  annotations: readonly DrawingAnnotation[] = [],
+): { svg: string; scale: number } {
   const cells: { label: string; body: (s: number, ox: number, oy: number) => string; box: number[] }[] = []
   for (const v of raw.views) {
     const box = bounds(v.segments.flatMap(s => [s.a, s.b]))
@@ -228,14 +263,15 @@ function drawingSvg(raw: RustDrawing, checks: DrawingPrintChecks, title: string)
   const cell = 90
   const rows = Math.ceil(cells.length / columns)
   const span = Math.max(1e-9, ...cells.map(c => Math.max(c.box[2]! - c.box[0]!, c.box[3]! - c.box[1]!)))
-  const scale = (cell - 20) / span
+  const scale = fixedScale ?? (cell - 20) / span
   const width = 10 + columns * cell
-  const height = 20 + rows * cell + 40
+  const extraHeight = annotations.length ? 10 + annotations.length * 6 : 0
+  const height = 20 + rows * cell + 40 + extraHeight
   const parts = cells.map((c, i) => {
     const ox = 10 + (i % columns) * cell + (cell - 20 - (c.box[2]! - c.box[0]!) * scale) / 2
     const oy = 20 + Math.floor(i / columns) * cell + 8
     const lx = 10 + (i % columns) * cell
-    return `<g data-view="${escapeXml(c.label)}"><text x="${fmt(lx)}" y="${fmt(oy - 3)}" fill="black" stroke="none" font-family="sans-serif" font-size="3">${escapeXml(c.label)}</text>${c.body(scale, ox, oy)}${overallDimensions(c.box, scale, ox, oy)}</g>`
+    return `<g data-view="${escapeXml(c.label)}"><text x="${fmt(lx)}" y="${fmt(oy - 3)}" fill="black" stroke="none" font-family="sans-serif" font-size="3">${escapeXml(c.label)}</text>${c.body(scale, ox, oy)}${overallDimensions(c.box, scale, ox, oy, unit)}</g>`
   })
   const mm = (x: number | null) => (x === null ? '—' : `${fmt(x)} mm`)
   const status = (ok: boolean) => (ok ? 'OK' : 'FAIL')
@@ -246,11 +282,23 @@ function drawingSvg(raw: RustDrawing, checks: DrawingPrintChecks, title: string)
   ]
   const ty = 20 + rows * cell + 8
   const table = rowsText.map((t, i) => `<text x="10" y="${fmt(ty + i * 6)}">${escapeXml(t)}</text>`).join('')
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(width)}mm" height="${fmt(height)}mm" viewBox="0 0 ${fmt(width)} ${fmt(height)}">` +
-    `<rect width="${fmt(width)}" height="${fmt(height)}" fill="white"/>` +
-    `<text x="10" y="10" font-family="sans-serif" font-size="4">${escapeXml(title)} · scale ${fmt(scale)}:1 · mm</text>` +
-    `<g fill="none" stroke="black" stroke-linecap="round">${parts.join('')}</g>` +
-    `<g data-print-checks="true" font-family="sans-serif" font-size="3.2">${table}</g></svg>`
-  )
+  const annotationRows = annotations.length
+    ? `<g data-associative-dimensions="true" font-family="sans-serif" font-size="3.2">${annotations
+        .map((a, i) => {
+          const sem = a.semanticValueMm === null ? '' : ` data-semantic-mm="${fmt(a.semanticValueMm)}"`
+          const reason = a.bindingReason ? ` data-binding-reason="${escapeXml(a.bindingReason)}"` : ''
+          const fill = a.bindingStatus === 'lost' ? '#c62828' : 'black'
+          return `<text x="10" y="${fmt(ty + 24 + i * 6)}" data-dimension-id="${escapeXml(a.id)}" data-binding-status="${a.bindingStatus}"${sem} data-unit="${unit}"${reason} fill="${fill}">${escapeXml(`${a.label}: ${a.displayText}`)}</text>`
+        })
+        .join('')}</g>`
+    : ''
+  return {
+    scale,
+    svg:
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(width)}mm" height="${fmt(height)}mm" viewBox="0 0 ${fmt(width)} ${fmt(height)}" data-unit="${unit}" data-scale="${fmt(scale)}">` +
+      `<rect width="${fmt(width)}" height="${fmt(height)}" fill="white"/>` +
+      `<text x="10" y="10" font-family="sans-serif" font-size="4">${escapeXml(title)} · scale ${fmt(scale)}:1 · ${unit}</text>` +
+      `<g fill="none" stroke="black" stroke-linecap="round">${parts.join('')}</g>` +
+      `<g data-print-checks="true" font-family="sans-serif" font-size="3.2">${table}</g>${annotationRows}</svg>`,
+  }
 }

@@ -24,6 +24,10 @@ const TEXT: Record<StepLossKind, readonly [string, string]> = {
     'Размеры, допуски и идентификаторы импортированного файла: они есть только в сохранённом оригинале',
     'Dimensions, tolerances and identifiers of the imported file: only the saved original has them',
   ],
+  'source-metadata': [
+    'Сведения, не прочитанные из исходного файла',
+    'Data that was not read from the source file',
+  ],
   thread: ['Обозначения резьбы: масштаб или отражение их меняет', 'Thread designations: scaling or mirroring changes them'],
   history: ['История правок', 'The history of edits'],
 }
@@ -49,7 +53,7 @@ const listed = (names: readonly string[]) =>
     <p>{{ label('Документ не изменится. Чтобы сохранить всё, скачайте проект.', 'The document stays as it is. To keep everything, download the project.') }}</p>
     <div class="step-loss-actions">
       <button type="button" data-testid="step-loss-save" @click="emit('save')">{{ label('Сохранить STEP', 'Save STEP') }}</button>
-      <button type="button" @click="emit('close')">{{ label('Отмена', 'Cancel') }}</button>
+      <button type="button" data-testid="step-loss-cancel" @click="emit('close')">{{ label('Отмена', 'Cancel') }}</button>
     </div>
   </Modal>
 </template>

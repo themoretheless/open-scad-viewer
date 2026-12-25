@@ -28,7 +28,23 @@ import {
   replicaCacheKeys,
 } from './stepReplicaDisplay'
 
-export type StepRoute = RetainedRoute | 'faceted-brep' | 'tessellated-shape' | 'semantic-csg' | 'unsupported-product'
+export type StepRoute =
+  | RetainedRoute
+  | 'faceted-brep'
+  | 'tessellated-shape'
+  | 'semantic-csg'
+  | 'wireframe-curves'
+  | 'surface-splines'
+  | 'annotations'
+  | 'unsupported-product'
+export interface StepRepresentations {
+  exact: boolean
+  assembly: boolean
+  sheets: boolean
+  wireframe: boolean
+  mesh: boolean
+  annotations: boolean
+}
 export interface StepCapabilityReport {
   route: StepRoute
   retained: boolean
@@ -41,6 +57,10 @@ export interface StepCapabilityReport {
   productHierarchy: string[]
   externalReferences: string[]
   semanticConformance: StepSemanticConformance
+  /** Entity classes detected in the source representation graph. */
+  representations?: StepRepresentations
+  /** Entity types skipped as presentation/metadata instead of guessed as geometry. */
+  ignoredEntities?: string[]
   sceneTree?: DirectStepSceneTree
   display?: DirectStepDisplay
   /** XDE product records are the authoritative product subset of sceneTree. */
@@ -120,6 +140,24 @@ function stepProducts(text: string) {
   )
   const exact = has('ADVANCED_FACE', 'MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'CURVE_BOUNDED_SURFACE')
   const tessellated = has('TESSELLATED_SHAPE_REPRESENTATION') || Array.from(types).some(isStepReplica)
+  const wireframe = has('GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION') && has('GEOMETRIC_CURVE_SET')
+  const splineSheets = has('GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION') && has('RECTANGULAR_TRIMMED_SURFACE')
+  const annotations = has(
+    'ANNOTATION_PLACEHOLDER_OCCURRENCE_WITH_LEADER_LINE',
+    'ANNOTATION_PLACEHOLDER_OCCURRENCE',
+    'DRAUGHTING_CALLOUT',
+    'DRAUGHTING_MODEL_ITEM_ASSOCIATION_WITH_PLACEHOLDER',
+    'ANNOTATION_PLANE',
+    'TESSELLATED_ANNOTATION_OCCURRENCE',
+  )
+  const representations: StepRepresentations = {
+    exact,
+    assembly: has('NEXT_ASSEMBLY_USAGE_OCCURRENCE', 'CONTEXT_DEPENDENT_SHAPE_REPRESENTATION'),
+    sheets: splineSheets || has('MANIFOLD_SURFACE_SHAPE_REPRESENTATION', 'SHELL_BASED_SURFACE_MODEL'),
+    wireframe,
+    mesh: tessellated,
+    annotations,
+  }
   const route = (): StepRoute => {
     if (retained && exact) return retainedRoute(schemas)
     if (tessellated) return 'tessellated-shape'
@@ -134,9 +172,12 @@ function stepProducts(text: string) {
       )
     )
       return 'semantic-csg'
+    if (wireframe) return 'wireframe-curves'
+    if (splineSheets) return 'surface-splines'
+    if (annotations && !retained) return 'annotations'
     return retained ? retainedRoute(schemas) : 'unsupported-product'
   }
-  return { route: route(), tessellated, external: has('DOCUMENT_FILE') }
+  return { route: route(), tessellated, external: has('DOCUMENT_FILE'), representations }
 }
 
 export function inspectStepRoute(text: string): StepRoute {
@@ -208,7 +249,7 @@ function withScene(imported: RoutedStepImport, text: string): RoutedStepImport {
 
 /** Content-aware workbench import. The retained model remains authoritative; the mesh is preview-only. */
 export function importStepForWorkbench(text: string): RoutedStepImport {
-  const { route, tessellated, external } = stepProducts(text)
+  const { route, tessellated, external, representations } = stepProducts(text)
   if (route === 'faceted-brep')
     return {
       bodies: importFacetedStep(text),
@@ -223,6 +264,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
         productHierarchy: [],
         externalReferences: [],
         semanticConformance: uncheckedStepConformance(),
+        representations,
       },
     }
   if (route === 'tessellated-shape') {
@@ -243,6 +285,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
         productHierarchy: [],
         externalReferences: [],
         semanticConformance: uncheckedStepConformance(),
+        representations,
       },
     }
   }
@@ -255,14 +298,28 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       'STEP_UNSUPPORTED_ROOT',
       'STEP product root is outside retained B-rep, faceted B-rep, tessellated shape, and recognized semantic CSG routes.',
     )
+  if (route === 'wireframe-curves' || route === 'surface-splines')
+    throw new DirectInputError(
+      'STEP_UNSUPPORTED_ROOT',
+      'STEP wireframe and surface spline sets are imported as NURBS curves or surfaces; no exact body was created.',
+    )
+  if (route === 'annotations')
+    throw new DirectInputError(
+      'STEP_UNSUPPORTED_ROOT',
+      'STEP file contains only presentation annotations; no exact body was created and annotation entities were skipped.',
+    )
   if (external) {
     throw Error(
       'Retained STEP import contains external references; resolve them through an explicitly authorized resolver before workbench import.',
     )
   }
-  if (route !== 'retained-ap242-brep') return withScene(importProtocolGeometry(text, route), text)
+  if (route !== 'retained-ap242-brep') {
+    const imported = withScene(importProtocolGeometry(text, route), text)
+    return { ...imported, report: { ...imported.report, representations } }
+  }
   const imported = importDirectStepV10(text)
   const metadataLoss = [...imported.document.metadataLoss]
+  const ignoredEntities = [...(imported.document.ignoredEntities ?? [])]
   if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)
   for (const note of imported.pmi?.pmi?.diagnostics ?? []) {
     if (['UnsupportedPresentation', 'AmbiguousFaceBinding', 'UnreadAttribute'].includes(note.kind))
@@ -276,6 +333,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     sceneTree = scene.sceneTree
     display = scene.display
     xde = scene.sceneTree.products
+    ignoredEntities.push(...(scene.report.ignoredEntities ?? []))
     metadataLoss.push(...scene.report.metadataLoss, ...sceneMetadataLoss(scene.sceneTree))
   } catch (error) {
     metadataLoss.push(`STEP scene/XDE metadata unavailable: ${errorText(error)}`)
@@ -292,8 +350,8 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     }
   }
   mesh ??= (() => {
-    const preview = tessellateNurbsBrep(imported.model, 8)
-    return { positions: preview.positions, indices: preview.indices }
+    const { positions, indices, topologyFaceIds } = tessellateNurbsBrep(imported.model, 8)
+    return { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) }
   })()
   const body: DirectBody = { id: crypto.randomUUID(), name: 'Retained AP242 STEP', brep: imported.model, mesh }
   if (sceneTree && display) applySceneToBody(body, sceneTree, display, lod0)
@@ -316,6 +374,8 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
       productHierarchy: imported.document.productHierarchy,
       externalReferences: [],
       semanticConformance: uncheckedStepConformance(),
+      representations,
+      ignoredEntities: unique(ignoredEntities),
       ...(sceneTree
         ? { sceneTree, ...(display !== undefined ? { display } : {}), ...(xde !== undefined ? { xde } : {}) }
         : {}),

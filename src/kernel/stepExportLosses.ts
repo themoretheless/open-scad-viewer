@@ -12,6 +12,7 @@ export type StepLossKind =
   | 'group-frame'
   | 'drawing'
   | 'retained-data'
+  | 'source-metadata'
   | 'thread'
   | 'history'
 export interface StepLoss {
@@ -21,6 +22,15 @@ export interface StepLoss {
 }
 
 const names = (items: readonly { readonly name: string }[]) => items.map(item => item.name)
+/** What an import already named as unread, or the data that only a saved original has. */
+function sourceLosses(document: DirectDocument): StepLoss[] {
+  const step = document.interchange?.step
+  const original = step?.retained && step.route === 'retained-ap242-brep'
+  return [
+    { kind: 'retained-data', names: original ? ['AP242'] : [] },
+    { kind: 'source-metadata', names: original ? [] : (step?.metadataLoss ?? []) },
+  ]
+}
 const editable = (body: DirectBody) =>
   Boolean(body.featureHistory || body.directJournal || body.gearRecipe || body.livePattern || body.exactFullRound)
 /** The losses that hold for any route, found in the document itself. */
@@ -99,7 +109,7 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
         kind: 'drawing',
         names: names([...document.sketches, ...(document.curves ?? []), ...(document.surfaces ?? [])]),
       },
-      { kind: 'retained-data', names: document.interchange?.step?.retained ? ['AP242'] : [] },
+      ...sourceLosses(document),
     ],
     [...names(document.bodies.filter(editable)), ...names(groups.filter(group => group.source))],
   )
@@ -113,7 +123,7 @@ export function stepBodyLosses(document: DirectDocument, body: DirectBody): read
       { kind: 'shared-definition', names: linked ? [body.name] : [] },
       { kind: 'group', names: body.group ? [body.group] : [] },
       { kind: 'colour', names: body.material ? [body.material.name] : [] },
-      { kind: 'retained-data', names: document.interchange?.step?.retained ? ['AP242'] : [] },
+      ...sourceLosses(document),
     ],
     editable(body) ? [body.name] : [],
   )

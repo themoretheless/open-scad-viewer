@@ -2,6 +2,7 @@ import { DirectInputError } from '../i18n/kernelErrors'
 import { cross3, dot3, type Vec3 } from '../kernel/geometry/math3d'
 import { authorBrepProfile, validateBrepProfile, type BrepProfile } from '../kernel/geometry/brepProfile'
 import type { NurbsCurve } from '../kernel/nurbsCurve'
+import { len, sub } from '../kernel/pathPlacementMath'
 import type { DirectSketch, Point2 } from './directModeling'
 import { sampleCurve, worldPoint, xyPlane, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
 import { retainedProfileDisplay } from './retainedSketchProfile'
@@ -19,7 +20,11 @@ export interface ProjectedSketch {
   plane: SketchPlane
 }
 
-const sub = (a: Vec3, b: ArrayLike<number>): Vec3 => [a[0] - b[0]!, a[1] - b[1]!, a[2] - b[2]!]
+const copyPlane = (target: SketchPlane): SketchPlane => ({
+  origin: [...target.origin] as Vec3,
+  u: [...target.u] as Vec3,
+  v: [...target.v] as Vec3,
+})
 const local = (p: Vec3, plane: SketchPlane): Point2 => {
   const d = sub(p, plane.origin)
   return [dot3(d, plane.u), dot3(d, plane.v)]
@@ -100,12 +105,7 @@ export function projectedProfile(loops: NurbsCurve[][], plane: SketchPlane, tole
 
 const refuseNotExact = (message: string) => new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', message)
 const notCircular = () => refuseNotExact('A face edge is neither a line nor a circular arc.')
-const copyPlane = (target: SketchPlane): SketchPlane => ({
-  origin: [...target.origin] as Vec3,
-  u: [...target.u] as Vec3,
-  v: [...target.v] as Vec3,
-})
-const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+const dist3 = (a: Vec3, b: Vec3) => len(sub(a, b))
 const finite2 = (points: readonly Point2[]) => points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))
 
 function closedPolyline(loop: readonly Vec3[], target: SketchPlane): ProjectedSketch {
@@ -209,13 +209,13 @@ function edgePieces(curve: ProjectionEdgeCurve, from: Vec3, to: Vec3, tolerance:
     return pts.slice(1).map((q, i) => ({ kind: 'line' as const, from: pts[i]!, to: q }))
   }
   const chord = sub(to, from),
-    len = Math.hypot(...chord)
+    chordLen = len(chord)
   if (
-    len > tolerance &&
+    chordLen > tolerance &&
     cps.every(c => {
       const d = sub(c, from)
-      const t = dot3(d, chord) / len
-      return Math.hypot(...cross3(d, chord)) / len <= tolerance && t >= -tolerance && t <= len + tolerance
+      const t = dot3(d, chord) / chordLen
+      return len(cross3(d, chord)) / chordLen <= tolerance && t >= -tolerance && t <= chordLen + tolerance
     })
   )
     return [{ kind: 'line', from, to }]
@@ -228,7 +228,8 @@ function edgePieces(curve: ProjectionEdgeCurve, from: Vec3, to: Vec3, tolerance:
     for (let j = 1; j <= 6; j++) samples.push(evaluate(curve, breaks[i]! + ((breaks[i + 1]! - breaks[i]!) * j) / 6))
   if (samples.length < 7) throw notCircular()
   // The evaluated end must agree with the topological vertex before the vertex replaces it.
-  if (dist3(samples.at(-1)!, to) > tolerance * Math.max(1, len)) throw refuseInput('A face edge misses its vertex.')
+  if (dist3(samples.at(-1)!, to) > tolerance * Math.max(1, chordLen))
+    throw refuseInput('A face edge misses its vertex.')
   samples[samples.length - 1] = to
   return [{ kind: 'arc', samples }]
 }
@@ -257,7 +258,7 @@ function projectArc(samples: readonly Vec3[], target: SketchPlane, tolerance: nu
     : circleThrough(first, mid, last)
   if (!circle) throw notCircular()
   const scale = Math.max(1, circle.radius),
-    nLen = Math.hypot(...circle.normal)
+    nLen = len(circle.normal)
   for (const p of samples)
     if (
       Math.abs(dist3(p, circle.center) - circle.radius) > tolerance * scale ||
@@ -393,14 +394,14 @@ function projectSimpleFace(
   let normal: Vec3 = [0, 0, 0]
   for (const p of facePoints) {
     const n = cross3(sub(far, p0), sub(p, p0))
-    if (Math.hypot(...n) > Math.hypot(...normal)) normal = n
+    if (len(n) > len(normal)) normal = n
   }
-  const nLen = Math.hypot(...normal)
+  const nLen = len(normal)
   if (!(nLen > 1e-18)) throw refuseInput('The selected face is degenerate.')
   if (facePoints.some(p => Math.abs(dot3(sub(p, p0), normal)) / nLen > tolerance))
     throw refuseNotExact('The selected face is not planar.')
   const m = cross3(target.u, target.v)
-  const isParallel = Math.hypot(...cross3(normal, m)) <= PROJECTION_PARALLEL_TOLERANCE * nLen * Math.hypot(...m)
+  const isParallel = len(cross3(normal, m)) <= PROJECTION_PARALLEL_TOLERANCE * nLen * len(m)
   const out: ProjectedSketch[] = []
   for (const loop of loops) {
     const onlyLines = loop.every(piece => piece.kind === 'line')

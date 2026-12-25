@@ -29,6 +29,29 @@ pub(crate) fn periods(s: &Surface) -> Result<SurfacePeriods> {
     })
 }
 
+/// Periods for charts closed by coincident boundary rows, even when the
+/// explicit periodic flag is unset. Seam joins use one whole chart period.
+pub(crate) fn closed_periods(s: &Surface) -> Result<SurfacePeriods> {
+    let axis = |on: bool, knots: &[f64], deg: usize, n: usize| {
+        on.then(|| PeriodicAxis::new(knots[deg], knots[n]))
+            .transpose()
+    };
+    Ok(SurfacePeriods {
+        u: axis(
+            s.periodic_u || s.closed_u(),
+            &s.knots_u,
+            s.degree_u,
+            s.control_points.len(),
+        )?,
+        v: axis(
+            s.periodic_v || s.closed_v(),
+            &s.knots_v,
+            s.degree_v,
+            s.control_points[0].len(),
+        )?,
+    })
+}
+
 /// An authored discontinuity between two adjacent parameter curves is a
 /// seam only when at least one whole period separates the two endpoints.
 /// Do not allow nearest-period heuristics to shorten either component.

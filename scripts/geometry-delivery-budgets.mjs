@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v245: raw 24,493,291 bytes; sketch parameters, retained STEP and IGES reading, associative drawings and pinned measurements.
+  // Raised for the merged work: chunk 8,700,434 bytes (+30,000 to 8,710,000), total 17,341,485 bytes
+  // (+110,000 to 17,355,000), main chunk 365,645 bytes (+2,000 to 366,500).
+  c22d482af1dc01ffd9b61e98193a0d1706c0c7938768c6e7a6ecd5ef5045dd02: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 261,
+    geometryChunkBytes: 8_710_000,
+    totalAssetBytes: 17_355_000,
+    rawGeometryBytes: 24_495_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+      index: 366_500,
+    }),
+  }),
   // Runtime v244: raw 24,409,575 bytes; gears on drawings: edges of high degree as cubic spans with a proved distance.
   // Budgets are those of v243.
   '1e67189fc2ea2261fe182bb034d9524e3f4c737d9da280554fc978aeaad3f5c7': Object.freeze({
