@@ -308,7 +308,7 @@ export const splitNurbsBrep = (
 export const analyzeNurbsBrep = (
   model: NurbsBrep,
   relativeTolerance = 1e-7,
-  maxEvaluations = 300000,
+  maxEvaluations = 20_000_000,
 ): BrepMassProperties => callGeometryRust('brep_nurbs_mass_properties', { model, relativeTolerance, maxEvaluations })
 export const analyzeCertifiedNurbsBrep = (model: NurbsBrep): CertifiedBrepMassProperties =>
   callGeometryRust('brep_nurbs_certified_mass_properties', { model })

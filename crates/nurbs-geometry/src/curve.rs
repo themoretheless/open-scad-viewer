@@ -279,7 +279,7 @@ impl Curve {
         let count = if include_end { segments + 1 } else { segments };
         (0..count)
             .map(|i| {
-                let u = start + (end - start) * (i as f64) / (segments as f64);
+                let u = (start + (end - start) * (i as f64) / (segments as f64)).min(end);
                 let eval = self.evaluate_stack_validated(sampler.domain, sampler.scale, u)?;
                 Ok(eval.point[..dim].to_vec())
             })

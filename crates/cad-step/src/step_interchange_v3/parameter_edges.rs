@@ -315,7 +315,7 @@ fn enclosing_ring(rings: &[Vec<Curve>]) -> Result<Option<usize>> {
         for curve in ring {
             let [a, b] = curve.domain();
             for step in 0..=32 {
-                reached = grow(reached, &curve.evaluate(a + (b - a) * f64::from(step) / 32.)?.point);
+                reached = grow(reached, &curve.evaluate((a + (b - a) * f64::from(step) / 32.).min(b))?.point);
             }
         }
         let holds = |(lo, hi): &Range| (0..2).all(|k| reached.0[k] < lo[k] && hi[k] < reached.1[k]);

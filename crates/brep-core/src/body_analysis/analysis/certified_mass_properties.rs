@@ -345,18 +345,7 @@ pub(super) fn conditioned_curve_breaks(curve: &Curve, budget: &mut Budget) -> Re
                     "Rational denominator cannot be resolved within floating-point parameter precision",
                 ));
             }
-            let n = weights.len();
-            let mut work = weights;
-            let mut left = vec![work[0]];
-            let mut right = vec![work[n - 1]];
-            for level in 1..n {
-                for i in 0..n - level {
-                    work[i] = (work[i] + work[i + 1]) * 0.5;
-                }
-                left.push(work[0]);
-                right.push(work[n - level - 1]);
-            }
-            right.reverse();
+            let (left, right) = halve(weights);
             stack.push(([mid, b], right, depth + 1));
             stack.push(([a, mid], left, depth + 1));
         }
@@ -398,6 +387,21 @@ pub(super) fn conditioned_surface_grid(
     }
     Ok(result)
 }
+/// Bernstein coefficients of both halves of one span.
+fn halve(mut work: Vec<f64>) -> (Vec<f64>, Vec<f64>) {
+    let n = work.len();
+    let mut left = vec![work[0]];
+    let mut right = vec![work[n - 1]];
+    for level in 1..n {
+        for i in 0..n - level {
+            work[i] = (work[i] + work[i + 1]) * 0.5;
+        }
+        left.push(work[0]);
+        right.push(work[n - level - 1]);
+    }
+    right.reverse();
+    (left, right)
+}
 /// Fraction of `narrowest surface span * tolerance` admitted as the trim
 /// residual at a knot crossing.
 const CROSSING_RESIDUAL_FRACTION: f64 = 0.01;
@@ -405,8 +409,6 @@ const CROSSING_RESIDUAL_FRACTION: f64 = 0.01;
 const CROSSING_PARAMETER_FRACTION: f64 = 1e-13;
 /// Box cap of one trim/knot-plane intersection.
 const CROSSING_MAX_BOXES: usize = 65536;
-/// Subdivision depth cap of one trim/knot-plane intersection.
-const CROSSING_MAX_DEPTH: usize = 64;
 
 /// Locates trim parameters where one curve crosses surface knot lines.
 struct KnotCrossings<'a> {
@@ -486,7 +488,6 @@ impl KnotCrossings<'_> {
         breaks: &mut Vec<f64>,
         budget: &mut Budget,
     ) -> Result<()> {
-        use crate::intersections::{Coverage, CurvePlaneComponent, Options, Plane, curve_plane};
         let curve = self.curve;
         let speed_bound = self.speed_bound(axis, knot);
         let residual_target = narrowest * self.tolerance * CROSSING_RESIDUAL_FRACTION;
@@ -499,63 +500,57 @@ impl KnotCrossings<'_> {
             ));
         }
         spend(budget, curve.control_points.len())?;
-        let remaining = budget
-            .limit
-            .saturating_sub(budget.used)
-            .min(CROSSING_MAX_BOXES);
-        if remaining == 0 {
-            spend(budget, 1)?;
-        }
-        let mut lifted = curve.clone();
-        for p in &mut lifted.control_points {
-            p.push(0.);
-        }
-        let mut normal = [0.; 3];
-        normal[axis] = 1.;
-        let report = curve_plane(
-            &lifted,
-            Plane {
-                normal,
-                offset: knot,
-            },
-            Options {
-                distance_tolerance: residual_target,
-                parameter_tolerance: parameter_target,
-                max_depth: CROSSING_MAX_DEPTH,
-                max_boxes: remaining,
-            },
-        )?;
-        spend(budget, report.boxes_visited)?;
-        if report.coverage != Coverage::NumericallyResolved || !report.unresolved.is_empty() {
-            return Err(Error::new(
-                "BREP_ANALYSIS_INDETERMINATE",
-                "Unresolved trim/surface-knot crossing prevents mass quadrature",
-            ));
-        }
-        for component in report.components {
-            match component {
-                CurvePlaneComponent::Point(root) => {
-                    if (root.parameter_interval[1] - root.parameter_interval[0]) * speed_bound
-                        > residual_target
-                    {
-                        return Err(Error::new(
-                            "BREP_ANALYSIS_INDETERMINATE",
-                            "Trim knot root uncertainty exceeds mass quadrature tolerance",
-                        ));
-                    }
-                    breaks.push(root.parameter);
+        let mut boxes = 0;
+        for &span in &self.base_spans {
+            let bezier = curve.trim(span[0], span[1])?;
+            let values: Vec<f64> = bezier
+                .control_points
+                .iter()
+                .zip(&bezier.weights)
+                .map(|(p, w)| (p[axis] - knot) * w)
+                .collect();
+            // Below this level the trim stays within the residual of the knot
+            // line, so a crossing left inside cannot matter.
+            let least = bezier.weights.iter().copied().fold(f64::INFINITY, f64::min);
+            let grazing = residual_target * least;
+            let mut found: Vec<[f64; 2]> = vec![];
+            let mut stack = vec![(span, values)];
+            while let Some(([a, b], values)) = stack.pop() {
+                boxes += 1;
+                if boxes > CROSSING_MAX_BOXES {
+                    return Err(Error::new(
+                        "BREP_ANALYSIS_INDETERMINATE",
+                        "Unresolved trim/surface-knot crossing prevents mass quadrature",
+                    ));
                 }
-                CurvePlaneComponent::Overlap {
-                    parameter_interval,
-                    control_residual,
-                } => {
-                    if control_residual != 0. {
-                        return Err(Error::new(
-                            "BREP_ANALYSIS_INDETERMINATE",
-                            "Near-coincident trim knot span prevents mass quadrature",
-                        ));
+                spend(budget, 1)?;
+                // One-sided coefficients: the trim may touch the line here
+                // but cannot cross it.
+                if values.iter().all(|v| *v >= 0.) || values.iter().all(|v| *v <= 0.) {
+                    continue;
+                }
+                let mid = a + (b - a) * 0.5;
+                if b - a <= parameter_target
+                    || mid <= a
+                    || mid >= b
+                    || values.iter().all(|v| v.abs() <= grazing)
+                {
+                    // Boxes arrive in parameter order.
+                    match found.last_mut() {
+                        Some(last) if last[1] == a => last[1] = b,
+                        _ => found.push([a, b]),
                     }
-                    breaks.extend(parameter_interval);
+                    continue;
+                }
+                let (left, right) = halve(values);
+                stack.push(([mid, b], right));
+                stack.push(([a, mid], left));
+            }
+            for [a, b] in found {
+                if (b - a) * speed_bound > 2. * residual_target {
+                    breaks.extend([a, b]);
+                } else if a > span[0] && b < span[1] {
+                    breaks.push(a + (b - a) * 0.5);
                 }
             }
         }

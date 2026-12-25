@@ -103,9 +103,11 @@ pub fn geometry(model: &Model) -> Result<Geometry> {
         let curve = &edge.curve;
         curve.validate()?;
         let [a, b] = curve.domain();
+        // `a + (b - a)` can round past `b`, where the curve has no point.
+        let at = |t: f64| (a + (b - a) * t).min(b);
         let eval = |t: f64| {
             curve
-                .evaluate(a + (b - a) * t)
+                .evaluate(at(t))
                 .and_then(|e| point(&e.point))
         };
         let first = eval(0.)?;
@@ -130,8 +132,8 @@ pub fn geometry(model: &Model) -> Result<Geometry> {
                     b: samples[i + 1],
                     interval: Some(Interval {
                         curve: index,
-                        start: a + (b - a) * i as f64 / 16.,
-                        end: a + (b - a) * (i + 1) as f64 / 16.,
+                        start: at(i as f64 / 16.),
+                        end: at((i + 1) as f64 / 16.),
                     }),
                 })
             }
@@ -148,6 +150,24 @@ pub fn geometry(model: &Model) -> Result<Geometry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_domain_whose_width_rounds_up_keeps_every_target_inside() {
+        // The width of this domain rounds up, so that `a + (b - a) > b`.
+        let [a, b] = [-0.8656357558875988, 0.8474337369372327];
+        assert!(a + (b - a) > b);
+        let mut model = crate::cylinder(1., 2.).unwrap();
+        for edge in &mut model.edges {
+            let [first, last] = edge.curve.domain();
+            for knot in &mut edge.curve.knots {
+                let t = (*knot - first) / (last - first);
+                *knot = if t == 1. { b } else { a + (b - a) * t };
+            }
+        }
+        let targets = geometry(&model).unwrap();
+        let ends = targets.segments.iter().filter_map(|s| s.interval.as_ref()).map(|i| i.end);
+        assert_eq!(ends.fold(f64::MIN, f64::max), b);
+    }
+
     #[test]
     fn supporting_plane_requires_independent_and_coplanar_controls() {
         let controls = [[2., 3., 4.], [3., 3., 4.], [4., 3., 4.], [2., 5., 4.]];

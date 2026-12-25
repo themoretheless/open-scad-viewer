@@ -327,8 +327,9 @@ impl DirectBuilder<'_> {
             let [a, b] = c.pcurve.domain();
             let spans = c.pcurve.knots.windows(2).filter(|w| w[0] < w[1]).count();
             let steps = (16 * spans).min(1024);
+            let sampler = nurbs_core::curve::CurveSampler::new(&c.pcurve)?;
             let look = |i: f64| -> Result<(f64, f64)> {
-                let p = c.pcurve.evaluate(a + (b - a) * i)?.point;
+                let p = sampler.evaluate((a + (b - a) * i).min(b))?.point;
                 let turn = (p[k] - seam) / period;
                 let near = turn.round();
                 Ok((if (turn - near).abs() <= SNAP { near } else { turn }, p[1 - k]))

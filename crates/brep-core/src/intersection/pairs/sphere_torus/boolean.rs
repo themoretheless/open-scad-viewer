@@ -321,7 +321,7 @@ pub(crate) fn traced_boolean(
             let mut count = 17;
             let built = loop {
                 let ts: Vec<f64> = (0..count)
-                    .map(|i| t0 + (t1 - t0) * i as f64 / (count - 1) as f64)
+                    .map(|i| (t0 + (t1 - t0) * i as f64 / (count - 1) as f64).min(t1))
                     .collect();
                 let p3 = ts
                     .iter()

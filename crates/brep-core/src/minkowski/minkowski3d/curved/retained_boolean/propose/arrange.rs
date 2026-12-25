@@ -49,7 +49,7 @@ fn inside_boundary(ring: &[Coedge], region: &TrimDomain) -> Result<bool> {
     for c in ring {
         for t in [0.25, 0.5, 0.75] {
             let d = c.pcurve.domain();
-            let p = c.pcurve.evaluate(d[0] + (d[1] - d[0]) * t)?.point;
+            let p = c.pcurve.evaluate((d[0] + (d[1] - d[0]) * t).min(d[1]))?.point;
             let r = region.classify([[p[0]; 2], [p[1]; 2]], 4096)?;
             if r.location == Location::Inside && r.winding == Some(1) {
                 return Ok(true);

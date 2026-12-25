@@ -300,3 +300,26 @@ it('keeps retained rational edges exact after cloning and respects every degree-
     { a: [5, 0, 0], b: [5, 10, 0] },
   ])
 })
+
+it('keeps snap points of a curve whose domain width rounds up inside the domain', async () => {
+  const { warmGeometryKernel } = await import('../src/kernel/geometry/kernel')
+  await warmGeometryKernel()
+  const [a, b] = [-0.8656357558875988, 0.8474337369372327]
+  // The premise: the plain sum passes the end, where the curve has no point.
+  expect(a + (b - a)).toBeGreaterThan(b)
+  const curve = {
+    degree: 2,
+    knots: [a, a, a, b, b, b],
+    controlPoints: [
+      [0, 0],
+      [5, 8],
+      [10, 0],
+    ],
+    weights: [1, 1, 1],
+  }
+  const { segments } = sketchSnapGeometry([
+    { id: 's', name: 'Spline', closed: false, points: [], retainedProfile: { loops: [[curve]] } },
+  ])
+  expect(segments.at(-1)!.b).toEqual([10, 0, 0])
+  expect(segments.at(-1)!.nurbs!.end).toBe(b)
+})

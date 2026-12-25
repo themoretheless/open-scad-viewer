@@ -16,6 +16,8 @@ pub(super) struct Neighbours {
     surfaces: BTreeMap<usize, Option<Surface>>,
     /// Vertices moved onto the tip of a cone, where a direction needs the exact point.
     tips: BTreeSet<usize>,
+    /// Trims proven while an edge was checked: its curve lies on that surface as it stands.
+    trims: BTreeMap<usize, Vec<(Surface, Curve)>>,
 }
 
 impl Neighbours {
@@ -122,6 +124,12 @@ impl DirectBuilder<'_> {
         Ok(settled)
     }
 
+    /// The trim of an unchanged edge on exactly this surface, when checking the edge proved it.
+    pub(super) fn proven_trim(&self, id: usize, surface: &Surface) -> Option<Curve> {
+        let trims = self.neighbours.as_ref()?.trims.get(&id)?;
+        trims.iter().find(|(on, _)| on == surface).map(|(_, trim)| trim.clone())
+    }
+
     /// The curve itself when it follows both faces and ends at its vertices, or their common
     /// curve between those vertices.
     pub(super) fn settled_edge(&mut self, id: usize, curve: Curve, ends: [[f64; 3]; 2]) -> Result<Curve> {
@@ -152,10 +160,13 @@ impl DirectBuilder<'_> {
             misses(&curve)?.iter().all(|d| d.iter().fold(0_f64, |sum, x| sum.hypot(*x)) <= reach);
         // A straight edge through the tip of a cone projects badly there while it lies on
         // the cone exactly, so the certified comparison decides, not the projection.
-        let proven_on = |c: &Curve, s: &Surface| direct_edge_pcurve(c, s, false, self.tolerance_mm).is_ok();
-        let proven = |s: &Surface| proven_on(&curve, s);
-        let follows = proven(&first) && proven(&second);
-        if follows && ends_meet {
+        let proven = |s: &Surface| direct_edge_pcurve(&curve, s, false, self.tolerance_mm).ok();
+        let trims = proven(&first).and_then(|on_first| Some([on_first, proven(&second)?]));
+        let follows = trims.is_some();
+        if ends_meet && let Some([on_first, on_second]) = trims {
+            if let Some(neighbours) = &mut self.neighbours {
+                neighbours.trims.insert(id, vec![(first, on_first), (second, on_second)]);
+            }
             return Ok(curve);
         }
         let mut result = if follows {

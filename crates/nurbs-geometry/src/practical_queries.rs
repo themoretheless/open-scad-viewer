@@ -1014,7 +1014,7 @@ pub fn curve_distance_certificate(
     let [a, b] = curve.domain();
     hull_certificate(curve.bounds()?, query, samples, |i| {
         curve
-            .evaluate_validated(a + (b - a) * i as f64 / samples as f64)
+            .evaluate_validated((a + (b - a) * i as f64 / samples as f64).min(b))
             .map(|e| e.point)
     })
 }

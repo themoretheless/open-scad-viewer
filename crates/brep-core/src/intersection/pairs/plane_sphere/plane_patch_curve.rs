@@ -258,7 +258,7 @@ pub(super) fn circle_residuals(
     let [lo, hi] = curve.domain();
     let mut worst = 0_f64;
     for i in 0..count {
-        let t = lo + (hi - lo) * i as f64 / (count - 1) as f64;
+        let t = (lo + (hi - lo) * i as f64 / (count - 1) as f64).min(hi);
         let p = curve.evaluate(t)?.point;
         let p = [p[0], p[1], p[2]];
         let d = sub(p, sphere.center);

@@ -373,7 +373,7 @@ fn propose_graph_constraints(
                     for i in 1..o.spans {
                         let p = c
                             .curve
-                            .evaluate(d[0] + (d[1] - d[0]) * i as f64 / o.spans as f64)?
+                            .evaluate((d[0] + (d[1] - d[0]) * i as f64 / o.spans as f64).min(d[1]))?
                             .point;
                         nodes.push((chart.uv(point(&p))[axis], 1));
                     }

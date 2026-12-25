@@ -208,8 +208,8 @@ pub fn project_surface_report(
         ProjectionStatus::NonuniqueOrUnresolved
     };
     if let Some((su, sv, determinant)) = affine_uniqueness {
-        let u = domain[0] + (domain[1] - domain[0]) * su;
-        let v = domain[2] + (domain[3] - domain[2]) * sv;
+        let u = (domain[0] + (domain[1] - domain[0]) * su).min(domain[1]);
+        let v = (domain[2] + (domain[3] - domain[2]) * sv).min(domain[3]);
         let projected = surface.evaluate_validated(u, v)?.point;
         let d = next_up(distance(&projected, &point));
         boxes = vec![SurfaceBox {

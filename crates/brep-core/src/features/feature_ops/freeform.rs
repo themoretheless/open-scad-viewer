@@ -372,7 +372,7 @@ pub fn fillet_sheet_proposal(
     let mut retained = Vec::new();
     let mut maximum = 0f64;
     for i in 0..sections {
-        let t = range[0] + (range[1] - range[0]) * i as f64 / (sections - 1) as f64;
+        let t = (range[0] + (range[1] - range[0]) * i as f64 / (sections - 1) as f64).min(range[1]);
         let section = ball.section(t, seed)?;
         seed = section.parameters();
         maximum = maximum.max(section.offset_residual());

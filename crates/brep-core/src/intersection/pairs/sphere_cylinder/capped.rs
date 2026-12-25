@@ -86,7 +86,7 @@ fn clip(loops: &[Vec<Curve>], h: &dyn Fn(P) -> f64) -> Result<(Vec<Arc>, Vec<Vec
         for (i, piece) in pieces.iter().enumerate() {
             let [lo, hi] = piece.domain();
             for k in 0..256 {
-                let t = lo + (hi - lo) * k as f64 / 256.;
+                let t = (lo + (hi - lo) * k as f64 / 256.).min(hi);
                 pts.push(point(piece, t)?);
                 flat.push((i, t));
             }

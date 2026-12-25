@@ -51,7 +51,7 @@ fn seam_score(a: &Surface, b: &Surface, sampling: Sampling, work: &mut Work) -> 
     };
     for &t in samples {
         work.charge(1)?;
-        let e = s.evaluate(u, v0 + (v1 - v0) * t)?;
+        let e = s.evaluate(u, (v0 + (v1 - v0) * t).min(v1))?;
         let Some((g, h)) = e.curvatures() else {
             return Ok((f64::INFINITY, f64::INFINITY));
         };

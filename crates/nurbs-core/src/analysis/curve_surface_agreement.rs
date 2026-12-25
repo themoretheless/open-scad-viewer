@@ -50,7 +50,7 @@ pub(crate) fn mapped_range(domain: [f64;2], t: Interval, reversed: bool) -> Resu
     if a == 0. && b == 1. && !reversed {
         return Ok(t);
     }
-    if let Some(mapped) = exact_mapped_range(a, b, t, reversed) {
+    if let Some(mapped) = short_mapped_range(a, b, t, reversed).or_else(|| exact_mapped_range(a, b, t, reversed)) {
         return mapped.intersect(a, b);
     }
     let t = if reversed {
@@ -70,6 +70,78 @@ pub(crate) fn mapped_range(domain: [f64;2], t: Interval, reversed: bool) -> Resu
     Interval::point(a)
         .add(Interval::point(b).sub(Interval::point(a))?.mul(t)?)?
         .intersect(a, b)
+}
+
+/// The enclosure of `exact_mapped_range` from exact float expansions, without
+/// allocation. Nothing when a magnitude leaves the range where products split
+/// exactly, or when the rounding is not decided; the rational path then answers.
+fn short_mapped_range(a: f64, b: f64, t: Interval, reversed: bool) -> Option<Interval> {
+    const LARGEST: f64 = 1e140;
+    const LEAST: f64 = 1e-140;
+    if !(0. <= t.lo && t.lo <= t.hi && t.hi <= 1.) {
+        return None;
+    }
+    let sum = |x: f64, y: f64| {
+        let s = x + y;
+        let v = s - x;
+        (s, (x - (s - v)) + (y - v))
+    };
+    let product = |x: f64, y: f64| {
+        let halves = |x: f64| {
+            let c = 134_217_729. * x;
+            let high = c - (c - x);
+            (high, x - high)
+        };
+        let p = x * y;
+        let ((xh, xl), (yh, yl)) = (halves(x), halves(y));
+        (p, xl * yl - (((p - xh * yh) - xl * yh) - xh * yl))
+    };
+    let fits = |x: f64| x == 0. || (LEAST..=LARGEST).contains(&x.abs());
+    // Nearest floats below and above `from + to * t - from * t`.
+    let bounds = |from: f64, to: f64, t: f64| -> Option<[f64; 2]> {
+        if ![from, to, t].into_iter().all(fits) {
+            return None;
+        }
+        let ((p, pe), (q, qe)) = (product(to, t), product(-from, t));
+        // A non-overlapping expansion in increasing magnitude: its largest
+        // nonzero component carries the sign of the whole.
+        let mut parts = [0.; 5];
+        for (count, term) in [pe, qe, p, q, from].into_iter().enumerate() {
+            let mut carry = term;
+            for part in &mut parts[..count] {
+                (carry, *part) = sum(carry, *part);
+            }
+            parts[count] = carry;
+        }
+        // Gather the leading float and the leading float of what it leaves.
+        let gather = |parts: &mut [f64; 5]| {
+            let mut leading = 0.;
+            for part in parts.iter_mut().rev() {
+                (leading, *part) = sum(leading, *part);
+            }
+            leading
+        };
+        let top = gather(&mut parts);
+        let (top, left) = sum(top, gather(&mut parts));
+        let others: f64 = parts.iter().map(|x| x.abs()).sum();
+        if left == 0. {
+            return (others == 0.).then_some([top, top]);
+        }
+        // A remainder that rounds away is under half a step on its side, so the
+        // neighbour there bounds the value, and the rest cannot change its sign.
+        let size = left.abs() + others;
+        let away = if left > 0. { top + size } else { top - size };
+        if away != top || others * 4. > left.abs() {
+            return None;
+        }
+        Some(if left > 0. { [top, top.next_up()] } else { [top.next_down(), top] })
+    };
+    let [lower, upper] = if reversed {
+        [bounds(b, a, t.hi)?, bounds(b, a, t.lo)?]
+    } else {
+        [bounds(a, b, t.lo)?, bounds(a, b, t.hi)?]
+    };
+    Interval::new(lower[0], upper[1]).ok()
 }
 
 /// Outward-rounded enclosure of `a + (b - a) * t` over both parameter bounds.
@@ -854,6 +926,39 @@ mod exact_affine_mapping_tests {
         let lo = Q::from_float(interval.lo).unwrap();
         let hi = Q::from_float(interval.hi).unwrap();
         lo <= *value && *value <= hi
+    }
+
+    #[test]
+    fn the_short_range_equals_the_rational_one() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut decided = 0;
+        for i in 0..20_000 {
+            let scale = 10f64.powi(i % 25 - 12);
+            let a = (next() - 0.5) * scale;
+            let b = a + next() * [1., scale, 1e-9][i as usize % 3];
+            let mut t = [next(), next()];
+            if i % 5 == 0 {
+                t = t.map(|t| (t * 64.).floor() / 64.);
+            }
+            if i % 7 == 0 {
+                t = [0., 1.];
+            }
+            t.sort_by(f64::total_cmp);
+            let t = Interval::new(t[0], t[1]).unwrap();
+            for reversed in [false, true] {
+                if let Some(short) = short_mapped_range(a, b, t, reversed) {
+                    decided += 1;
+                    assert_eq!(Some(short), exact_mapped_range(a, b, t, reversed), "{a} {b} {t:?} {reversed}");
+                }
+            }
+        }
+        assert!(decided > 36_000, "{decided}");
     }
 
     #[test]

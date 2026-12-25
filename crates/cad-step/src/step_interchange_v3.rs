@@ -1609,7 +1609,8 @@ impl<'a> DirectBuilder<'a> {
             // curve; the opposite coedge traversal is its exact reversal.
             // Reversing the admitted pcurve avoids a second full proof for
             // the same EDGE_CURVE/surface pair.
-            direct_edge_pcurve(&c3, surface, false, self.tolerance_mm)
+            self.proven_trim(id, surface)
+                .map_or_else(|| direct_edge_pcurve(&c3, surface, false, self.tolerance_mm), Ok)
                 .and_then(|pcurve| if reversed { pcurve.reverse() } else { Ok(pcurve) })
         } else {
             let edge_use = pcurve_binding::EdgeUse { world: &c3, surface, reversed, degenerate };

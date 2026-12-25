@@ -271,7 +271,7 @@ pub fn verify_curve_roundtrip(
 fn sample_curve(curve: &Curve, domain: [f64; 2], count: usize) -> Result<Vec<[f64; 3]>> {
     (0..count)
         .map(|i| {
-            let u = domain[0] + (domain[1] - domain[0]) * i as f64 / (count - 1) as f64;
+            let u = (domain[0] + (domain[1] - domain[0]) * i as f64 / (count - 1) as f64).min(domain[1]);
             Ok(flatten3(&[curve.evaluate(u)?.point]).unwrap()[0])
         })
         .collect()
@@ -424,8 +424,8 @@ fn sample_surface(
     let mut out = Vec::with_capacity(SURFACE_SAMPLES * SURFACE_SAMPLES);
     for i in 0..SURFACE_SAMPLES {
         for j in 0..SURFACE_SAMPLES {
-            let u = domain_u[0] + (domain_u[1] - domain_u[0]) * i as f64 / (SURFACE_SAMPLES - 1) as f64;
-            let v = domain_v[0] + (domain_v[1] - domain_v[0]) * j as f64 / (SURFACE_SAMPLES - 1) as f64;
+            let u = (domain_u[0] + (domain_u[1] - domain_u[0]) * i as f64 / (SURFACE_SAMPLES - 1) as f64).min(domain_u[1]);
+            let v = (domain_v[0] + (domain_v[1] - domain_v[0]) * j as f64 / (SURFACE_SAMPLES - 1) as f64).min(domain_v[1]);
             out.push(surface.evaluate(u, v)?.point);
         }
     }

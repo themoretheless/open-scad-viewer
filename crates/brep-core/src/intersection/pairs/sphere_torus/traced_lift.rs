@@ -384,7 +384,7 @@ impl Context<'_> {
         let [lo, hi] = uv_curve.domain();
         let mut worst = 0_f64;
         for k in 0..=256 {
-            let uv = uv_curve.evaluate(lo + (hi - lo) * k as f64 / 256.)?.point;
+            let uv = uv_curve.evaluate((lo + (hi - lo) * k as f64 / 256.).min(hi))?.point;
             let p = surface
                 .evaluate(uv[0].clamp(0., 1.), uv[1].clamp(0., 1.))?
                 .point;
@@ -431,7 +431,7 @@ pub(crate) fn label_changes<L: Copy + PartialEq>(
     let mut out = Vec::new();
     let (mut prev_t, mut prev) = (lo, label(point(piece, lo)?)?);
     for k in 1..=SAMPLES {
-        let t = lo + (hi - lo) * k as f64 / SAMPLES as f64;
+        let t = (lo + (hi - lo) * k as f64 / SAMPLES as f64).min(hi);
         let end = label(point(piece, t)?)?;
         for _ in 0..CHANGES {
             if prev == end {
@@ -498,7 +498,7 @@ fn lift_side(ctx: &Context, pieces: &[Curve], torus_side: bool) -> Result<(Patch
             let (curve, deviation) = loop {
                 let uvs = (0..count)
                     .map(|k| {
-                        let t = a + (b - a) * k as f64 / (count - 1) as f64;
+                        let t = (a + (b - a) * k as f64 / (count - 1) as f64).min(b);
                         let uv = ctx.uv(patch, point(piece, t)?)?;
                         Ok([uv[0], uv[1], 0.])
                     })
@@ -659,7 +659,7 @@ pub(crate) fn lift_against(
             let (curve, deviation) = loop {
                 let uvs = (0..count)
                     .map(|k| {
-                        let t = a + (b - a) * k as f64 / (count - 1) as f64;
+                        let t = (a + (b - a) * k as f64 / (count - 1) as f64).min(b);
                         let uv = this
                             .uv(face, point(piece, t)?)
                             .ok_or_else(|| refuse("traced point does not invert into its patch"))?;

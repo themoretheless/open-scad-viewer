@@ -172,7 +172,7 @@ fn pierced_caps(
                 let [lo, hi] = edge.curve.domain();
                 let mut samples: Vec<P2> = (0..=64)
                     .map(|k| {
-                        let p = edge.curve.evaluate(lo + (hi - lo) * k as f64 / 64.)?.point;
+                        let p = edge.curve.evaluate((lo + (hi - lo) * k as f64 / 64.).min(hi))?.point;
                         let q = local(&p);
                         Ok([q[0], q[1]])
                     })

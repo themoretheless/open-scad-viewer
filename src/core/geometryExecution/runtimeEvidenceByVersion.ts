@@ -28,6 +28,7 @@ import { RUNTIME_GEOMETRY_EVIDENCE_V243 } from '../runtimeGeometryEvidenceV243'
 import { RUNTIME_GEOMETRY_EVIDENCE_V244 } from '../runtimeGeometryEvidenceV244'
 import { RUNTIME_GEOMETRY_EVIDENCE_V245 } from '../runtimeGeometryEvidenceV245'
 import { RUNTIME_GEOMETRY_EVIDENCE_V246 } from '../runtimeGeometryEvidenceV246'
+import { RUNTIME_GEOMETRY_EVIDENCE_V247 } from '../runtimeGeometryEvidenceV247'
 import { RUNTIME_GEOMETRY_EVIDENCE_V216 } from '../runtimeGeometryEvidenceV216'
 import { RUNTIME_GEOMETRY_EVIDENCE_V215 } from '../runtimeGeometryEvidenceV215'
 import { RUNTIME_GEOMETRY_EVIDENCE_V3 } from '../runtimeGeometryEvidenceV3'
@@ -489,5 +490,6 @@ export const runtimeEvidenceByVersion = {
   244: RUNTIME_GEOMETRY_EVIDENCE_V244,
   245: RUNTIME_GEOMETRY_EVIDENCE_V245,
   246: RUNTIME_GEOMETRY_EVIDENCE_V246,
-  247: CURRENT_RUNTIME_GEOMETRY_EVIDENCE,
+  247: RUNTIME_GEOMETRY_EVIDENCE_V247,
+  248: CURRENT_RUNTIME_GEOMETRY_EVIDENCE,
 } as const

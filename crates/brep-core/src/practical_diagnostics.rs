@@ -573,7 +573,7 @@ fn sampled_curve_length(curve: &Curve, samples: usize) -> Result<f64> {
     let mut previous = curve.evaluate(domain[0])?.point;
     let mut length = 0.;
     for i in 1..samples {
-        let t = domain[0] + (domain[1] - domain[0]) * i as f64 / (samples - 1) as f64;
+        let t = (domain[0] + (domain[1] - domain[0]) * i as f64 / (samples - 1) as f64).min(domain[1]);
         let next = curve.evaluate(t)?.point;
         length += point_distance(&previous, &next)?;
         previous = next;
@@ -652,7 +652,7 @@ fn uv_loop_polygon(model: &Model, loop_id: usize, samples: usize) -> Result<Vec<
         )?;
         let domain = coedge.pcurve.domain();
         for i in 0..samples {
-            let t = domain[0] + (domain[1] - domain[0]) * i as f64 / (samples - 1) as f64;
+            let t = (domain[0] + (domain[1] - domain[0]) * i as f64 / (samples - 1) as f64).min(domain[1]);
             let point = coedge.pcurve.evaluate(t)?.point;
             points.push([point[0], point[1]]);
         }

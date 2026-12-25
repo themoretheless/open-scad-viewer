@@ -269,7 +269,7 @@ pub fn intersect_cylinder_cylinder(
         let second_uv = lift_line(&b, foot, axis, lo, hi);
         let mut max_sample_residual = 0_f64;
         for k in 0..=8 {
-            let t = lo + (hi - lo) * k as f64 / 8.;
+            let t = (lo + (hi - lo) * k as f64 / 8.).min(hi);
             let point: [f64; 3] = std::array::from_fn(|i| foot[i] + t * axis[i]);
             for cylinder in [&a, &b] {
                 let rel = sub(point, cylinder.center);

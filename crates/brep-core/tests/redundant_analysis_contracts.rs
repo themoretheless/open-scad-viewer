@@ -301,7 +301,7 @@ fn mass_properties_refuses_out_of_range_options_and_open_surfaces() {
         (1e-11, 1_000),
         (1e-2, 1_000),
         (1e-7, 99),
-        (1e-7, 2_000_001),
+        (1e-7, 20_000_001),
         (f64::NAN, 1_000),
     ] {
         let error = mass_properties(&solid, tolerance, budget).unwrap_err();
@@ -315,7 +315,7 @@ fn mass_properties_refuses_out_of_range_options_and_open_surfaces() {
     sheet.rebuild_topology_ids();
     let error = mass_properties(&sheet, 1e-7, 1_000).unwrap_err();
     assert_eq!(error.code, "BREP_UNSUPPORTED_OPERATION");
-    assert!(mass_properties(&solid, 1e-7, 2_000_000).is_ok());
+    assert!(mass_properties(&solid, 1e-7, 20_000_000).is_ok());
 }
 
 #[test]

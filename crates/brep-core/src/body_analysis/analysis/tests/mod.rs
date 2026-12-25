@@ -3,7 +3,7 @@ fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-7 * b.abs().max(1.), "{a} != {b}");
 }
 #[test]
-fn dyadic_tangent_knot_crossing_is_certified_as_one_break() {
+fn a_trim_that_only_touches_a_knot_line_needs_no_break() {
     let curve = Curve {
         degree: 2,
         knots: vec![0., 0., 0., 1., 1., 1.],
@@ -20,16 +20,65 @@ fn dyadic_tangent_knot_crossing_is_certified_as_one_break() {
         limit: 200_000,
     };
     let grid = conditioned_surface_grid(&surface, &mut budget).unwrap();
-    // The trim touches the inserted knot line v = 0.5 at its apex t = 0.5.
-    // Curve/plane tangency is certified with multiplicity at dyadic
-    // parameters, so the double root becomes one exact break instead of a
-    // refusal (a non-dyadic tangency still ends in a typed refusal there).
+    // The trim touches the inserted knot line v = 0.5 at its apex t = 0.5 and
+    // stays on one side of it, so the integrand is smooth across the contact.
     let intervals = trim_intervals(&curve, &grid, 1, 1e-7, &mut budget).unwrap();
-    assert_eq!(intervals, vec![[0., 0.5], [0.5, 1.]]);
+    assert_eq!(intervals, vec![[0., 1.]]);
     assert!(
         budget.used > curve.control_points.len(),
         "Root search work must count against the budget"
     );
+}
+#[test]
+fn a_trim_that_grazes_a_knot_line_is_split_around_the_contact() {
+    // Foreign files store such trims: the curve runs along the knot line, a
+    // little to either side of it, and touches it at no representable root.
+    let grid = [vec![0., 1.], vec![0., 0.5, 1.]];
+    for lift in [0.3e-10, 1e-10, 1e-8, 1e-6] {
+        let curve = Curve {
+            degree: 3,
+            knots: vec![0., 0., 0., 0., 0.7, 1., 1., 1., 1.],
+            control_points: [0., lift, -lift / 3., lift / 7., 0.]
+                .iter()
+                .enumerate()
+                .map(|(i, v)| vec![i as f64 / 4., 0.5 + v])
+                .collect(),
+            weights: vec![1.; 5],
+            periodic: false,
+        };
+        let mut budget = Budget {
+            used: 0,
+            limit: 20_000,
+        };
+        let spans = trim_intervals(&curve, &grid, 0, 1e-7, &mut budget).unwrap();
+        assert_eq!(spans[0][0], 0.);
+        assert_eq!(spans.last().unwrap()[1], 1.);
+        assert!(spans.windows(2).all(|p| p[0][1] == p[1][0]));
+        // Every span keeps one side of the line, up to the admitted residual.
+        for [a, b] in spans {
+            let sides: Vec<f64> = (0..=16)
+                .map(|i| curve.evaluate(a + (b - a) * f64::from(i) / 16.).unwrap().point[1] - 0.5)
+                .collect();
+            assert!(
+                sides.iter().all(|v| *v <= 1e-9) || sides.iter().all(|v| *v >= -1e-9),
+                "{lift}: {sides:?}"
+            );
+        }
+    }
+}
+#[test]
+fn an_open_sheet_beside_a_body_does_not_stop_its_mass() {
+    let mut model = crate::model::boolean_support::stage_bodies(
+        &cuboid([0.; 3], [2., 3., 4.]).unwrap(),
+        &cuboid([9.; 3], [10.; 3]).unwrap(),
+    );
+    // The second shell belongs to no body and is not declared closed.
+    model.bodies.pop();
+    model.1.bodies.pop();
+    model.shells[1].closed = false;
+    let mass = mass_properties(&model, 1e-7, 200_000).unwrap();
+    near(mass.signed_volume_mm3, 24.);
+    near(mass.surface_area_mm2, 52.);
 }
 #[test]
 fn horizontal_trim_must_split_for_the_green_integral_along_v() {

@@ -383,7 +383,7 @@ fn stage_radial_group_mutations(
                 let mut all_on_radius = true;
                 for i in 1..8 {
                     guard.tick()?;
-                    let t = domain[0] + (domain[1] - domain[0]) * i as f64 / 8.;
+                    let t = (domain[0] + (domain[1] - domain[0]) * i as f64 / 8.).min(domain[1]);
                     if edge.curve.control_points.first().map_or(0, Vec::len) != 3 {
                         all_on_radius = false;
                         break;

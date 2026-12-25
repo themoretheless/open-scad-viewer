@@ -557,7 +557,7 @@ pub fn components(profile: &[Vec<Curve>], tolerance: f64) -> Result<Vec<(usize, 
             'witness: for curve in &profile[i] {
                 for t in [0.37, 0.63, 0.5] {
                     let [a, b] = curve.domain();
-                    let p = curve.evaluate(a + (b - a) * t)?.point;
+                    let p = curve.evaluate((a + (b - a) * t).min(b))?.point;
                     location =
                         locate_point(std::slice::from_ref(&profile[j]), [p[0], p[1]], tolerance)?;
                     if location != PointLocation::Boundary {

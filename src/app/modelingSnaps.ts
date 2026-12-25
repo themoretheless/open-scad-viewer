@@ -154,10 +154,8 @@ export function resolveModelingSnap(
           segment.arc
             ? arcPoint()
             : segment.nurbs
-              ? (evaluateNurbsCurve(
-                  segment.nurbs.curve,
-                  segment.nurbs.start + (segment.nurbs.end - segment.nurbs.start) * t,
-                ).point as Vec3)
+              ? (evaluateNurbsCurve(segment.nurbs.curve, spanAt(segment.nurbs.start, segment.nurbs.end, t))
+                  .point as Vec3)
               : target,
           'edge',
         )
@@ -294,6 +292,8 @@ export function resolveModelingSnap(
   }
   return { point: [...point], kind: null }
 }
+/** `lo + (hi - lo)` can round past `hi`, where the curve has no point. */
+const spanAt = (lo: number, hi: number, share: number) => Math.min(hi, lo + (hi - lo) * share)
 export function sketchSnapGeometry(sketches: readonly DirectSketch[]): SnapGeometry {
   const geometry: SnapGeometry = { points: [], segments: [], circles: [] }
   const p3 = (p: Point2): Vec3 => [p[0], p[1], 0]
@@ -311,7 +311,7 @@ export function sketchSnapGeometry(sketches: readonly DirectSketch[]): SnapGeome
           const count = curve.degree === 1 ? 1 : 16
           spans.push({ lo, hi, count })
           params.push(lo)
-          for (let i = 0; i < count; i++) params.push(lo + ((hi - lo) * (i + 1)) / count)
+          for (let i = 0; i < count; i++) params.push(spanAt(lo, hi, (i + 1) / count))
         }
         const evaluated = evaluateNurbsCurvePoints(curve, params).map(p => p3(p as Point2))
         geometry.points.push(
@@ -324,8 +324,8 @@ export function sketchSnapGeometry(sketches: readonly DirectSketch[]): SnapGeome
         for (const { lo, hi, count } of spans) {
           let a = evaluated[idx++]!
           for (let i = 0; i < count; i++) {
-            const start = lo + ((hi - lo) * i) / count,
-              end = lo + ((hi - lo) * (i + 1)) / count,
+            const start = spanAt(lo, hi, i / count),
+              end = spanAt(lo, hi, (i + 1) / count),
               b = evaluated[idx++]!
             geometry.segments.push({ a, b, ...(curve.degree === 1 ? {} : { nurbs: { curve: spatial, start, end } }) })
             a = b

@@ -257,7 +257,7 @@ impl Fitter<'_> {
     fn measure(&self, u0: f64, u1: f64, first: &Arc, second: &Arc) -> Result<f64> {
         let mut error = 0_f64;
         for i in 0..=SAMPLES {
-            let u = u0 + (u1 - u0) * i as f64 / SAMPLES as f64;
+            let u = (u0 + (u1 - u0) * i as f64 / SAMPLES as f64).min(u1);
             let q = point3(&self.curve.evaluate(u)?.point);
             error = error.max(deviation(first, q).min(deviation(second, q)));
         }
@@ -403,7 +403,7 @@ pub fn fit_biares_report(
     let samples = (0..=SAMPLES)
         .map(|i| {
             curve
-                .evaluate(a + (b - a) * i as f64 / SAMPLES as f64)
+                .evaluate((a + (b - a) * i as f64 / SAMPLES as f64).min(b))
                 .map(|evaluation| point3(&evaluation.point))
         })
         .collect::<Result<Vec<_>>>()?;

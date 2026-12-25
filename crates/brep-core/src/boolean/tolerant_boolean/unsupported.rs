@@ -116,7 +116,7 @@ impl<'m> Chart<'m> {
                 );
                 let mut samples = Vec::with_capacity(DENSE + 1);
                 for i in 0..=DENSE {
-                    let t = a + (b - a) * i as f64 / DENSE as f64;
+                    let t = (a + (b - a) * i as f64 / DENSE as f64).min(b);
                     samples.push(pcurve_point(&coedge.pcurve, t)?);
                 }
                 polygon.extend(samples[..DENSE].iter().copied());

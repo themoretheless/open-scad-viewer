@@ -273,11 +273,14 @@ struct Piece {
     wire: usize,
     net: Vec<[Q; 3]>,
     points: Vec<[Q; 2]>,
+    /// Outward float bounds of `points`; they decide the common separations.
+    near: Vec<[[f64; 2]; 2]>,
 }
 impl Piece {
     fn from_net(wire: usize, net: Vec<[Q; 3]>) -> Self {
-        let points = net.iter().map(|p| [&p[0] / &p[2], &p[1] / &p[2]]).collect();
-        Self { wire, net, points }
+        let points: Vec<[Q; 2]> = net.iter().map(|p| [&p[0] / &p[2], &p[1] / &p[2]]).collect();
+        let near = points.iter().map(|p| [float_bounds(&p[0]), float_bounds(&p[1])]).collect();
+        Self { wire, net, points, near }
     }
 }
 
@@ -298,6 +301,14 @@ fn split(net: &[[Q; 3]]) -> (Vec<[Q; 3]>, Vec<[Q; 3]>) {
     }
     right.reverse();
     (left, right)
+}
+
+/// Floats around `value`, two steps out so that the conversion need not be exact.
+fn float_bounds(value: &Q) -> [f64; 2] {
+    match num_traits::ToPrimitive::to_f64(value) {
+        Some(x) if x.is_finite() => [x.next_down().next_down(), x.next_up().next_up()],
+        _ => [f64::NEG_INFINITY, f64::INFINITY],
+    }
 }
 
 fn normal(a: &Piece, b: &Piece, witness: u16) -> Option<[Q; 2]> {

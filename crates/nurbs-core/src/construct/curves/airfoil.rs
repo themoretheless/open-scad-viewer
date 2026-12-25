@@ -461,7 +461,7 @@ fn nose_radius(curve: &Curve) -> Result<f64> {
     let mut best_u = a;
     let mut best_x = f64::INFINITY;
     for i in 0..=256 {
-        let u = a + (b - a) * i as f64 / 256.;
+        let u = (a + (b - a) * i as f64 / 256.).min(b);
         let x = x_of(u)?;
         if x < best_x {
             best_x = x;
@@ -615,7 +615,7 @@ pub fn analyze_curvature(curve: &Curve, samples: usize) -> Result<CurvatureQuali
     let mut previous: Option<[f64; 3]> = None;
     let mut arc_length = 0.;
     for i in 0..samples {
-        let u = a + (b - a) * i as f64 / (samples - 1) as f64;
+        let u = (a + (b - a) * i as f64 / (samples - 1) as f64).min(b);
         let point = curve.evaluate(u)?.point;
         if let Some(p) = previous {
             arc_length += (0..3)

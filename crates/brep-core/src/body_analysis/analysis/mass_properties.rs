@@ -166,7 +166,7 @@ const INTEGRALS: usize = 11;
 /// Admitted relative quadrature tolerances.
 const RELATIVE_TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = 1e-10..=1e-3;
 /// Admitted surface-evaluation budgets.
-const EVALUATION_BUDGET_RANGE: std::ops::RangeInclusive<usize> = 100..=2_000_000;
+const EVALUATION_BUDGET_RANGE: std::ops::RangeInclusive<usize> = 100..=20_000_000;
 /// Initial per-direction subdivision count of each face.
 const INITIAL_DIVISIONS: [usize; 2] = [2, 2];
 /// Per-direction subdivision count at which a face is no longer refined.
@@ -483,10 +483,17 @@ pub fn mass_properties(
     {
         return Err(Error::new(
             "BREP_INVALID_ANALYSIS_OPTIONS",
-            "Relative tolerance must be 1e-10..1e-3 and evaluation budget 100..2000000",
+            "Relative tolerance must be 1e-10..1e-3 and evaluation budget 100..20000000",
         ));
     }
-    if model.bodies.is_empty() || model.shells.iter().any(|s| !s.closed) {
+    // Open sheets beside the bodies bound no volume.
+    let shells: Vec<_> = model
+        .bodies
+        .iter()
+        .flat_map(|body| std::iter::once(body.outer_shell).chain(body.inner_shells.iter().copied()))
+        .map(|shell| &model.shells[shell])
+        .collect();
+    if shells.is_empty() || shells.iter().any(|s| !s.closed) {
         return Err(Error::new(
             "BREP_UNSUPPORTED_OPERATION",
             "Mass properties require closed body shells",
@@ -515,7 +522,7 @@ pub fn mass_properties(
     // accurate directions are not uniformly refined with harder neighbors.
     let mut refinement = Refinement {
         model,
-        uses: model.shells.iter().flat_map(|s| s.faces.iter()).collect(),
+        uses: shells.iter().flat_map(|s| s.faces.iter()).collect(),
         origin,
         scales,
         integration_spans,

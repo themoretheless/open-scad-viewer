@@ -163,7 +163,7 @@ fn project_parameter(curve: &Curve, point: [f64; 3]) -> Result<f64> {
     // midpoint is not necessarily its closest point. Add deterministic seeds
     // and choose by measured distance before local refinement.
     for i in 0..=64 {
-        let candidate = domain[0] + (domain[1] - domain[0]) * i as f64 / 64.;
+        let candidate = (domain[0] + (domain[1] - domain[0]) * i as f64 / 64.).min(domain[1]);
         let q = sampler.point3(candidate)?;
         let delta = sub(q, point);
         let distance2 = dot(delta, delta);
