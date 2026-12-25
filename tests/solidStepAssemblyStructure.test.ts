@@ -89,6 +89,24 @@ describe('an assembly comes back from STEP as an assembly', () => {
       'STEP: bodies: 1, face boundaries repaired: 1, the original is saved.',
     ])
   })
+  it('names left out surfaces, repaired boundaries and recomputed edges apart', () => {
+    const document = { bodies: [{ brep: {} }] } as unknown as DirectDocument
+    const repair = (action: 'capPole' | 'refitEdge') => ({
+      entity: 1,
+      curve: null,
+      action,
+      chartOrigin: null,
+      agreementCells: 0,
+    })
+    const report = {
+      trimRepairs: [repair('capPole'), repair('refitEdge'), repair('refitEdge')],
+      metadataLoss: ['geometry.sheet_faces_left_out:12'],
+    }
+    expect(stepImportNotice(emptyDirectDocument(), { document, report })).toEqual([
+      'STEP: тел — 1, не перенесено граней отдельных поверхностей — 12, исправлено границ граней — 1, файл грубее заявленной точности, рёбер и вершин пересчитано по граням — 2.',
+      'STEP: bodies: 1, faces of separate surfaces left out: 12, face boundaries repaired: 1, the file is less accurate than it declares, edges and vertices recomputed from their faces: 2.',
+    ])
+  })
   it('keeps names, colours, groups, frames and the shared definition', async () => {
     const source = scene()
     const text = await exportSolidStepAssembly(source)

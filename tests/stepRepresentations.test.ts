@@ -1,6 +1,9 @@
+import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { importStepForWorkbench, inspectStepRoute } from '../src/kernel/cadStepRouting'
+import { emptyDirectDocument } from '../src/app/directModeling'
+import { condenseStepNotes, importStepForWorkbench, inspectStepRoute } from '../src/kernel/cadStepRouting'
+import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
 import { splineFamily } from '../src/language/stepSplineFamily'
 
 const read = (path: string) => readFileSync(path, 'utf8')
@@ -57,6 +60,28 @@ describe('T01.6 STEP representations and import limits', () => {
     expect(report.route).toBe('retained-ap242-brep')
     expect(bodies).toHaveLength(1)
     expect(bodies[0]!.brep!.faces).toHaveLength(117)
+  })
+
+  it('does not take the centre lines beside a body for a set of curves', async () => {
+    expect(NIST_AP242).toMatch(/GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION/)
+    expect(splineFamily(NIST_AP242)).toBeNull()
+    const { document } = await prepareSolidStepImport(NIST_AP242, emptyDirectDocument())
+    expect(document.bodies.map(body => body.brep!.faces.length)).toEqual([117])
+    expect(document.curves ?? []).toEqual([])
+  })
+
+  it('finds a solid listed in a plain shape representation', () => {
+    const plain = NIST_AP242.replaceAll('ADVANCED_BREP_SHAPE_REPRESENTATION', 'SHAPE_REPRESENTATION')
+    expect(inspectStepRoute(plain)).toBe('retained-ap242-brep')
+  })
+
+  it('counts notes that differ only in the entity once there are many', () => {
+    const notes = Array.from({ length: 300 }, (_, i) => `Unread curve #${i + 1}: outside the subset`)
+    expect(condenseStepNotes(notes.slice(0, 5))).toEqual(notes.slice(0, 5))
+    expect(condenseStepNotes([...notes, 'presentation_style'])).toEqual([
+      'Unread curve #1: outside the subset (300 entities)',
+      'presentation_style',
+    ])
   })
 
   it('separates annotation-only input and refuses to fabricate an exact body', () => {

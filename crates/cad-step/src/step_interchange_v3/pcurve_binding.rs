@@ -425,6 +425,7 @@ mod tests {
             periodic_certificates: BTreeMap::new(),
             preserve_authored_charts: false,
             repair_pcurves: false,
+            neighbours: None,
             loops: vec![],
             loop_entity: vec![],
             faces: vec![],

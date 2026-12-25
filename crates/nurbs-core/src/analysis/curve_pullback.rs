@@ -8,6 +8,8 @@ use crate::{
 };
 mod hermite;
 mod projected_graph;
+mod settle;
+pub use settle::{settle_between, settle_point};
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub tolerance: f64,
@@ -246,7 +248,7 @@ fn sample_source(
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>)> {
     let [a, b] = c.domain();
     let parameters: Vec<f64> = (0..=segments)
-        .map(|index| a + (b - a) * index as f64 / segments as f64)
+        .map(|index| if index == segments { b } else { a + (b - a) * index as f64 / segments as f64 })
         .collect();
     let uv = sample_parameters(c, s, &parameters, limits, evaluations)?;
     Ok((parameters, uv))

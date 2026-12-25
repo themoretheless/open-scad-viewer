@@ -339,7 +339,7 @@ fn lift_chart(s: &Surface, p: &[H], probe: Option<&[Q; 2]>, work: &mut Work) -> 
     let mut out = vec![std::array::from_fn(|_| Q::zero()); degree + 1];
     for i in 0..=n {
         for j in 0..=m {
-            work.charge(((u[i].len() * v[j].len() * 4)))?;
+            work.charge(u[i].len() * v[j].len() * 4)?;
             let b = multiply(&u[i], &v[j]);
             for (k, b) in b.iter().enumerate() {
                 for a in 0..4 {

@@ -12,7 +12,7 @@ mod edge_chords;
 mod editing;
 pub use edge_chords::edge_chord_report;
 mod exchange;
-pub use exchange::{document_unit, face_attributes, trim_repairs, write_assembly};
+pub use exchange::{document_unit, face_attributes, import_step_with_scene, trim_repairs, write_assembly};
 mod faces;
 mod feature_history;
 mod free_edges;
@@ -94,7 +94,8 @@ pub fn dispatch(v: Value) -> Routed {
         "brep_exchange_export" => exchange::export(v),
         "brep_step_pmi" => step_pmi::run(v),
         "brep_nurbs_export_step_lod0" => step_lod0::export(v),
-        "brep_exchange_import" => exchange::import(&v),
+        // The full bridge adds the scene.
+        "brep_exchange_import" if v["scene"].as_bool() != Some(true) => exchange::import(&v),
         "brep_export_step_assembly" => exchange::export_assembly(v),
         "brep_import_step_assembly" => exchange::import_assembly(&v),
         "nurbs_trimmed_moments" => moments::surface(v),

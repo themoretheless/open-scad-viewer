@@ -269,7 +269,9 @@ fn loop_ring_orientation(
     let area = signed_uv_ring_area(&ring);
     let mut orientation = area;
     let mut degenerate_sign = None;
-    if surface_periodic && area.abs() <= 1e-8 {
+    // A ring that runs once around closes over the seam, so its unwrapped area also counts
+    // the strip beside it. Its direction around the axis is what orients it.
+    if surface_periodic {
         let periods = [
             (surface.periodic_u || surface.closed_u()).then(|| {
                 surface.knots_u[surface.control_points.len()] - surface.knots_u[surface.degree_u]

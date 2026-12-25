@@ -15,7 +15,7 @@ vi.mock('../src/kernel/geometry/kernel', async importOriginal => ({
 }))
 vi.mock('../src/kernel/geometry/brep', async importOriginal => ({
   ...(await importOriginal<typeof import('../src/kernel/geometry/brep')>()),
-  tessellateNurbsBrep: tessellate,
+  displayImportedBrep: tessellate,
 }))
 
 import { importDirectStepLod0, importDirectStepScene } from '../src/kernel/cadNurbsStep'
@@ -154,7 +154,7 @@ beforeEach(() => {
   stepLod0Cache.clear()
   bridge.mockImplementation(op => {
     if (op === 'brep_nurbs_import_step_v10')
-      return { model, document, certificate: { capability: 'step-interchange/10', complete: true, notes: [] } }
+      return { model, document, scene, certificate: { capability: 'step-interchange/10', complete: true, notes: [] } }
     if (op === 'brep_nurbs_import_step_scene') return scene
     if (op === 'brep_nurbs_import_step_lod0') return lod0
     throw Error(`unexpected op ${op}`)
@@ -180,9 +180,12 @@ describe('STEP scene and baked LOD-0 frontend integration', () => {
     expect(Array.from(first.bodies[0].mesh.positions)).toEqual(lod0.lod0Shells[0].mesh.positions)
     expect(first.bodies[0]).toMatchObject({ name: 'Корпус δ', material: { name: 'Сталь 09Г2С', color: '#00ff00' } })
     expect(first.report.display?.faces[0]?.rgba).toEqual([255, 0, 0, 255])
-    expect(first.report.metadataLoss).toEqual(expect.arrayContaining(['v10-loss', 'scene-loss']))
+    expect(first.report.metadataLoss).toEqual(expect.arrayContaining(['v10-loss']))
     expect(first.report.metadataLoss.some(item => item.includes('drift-not-assessed'))).toBe(true)
     expect(tessellate).not.toHaveBeenCalled()
+
+    // The scene comes with the document: the model is not built a second time.
+    expect(bridge.mock.calls.map(call => call[0])).not.toContain('brep_nurbs_import_step_scene')
 
     const second = importStepForWorkbench(mixed)
     expect(second.lod0?.lod0Shells[0]).toBe(first.lod0?.lod0Shells[0])
@@ -248,9 +251,13 @@ describe('STEP scene and baked LOD-0 frontend integration', () => {
       topologyFaceIds: [],
     } as never)
     bridge.mockImplementation(op => {
-      if (op === 'brep_nurbs_import_step_scene') throw Error('unsupported scene')
       if (op === 'brep_nurbs_import_step_v10')
-        return { model, document, certificate: { capability: 'step-interchange/10', complete: true, notes: [] } }
+        return {
+          model,
+          document,
+          scene: { error: 'unsupported scene' },
+          certificate: { capability: 'step-interchange/10', complete: true, notes: [] },
+        }
       if (op === 'brep_nurbs_import_step_lod0') return lod0
       throw Error(`unexpected op ${op}`)
     })
@@ -294,11 +301,7 @@ describe('AP242 preview identity and cache validation', () => {
           break
       }
       bridge.mockImplementation(op =>
-        op === 'brep_nurbs_import_step_v10'
-          ? { model: exact, document: doc }
-          : op === 'brep_nurbs_import_step_scene'
-            ? scene
-            : candidate,
+        op === 'brep_nurbs_import_step_v10' ? { model: exact, document: doc, scene } : candidate,
       )
       const preview = {
         positions: Float64Array.from(lod0.lod0Shells[0]!.mesh.positions),

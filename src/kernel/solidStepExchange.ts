@@ -51,6 +51,9 @@ export async function prepareSolidStepImport(
   return { document, report: imported.report, selected: imported.bodies[0]?.id ?? '' }
 }
 
+/** Prefix of the kernel note about open shells beside the bodies; the number of faces follows. */
+const SHEETS_LEFT_OUT = 'geometry.sheet_faces_left_out:'
+
 /** What the import added, in Russian and in English. */
 export function stepImportNotice(
   before: DirectDocument,
@@ -85,9 +88,20 @@ export function stepImportNotice(
     ru.push('групп слишком много, они не перенесены')
     en.push('too many groups, they were left out')
   }
-  if (report.trimRepairs?.length) {
-    ru.push(`исправлено границ граней — ${report.trimRepairs.length}`)
-    en.push(`face boundaries repaired: ${report.trimRepairs.length}`)
+  const sheets = report.metadataLoss?.find(note => note.startsWith(SHEETS_LEFT_OUT))?.slice(SHEETS_LEFT_OUT.length)
+  if (sheets) {
+    ru.push(`не перенесено граней отдельных поверхностей — ${sheets}`)
+    en.push(`faces of separate surfaces left out: ${sheets}`)
+  }
+  const refit = report.trimRepairs?.filter(repair => repair.action.startsWith('refit')).length ?? 0
+  const repaired = (report.trimRepairs?.length ?? 0) - refit
+  if (repaired) {
+    ru.push(`исправлено границ граней — ${repaired}`)
+    en.push(`face boundaries repaired: ${repaired}`)
+  }
+  if (refit) {
+    ru.push(`файл грубее заявленной точности, рёбер и вершин пересчитано по граням — ${refit}`)
+    en.push(`the file is less accurate than it declares, edges and vertices recomputed from their faces: ${refit}`)
   }
   if (report.retained) {
     ru.push('оригинал сохранён')

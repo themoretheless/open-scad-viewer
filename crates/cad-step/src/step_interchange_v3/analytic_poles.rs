@@ -39,7 +39,7 @@ fn trace(a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
     Curve::from_polyline(vec![a.to_vec(), b.to_vec()])
 }
 impl DirectBuilder<'_> {
-    fn pole_use(&mut self, vertex: usize, a: [f64; 2], b: [f64; 2]) -> Result<Coedge> {
+    pub(super) fn pole_use(&mut self, vertex: usize, a: [f64; 2], b: [f64; 2]) -> Result<Coedge> {
         let edge = self.edges.len();
         let p = self.vertices[vertex].point.to_vec();
         self.edges.push(Edge {
@@ -151,6 +151,39 @@ impl DirectBuilder<'_> {
         Ok(wire)
     }
 
+    /// How far the authored vertex may lie from the pole of the surface.
+    fn pole_reach(&self, left: &Coedge, right: &Coedge) -> f64 {
+        let rebuilt = self.rebuilt_trims.contains(&left.edge) && self.rebuilt_trims.contains(&right.edge);
+        if rebuilt && self.interior_point_selectors { self.tolerance_mm.clamp(1e-9, 1e-2) } else { 1e-9 }
+    }
+
+    /// Two rebuilt curves that share a vertex at a pole end on the pole itself, not a
+    /// projection error away from it. Their longitudes stay as they are.
+    fn reach_poles(&mut self, wire: usize, s: &Surface) -> Result<()> {
+        let high = s.control_points[0].len() - 1;
+        let n = self.loops[wire].coedges.len();
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (left, right) = (&self.loops[wire].coedges[i], &self.loops[wire].coedges[j]);
+            let reach = self.pole_reach(left, right);
+            let v = self.edges[left.edge].vertices[usize::from(!left.reversed)];
+            if i == j || reach <= 1e-9 || v != self.edges[right.edge].vertices[usize::from(right.reversed)] {
+                continue;
+            }
+            let point = self.vertices[v].point;
+            for (row, latitude) in [(0, s.knots_v[s.degree_v]), (high, s.knots_v[high + 1])] {
+                if !s.control_points.iter().all(|p| distance(&p[row], &point) <= reach) {
+                    continue;
+                }
+                let ring = &mut self.loops[wire].coedges;
+                let last = ring[i].pcurve.control_points.len() - 1;
+                ring[i].pcurve.control_points[last][1] = latitude;
+                ring[j].pcurve.control_points[0][1] = latitude;
+            }
+        }
+        Ok(())
+    }
+
     /// Return a common tip only for a topologically shared point whose
     /// whole limiting control row is within the model's rounding allowance.
     pub(super) fn axial_chart(
@@ -160,14 +193,18 @@ impl DirectBuilder<'_> {
         s: &mut Surface,
         carrier: &str,
     ) -> Result<()> {
-        if matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") && self.allow_degenerate {
+        let polar = matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") && self.allow_degenerate;
+        if polar && self.interior_point_selectors {
+            self.reach_poles(wire, s)?;
+        }
+        if polar && !weld::is_continuous(&self.loops[wire].coedges, s) {
             let ring = &mut self.loops[wire].coedges;
             normalize_u_ranges(ring, s)?;
             align_generators(ring, s)?;
         }
         let ring = &self.loops[wire].coedges;
         let mut gaps = Vec::new();
-        if matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") && self.allow_degenerate {
+        if polar {
             let high = s.control_points[0].len() - 1;
             for (i, left) in ring.iter().enumerate() {
                 let right = &ring[(i + 1) % ring.len()];
@@ -193,7 +230,7 @@ impl DirectBuilder<'_> {
                 let point = self.vertices[v].point;
                 if s.control_points
                     .iter()
-                    .all(|p| distance(&p[row], &point) <= 1e-9)
+                    .all(|p| distance(&p[row], &point) <= self.pole_reach(left, right))
                 {
                     if gaps.iter().any(|&(_, _, r)| r == row) {
                         return Err(refuse("Multiple unresolved gaps at the same pole"));

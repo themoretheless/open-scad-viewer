@@ -1,6 +1,6 @@
 import type { DirectBody, DirectDocument } from '../app/directModeling'
 import { callGeometryRust } from './geometry/kernel'
-import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import { resolveSolidInstances } from './solidInstances'
 
 const MAX_SHARED_BODIES = 64
@@ -193,7 +193,7 @@ function translationMatrix(translation: Point): number[][] {
 }
 
 function directBodyGeometry(model: NurbsBrep): Pick<DirectBody, 'mesh' | 'brep'> {
-  return { brep: model, mesh: tessellateNurbsBrep(model, 8) }
+  return { brep: model, mesh: displayImportedBrep(model) }
 }
 
 /**

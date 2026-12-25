@@ -7,7 +7,7 @@ mod walk;
 pub(crate) use walk::reachable;
 
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
-pub(crate) const MAX_INSTANCES: usize = 65_536;
+pub(crate) const MAX_INSTANCES: usize = 262_144;
 pub(crate) const MAX_PARSE_DEPTH: usize = 32;
 pub(crate) const MAX_GRAPH_DEPTH: usize = 64;
 
@@ -424,7 +424,7 @@ fn parse_instances(text: &str, strict: bool) -> Result<BTreeMap<usize, Entity>> 
             return Err(refuse("Duplicate Part 21 instance number"));
         }
         if entities.len() > MAX_INSTANCES {
-            return Err(refuse("STEP /3 instance count exceeds 65536"));
+            return Err(refuse(format!("STEP /3 instance count exceeds {MAX_INSTANCES}")));
         }
     }
     if entities.is_empty() {

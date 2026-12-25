@@ -19,7 +19,7 @@ fn piecewise_first(
         if span_count * per_span > limits.max_segments || out.agreement_cells >= limits.agreement_cells {
             continue;
         }
-        if let Ok(p) = piecewise_hermite_pcurve(c, s, per_span, limits, &mut out.evaluations) {
+        if let Ok(p) = piecewise_hermite_pcurve(c, s, &source_breaks(c), per_span, false, limits, &mut out.evaluations) {
             let proof = curve_surface_agreement::verify(
                 c,
                 &p,
@@ -50,6 +50,20 @@ fn source_breaks(c: &Curve) -> Vec<f64> {
         }
     }
     breaks.push(b);
+    breaks
+}
+
+/// Only the source knots where curvature or slope may jump. The slope of a cubic is smooth
+/// across a simple knot, so a long smooth curve need not spend a piece on every span.
+fn rough_breaks(c: &Curve) -> Vec<f64> {
+    let mut breaks = source_breaks(c);
+    let last = breaks.len() - 1;
+    let mut index = 0;
+    breaks.retain(|knot| {
+        let end = index == 0 || index == last;
+        index += 1;
+        end || c.knots.iter().filter(|k| *k == knot).count() + 1 >= c.degree
+    });
     breaks
 }
 
@@ -136,6 +150,75 @@ fn lifted_slope(
     Ok(std::array::from_fn(|k| (uv[neighbor][k] - uv[index][k]) / dt))
 }
 
+/// Add a sample wherever the trace crosses an interior knot line of the surface.
+/// Curvature of the chart jumps there, and one cubic across the jump converges two
+/// orders slower than the pieces on either side of it.
+fn insert_knot_crossings(
+    c: &Curve,
+    s: &Surface,
+    parameters: &mut Vec<f64>,
+    uv: &mut Vec<Vec<f64>>,
+    limits: Limits,
+    evaluations: &mut usize,
+) -> Result<()> {
+    let domains = domains(s);
+    let periods = chart_periods(s, domains);
+    let lines = [
+        &s.knots_u[s.degree_u..=s.control_points.len()],
+        &s.knots_v[s.degree_v..=s.control_points[0].len()],
+    ];
+    let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
+    for i in 1..parameters.len() {
+        for axis in 0..2 {
+            let (from, to) = (uv[i - 1][axis], uv[i][axis]);
+            let mut previous = f64::NAN;
+            for &knot in lines[axis] {
+                if knot == previous {
+                    continue;
+                }
+                previous = knot;
+                let line = match periods[axis] {
+                    Some(period) => knot + (((from + to) / 2. - knot) / period).round() * period,
+                    None => knot,
+                };
+                // A sample already on the line, up to rounding, needs no other one.
+                let margin = 1e-9 * (domains[axis][1] - domains[axis][0]);
+                if (from - line) * (to - line) >= 0. || (from - line).abs().min((to - line).abs()) <= margin {
+                    continue;
+                }
+                let (mut low, mut high) = (parameters[i - 1], parameters[i]);
+                let mut at = [uv[i - 1][0], uv[i - 1][1]];
+                for _ in 0..48 {
+                    let middle = low + (high - low) / 2.;
+                    if middle <= low || middle >= high {
+                        break;
+                    }
+                    let point = c.evaluate_validated(middle)?.point;
+                    *evaluations += 1;
+                    project_point(s, &point, &mut at, domains, periods, limits.max_iterations, evaluations)?;
+                    if (at[axis] - line) * (from - line) > 0. {
+                        low = middle;
+                    } else {
+                        high = middle;
+                    }
+                }
+                if high > parameters[i - 1] && high < parameters[i] {
+                    at[axis] = line;
+                    found.push((high, at.to_vec()));
+                }
+            }
+        }
+    }
+    for (t, at) in found {
+        let place = parameters.partition_point(|x| *x < t);
+        if parameters.get(place) != Some(&t) {
+            parameters.insert(place, t);
+            uv.insert(place, at);
+        }
+    }
+    Ok(())
+}
+
 /// Piecewise cubic Hermite pcurve with lifted derivatives at every sample.
 /// Rational circular arcs have a non-uniform clock and a slope change at span
 /// joins that a single C2 polynomial interpolant cannot track below the feature
@@ -144,11 +227,12 @@ fn lifted_slope(
 fn piecewise_hermite_pcurve(
     c: &Curve,
     s: &Surface,
+    breaks: &[f64],
     per_span: usize,
+    split_at_surface_knots: bool,
     limits: Limits,
     evaluations: &mut usize,
 ) -> Result<Curve> {
-    let breaks = source_breaks(c);
     let mut parameters = Vec::new();
     for (index, span) in breaks.windows(2).enumerate() {
         let [t0, t1] = [span[0], span[1]];
@@ -156,10 +240,14 @@ fn piecewise_hermite_pcurve(
             if index > 0 && step == 0 {
                 continue;
             }
-            parameters.push(t0 + (t1 - t0) * step as f64 / per_span as f64);
+            // The sum rounds, so the last sample is the break itself.
+            parameters.push(if step == per_span { t1 } else { t0 + (t1 - t0) * step as f64 / per_span as f64 });
         }
     }
-    let uv = sample_parameters(c, s, &parameters, limits, evaluations)?;
+    let mut uv = sample_parameters(c, s, &parameters, limits, evaluations)?;
+    if split_at_surface_knots {
+        insert_knot_crossings(c, s, &mut parameters, &mut uv, limits, evaluations)?;
+    }
     let mut control_points: Vec<Vec<f64>> = Vec::new();
     for segment in 1..parameters.len() {
         let h = parameters[segment] - parameters[segment - 1];
@@ -183,15 +271,31 @@ fn piecewise_hermite_pcurve(
     }
     knots.extend([parameters[count - 1]; 4]);
     let weights = vec![1.; control_points.len()];
-    let pcurve = Curve {
+    let mut pcurve = Curve {
         degree: 3,
         knots,
         control_points,
         weights,
         periodic: false,
     };
+    keep_inside(&mut pcurve, s);
     pcurve.validate()?;
     Ok(pcurve)
+}
+
+/// An edge along the border of a chart oscillates across it by rounding and by the fit,
+/// and nothing can be evaluated outside. The poles bound the curve, so moving them inside
+/// keeps all of it inside; the proof then judges the moved curve.
+fn keep_inside(p: &mut Curve, s: &Surface) {
+    let domains = domains(s);
+    let periods = chart_periods(s, domains);
+    for axis in 0..2 {
+        if periods[axis].is_none() {
+            for pole in &mut p.control_points {
+                pole[axis] = pole[axis].clamp(domains[axis][0], domains[axis][1]);
+            }
+        }
+    }
 }
 
 /// Certified Hermite proposals in the source clock: C2 interpolation first,
@@ -216,7 +320,8 @@ pub(super) fn hermite_proposal(
         // grid only when the sparser interpolant fails certification.
         let domains_chart = domains(s);
         let periods = chart_periods(s, domains_chart);
-        let span_count = source_breaks(c).len().saturating_sub(1).max(1);
+        let every = source_breaks(c);
+        let span_count = every.len().saturating_sub(1).max(1);
         // A rational quadratic arc crossing several source spans has a clock
         // kink at every span join. A single global C2 interpolant needs up to
         // 32 segments before it certifies; breaking at the authored joins with
@@ -292,9 +397,10 @@ pub(super) fn hermite_proposal(
                     })
                     .collect();
             }
-            if let Ok(p) =
+            if let Ok(mut p) =
                 interpolate_curve_with_end_tangents(&parameters, &uv, &start_tangent, &end_tangent)
             {
+                keep_inside(&mut p, s);
                 let proof = curve_surface_agreement::verify(
                     c,
                     &p,
@@ -311,14 +417,22 @@ pub(super) fn hermite_proposal(
             }
             segments *= 2;
         }
-        for per_span in [8usize, 16, 32] {
-            if (tried_piecewise && per_span == 8)
-                || span_count * per_span > limits.max_segments
+        let mut attempts = [(8usize, false), (16, false), (32, false), (4, true), (8, true), (16, true)]
+            .map(|(per_span, split)| (&every, per_span, split))
+            .to_vec();
+        let rough = rough_breaks(c);
+        if rough.len() < every.len() {
+            attempts.extend([32, 64].map(|total| (&rough, total / (rough.len() - 1), true)));
+        }
+        for (breaks, per_span, split_at_surface_knots) in attempts {
+            if per_span == 0
+                || (tried_piecewise && per_span == 8 && !split_at_surface_knots)
+                || (breaks.len() - 1) * per_span > limits.max_segments
                 || out.agreement_cells >= limits.agreement_cells
             {
                 continue;
             }
-            if let Ok(p) = piecewise_hermite_pcurve(c, s, per_span, limits, &mut out.evaluations) {
+            if let Ok(p) = piecewise_hermite_pcurve(c, s, breaks, per_span, split_at_surface_knots, limits, &mut out.evaluations) {
                 let proof = curve_surface_agreement::verify(
                     c,
                     &p,

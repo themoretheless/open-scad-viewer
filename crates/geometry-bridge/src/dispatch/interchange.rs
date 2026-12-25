@@ -66,6 +66,9 @@ pub(crate) fn route(v: Value) -> Routed {
     if v["op"].as_str() == Some("sew_periodic_source_face") {
         return Routed::Handled(periodic_source_faces::sew(&v));
     }
+    if v["op"].as_str() == Some("brep_exchange_import") && v["scene"].as_bool() == Some(true) {
+        return Routed::Handled(crate::step_scene::exchange_import(&v));
+    }
     if v["op"].as_str() == Some("assemble_owned_trimmed_shell") {
         return Routed::Handled(trimmed_shell_requests::assemble(&v));
     }
@@ -441,11 +444,18 @@ fn step_occurrences(v: Value) -> Result<Value> {
         "brep_nurbs_import_step_lod0" => crate::step_lod0::import(v),
         "brep_nurbs_step_lod0_hausdorff_estimate" => crate::step_lod0::hausdorff_estimate(v),
         "brep_nurbs_import_step_v10" => {
-            let imported = cad_step::import_step_v10_with_pmi(&field::<String>(&v, "text")?)?;
+            let text = field::<String>(&v, "text")?;
+            let (imported, scene) = if v["scene"].as_bool() == Some(true) {
+                let (imported, scene) = cad_step::import_step_v10_with_scene(&text)?;
+                let scene = crate::step_scene::attached(&imported.model, scene);
+                (imported, scene)
+            } else {
+                (cad_step::import_step_v10_with_pmi(&text)?, Value::Null)
+            };
             let pmi = bridge_cad::step_pmi::report(&imported)?;
             let (model,cert,document)=(imported.model,imported.certificate,imported.document);
             encode(json!({
-                "pmi":pmi, "model":model,
+                "pmi":pmi, "model":model, "scene":scene,
                 "certificate":{"capability":cert.capability,"complete":cert.complete,"notes":cert.notes},
                 "document":{
                     "source":document.source,"graphIdentity":document.graph_identity,

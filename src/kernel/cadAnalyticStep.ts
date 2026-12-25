@@ -37,6 +37,13 @@ export interface CadTrimRepair {
     | 'spherePole'
     | 'alignAnalyticSeam'
     | 'ellipticCylinderSection'
+    | 'splinePole'
+    /** A face bounded by one ring got the pole inside it, a band between two rings its seam. */
+    | 'capPole'
+    | 'bandSeam'
+    /** The file missed its faces by more than it declares; the edge or vertex was computed again. */
+    | 'refitEdge'
+    | 'refitVertex'
   chartOrigin: number | null
   agreementCells: number
 }

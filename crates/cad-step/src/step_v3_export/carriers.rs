@@ -7,7 +7,7 @@ pub(super) struct Carriers {
     pub surfaces: Vec<usize>,
     pub curves3: Vec<usize>,
 }
-pub(super) fn write(w: &mut Writer, model: &Model, ap242_composition: bool) -> Carriers {
+pub(super) fn write(w: &mut Writer, model: &Model, ap242_composition: bool, apart: bool) -> Carriers {
     let mut vertex_entities = Vec::new();
     for v in &model.vertices {
         let p = w.point(&v.point);
@@ -34,10 +34,18 @@ pub(super) fn write(w: &mut Writer, model: &Model, ap242_composition: bool) -> C
             }
         }
     }
+    // Two PCURVEs of one edge on one surface read as a seam, and a reader then moves the trim
+    // by a whole turn. Neighbours on one surface, such as two halves of a cone, get one each.
+    let mut edge_faces = vec![Vec::new(); if apart { model.edges.len() } else { 0 }];
+    if apart {
+        for (wire, &face) in model.loops.iter().zip(&loop_face) {
+            wire.coedges.iter().for_each(|coedge| edge_faces[coedge.edge].push(face));
+        }
+    }
     let mut surface_cache: std::collections::HashMap<u64, Vec<(usize, &Surface)>> =
         std::collections::HashMap::new();
     let mut surfaces = Vec::new();
-    for face in &model.faces {
+    for (index, face) in model.faces.iter().enumerate() {
         if ap242_composition
             && std::iter::once(&face.outer)
                 .chain(&face.holes)
@@ -48,12 +56,20 @@ pub(super) fn write(w: &mut Writer, model: &Model, ap242_composition: bool) -> C
             continue;
         }
         let key = surface_fingerprint(&face.surface);
+        let beside = |id: usize| {
+            apart
+                && std::iter::once(&face.outer)
+                    .chain(&face.holes)
+                    .flat_map(|&wire| &model.loops[wire].coedges)
+                    .flat_map(|coedge| &edge_faces[coedge.edge])
+                    .any(|&other| other < index && surfaces[other] == id)
+        };
         let id = surface_cache
             .get(&key)
             .and_then(|bucket| {
                 bucket
                     .iter()
-                    .find(|(_, surface)| surface_structurally_equal(surface, &face.surface))
+                    .find(|(id, surface)| !beside(*id) && surface_structurally_equal(surface, &face.surface))
                     .map(|&(id, _)| id)
             })
             .unwrap_or_else(|| {

@@ -207,7 +207,7 @@ pub fn import_step_splines(text: &str) -> Result<StepSplineExchange> {
             }
             let basis = one_ref(&a[1], "rectangular basis surface")?;
             preflight(&g, basis, false, &mut remaining)?;
-            let s = read_spline_surface(&g, basis, scale, set_tolerance)?;
+            let s = read_spline_surface(&g, basis, scale, set_tolerance, false)?;
             let u = [number(&a[2], "u1")?, number(&a[3], "u2")?];
             let v = [number(&a[4], "v1")?, number(&a[5], "v2")?];
             let (du, dv) = limits(&s);

@@ -71,6 +71,68 @@ pub(super) fn split_boundary_chords(
     mesh.triangles = result;
 }
 
+/// All samples of a pole are one point, so a chord from a sample `a` to the pole can run
+/// over another sample `m` of the same generator and leave a triangle without area. Turn
+/// that chord into `m` and the opposite corner, sample by sample along the pole.
+pub(super) fn turn_pole_chords(mesh: &mut FaceMesh, points: &[[f64; 3]], is_pole: impl Fn(usize) -> bool) {
+    let on_chord = |a: usize, m: usize, tip: usize| {
+        let leg = |p: usize, q: usize| -> [f64; 3] { std::array::from_fn(|i| points[q][i] - points[p][i]) };
+        let dot = |x: [f64; 3], y: [f64; 3]| (0..3).map(|i| x[i] * y[i]).sum::<f64>();
+        let (long, short) = (leg(a, tip), leg(a, m));
+        let along = dot(long, short) / dot(long, long);
+        let off: [f64; 3] = std::array::from_fn(|i| {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            long[j] * short[k] - long[k] * short[j]
+        });
+        along > 0. && along < 1. && dot(off, off) <= 1e-18 * dot(long, long).powi(2)
+    };
+    let area = |uv: &[[f64; 2]], t: [usize; 3]| {
+        let [a, b, c] = t.map(|i| uv[i]);
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let mut across = BTreeMap::<[usize; 2], usize>::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        (0..3).for_each(|k| { across.insert([t[k], t[(k + 1) % 3]], i); });
+    }
+    let mut queue = (0..mesh.triangles.len()).collect::<Vec<_>>();
+    let mut waiting = Vec::new();
+    let mut moved = false;
+    // Each turn moves one chord a sample further along the pole.
+    let mut turns = 16 * mesh.triangles.len();
+    loop {
+        let Some(i) = queue.pop() else {
+            // A chord whose neighbour lies on the same generator waits until that one has turned.
+            if !std::mem::take(&mut moved) { return; }
+            queue.append(&mut waiting);
+            continue;
+        };
+        let t = mesh.triangles[i];
+        // The chord `from -> to` joins the far sample to the pole; `m` lies on it.
+        let Some([from, to, m]) = (0..3).map(|k| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]]).find(|&[from, to, m]| {
+            !is_pole(m) && (is_pole(to) && !is_pole(from) && on_chord(from, m, to)
+                || is_pole(from) && !is_pole(to) && on_chord(to, m, from))
+        }) else { continue };
+        let Some(&j) = across.get(&[to, from]) else { continue };
+        let Some(&x) = mesh.triangles[j].iter().find(|&&v| v != from && v != to) else { continue };
+        let turned = [[from, x, m], [x, to, m]];
+        let sign = area(&mesh.uv, t).signum();
+        if turns == 0 { return; }
+        if turned.iter().any(|&t| area(&mesh.uv, t) * sign <= 0.) {
+            waiting.push(i);
+            continue;
+        }
+        turns -= 1;
+        moved = true;
+        for (slot, t) in [i, j].into_iter().zip(turned) {
+            mesh.triangles[slot] = t;
+            (0..3).for_each(|k| { across.insert([t[k], t[(k + 1) % 3]], slot); });
+            queue.push(slot);
+        }
+        across.remove(&[from, to]);
+        across.remove(&[to, from]);
+    }
+}
+
 pub(super) fn repair_collinear_triangles(mesh: &mut FaceMesh, points: &[[f64; 3]]) {
     let normal = |a: usize, b: usize, c: usize| represented_triangle_cross(points[a], points[b], points[c]);
     let Some(n) = mesh.triangles.iter().filter_map(|t| normal(t[0], t[1], t[2])).find(|n| *n != [0; 3]) else { return; };
@@ -128,4 +190,23 @@ fn represented_triangle_cross(a: [f64;3], b: [f64;3], c: [f64;3]) -> Option<[i12
         ab[2].checked_mul(ac[0])?.checked_sub(ab[0].checked_mul(ac[2])?)?,
         ab[0].checked_mul(ac[1])?.checked_sub(ab[1].checked_mul(ac[0])?)?,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chord_over_a_sample_of_the_same_generator_turns_away() {
+        // The chart of a cone: samples 0, 1 of one generator, the pole 2, 3 and a far sample 4.
+        let mut mesh = FaceMesh {
+            uv: vec![[0., 0.], [0., 1.], [0., 2.], [1., 2.], [2., 0.]],
+            shared: vec![None; 5],
+            triangles: vec![[0, 3, 1], [1, 3, 2], [0, 4, 3]],
+        };
+        let tip = [0., 0., 2.];
+        let points = [[2., 0., 0.], [1., 0., 1.], tip, tip, [0., 2., 0.]];
+        turn_pole_chords(&mut mesh, &points, |i| i == 2 || i == 3);
+        assert_eq!(mesh.triangles, vec![[0, 4, 1], [1, 3, 2], [4, 3, 1]]);
+    }
 }

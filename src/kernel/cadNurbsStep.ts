@@ -324,7 +324,10 @@ export interface DirectStepV10Document {
   metadataLoss: string[]
   ignoredEntities?: string[]
 }
+/** The scene of a model that is already open; names and colours can fail on their own. */
+export type AttachedStepScene = Pick<DirectStepSceneImport, 'sceneTree' | 'display'> | { error: string }
 export interface DirectStepV10Import {
+  scene?: AttachedStepScene | null
   pmi?: import('./cadStepPmi').StepPmiReport
   model: NurbsBrep
   document: DirectStepV10Document
@@ -333,6 +336,9 @@ export interface DirectStepV10Import {
 /** `/10` keeps the Part 21 relationship graph authoritative; `model` is an editing/preview projection. */
 export const importDirectStepV10 = (text: string): DirectStepV10Import =>
   callGeometryRust('brep_nurbs_import_step_v10', { text })
+/** The document with product names, colours and the assembly tree, from one build of the model. */
+export const importDirectStepV10WithScene = (text: string): DirectStepV10Import =>
+  callGeometryRust('brep_nurbs_import_step_v10', { text, scene: true })
 export const exportDirectStepV10 = (
   document: DirectStepV10Document,
 ): { text: string; certificate: DirectStepV10Import['certificate'] } =>

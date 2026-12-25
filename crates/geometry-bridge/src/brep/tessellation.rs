@@ -558,6 +558,10 @@ impl EdgeSamplingRegistry {
             .filter(|e| e.degenerate)
             .map(|e| e.vertices[0])
             .collect::<Vec<_>>();
+        if !poles.is_empty() {
+            let points = remap.iter().map(|&i| self.mesh.point(i)).collect::<Result<Vec<_>>>()?;
+            turn_pole_chords(&mut built, &points, |i| poles.contains(&remap[i]));
+        }
         for triangle in built.triangles {
             let mut mapped = triangle.map(|i| remap[i]);
             if (0..3).any(|i| mapped[i] == mapped[(i + 1) % 3] && poles.contains(&mapped[i])) {
@@ -575,7 +579,7 @@ impl EdgeSamplingRegistry {
             20000
         };
         if face_ids.len() > triangle_limit {
-            return Err(input(format!(
+            return Err(over_budget(format!(
                 "B-rep tessellation exceeds {triangle_limit} triangles after face {}: {} triangles",
                 use_.face,
                 face_ids.len()
@@ -583,6 +587,11 @@ impl EdgeSamplingRegistry {
         }
         Ok(())
     }
+}
+/// The mesh is too large at this resolution, unlike a face that has no mesh at all.
+pub(super) const OVER_BUDGET: &str = "BREP_TESSELLATION_BUDGET_EXHAUSTED";
+pub(super) fn over_budget(message: String) -> nurbs_core::Error {
+    nurbs_core::Error::new(OVER_BUDGET, message)
 }
 #[derive(Clone)]
 pub(super) struct FaceMesh {
@@ -656,7 +665,7 @@ pub(super) fn triangulate_boundary(
 mod adjacency;
 pub(super) use adjacency::BoundaryOwners;
 mod triangle_repair;
-use triangle_repair::{repair_collinear_triangles, split_boundary_chords};
+use triangle_repair::{repair_collinear_triangles, split_boundary_chords, turn_pole_chords};
 
 fn adaptive_edge_divisions(curve: &Curve, segments: usize, is_vertical_pair: bool) -> usize {
     if is_vertical_pair { return (segments / 2).max(2); }
@@ -744,5 +753,33 @@ mod imported_pole_tests {
             assert!(mesh.built.report.closed);
             assert_eq!(mesh.face_ids.iter().collect::<std::collections::BTreeSet<_>>().len(), 117);
         }
+    }
+
+    /// The files bound a cone by its ring alone and a cylinder by two rings; both faces
+    /// get a seam, and samples of one generator must not form a triangle with the tip.
+    #[test]
+    fn faces_without_a_seam_in_the_file_get_a_closed_display_mesh() {
+        let cone = include_str!("../../../cad-step/tests/fixtures/loose-cone-ring.step");
+        let cylinder = include_str!("../../../cad-step/tests/fixtures/loose-cylinder-rings.step");
+        for (source, volume) in [(cone, 125. / 3.), (cylinder, 250.)] {
+            let model = cad_step::import_step_geometry(source).unwrap().model;
+            for segments in [3, 8, 16, 32] {
+                let mesh = super::super::nurbs::nurbs(&model, segments).unwrap();
+                assert!(mesh.built.report.closed);
+                let ratio = mesh.built.report.signed_volume_mm3 / (volume * std::f64::consts::PI);
+                assert!(segments < 32 || (ratio - 1.).abs() < 0.01, "{ratio}");
+            }
+        }
+    }
+
+    /// One of the largest parts of the corpus needs a coarser mesh than asked for.
+    #[test]
+    fn a_part_over_the_triangle_budget_is_shown_coarser() {
+        let source = include_str!("../../../cad-step/tests/fixtures/nist-ctc-01-ap242-e1.stp");
+        let model = cad_step::import_step_geometry(source).unwrap().model;
+        let asked = super::super::nurbs::nurbs(&model, 32).err().unwrap();
+        assert_eq!(asked.code, super::OVER_BUDGET);
+        let shown = super::super::nurbs::nurbs_structural(&model, 32).unwrap();
+        assert!(shown.built.report.closed);
     }
 }

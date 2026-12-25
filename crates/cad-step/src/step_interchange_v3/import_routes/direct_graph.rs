@@ -35,6 +35,14 @@ impl DirectImportRoute<'_> {
         self.allow_degenerate && self.capability != STEP_INTERCHANGE_V8_CAPABILITY
     }
 
+    fn tolerance(&self, linked: &BTreeSet<usize>) -> Result<Option<f64>> {
+        if !self.is_v9_or_later() {
+            return uncertainty_mm(self.entities, linked);
+        }
+        let declared = coarse_uncertainty_mm(self.entities, linked)?;
+        Ok(declared.map(|value| if self.widened { units::widened_mm(value) } else { value }))
+    }
+
     fn is_type(&self, id: usize, ty: &str) -> bool {
         call(self.entities, id).is_ok_and(|(found, _)| found == ty)
     }
@@ -59,6 +67,7 @@ impl DirectImportRoute<'_> {
             interior_point_selectors: self.is_v9_or_later(),
             allow_open_shells: self.allow_open_shells(),
             preserve_authored_charts: self.capability == STEP_INTERCHANGE_V6_CAPABILITY,
+            widened: self.widened,
             repair_pcurves: self.capability == STEP_INTERCHANGE_V10_CAPABILITY,
             ids: if !ap242_composition && self.authored_identity && !placement {
                 // Authored `/3`/`/4` identities replace content-derived ids.
@@ -82,7 +91,16 @@ impl DirectImportRoute<'_> {
                 .filter(|id| self.is_type(*id, EXACT_BREP_REPRESENTATION))
                 .collect());
         }
-        let selected = self.shape_definition_selections(auxiliary)?;
+        let mut selected = self.shape_definition_selections(auxiliary)?;
+        if self.is_v9_or_later() && selected.iter().any(|id| self.is_type(*id, EXACT_BREP_REPRESENTATION)) {
+            selected.retain(|id| {
+                let construction = self.is_construction_geometry(*id);
+                if construction {
+                    auxiliary.insert(*id);
+                }
+                !construction
+            });
+        }
         if self.capability != STEP_INTERCHANGE_V10_CAPABILITY {
             self.check_admitted_products(&selected)?;
             return self.resolve_linked_exact_bodies(selected, auxiliary);
@@ -160,6 +178,9 @@ impl DirectImportRoute<'_> {
                     auxiliary.insert(rep);
                     continue;
                 }
+                if self.is_v9_or_later() && self.describes_product_part(one_ref(&args[0], "represented definition")?) {
+                    continue;
+                }
                 selected.push(rep);
             }
         }
@@ -169,6 +190,28 @@ impl DirectImportRoute<'_> {
             return Err(refuse("AP242 import requires SHAPE_DEFINITION_REPRESENTATION selection"));
         }
         Ok(selected)
+    }
+
+    /// Datum targets and supplemental geometry are shapes of an aspect of the
+    /// product: a property of a `SHAPE_ASPECT`, not the shape of the product.
+    fn describes_product_part(&self, definition: usize) -> bool {
+        matches!(call(self.entities, definition), Ok(("PROPERTY_DEFINITION", [_, _, Value::Ref(of)]))
+            if call(self.entities, *of).is_ok_and(|(ty, _)| ty != "PRODUCT_DEFINITION" && ty != "PRODUCT_DEFINITION_SHAPE"))
+    }
+
+    /// A wireframe, or a product that is only a coordinate frame, next to the exact body.
+    fn is_construction_geometry(&self, id: usize) -> bool {
+        match call(self.entities, id) {
+            Ok(("GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION", _)) => true,
+            Ok(("SHAPE_REPRESENTATION", [_, Value::List(items), _])) => {
+                items.iter().all(|item| matches!(item, Value::Ref(item) if self.is_type(*item, "AXIS2_PLACEMENT_3D")))
+                    && !self.entities.keys().any(|other| {
+                        relationship_components(self.entities, *other)
+                            .is_ok_and(|link| link.is_some_and(|(from, to, _)| from == id || to == id))
+                    })
+            }
+            _ => false,
+        }
     }
 
     fn check_admitted_products(&self, selected: &[usize]) -> Result<()> {
@@ -532,7 +575,7 @@ impl DirectImportRoute<'_> {
         let has_coincident_occurrences = occurrences.iter().any(|occurrence| occurrence.coincident);
         for occurrence in occurrences {
             let scale = length_scale(self.entities, &occurrence.linked, false)?;
-            let tolerance_mm = uncertainty_mm(self.entities, &occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+            let tolerance_mm = self.tolerance(&occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
             aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));
             let mut options = self.build_options(true);
             options.tolerance_mm = tolerance_mm;
@@ -621,6 +664,22 @@ impl DirectImportRoute<'_> {
             metadata_loss.push("projection.non_exact_representations_retained_as_metadata".into());
         }
         metadata_loss
+    }
+
+    /// Faces of open shells that stand beside the imported bodies, as many drawings and
+    /// tolerance marks do. They are not part of any body, so the report has to name them.
+    pub(super) fn sheet_faces_left_out(&self, imported: &TopologyMapping) -> usize {
+        if !self.allow_open_shells() {
+            return 0;
+        }
+        let used = imported.iter().filter(|(kind, ..)| *kind == TopoKind::Face).map(|item| item.2).collect::<BTreeSet<_>>();
+        let faces = |shell: &usize| match call(self.entities, *shell) {
+            Ok(("OPEN_SHELL", [_, Value::List(faces)])) => {
+                faces.iter().filter(|face| matches!(face, Value::Ref(id) if !used.contains(id))).count()
+            }
+            _ => 0,
+        };
+        self.entities.keys().map(faces).sum()
     }
 
     pub(super) fn certificate_notes(&self) -> Vec<&'static str> {

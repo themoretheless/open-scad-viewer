@@ -239,6 +239,7 @@ pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>
     let entities = parse(validate_exchange_structure(text)?)?;
     let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
+        widened: false,
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
         authored_identity,
@@ -403,6 +404,7 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
     let entities = parse(validate_exchange_structure(text)?)?;
     let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
+        widened: false,
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
         authored_identity,
@@ -447,7 +449,7 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
     let mut occurrences = Vec::with_capacity(placements.len());
     for placement in placements {
         let scale = length_scale(&entities, &placement.linked, false)?;
-        let tolerance = uncertainty_mm(&entities, &placement.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+        let tolerance = coarse_uncertainty_mm(&entities, &placement.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
         let angle = chart_units::angle(&entities, &placement.linked)?;
         let key = (placement.representation, placement.bodies, scale.to_bits(), tolerance.to_bits(), angle.to_bits());
         let definition = match definition_indices.get(&key) {

@@ -154,6 +154,9 @@ pub(super) fn length_scale(
     Ok(found[0])
 }
 
+/// The coarsest tolerance of an exact model.
+const MAX_TOLERANCE_MM: f64 = 1e-2;
+
 /// Resolve reachable uncertainty contexts to millimetres. Each measure uses
 /// its own explicit length unit; multiple measures select the tightest value.
 pub(super) fn uncertainty_mm(
@@ -161,6 +164,23 @@ pub(super) fn uncertainty_mm(
     reachable: &BTreeSet<usize>,
 ) -> Result<Option<f64>> {
     context_uncertainty_mm(entities, reachable, true)
+}
+
+/// Tolerance for a file whose geometry misses its own declared accuracy by a little.
+pub(super) fn widened_mm(declared: f64) -> f64 {
+    (declared * 10.).min(MAX_TOLERANCE_MM)
+}
+
+/// As `uncertainty_mm`, but a file coarser than the kernel admits is held to the
+/// stricter kernel limit instead of being refused.
+pub(super) fn coarse_uncertainty_mm(
+    entities: &BTreeMap<usize, Entity>,
+    reachable: &BTreeSet<usize>,
+) -> Result<Option<f64>> {
+    match context_uncertainty_mm(entities, reachable, false)? {
+        Some(value) if value > MAX_TOLERANCE_MM => Ok(Some(MAX_TOLERANCE_MM)),
+        _ => uncertainty_mm(entities, reachable),
+    }
 }
 
 // A display replica may declare much coarser accuracy than a modelling
@@ -226,7 +246,7 @@ pub(super) fn context_uncertainty_mm(
         if !exact && (!value_mm.is_finite() || value_mm < 0.) {
             return Err(refuse("STEP display uncertainty must be finite and nonnegative"));
         }
-        if exact && !(1e-10..=1e-2).contains(&value_mm) {
+        if exact && !(1e-10..=MAX_TOLERANCE_MM).contains(&value_mm) {
             return Err(refuse(
                 "STEP uncertainty must convert to a finite B-rep tolerance in [1e-10, 1e-2] mm",
             ));

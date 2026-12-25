@@ -144,7 +144,7 @@ impl DirectBuilder<'_> {
         let curves = std::iter::once(&domain.outer)
             .chain(&domain.holes)
             .flat_map(|ring| ring.segments.iter().map(|segment| &segment.uv));
-        chart_units::finite_generator(self.entities, spec.basis, self.scale, &mut surface, curves)?;
+        chart_units::finite_generator(self.entities, spec.basis, self.scale, &mut surface, curves, None)?;
         let mut model = Model::empty(DEFAULT_STEP_TOLERANCE_MM)?;
         let mut map = vec![(TopoKind::Face, 0, id)];
         for ring in std::iter::once(domain.outer).chain(domain.holes) {

@@ -1,7 +1,8 @@
 import { callGeometryRust } from './geometry/kernel'
-import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
 import type { RoutedStepImport, StepRoute } from './cadStepRouting'
+import type { AttachedStepScene } from './cadNurbsStep'
 import { uncheckedStepConformance } from './cadStepConformance'
 import { splitSharedStepBodies } from './stepSharedOccurrences'
 
@@ -21,6 +22,7 @@ function protocol(route: StepRoute) {
 export const retainedName = (route: StepRoute) => `Retained ${protocol(route)} STEP`
 
 interface ImportedGeometry {
+  scene?: AttachedStepScene | null
   model: NurbsBrep
   report: {
     protocol: string
@@ -37,11 +39,15 @@ interface ImportedGeometry {
 
 /** Called after Part 21 size checks. The native reader is authoritative for
  * schema selection. No AP242 relationship document is built from AP203/214. */
-export function importProtocolGeometry(text: string, route: GeometryRoute): RoutedStepImport {
-  const { model, report } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
+export function importProtocolGeometry(
+  text: string,
+  route: GeometryRoute,
+): RoutedStepImport & { scene: AttachedStepScene | null } {
+  const { model, report, scene } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
     format: 'step',
     text,
     maxCells: 1_000_000,
+    scene: true,
   })
   if (report.protocol !== protocol(route)) throw Error('STEP geometry protocol differs from the header.')
   if (report.externalReferences.length) throw Error('STEP geometry contains unresolved external references.')
@@ -50,7 +56,7 @@ export function importProtocolGeometry(text: string, route: GeometryRoute): Rout
   const bodies =
     shared ??
     (() => {
-      const { positions, indices, topologyFaceIds } = tessellateNurbsBrep(model, 8)
+      const { positions, indices, topologyFaceIds } = displayImportedBrep(model)
       return [
         {
           id: crypto.randomUUID(),
@@ -61,6 +67,7 @@ export function importProtocolGeometry(text: string, route: GeometryRoute): Rout
       ]
     })()
   return {
+    scene: scene ?? null,
     retainedModel: model,
     bodies,
     report: {

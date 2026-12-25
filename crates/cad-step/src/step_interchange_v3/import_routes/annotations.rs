@@ -76,7 +76,7 @@ impl Source {
                 "Writing geometric tolerances requires an AP242 document",
             ));
         }
-        let (geometry, _, _, entities, map) = read_v10(text)?;
+        let (geometry, _, _, entities, map, _) = read_v10(text, false)?;
         let pmi = read(&geometry, &entities, &map)?.map_err(|e| refuse(e.to_string()))?;
         let first = entities
             .keys()

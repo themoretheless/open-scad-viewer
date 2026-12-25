@@ -192,37 +192,43 @@ fn nist_ctc_01_ap242_opens_with_shared_edge_shell_and_reference_mass() {
     }
 }
 
-#[test]
-fn shifted_direct_edge_curve_is_refused_with_its_edge_number() {
-    // Move an interior control point of direct B-spline edge #1810 by 0.25 mm
-    // (> the declared 0.01 mm uncertainty). Its endpoints stay on the model.
-    let anchor = "#3681=CARTESIAN_POINT('',(-248.861730817485,-141.012520006499,-54.2984713516197));";
-    let shifted = "#3681=CARTESIAN_POINT('',(-248.611730817485,-141.012520006499,-54.2984713516197));";
-    assert!(CTC01.contains(anchor), "fixture control point changed");
-    let altered = CTC01.replacen(anchor, shifted, 1);
-    let Err(error) = cad_step::import_step_geometry(&altered) else {
-        panic!("shifted curve must be refused");
+/// The importer either computes the edge again from its two faces and says so, or
+/// refuses it. Either way the answer names the edge.
+fn changed_edge(anchor: &str, near: &str, far: &str, edge: usize) {
+    assert!(CTC01.contains(anchor), "fixture entity changed");
+    let imported = cad_step::import_step_geometry(&CTC01.replacen(anchor, near, 1)).expect("a small miss is repaired");
+    let refit = |entity| imported.report.trim_repairs.iter().any(|r| r.action == "refitEdge" && r.entity == entity);
+    assert!(refit(edge), "the repair must name the edge");
+    assert!(imported.report.metadata_loss.iter().any(|loss| loss == "geometry.edge_refit"));
+    let Err(error) = cad_step::import_step_geometry(&CTC01.replacen(anchor, far, 1)) else {
+        panic!("a curve far from its faces must be refused");
     };
     assert!(
-        error.message.contains("EDGE_CURVE #1810"),
+        error.message.contains(&format!("EDGE_CURVE #{edge}")),
         "refusal must name the edge, got: {}",
         error.message
     );
 }
 
 #[test]
-fn moved_circle_arc_is_refused_with_edge_1725_number() {
-    // Move the authored circle #998 radius off its two vertices: direct edge
-    // #1725 no longer lies on the declared circle and must be refused by id.
-    let anchor = "#998=CIRCLE('',#3966,12.5);";
-    let altered = CTC01.replacen(anchor, "#998=CIRCLE('',#3966,12.6);", 1);
-    assert_ne!(altered, CTC01, "fixture circle changed");
-    let Err(error) = cad_step::import_step_geometry(&altered) else {
-        panic!("moved circle must be refused");
-    };
-    assert!(
-        error.message.contains("EDGE_CURVE #1725"),
-        "refusal must name the edge, got: {}",
-        error.message
+fn a_shifted_edge_curve_is_repaired_or_refused_by_its_number() {
+    // An interior control point of direct B-spline edge #1810. Its endpoints stay on the
+    // model; the declared uncertainty is 0.01 mm.
+    changed_edge(
+        "#3681=CARTESIAN_POINT('',(-248.861730817485,-141.012520006499,-54.2984713516197));",
+        "#3681=CARTESIAN_POINT('',(-248.611730817485,-141.012520006499,-54.2984713516197));",
+        "#3681=CARTESIAN_POINT('',(-243.861730817485,-141.012520006499,-54.2984713516197));",
+        1810,
+    );
+}
+
+#[test]
+fn a_moved_circle_is_repaired_or_refused_by_the_number_of_its_edge() {
+    // The authored circle #998 of direct edge #1725 no longer passes through its vertices.
+    changed_edge(
+        "#998=CIRCLE('',#3966,12.5);",
+        "#998=CIRCLE('',#3966,12.55);",
+        "#998=CIRCLE('',#3966,13.5);",
+        1725,
     );
 }

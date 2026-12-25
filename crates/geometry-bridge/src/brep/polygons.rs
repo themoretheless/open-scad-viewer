@@ -118,7 +118,7 @@ fn refine(face: &brep_core::Face, mesh: FaceMesh, segments: usize, ruled: bool) 
             }
         }
         if refined.len() > 20000 {
-            return Err(input(format!(
+            return Err(over_budget(format!(
                 "B-rep tessellation exceeds 20000 triangles during interior refinement: {} triangles at segments {}",
                 refined.len(),
                 segments

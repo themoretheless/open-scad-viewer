@@ -674,7 +674,7 @@ fn aggregate_parser_and_graph_budgets_refuse() {
     for id in 1..=MAX_INSTANCES + 1 {
         instances.push_str(&format!("#{id}=CARTESIAN_POINT('',(0.,0.,0.));"))
     }
-    assert!(parse(&instances).unwrap_err().message.contains("65536"));
+    assert!(parse(&instances).unwrap_err().message.contains(&MAX_INSTANCES.to_string()));
 }
 
 #[test]
@@ -2645,13 +2645,13 @@ fn v10_ap242_direct_line_circle_uses_vertices_and_certified_pullbacks() {
 
     let entities = parse("#1=CARTESIAN_POINT('',(0,0,0));#2=DIRECTION('',(0,0,1));#3=DIRECTION('',(1,0,0));#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);#5=CIRCLE('',#4,1);").unwrap();
     let arc =
-        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[0., 1., 0.], false, true, 1.).unwrap();
+        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[0., 1., 0.], false, true, 1., 0.).unwrap();
     let domain = arc.domain();
     let middle = arc.evaluate((domain[0] + domain[1]) / 2.).unwrap().point;
     assert!((middle[0] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
     assert!((middle[1] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
     let reverse =
-        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[0., 1., 0.], false, false, 1.).unwrap();
+        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[0., 1., 0.], false, false, 1., 0.).unwrap();
     let reverse_domain = reverse.domain();
     let reverse_middle = reverse
         .evaluate((reverse_domain[0] + reverse_domain[1]) / 2.)
@@ -2660,10 +2660,10 @@ fn v10_ap242_direct_line_circle_uses_vertices_and_certified_pullbacks() {
     assert!((reverse_middle[0] + std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
     assert!((reverse_middle[1] + std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
     let full =
-        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[1., 0., 0.], true, true, 1.).unwrap();
+        direct_bounded_curve(&entities, 5, &[1., 0., 0.], &[1., 0., 0.], true, true, 1., 0.).unwrap();
     assert_eq!(full.control_points.len(), 9);
     assert!(
-        direct_bounded_curve(&entities, 5, &[2., 0., 0.], &[0., 1., 0.], false, true, 1.).is_err()
+        direct_bounded_curve(&entities, 5, &[2., 0., 0.], &[0., 1., 0.], false, true, 1., 0.).is_err()
     );
 }
 
@@ -2706,6 +2706,7 @@ fn v10_ap242_direct_line_pullback_moves_closed_seam_seed() {
         false,
         true,
         1.,
+        0.,
     )
     .unwrap();
     let pcurve = direct_edge_pcurve(&c3, &surface, false, 1e-5).unwrap();
@@ -4366,11 +4367,11 @@ fn linear_edge_vertices_can_extend_past_both_vector_ends() {
     let a = [0., 0., -3.];
     let b = [0., 0., 26.];
     for (from, to, sense) in [(a, b, true), (b, a, false)] {
-        let edge = direct_bounded_curve(&entities, 1, &from, &to, false, sense, 1.).unwrap();
+        let edge = direct_bounded_curve(&entities, 1, &from, &to, false, sense, 1., 0.).unwrap();
         assert_eq!(edge.control_points, vec![from.to_vec(), to.to_vec()]);
-        assert!(direct_bounded_curve(&entities, 1, &from, &to, false, !sense, 1.).is_err());
+        assert!(direct_bounded_curve(&entities, 1, &from, &to, false, !sense, 1., 0.).is_err());
     }
-    assert!(direct_bounded_curve(&entities, 1, &a, &[0.1, 0., 26.], false, true, 1.).is_err());
+    assert!(direct_bounded_curve(&entities, 1, &a, &[0.1, 0., 26.], false, true, 1., 0.).is_err());
 }
 
 #[test]

@@ -242,13 +242,14 @@ pub(super) fn chart(
 
 /// A cone defined on an arbitrary, very long reference interval may have
 /// a spurious interior apex far outside the face. Use the actual bounded
-/// axial extent of the trim hull. Coordinates remain in the same chart.
+/// axial extent of the trim hull, and `tip` when the face runs on to it. Coordinates remain in the same chart.
 pub(super) fn finite_generator<'a>(
     entities: &BTreeMap<usize, Entity>,
     basis: usize,
     scale: f64,
     surface: &mut Surface,
     curves: impl Iterator<Item = &'a Curve>,
+    tip: Option<f64>,
 ) -> Result<()> {
     let parts = components(entities, basis)?;
     // Imported PLANE is unbounded. A fixed million-unit construction
@@ -299,6 +300,10 @@ pub(super) fn finite_generator<'a>(
             lo = lo.min(y);
             hi = hi.max(y);
         }
+    }
+    if let Some(tip) = tip {
+        lo = lo.min(tip);
+        hi = hi.max(tip);
     }
     if !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return Err(refuse("Empty STEP axial trim extent"));

@@ -285,13 +285,82 @@ pub(super) fn orient_seams(wire: &mut [Coedge], tips: &[usize]) -> Result<()> {
     Ok(())
 }
 
+/// Whether a loop ends a whole period away from its start on a closed chart.
+fn wraps_chart(wire: &Loop, surface: &Surface) -> bool {
+    let mut travel = [0.; 2];
+    for coedge in &wire.coedges {
+        let points = &coedge.pcurve.control_points;
+        if let (Some(a), Some(b)) = (points.first(), points.last()) {
+            travel[0] += b[0] - a[0];
+            travel[1] += b[1] - a[1];
+        }
+    }
+    let period = |knots: &[f64], degree: usize| knots[knots.len() - degree - 1] - knots[degree];
+    surface.closed_u() && travel[0].abs() > period(&surface.knots_u, surface.degree_u) / 2.
+        || surface.closed_v() && travel[1].abs() > period(&surface.knots_v, surface.degree_v) / 2.
+}
+
+type Range = ([f64; 2], [f64; 2]);
+
+/// The ring whose sampled extent strictly contains the control hulls of all the others.
+fn enclosing_ring(rings: &[Vec<Curve>]) -> Result<Option<usize>> {
+    let grow = |(lo, hi): Range, p: &[f64]| -> Range {
+        ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+    };
+    let empty = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    let hull = |ring: &Vec<Curve>| ring.iter().flat_map(|c| &c.control_points).fold(empty, |r, p| grow(r, p));
+    let hulls = rings.iter().map(hull).collect::<Vec<_>>();
+    for (i, ring) in rings.iter().enumerate() {
+        let mut reached = empty;
+        for curve in ring {
+            let [a, b] = curve.domain();
+            for step in 0..=32 {
+                reached = grow(reached, &curve.evaluate(a + (b - a) * f64::from(step) / 32.)?.point);
+            }
+        }
+        let holds = |(lo, hi): &Range| (0..2).all(|k| reached.0[k] < lo[k] && hi[k] < reached.1[k]);
+        if hulls.iter().enumerate().all(|(j, hull)| j == i || holds(hull)) {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
+}
+
+/// The hole that really surrounds the loop named FACE_OUTER_BOUND, if the names are swapped.
+pub(super) fn misnamed_outer(wires: &[Loop], named: usize, holes: &[usize], surface: &Surface) -> Result<Option<usize>> {
+    if surface.closed_u() || surface.closed_v() || surface.periodic_u || surface.periodic_v {
+        return Ok(None);
+    }
+    let rings = std::iter::once(&named)
+        .chain(holes)
+        .map(|&i| wires[i].coedges.iter().map(|c| c.pcurve.clone()).collect())
+        .collect::<Vec<Vec<_>>>();
+    Ok(enclosing_ring(&rings)?.and_then(|ring| ring.checked_sub(1)))
+}
+
 /// FACE_OUTER_BOUND is optional. For ordinary bounded charts with multiple
 /// unnamed loops use a full Jordan/nesting certificate, never list order.
 pub(super) fn implicit_outer(
     wires: &[Loop],
     loops: &mut Vec<usize>,
     same_sense: bool,
+    surface: &Surface,
 ) -> Result<usize> {
+    if let [only] = loops.as_slice() {
+        let only = *only;
+        loops.clear();
+        return Ok(only);
+    }
+    // Two loops around a closed chart bound a band: neither holds the other in UV, and the
+    // model accepts either one as the first when their windings cancel.
+    let wraps = loops
+        .iter()
+        .enumerate()
+        .filter_map(|(at, &i)| wraps_chart(&wires[i], surface).then_some(at))
+        .collect::<Vec<_>>();
+    if let [first, _] = wraps.as_slice() {
+        return Ok(loops.remove(*first));
+    }
     let rings = loops
         .iter()
         .map(|&i| {
@@ -309,12 +378,20 @@ pub(super) fn implicit_outer(
             Ok(ring)
         })
         .collect::<Result<Vec<_>>>()?;
-    let proof = brep_core::profile_certificate::certify(&rings, 1e-9).map_err(|e| {
-        refuse(format!(
-            "Unnamed STEP face boundaries require a complete UV nesting proof: {}",
-            e.message
-        ))
-    })?;
+    let proof = match brep_core::profile_certificate::certify(&rings, 1e-9) {
+        Ok(proof) => proof,
+        // The exact certificate has a budget. Only one ring of a valid face can hold the
+        // others, so a ring that strictly spans every other one is the exterior.
+        Err(e) => {
+            return match enclosing_ring(&rings)? {
+                Some(i) => Ok(loops.remove(i)),
+                None => Err(refuse(format!(
+                    "Unnamed STEP face boundaries require a complete UV nesting proof: {}",
+                    e.message
+                ))),
+            };
+        }
+    };
     let mut outer = None;
     for (i, &depth) in proof.nesting_depth.iter().enumerate() {
         match depth {

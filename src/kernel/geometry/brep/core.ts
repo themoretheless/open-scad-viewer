@@ -386,6 +386,17 @@ export function tessellateNurbsBrep(model: NurbsBrep, segments = 4, edgeToleranc
     throw Error('The CAD kernel did not verify the requested edge tolerance.')
   return mesh
 }
+/** The display of an imported part. One that is over the triangle budget is shown coarser. */
+export function displayImportedBrep(model: NurbsBrep): BrepMesh {
+  for (const segments of [8, 6, 4]) {
+    try {
+      return tessellateNurbsBrep(model, segments)
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'BREP_TESSELLATION_BUDGET_EXHAUSTED') throw error
+    }
+  }
+  return tessellateNurbsBrep(model, 3)
+}
 export interface CertifiedBrepTessellation {
   capability: 'certified-brep-tessellation/2'
   tessellation: BrepMesh

@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v247: raw 24,587,773 bytes; foreign STEP files with imprecise edges, missing seams and poles open with a list of repairs, and geometry comes with its scene from one build.
+  // Raised over v246: raw +93,000, geometry chunk +40,000, total +35,000.
+  '710348e908bdbfad290f3759c4226c5cde114ad4e4708861fe79ae656ce754ae': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 263,
+    geometryChunkBytes: 8_750_000,
+    totalAssetBytes: 17_390_000,
+    rawGeometryBytes: 24_589_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+      index: 366_500,
+    }),
+  }),
   // Runtime v246: raw 24,494,357 bytes; the NIST AP242 original opens again: rebuilt STEP trims are rechecked within the file tolerance, cone tips close in the general mesher.
   // Budgets are those of v245.
   '98096b2ec5580b0eca2618080b4a95a0ea4d191242238bd1d34dd58f9f4b6278': Object.freeze({

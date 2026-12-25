@@ -209,7 +209,7 @@ fn export_step_direct_impl(
         w.enable_point_sharing();
     }
     let carriers::Carriers { vertex_entities, loop_face, surfaces, curves3 } =
-        carriers::write(&mut w, model, ap242_composition);
+        carriers::write(&mut w, model, ap242_composition, capability == STEP_INTERCHANGE_V9_CAPABILITY);
     // /6 is the versioned, literal authored-chart format, including the
     // original coedge-oriented pcurves. Keep its documented legacy clock.
     let world_sense = ap242_composition && capability != STEP_INTERCHANGE_V6_CAPABILITY;

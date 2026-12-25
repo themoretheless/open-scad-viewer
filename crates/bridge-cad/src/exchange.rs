@@ -4,7 +4,7 @@ use brep_core::Model;
 use bridge_codec::{Result, Value, array_field, field, input, json, take_field};
 use cad_step::{
     StepAssemblyOccurrence, StepIdentityReport, StepLengthUnit as StepUnit, StepSharedAssembly,
-    iges_interchange_v2::IgesLengthUnit as IgesUnit,
+    step_interchange_v3::StepSemanticMetadata, iges_interchange_v2::IgesLengthUnit as IgesUnit,
 };
 
 pub(super) fn step_unit(v: &Value) -> Result<StepUnit> {
@@ -181,11 +181,14 @@ pub(super) fn export(mut v: Value) -> Result<Value> {
     Ok(json!({"text":text,"report":report,"validation":check}))
 }
 
+/// The file size that the import dialog admits.
+const MAX_TEXT_MIB: usize = 16;
+
 pub(super) fn text(v: &Value) -> Result<&str> {
     v["text"]
         .as_str()
-        .filter(|t| !t.trim().is_empty() && t.len() <= 4 * 1024 * 1024)
-        .ok_or_else(|| input("Expected a nonempty document of at most 4 MiB"))
+        .filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_MIB * 1024 * 1024)
+        .ok_or_else(|| input(format!("Expected a nonempty document of at most {MAX_TEXT_MIB} MiB")))
 }
 
 pub(super) fn import(v: &Value) -> Result<Value> {
@@ -193,9 +196,7 @@ pub(super) fn import(v: &Value) -> Result<Value> {
     let (model, report) = match v["format"].as_str() {
         Some("step") => {
             let result = cad_step::import_step_geometry(source)?;
-            let mut report = step_report(&result.report);
-            report["protocol"] = json!(result.protocol);
-            (result.model, report)
+            return step_geometry(&result, field(v, "maxCells")?);
         }
         Some("iges") => {
             let (model, _, r) = cad_step::import_iges_v2(source)?;
@@ -205,6 +206,21 @@ pub(super) fn import(v: &Value) -> Result<Value> {
     };
     let check = model.validate_continuous(field(v, "maxCells")?)?;
     Ok(json!({"model":model,"report":report,"validation":check}))
+}
+
+fn step_geometry(result: &cad_step::StepGeometryImport, max_cells: usize) -> Result<Value> {
+    let mut report = step_report(&result.report);
+    report["protocol"] = json!(result.protocol);
+    let check = result.model.validate_continuous(max_cells)?;
+    Ok(json!({"model":result.model,"report":report,"validation":check}))
+}
+
+/// `brep_exchange_import` of a STEP text with its product tree, from one build of the model.
+pub fn import_step_with_scene(
+    v: &Value,
+) -> Result<(Value, brep_core::Model, Result<StepSemanticMetadata>)> {
+    let (result, scene) = cad_step::import_step_geometry_with_scene(text(v)?)?;
+    Ok((step_geometry(&result, field(v, "maxCells")?)?, result.model, scene))
 }
 
 pub(super) fn export_assembly(mut v: Value) -> Result<Value> {

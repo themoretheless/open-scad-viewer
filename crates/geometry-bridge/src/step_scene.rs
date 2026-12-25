@@ -5,7 +5,8 @@ use super::{Result, Value, field, input};
 use brep_core::Model;
 use cad_step::step_interchange_v3::step_xde::StepValidationKind;
 use cad_step::step_interchange_v3::{
-    StepColour, StepPresentationStyle, StepProductMetadata, import_step_scene,
+    StepColour, StepPresentationStyle, StepProductMetadata, StepSemanticMetadata,
+    import_step_scene,
 };
 use value_codec::json;
 
@@ -70,35 +71,10 @@ fn product_json(
     }))
 }
 
-/// Import `{text, segments?}` as an exact B-rep plus scene/display JSON.
-/// A mesh is tessellated only when `segments` is explicitly present.
-pub(crate) fn import(v: Value) -> Result<Value> {
-    let object = v.as_object().ok_or_else(|| {
-        input("STEP scene import expects an object containing text and optional segments")
-    })?;
-    if !object.contains_key("text")
-        || object
-            .keys()
-            .any(|key| !matches!(key.as_str(), "op" | "text" | "segments"))
-    {
-        return Err(input(
-            "STEP scene import expects op, text and optional segments only",
-        ));
-    }
-    let text: String = field(&v, "text")?;
-    let segments = object
-        .contains_key("segments")
-        .then(|| field::<usize>(&v, "segments"))
-        .transpose()?;
-    if let Some(segments) = segments
-        && !(1..=32).contains(&segments)
-    {
-        return Err(input("STEP scene tessellation segments must be 1..32"));
-    }
-
-    let (model, certificate, report, semantic) = import_step_scene(&text)?;
+/// Product tree and display data of an imported model.
+fn describe(model: &Model, semantic: &StepSemanticMetadata) -> Result<Value> {
     let diagnostics = if semantic.xde.products.len() == 1 {
-        semantic.xde.validation_diagnostics(&model, 1e-7, 1e-6)?
+        semantic.xde.validation_diagnostics(model, 1e-7, 1e-6)?
     } else {
         // An aggregate assembly mass cannot validate a component's authored value.
         Vec::new()
@@ -150,7 +126,7 @@ pub(crate) fn import(v: Value) -> Result<Value> {
         }
         let body_display = display(body_style)?;
         let mut faces = Vec::new();
-        for face_index in body_face_indices(&model, body_index) {
+        for face_index in body_face_indices(model, body_index) {
             let face_display = display(semantic.presentation.face_style(face_index, body_index))?;
             let topology_face_id = model.1.faces[face_index].to_string();
             flat_faces.push(json!({
@@ -225,6 +201,68 @@ pub(crate) fn import(v: Value) -> Result<Value> {
         .iter()
         .map(|item| json!({"code":item.code,"entity":item.entity,"detail":item.detail}))
         .collect();
+    Ok(json!({
+        "sceneTree":{
+            "kind":"stepScene",
+            "products":products,
+            "assembly":assembly,
+            "unsupported":{
+                "presentation":unsupported_presentation,
+                "xde":unsupported_xde,
+            },
+        },
+        "display":{
+            "products":flat_products,
+            "bodies":flat_bodies,
+            "faces":flat_faces,
+        },
+    }))
+}
+
+/// The scene of a model that is already open. Names and colours that cannot be read leave
+/// `{error}`, not a refused import.
+pub(crate) fn attached(model: &Model, semantic: Result<StepSemanticMetadata>) -> Value {
+    match semantic.and_then(|semantic| describe(model, &semantic)) {
+        Ok(scene) => scene,
+        Err(error) => json!({"error":error.message}),
+    }
+}
+
+/// STEP geometry of any protocol with `scene`, built once.
+pub(crate) fn exchange_import(v: &Value) -> Result<Value> {
+    let (mut imported, model, semantic) = bridge_cad::import_step_with_scene(v)?;
+    imported["scene"] = attached(&model, semantic);
+    Ok(imported)
+}
+
+/// Import `{text, segments?}` as an exact B-rep plus scene/display JSON.
+/// A mesh is tessellated only when `segments` is explicitly present.
+pub(crate) fn import(v: Value) -> Result<Value> {
+    let object = v.as_object().ok_or_else(|| {
+        input("STEP scene import expects an object containing text and optional segments")
+    })?;
+    if !object.contains_key("text")
+        || object
+            .keys()
+            .any(|key| !matches!(key.as_str(), "op" | "text" | "segments"))
+    {
+        return Err(input(
+            "STEP scene import expects op, text and optional segments only",
+        ));
+    }
+    let text: String = field(&v, "text")?;
+    let segments = object
+        .contains_key("segments")
+        .then(|| field::<usize>(&v, "segments"))
+        .transpose()?;
+    if let Some(segments) = segments
+        && !(1..=32).contains(&segments)
+    {
+        return Err(input("STEP scene tessellation segments must be 1..32"));
+    }
+
+    let (model, certificate, report, semantic) = import_step_scene(&text)?;
+    let scene = describe(&model, &semantic)?;
     let mut result = json!({
         "model":model,
         "certificate":{
@@ -245,20 +283,8 @@ pub(crate) fn import(v: Value) -> Result<Value> {
             "instanceCount":report.instance_count,
             "reachableCount":report.reachable_count,
         },
-        "sceneTree":{
-            "kind":"stepScene",
-            "products":products,
-            "assembly":assembly,
-            "unsupported":{
-                "presentation":unsupported_presentation,
-                "xde":unsupported_xde,
-            },
-        },
-        "display":{
-            "products":flat_products,
-            "bodies":flat_bodies,
-            "faces":flat_faces,
-        },
+        "sceneTree":scene["sceneTree"],
+        "display":scene["display"],
     });
     if let Some(segments) = segments {
         result["mesh"] = json!(super::brep::nurbs(&model, segments)?);
@@ -271,7 +297,7 @@ mod tests {
     use super::*;
     use cad_step::step_interchange_v3::step_xde::StepValidationProperties;
     use cad_step::step_interchange_v3::{
-        StepProductMetadata, StepSemanticMetadata, export_step_v9_with_metadata,
+        StepProductMetadata, export_step_v9_with_metadata,
     };
 
     fn style(red: f64, green: f64, blue: f64, layer: &str) -> StepPresentationStyle {
@@ -331,6 +357,22 @@ mod tests {
         let meshed = import(json!({"text":semantic_fixture(),"segments":2})).unwrap();
         assert!(meshed["mesh"]["faceIds"].is_array());
         assert!(meshed["mesh"]["topologyFaceIds"].is_array());
+    }
+
+    #[test]
+    fn an_import_with_its_scene_agrees_with_the_separate_scene() {
+        let text = semantic_fixture();
+        let scene = import(json!({"text":text})).unwrap();
+        let ask = |request: Value| crate::dispatch(request).unwrap();
+        let exchange = json!({"op":"brep_exchange_import","format":"step","text":text,"maxCells":1000000,"scene":true});
+        let document = json!({"op":"brep_nurbs_import_step_v10","text":text,"scene":true});
+        for opened in [ask(exchange), ask(document)] {
+            assert_eq!(opened["model"]["bodies"], scene["model"]["bodies"]);
+            assert_eq!(opened["scene"]["sceneTree"], scene["sceneTree"]);
+            assert_eq!(opened["scene"]["display"], scene["display"]);
+        }
+        let plain = ask(json!({"op":"brep_nurbs_import_step_v10","text":text}));
+        assert_eq!(plain["scene"], Value::Null);
     }
 
     #[test]

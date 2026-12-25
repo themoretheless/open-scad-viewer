@@ -67,10 +67,10 @@ fn append(rows: &Value, order: Order, pnmax: usize, out: &mut Vec<[u32; 3]>) -> 
                 Order::Strip if i % 2 == 1 => [last, prev, next],
                 _ => [prev, last, next],
             };
-            if tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0] {
-                return Err(refuse("Topologically degenerate STEP triangle"));
+            // A strip repeats an index to turn or to go on elsewhere; no surface is lost.
+            if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
+                out.push(tri);
             }
-            out.push(tri);
             (prev, last) = (last, next);
         }
     }
@@ -257,5 +257,19 @@ impl Reader {
             geometric_link,
             triangles,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeated_index_in_a_strip_adds_no_triangle() {
+        let row = |ids: &[i64]| Value::List(ids.iter().map(|&id| Value::Integer(id)).collect());
+        let mut out = Vec::new();
+        append(&Value::List(vec![row(&[1, 2, 3, 3, 4, 5])]), Order::Strip, 5, &mut out).unwrap();
+        assert_eq!(out, [[0, 1, 2], [3, 2, 4]]);
+        assert!(append(&Value::List(vec![row(&[1, 2, 6])]), Order::Single, 5, &mut out).is_err());
     }
 }

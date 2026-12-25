@@ -108,6 +108,7 @@ struct DirectBuildOptions {
     allow_open_shells: bool,
     preserve_authored_charts: bool,
     repair_pcurves: bool,
+    widened: bool,
     /// How identities are installed on the built model.
     ids: BuildIds,
 }
@@ -316,6 +317,9 @@ fn axis2(
     };
     let mut x = if args.len() > 3 && !matches!(args[3], Value::Omitted) {
         direction(entities, one_ref(&args[3], "AXIS2 ref direction")?, 3)?
+    } else if z[1].hypot(z[2]) <= 1e-12 {
+        // ISO 10303-42 first_proj_axis: the default leaves the X axis of a frame looking along it.
+        vec![0., 1., 0.]
     } else {
         vec![1., 0., 0.]
     };
@@ -455,7 +459,7 @@ fn read_spline_curve(
     interior_points: bool,
     set_tolerance: Option<f64>,
 ) -> Result<Curve> {
-    let geometric = set_tolerance.is_some();
+    let geometric = set_tolerance.is_some() || interior_points;
     let parts = components(entities, id)?;
     if parts.len() == 1 && !matches!(parts[0].0, "B_SPLINE_CURVE_WITH_KNOTS") {
         return curve_with_selectors(entities, id, dim, scale, interior_points);
@@ -523,6 +527,17 @@ fn read_spline_curve(
     };
     if geometric && spline_set::clamped(&c.knots, c.degree) {
         c.periodic = false;
+    }
+    if interior_points && c.control_points.len() > long_spline::KERNEL_POLES {
+        c.periodic = false;
+        c = long_spline::thinned(&c)?;
+    }
+    if interior_points && c.periodic && c.validate().is_err() {
+        // Closed in space, but its poles do not repeat: only the active span is the curve.
+        c.periodic = false;
+        c.validate()?;
+        let [a, b] = c.domain();
+        c = c.trim(a, b)?;
     }
     c.validate()?;
     if let Some(tol) = set_tolerance && closed && !c.periodic {
@@ -647,7 +662,9 @@ fn analytic_surface_limits(
         // the net stays regular on the open domain.
         let low = if ty == "CONICAL_SURFACE" {
             let slope = semi.tan();
-            if slope.abs() > 1e-12 { v_min.max(-radius / slope) } else { v_min }
+            // A tip that rounding left just above the apex is the apex.
+            const TIP_MM: f64 = 1e-6;
+            if slope.abs() > 1e-12 && v_min <= -radius / slope + TIP_MM { -radius / slope } else { v_min }
         } else {
             v_min
         };
@@ -881,15 +898,16 @@ fn linear_extrusion_surface(
 }
 
 fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Result<Surface> {
-    read_spline_surface(entities, id, scale, None)
+    read_spline_surface(entities, id, scale, None, false)
 }
 fn read_spline_surface(
     entities: &BTreeMap<usize, Entity>,
     id: usize,
     scale: f64,
     set_tolerance: Option<f64>,
+    retained: bool,
 ) -> Result<Surface> {
-    let geometric = set_tolerance.is_some();
+    let geometric = set_tolerance.is_some() || retained;
     let parts = components(entities, id)?;
     if let [("SURFACE_OF_LINEAR_EXTRUSION", args)] = parts.as_slice() {
         return linear_extrusion_surface(entities, args, scale);
@@ -1026,6 +1044,12 @@ fn read_spline_surface(
         if spline_set::clamped(&s.knots_u, du) { s.periodic_u = false; }
         if spline_set::clamped(&s.knots_v, dv) { s.periodic_v = false; }
     }
+    if retained && (s.periodic_u || s.periodic_v) && s.validate().is_err() {
+        // Closed in space, but its poles do not repeat: only the active span is the surface.
+        (s.periodic_u, s.periodic_v) = (false, false);
+        s.validate()?;
+        s = s.trim([s.knots_u[du], s.knots_u[nu], s.knots_v[dv], s.knots_v[nv]])?;
+    }
     s.validate()?;
     if let Some(tol) = set_tolerance {
         spline_set::check_seams(&s, pu && !s.periodic_u, pv && !s.periodic_v, tol)?;
@@ -1034,8 +1058,15 @@ fn read_spline_surface(
 }
 
 mod units;
+mod weld;
+mod sphere_frame;
+mod edge_refit;
+mod long_spline;
+mod polar_seam;
+mod single_sheet;
+mod spline_poles;
 pub(crate) use units::unit_scale;
-use units::{length_scale, uncertainty_mm};
+use units::{coarse_uncertainty_mm, length_scale, uncertainty_mm};
 
 pub(crate) fn mesh_context(
     entities: &BTreeMap<usize, Entity>,
@@ -1387,6 +1418,9 @@ struct DirectBuilder<'a> {
     trim_repairs: Vec<crate::TrimRepair>,
     remaining_trim_work: usize,
     curve_bounded_used: BTreeSet<usize>,
+    /// Present when the file misses its declared accuracy, so that its edges and vertices
+    /// are checked against the faces around them.
+    neighbours: Option<edge_refit::Neighbours>,
     periodic_certificates: BTreeMap<usize, bool>,
     loops: Vec<Loop>,
     loop_entity: Vec<usize>,
@@ -1399,6 +1433,14 @@ struct DirectBuilder<'a> {
     shell_entity: Vec<usize>,
     bodies: Vec<Body>,
     body_entity: Vec<usize>,
+}
+/// Loops of one face before the outer one is settled.
+struct FaceBounds {
+    outer: Option<usize>,
+    holes: Vec<usize>,
+    whole_sphere: bool,
+    /// A bound was a single point, typically the tip of a cone.
+    apex: bool,
 }
 impl<'a> DirectBuilder<'a> {
     fn vertex(&mut self, id: usize) -> Result<usize> {
@@ -1414,6 +1456,7 @@ impl<'a> DirectBuilder<'a> {
             one_ref(&a[1], "VERTEX_POINT geometry")?,
             self.scale,
         )?;
+        let p = self.settled_vertex(id, p)?;
         let index = self.vertices.len();
         self.vertices.push(Vertex { point: p });
         self.vertex_map.insert(id, index);
@@ -1437,7 +1480,7 @@ impl<'a> DirectBuilder<'a> {
         let direct = self.ap242_composition
             && components(self.entities, geometry)?
                 .iter()
-                .any(|(kind, _)| matches!(*kind, "LINE" | "CIRCLE" | "B_SPLINE_CURVE_WITH_KNOTS"));
+                .any(|(kind, _)| matches!(*kind, "LINE" | "CIRCLE" | "ELLIPSE" | "B_SPLINE_CURVE_WITH_KNOTS"));
         let (gty, ga) = if direct {
             ("", &[][..])
         } else {
@@ -1478,6 +1521,7 @@ impl<'a> DirectBuilder<'a> {
                     va == vb,
                     same_sense,
                     self.scale,
+                    if direct { self.edge_reach() } else { 0. },
                 )
                 .map_err(|e| refuse(format!("EDGE_CURVE #{id} on surface #{surface_id}: {}", e.message)))?
             } else if self.ap242_composition {
@@ -1491,6 +1535,10 @@ impl<'a> DirectBuilder<'a> {
             } else {
                 curve(self.entities, curve_3d, 3, self.scale)?
             };
+            if direct && long_spline::is_long(self.entities, curve_3d)? {
+                self.note_refit(id, "refitEdge");
+            }
+            let built = if direct && self.neighbours.is_some() { self.settled_edge(id, built, [start, end])? } else { built };
             let mut c3 = if !direct && circle && va != vb {
                 angular_edges::arc(self.entities, curve_3d, self.scale, points, &built)?
             } else { built };
@@ -1508,8 +1556,9 @@ impl<'a> DirectBuilder<'a> {
                     .sum::<f64>()
                     .sqrt()
             };
-            if endpoint_error(&curve_start, &self.vertices[va]) > 1e-7
-                || endpoint_error(&curve_end, &self.vertices[vb]) > 1e-7
+            let near = if direct { self.tolerance_mm.clamp(1e-7, 1e-2) * (1. + 1e-9) } else { 1e-7 };
+            if endpoint_error(&curve_start, &self.vertices[va]) > near
+                || endpoint_error(&curve_end, &self.vertices[vb]) > near
             {
                 return Err(refuse(
                     "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
@@ -1627,35 +1676,31 @@ impl<'a> DirectBuilder<'a> {
         if coedges.is_empty() {
             return Err(refuse("EDGE_LOOP cannot be empty"));
         }
+        if self.interior_point_selectors {
+            let rebuilt = coedges.iter().map(|c| self.rebuilt_trims.contains(&c.edge)).collect::<Vec<_>>();
+            weld::join_loop(&mut coedges, &rebuilt, surface, self.tolerance_mm)?;
+            if rebuilt.iter().all(|&rebuilt| rebuilt) {
+                weld::unroll_loop(&mut coedges, surface);
+            }
+        }
         let index = self.loops.len();
         self.loops.push(Loop { coedges });
         self.loop_entity.push(id);
         Ok(index)
     }
-    fn face(&mut self, id: usize) -> Result<usize> {
-        let (ty, a) = call(self.entities, id)?;
-        if ty != "ADVANCED_FACE" || a.len() != 4 {
-            return Err(refuse("CLOSED_SHELL member is not ADVANCED_FACE"));
-        }
-        let referenced_surface = one_ref(&a[2], "ADVANCED_FACE surface")?;
-        let bounded = bounded::read(self.entities, referenced_surface)?;
-        let sid = bounded.as_ref().map_or(referenced_surface, |spec| spec.basis);
-        self.curve_bounded_used.clear();
-        let mut surface = if self.ap242_composition {
-            surface_v5(self.entities, sid, self.scale)?
-        } else if self.analytic_surfaces {
-            surface_v4(self.entities, sid, self.scale)?
-        } else {
-            surface(self.entities, sid, self.scale)?
-        };
-        let parts=components(self.entities,sid)?;
-        let carrier=if self.ap242_composition && parts.len()==1 {parts[0].0} else {""};
+    fn face_bounds(
+        &mut self,
+        id: usize,
+        sid: usize,
+        bounds: &[Value],
+        surface: &Surface,
+        carrier: &str,
+        single_chart_bound: bool,
+    ) -> Result<FaceBounds> {
         let mut whole_sphere=false;
+        let mut apex=false;
         let mut outer = None;
         let mut holes = Vec::new();
-        let bounds = list(&a[1], "ADVANCED_FACE bounds")?;
-        let single_chart_bound = bounds.len() == 1 && self.ap242_composition
-            && !surface.periodic_u && !surface.periodic_v;
         for bound in bounds {
             let bid = one_ref(bound, "ADVANCED_FACE bound")?;
             let (bty, ba) = call(self.entities, bid)?;
@@ -1674,13 +1719,14 @@ impl<'a> DirectBuilder<'a> {
                 }
                 if single_chart_bound && carrier=="SPHERICAL_SURFACE" {
                     boolean(&ba[2],"FACE_BOUND orientation")?;
-                    outer=Some(self.sphere_chart(id,loop_id,vertex,&surface)?);
+                    outer=Some(self.sphere_chart(id,loop_id,vertex,surface)?);
                     whole_sphere=true;
                 }
                 // A point-only bound has no 2D area (typically a periodic-surface pole).
+                apex=true;
                 continue;
             }
-            let loop_index = self.loop_(loop_id, sid, &surface)?;
+            let loop_index = self.loop_(loop_id, sid, surface)?;
             if !boolean(&ba[2], "FACE_BOUND orientation")? {
                 for c in &mut self.loops[loop_index].coedges {
                     c.reversed = !c.reversed;
@@ -1696,14 +1742,72 @@ impl<'a> DirectBuilder<'a> {
                 holes.push(loop_index);
             }
         }
+        Ok(FaceBounds { outer, holes, whole_sphere, apex })
+    }
+    fn face(&mut self, id: usize) -> Result<usize> {
+        let (ty, a) = call(self.entities, id)?;
+        if ty != "ADVANCED_FACE" || a.len() != 4 {
+            return Err(refuse("CLOSED_SHELL member is not ADVANCED_FACE"));
+        }
+        let referenced_surface = one_ref(&a[2], "ADVANCED_FACE surface")?;
+        let bounded = bounded::read(self.entities, referenced_surface)?;
+        let sid = bounded.as_ref().map_or(referenced_surface, |spec| spec.basis);
+        self.curve_bounded_used.clear();
+        let mut surface = if self.ap242_composition {
+            read_spline_surface(self.entities, sid, self.scale, None, self.interior_point_selectors)?
+        } else if self.analytic_surfaces {
+            surface_v4(self.entities, sid, self.scale)?
+        } else {
+            surface(self.entities, sid, self.scale)?
+        };
+        let parts=components(self.entities,sid)?;
+        let carrier=if self.ap242_composition && parts.len()==1 {parts[0].0} else {""};
+        let loops_before = self.loops.len();
+        let bounds = list(&a[1], "ADVANCED_FACE bounds")?;
+        let single_chart_bound = bounds.len() == 1 && self.ap242_composition
+            && !surface.periodic_u && !surface.periodic_v;
+        let sphere = (self.interior_point_selectors && carrier == "SPHERICAL_SURFACE").then(|| -> Result<_> {
+            Ok((boolean(&a[3], "ADVANCED_FACE same_sense")?, one_ref(&parts[0].1[1], "sphere placement")?))
+        }).transpose()?;
+        if let Some((sense, placement)) = sphere
+            && let Some(turned) = self.turned_sphere(bounds, sense, &surface, placement, true)? {
+            surface = turned;
+        }
+        let mut read = self.face_bounds(id, sid, bounds, &surface, carrier, single_chart_bound);
+        if read.is_err() && let Some((sense, placement)) = sphere
+            && let Some(turned) = self.turned_sphere(bounds, sense, &surface, placement, false)? {
+            self.loops.truncate(loops_before);
+            self.loop_entity.truncate(loops_before);
+            surface = turned;
+            read = self.face_bounds(id, sid, bounds, &surface, carrier, single_chart_bound);
+        }
+        let FaceBounds { mut outer, mut holes, whole_sphere, apex } = read?;
+        if self.interior_point_selectors && !name(a).is_some_and(|n| identity_payload(n).is_some())
+            && let Some(named) = outer && !holes.is_empty()
+            && let Some(at) = parameter_edges::misnamed_outer(&self.loops, named, &holes, &surface)? {
+            outer = Some(std::mem::replace(&mut holes[at], named));
+        }
         if self.analytic_surfaces {
+            let tip = if self.interior_point_selectors && carrier == "CONICAL_SURFACE" {
+                self.tip_inside(&outer.into_iter().chain(holes.iter().copied()).collect::<Vec<_>>(), sid, &surface)?
+            } else {
+                None
+            };
             let curves = outer.into_iter().chain(holes.iter().copied())
                 .flat_map(|index| self.loops[index].coedges.iter().map(|c| &c.pcurve));
-            chart_units::finite_generator(self.entities,sid,self.scale,&mut surface,curves)?;
+            chart_units::finite_generator(self.entities,sid,self.scale,&mut surface,curves,tip)?;
+        }
+        if self.interior_point_selectors && !whole_sphere && matches!(carrier, "CONICAL_SURFACE" | "SPHERICAL_SURFACE") {
+            let wires = outer.into_iter().chain(holes.iter().copied()).collect::<Vec<_>>();
+            self.clear_polar_seam(&wires, &mut surface)?;
         }
         if !whole_sphere && matches!(carrier,"CONICAL_SURFACE"|"CYLINDRICAL_SURFACE"|"TOROIDAL_SURFACE"|"SPHERICAL_SURFACE") {
             for wire in outer.into_iter().chain(holes.iter().copied()) {
                 self.axial_chart(id,wire,&mut surface,carrier)?;
+            }
+        } else if self.interior_point_selectors && carrier != "PLANE" && !surface.closed_u() && !surface.closed_v() {
+            for wire in outer.into_iter().chain(holes.iter().copied()) {
+                self.close_point_sides(id, wire, &mut surface)?;
             }
         } else if self.allow_open_shells && !self.seam_use.is_empty() && !surface.periodic_u && !surface.periodic_v {
             // A clamped closed spline can carry two shores on one
@@ -1713,10 +1817,10 @@ impl<'a> DirectBuilder<'a> {
             }
         }
         let same_sense = boolean(&a[3], "ADVANCED_FACE same_sense")?;
-        let inferred = self.ap242_composition && outer.is_none() && holes.len()>1
+        let inferred = self.ap242_composition && outer.is_none() && (holes.len()>1 || apex && holes.len()==1)
             && !surface.periodic_u && !surface.periodic_v && !name(a).is_some_and(|n|identity_payload(n).is_some());
         if inferred {
-            outer=Some(parameter_edges::implicit_outer(&self.loops,&mut holes,same_sense)?);
+            outer=Some(parameter_edges::implicit_outer(&self.loops,&mut holes,same_sense,&surface)?);
         }
         if let Some(spec) = &bounded {
             self.check_boundary(spec, &surface, outer, &holes, same_sense)?;
@@ -1784,8 +1888,11 @@ impl<'a> DirectBuilder<'a> {
             && !whole_sphere
             && !(external_implicit_outer || inferred)
             && !authored_mirror;
+        // An external file traverses its bounds around the oriented face, which the
+        // mirrored chart already follows. Marking its use as well would turn it twice.
         let carries_own_orientation = mirrored_in_place
-            && (surface.closed_u()
+            && (self.interior_point_selectors && !self_authored
+                || surface.closed_u()
                 || surface.closed_v()
                 || surface.periodic_u
                 || surface.periodic_v);
@@ -1964,6 +2071,7 @@ fn build_direct_roots(
         allow_open_shells,
         preserve_authored_charts,
         repair_pcurves,
+        widened,
         ids,
     } = options;
     let adjusted = chart_units::normalize(entities, roots, angle)?;
@@ -1993,6 +2101,7 @@ fn build_direct_roots(
         trim_repairs: Vec::new(),
         remaining_trim_work: 4_000_000,
         curve_bounded_used: BTreeSet::new(),
+        neighbours: widened.then(|| edge_refit::Neighbours::read(entities)).transpose()?,
         periodic_certificates: BTreeMap::new(),
         loops: vec![],
         loop_entity: vec![],
@@ -2017,6 +2126,9 @@ fn build_direct_roots(
         } else {
             builder.root(root)?
         }
+    }
+    if interior_point_selectors {
+        builder.single_sheets()?;
     }
     // Faces discover vertices and edges in traversal order, which need not
     // match their STEP entity order. Restore those stable orders and remap
@@ -2341,6 +2453,76 @@ fn merkle_entity_digest(
     Ok((digest, need))
 }
 
+/// Rounds of refinement for a graph with a cycle; each looks one reference further.
+const CYCLIC_ROUNDS: usize = 16;
+
+/// Identity of an entity graph with a reference cycle, which a content digest cannot follow:
+/// STEP lets views and drawings refer to each other. Every entity starts with one label and
+/// takes the digest of itself with the labels of its references, round by round. Nothing for
+/// a graph without a cycle.
+pub(crate) fn cyclic_graph_identity(entities: &BTreeMap<usize, Entity>) -> Result<Option<String>> {
+    fn references(value: &Value, out: &mut Vec<usize>) {
+        match value {
+            Value::Ref(id) => out.push(*id),
+            Value::List(items) | Value::Call(_, items) => items.iter().for_each(|item| references(item, out)),
+            _ => {}
+        }
+    }
+    let mut waits = BTreeMap::<usize, usize>::new();
+    let mut users = BTreeMap::<usize, Vec<usize>>::new();
+    for (&id, entity) in entities {
+        let mut uses = Vec::new();
+        references(&entity.value, &mut uses);
+        waits.insert(id, uses.len());
+        uses.into_iter().for_each(|used| users.entry(used).or_default().push(id));
+    }
+    let mut ready = waits.iter().filter(|(_, left)| **left == 0).map(|(id, _)| *id).collect::<Vec<_>>();
+    let mut settled = 0;
+    while let Some(id) = ready.pop() {
+        settled += 1;
+        for user in users.get(&id).into_iter().flatten() {
+            let Some(left) = waits.get_mut(user) else { continue };
+            *left -= 1;
+            if *left == 0 {
+                ready.push(*user);
+            }
+        }
+    }
+    // A reference to nothing also leaves entities waiting; the content digest names it.
+    if settled == entities.len() || users.keys().any(|id| !entities.contains_key(id)) {
+        return Ok(None);
+    }
+    let mut labels = entities.keys().map(|id| (*id, ([0u8; 32], 0))).collect::<MerkleCache>();
+    for _ in 0..CYCLIC_ROUNDS {
+        let mut next = MerkleCache::new();
+        for (&id, entity) in entities {
+            let mut hasher = Sha256::new();
+            merkle_feed(&entity.value, entities, &mut BTreeSet::new(), 0, &mut labels, &mut hasher)?;
+            next.insert(id, (hasher.finalize().into(), 0));
+        }
+        labels = next;
+    }
+    let mut nodes = labels.values().map(|(digest, _)| *digest).collect::<Vec<_>>();
+    nodes.sort_unstable();
+    Ok(Some(hash(&nodes.iter().flatten().map(|byte| format!("{byte:02x}")).collect::<String>())))
+}
+
+#[cfg(test)]
+mod cyclic_identity_tests {
+    use super::*;
+
+    #[test]
+    fn a_cycle_of_references_has_an_identity_that_ignores_numbers_and_sees_values() {
+        let identity = |text: &str| cyclic_graph_identity(&crate::step_part21::parse(text).unwrap()).unwrap();
+        let cycle = "#1=VIEW('a',#2);#2=DRAWING('b',(#1,#3));#3=SIZE('',5.);";
+        assert_eq!(identity(cycle), identity("#7=DRAWING('b',(#9,#8));#8=SIZE('',5.);#9=VIEW('a',#7);"));
+        assert_ne!(identity(cycle), identity("#1=VIEW('a',#2);#2=DRAWING('b',(#1,#3));#3=SIZE('',6.);"));
+        assert!(identity(cycle).is_some());
+        assert!(identity("#2=DRAWING('b',(#3));#3=SIZE('',5.);").is_none());
+        assert!(identity("#2=DRAWING('b',(#4));").is_none());
+    }
+}
+
 /// Merkle content digest of one entity: its own compact binary value with each
 /// reference replaced by the referenced entity's digest. Work is proportional
 /// to the entity's own size, so exporting a model hashes every entity once
@@ -2487,8 +2669,8 @@ fn restore_identity(
 #[path = "step_interchange_v3/import_routes.rs"]
 mod import_routes;
 pub use import_routes::{
-    import_step_geometry,StepGeometryImport,
-    import_step_v10_with_pmi, StepImportWithPmi,
+    import_step_geometry,import_step_geometry_with_scene,StepGeometryImport,
+    import_step_v10_with_pmi, import_step_v10_with_scene, StepImportWithPmi,
     StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     import_step_shared_assembly, import_step_occurrence_colours, import_named_step_assembly, import_step_product_paths, export_step_product_subassembly, replace_step_product_at_path, move_step_product_branch, step_branch_parts_list, step_branch_bounds, step_branch_mass_properties, StepBranchPartQuantity, NamedStepAssembly, StepPartsListRow, StepPartSurfaceUsage, StepPartQuantityChange, StepAssemblyOccurrence, StepClearanceCheck, StepClearanceStatus, StepMinimumClearance, StepMaterialDelta, StepRayMaterialCoverage, StepSharedAssembly,
     export_step_v10, import_step_v3, import_step_v3_with_metadata, import_step_v4,

@@ -16,9 +16,16 @@ pub fn nurbs(model: &brep_core::Model, segments: usize) -> Result<Tessellation> 
 
 /// Display-only tessellation: structural validation instead of the full
 /// sampled agreement, because the emitted mesh is an estimate and its boundary
-/// incidence is verified before it is returned.
+/// incidence is verified before it is returned. A part that is too large for the
+/// triangle budget at `segments` is shown with fewer.
 pub fn nurbs_structural(model: &brep_core::Model, segments: usize) -> Result<Tessellation> {
-    nurbs_with_schedule_structural(model, segments, FreeformTessNote::SampledUncertified, true)
+    let mut coarser = segments;
+    loop {
+        match nurbs_with_schedule_structural(model, coarser, FreeformTessNote::SampledUncertified, true) {
+            Err(error) if error.code == OVER_BUDGET && coarser > 3 => coarser = (coarser * 3 / 4).max(3),
+            result => return result,
+        }
+    }
 }
 
 pub(super) fn nurbs_with_freeform_note(
@@ -92,18 +99,24 @@ fn emit(
     for shell in &model.shells {
         for use_ in &shell.faces {
             let face = &model.faces[use_.face];
-            let outer = registry.sample_wire(model, face, face.outer)?;
+            let at_face = |stage: &str, error: nurbs_core::Error| {
+                nurbs_core::Error::new(error.code, format!("Face {} {stage}: {}", use_.face, error.message))
+            };
+            let outer = registry.sample_wire(model, face, face.outer)
+                .map_err(|error| at_face("boundary", error))?;
             let holes = face
                 .holes
                 .iter()
                 .map(|&wire| registry.sample_wire(model, face, wire))
-                .collect::<Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()
+                .map_err(|error| at_face("boundary", error))?;
             let fill = || {
                 let authored = bounded_edges.then(|| {
                     std::iter::once(face.outer).chain(face.holes.iter().copied())
                         .map(|i| model.loops[i].coedges.len()).sum()
                 });
                 triangulate_boundary(&outer, &holes, authored, use_.face, &owners)
+                    .map_err(|error| at_face("triangulation", error))
             };
             let built = if is_affine_plane(&face.surface, model.tolerance_mm) {
                 fill()?
@@ -117,7 +130,7 @@ fn emit(
                     face,
                     refine_trimmed_face(face, fill()?, segments)
                         .map_err(|error| {
-                            input(format!("Face {} refinement: {}", use_.face, error.message))
+                            at_face("refinement", error)
                         })?,
                 )?
             };

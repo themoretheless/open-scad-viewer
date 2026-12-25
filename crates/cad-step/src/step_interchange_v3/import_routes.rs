@@ -97,6 +97,18 @@ pub(super) const UNREACHABLE_ALLOWLIST: &[&str] = &[
     "APPLIED_SECURITY_CLASSIFICATION_ASSIGNMENT", "EXTERNAL_CLASS_LIBRARY",
     "ITEM_DEFINED_TRANSFORMATION", "AXIS2_PLACEMENT_3D", "CARTESIAN_POINT", "DIRECTION",
     "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION", "CARTESIAN_TRANSFORMATION_OPERATOR_3D",
+    // Views, supplemental geometry and datum definitions next to the product shape. A solid
+    // that no product reaches is still refused: solids and closed shells are not listed here.
+    "SHAPE_REPRESENTATION", "REPRESENTATION_RELATIONSHIP", "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
+    "APLL_POINT_WITH_SURFACE", "AUXILIARY_LEADER_LINE", "DESCRIPTION_ATTRIBUTE", "DOCUMENT", "DOCUMENT_TYPE",
+    "DIRECTED_DIMENSIONAL_LOCATION", "CENTRE_OF_SYMMETRY", "DIMENSIONAL_SIZE_WITH_DATUM_FEATURE",
+    "SHAPE_ASPECT_DERIVING_RELATIONSHIP", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE",
+    "B_SPLINE_SURFACE_WITH_KNOTS", "ELLIPSE", "VERTEX_LOOP",
+    "REPRESENTATION_ITEM", "GEOMETRIC_REPRESENTATION_ITEM", "QUALIFIED_REPRESENTATION_ITEM",
+    "POSITIVE_LENGTH_MEASURE", "LENGTH_MEASURE", "PLANE_ANGLE_MEASURE", "REPOSITIONED_TESSELLATED_ITEM",
+    "TESSELLATED_ITEM", "CHARACTERIZED_OBJECT", "CHARACTERIZED_REPRESENTATION", "ANNOTATION_OCCURRENCE",
+    "UNEQUALLY_DISPOSED_GEOMETRIC_TOLERANCE", "CURVE", "BOUNDED_CURVE", "B_SPLINE_CURVE", "RATIONAL_B_SPLINE_CURVE",
+    "SURFACE", "BOUNDED_SURFACE", "B_SPLINE_SURFACE", "RATIONAL_B_SPLINE_SURFACE",
 ];
 
 const EXACT_BREP_REPRESENTATION: &str = "ADVANCED_BREP_SHAPE_REPRESENTATION";
@@ -136,7 +148,7 @@ type DirectImport = (
     Model,
     FeatureCertificate,
     StepV3Report,
-    Option<StepSemanticMetadata>,
+    Option<Result<StepSemanticMetadata>>,
     BTreeMap<usize, Entity>,
     TopologyMapping,
 );
@@ -150,6 +162,8 @@ struct DirectImportRoute<'a> {
     ap242_composition: bool,
     allow_degenerate: bool,
     authored_identity: bool,
+    /// Build with a coarser tolerance than the file declares.
+    widened: bool,
 }
 
 fn product_hierarchy_entry(id: usize, ty: &str, args: &[Value]) -> Option<String> {
@@ -340,8 +354,27 @@ fn build_direct(
 )->Result<DirectImport>{
     let entities = parse(text)?;
     let authored_identity = has_authored_identity(&entities);
-    let route = DirectImportRoute { entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity };
-    let (occurrences, linked, roots, ignored, has_auxiliary) = inspect_direct_graph(&route)?;
+    let mut route = DirectImportRoute {
+        entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity, widened: false,
+    };
+    let import = build_route(&route, include_semantic).or_else(|refusal| {
+        // Writers miss the accuracy that they declare. One more try with a coarser tolerance
+        // opens such a file; the report names both values.
+        if !route.is_v9_or_later() || authored_identity {
+            return Err(refusal);
+        }
+        route.widened = true;
+        build_route(&route, include_semantic).map_err(|_| refusal)
+    })?;
+    let (model, certificate, report, semantic, identity_map) = import;
+    Ok((model, certificate, report, semantic, entities, identity_map))
+}
+
+type BuiltRoute = (Model, FeatureCertificate, StepV3Report, Option<Result<StepSemanticMetadata>>, TopologyMapping);
+
+fn build_route(route: &DirectImportRoute<'_>, include_semantic: bool) -> Result<BuiltRoute> {
+    let DirectImportRoute { entities, capability, ap242_composition, authored_identity, .. } = *route;
+    let (occurrences, linked, roots, ignored, has_auxiliary) = inspect_direct_graph(route)?;
     let occurrence_count = occurrences.len();
     let placed: assembly_scene::PlacedBodies = if include_semantic {
         occurrences.iter().map(|item| (item.path.clone(), item.bodies.clone())).collect()
@@ -358,8 +391,8 @@ fn build_direct(
     for occurrence in &occurrences {
         unit_scope.extend(occurrence.linked.iter().copied());
     }
-    let length_scale_to_mm = length_scale(&entities, &unit_scope, true).ok();
-    let declared_uncertainty_mm = uncertainty_mm(&entities, &unit_scope).ok().flatten();
+    let length_scale_to_mm = length_scale(entities, &unit_scope, true).ok();
+    let declared_uncertainty_mm = units::context_uncertainty_mm(entities, &unit_scope, false).ok().flatten();
     let (mut model, identity_map, mut trim_repairs) = if ap242_composition {
         route.build_occurrence_model(occurrences)?
     } else {
@@ -372,17 +405,27 @@ fn build_direct(
         // remapping them.
         model.refresh_change_set_from_identities();
     }
-    let retained_history=route.is_v9_or_later() && crate::step_history::read(&entities,&mut model,identity.preserved)?;
+    let retained_history=route.is_v9_or_later() && crate::step_history::read(entities,&mut model,identity.preserved)?;
     model.validate()?;
     let mut metadata_loss = route.metadata_loss(identity.preserved, has_auxiliary);
     let previous=trim_repairs.len();
     crate::periodic_import::poles::repair(&mut model,&identity_map,&mut identity,&mut trim_repairs)?;
+    if trim_repairs.iter().any(|r| r.action.starts_with("refit")) {
+        metadata_loss.push("geometry.edge_refit".into());
+    }
     if previous!=trim_repairs.len(){metadata_loss.push("topology.pole_edge_split".into());}
+    let sheet_faces = route.sheet_faces_left_out(&identity_map);
+    if sheet_faces > 0 {
+        metadata_loss.push(format!("geometry.sheet_faces_left_out:{sheet_faces}"));
+    }
+    if route.widened {
+        metadata_loss.push("geometry.tolerance_widened".into());
+    }
     let mut certificate_notes = route.certificate_notes();
     if retained_history {certificate_notes.push("product_topology_history")}
     let tolerance_mm = model.tolerance_mm;
-    let semantic = include_semantic.then(|| route.semantic_metadata(&identity_map, &placed)).transpose()?;
-    if semantic.is_some() {
+    let semantic = include_semantic.then(|| route.semantic_metadata(&identity_map, &placed));
+    if matches!(semantic, Some(Ok(_))) {
         certificate_notes.extend(["ap214_face_body_product_presentation", "typed_xde_product_attributes"]);
     }
     Ok((
@@ -403,7 +446,9 @@ fn build_direct(
                 length_scale_to_mm,
                 declared_uncertainty_mm,
                 tolerance_mm,
-                source: if declared_uncertainty_mm.is_some() {
+                source: if route.widened {
+                    "widened_uncertainty"
+                } else if declared_uncertainty_mm.is_some() {
                     "declared_uncertainty"
                 } else {
                     "default"
@@ -411,7 +456,6 @@ fn build_direct(
             },
         },
         semantic,
-        entities,
         identity_map,
     ))
 }
@@ -431,7 +475,7 @@ pub fn import_step_v3(text: &str) -> Result<(Model, FeatureCertificate, StepV3Re
 pub fn import_step_v3_with_metadata(text: &str) -> Result<(Model, FeatureCertificate, StepV3Report, StepSemanticMetadata)> {
     let (model, certificate, report, semantic, _, _) =
         import_step_direct_impl(text, false, false, false, STEP_INTERCHANGE_V3_CAPABILITY, true)?;
-    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")))
+    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")?))
 }
 
 pub fn import_step_v4(text: &str) -> Result<(Model, FeatureCertificate, StepV3Report)> {
@@ -465,11 +509,21 @@ pub struct StepGeometryImport {
     pub report:StepV3Report,
 }
 pub fn import_step_geometry(text:&str)->Result<StepGeometryImport>{
+    Ok(geometry_and_scene(text,false)?.0)
+}
+
+/// The same geometry with its product tree, names and colours, which can fail on their own.
+pub fn import_step_geometry_with_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>)> {
+    let (geometry, scene) = geometry_and_scene(text, true)?;
+    Ok((geometry, scene.expect("metadata=true always returns semantic metadata")))
+}
+
+fn geometry_and_scene(text: &str, scene: bool) -> Result<(StepGeometryImport, Option<Result<StepSemanticMetadata>>)> {
     let (protocol,payload)=exchange_structure::retained_payload(text,false)?;
-    let (model,_,mut report,_,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,false)?;
+    let (model,_,mut report,semantic,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,scene)?;
     certify_step_v8_topology_validated(&model)?;
     if protocol!="AP242" {report.metadata_loss.push(format!("{}.geometry_only",protocol.to_ascii_lowercase()));}
-    Ok(StepGeometryImport{model,protocol,report})
+    Ok((StepGeometryImport{model,protocol,report},semantic))
 }
 
 pub fn import_step_v9(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report)> {
@@ -493,7 +547,7 @@ pub fn import_step_v9_with_metadata(text: &str) -> Result<(Model, StepV8Certific
         "general_affine_occurrences", "retained_open_shell_products",
         "ap214_face_body_product_presentation", "typed_xde_product_attributes",
     ]);
-    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")))
+    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")?))
 }
 
 /// Geometry with its product tree, names and colours for any retained protocol.
@@ -506,12 +560,15 @@ pub fn import_step_scene(text: &str) -> Result<(Model, StepV8Certificate, StepV3
     let (model, _, report, semantic, _, _) =
         build_direct(payload, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY, true)?;
     let certificate = certify_step_v8_topology(&model)?;
-    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")))
+    Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")?))
 }
 
 fn step_v10_graph_identity(entities: &BTreeMap<usize, Entity>) -> Result<String> {
     // `/10` identity uses the Merkle content digest: the expanded-subgraph
     // text digest costs O(subtree text) per entity and dominated v10 imports.
+    if let Some(identity) = crate::step_interchange_v3::cyclic_graph_identity(entities)? {
+        return Ok(identity);
+    }
     let mut cache = crate::step_interchange_v3::MerkleCache::new();
     let mut nodes = entities
         .keys()
@@ -522,7 +579,7 @@ fn step_v10_graph_identity(entities: &BTreeMap<usize, Entity>) -> Result<String>
 }
 
 pub fn import_step_v10(text: &str) -> Result<(Model, StepV8Certificate, StepV10Document)> {
-    let (model, cert, doc, ..) = read_v10(text)?;
+    let (model, cert, doc, ..) = read_v10(text, false)?;
     Ok((model,cert,doc))
 }
 
@@ -536,15 +593,23 @@ pub struct StepImportWithPmi {
 }
 
 pub fn import_step_v10_with_pmi(text:&str)->Result<StepImportWithPmi>{
-    let (model,certificate,document,entities,map)=read_v10(text)?;
+    let (model,certificate,document,entities,map,_)=read_v10(text,false)?;
     let pmi=annotations::read(&model,&entities,&map)?;
     Ok(StepImportWithPmi{model,certificate,document,pmi})
 }
 
-type V10Read=(Model,StepV8Certificate,StepV10Document,BTreeMap<usize,Entity>,TopologyMapping);
-fn read_v10(text:&str)->Result<V10Read>{
-    let (model, _, report, _, entities, map) =
-        import_step_direct_impl(text, true, true, true, STEP_INTERCHANGE_V10_CAPABILITY, false)?;
+/// The same document with its product tree, names and colours, which can fail on their own.
+pub fn import_step_v10_with_scene(text: &str) -> Result<(StepImportWithPmi, Result<StepSemanticMetadata>)> {
+    let (model, certificate, document, entities, map, scene) = read_v10(text, true)?;
+    let pmi = annotations::read(&model, &entities, &map)?;
+    let scene = scene.expect("metadata=true always returns semantic metadata");
+    Ok((StepImportWithPmi { model, certificate, document, pmi }, scene))
+}
+
+type V10Read=(Model,StepV8Certificate,StepV10Document,BTreeMap<usize,Entity>,TopologyMapping,Option<Result<StepSemanticMetadata>>);
+fn read_v10(text:&str,scene:bool)->Result<V10Read>{
+    let (model, _, report, semantic, entities, map) =
+        import_step_direct_impl(text, true, true, true, STEP_INTERCHANGE_V10_CAPABILITY, scene)?;
     let mut certificate = certify_step_v8_topology_validated(&model)?;
     certificate.notes.extend([
         "certified_interior_point_selectors", "bounded_freeform_poles",
@@ -572,7 +637,7 @@ fn read_v10(text:&str)->Result<V10Read>{
         metadata_loss: report.metadata_loss,
         ignored_entities: report.ignored_entities,
     };
-    Ok((model, certificate, document, entities, map))
+    Ok((model, certificate, document, entities, map, semantic))
 }
 
 pub fn export_step_v10(document: &StepV10Document) -> Result<String> {

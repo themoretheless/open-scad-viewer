@@ -3,8 +3,8 @@ import { DirectInputError } from '../i18n/kernelErrors'
 import {
   exportDirectStepV9,
   exportDirectStepV10,
-  importDirectStepV10,
-  importDirectStepScene,
+  importDirectStepV10WithScene,
+  type AttachedStepScene,
   type DirectStepV10Document,
   type DirectStepSceneTree,
   type DirectStepDisplay,
@@ -12,7 +12,7 @@ import {
   type StepRgba,
 } from './cadNurbsStep'
 import { uncheckedStepConformance, type StepSemanticConformance } from './cadStepConformance'
-import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import { inspectNurbsBrep } from './geometry/brep'
 import type { DirectBody } from '../app/directModeling'
 import type { DocumentLengthUnit } from '../app/documentUnits'
@@ -137,6 +137,9 @@ function stepProducts(text: string) {
     'ADVANCED_BREP_SHAPE_REPRESENTATION',
     'MANIFOLD_SURFACE_SHAPE_REPRESENTATION',
     'GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION',
+    // Some translators list the solid in a plain SHAPE_REPRESENTATION.
+    'MANIFOLD_SOLID_BREP',
+    'BREP_WITH_VOIDS',
   )
   const exact = has('ADVANCED_FACE', 'MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'CURVE_BOUNDED_SURFACE')
   const tessellated = has('TESSELLATED_SHAPE_REPRESENTATION') || Array.from(types).some(isStepReplica)
@@ -233,10 +236,16 @@ const applySceneToBody = (
   // Face display records remain in report.display; DirectBody/renderer material is per-body only.
 }
 
+function readScene(scene: AttachedStepScene | null | undefined) {
+  if (!scene) throw Error('The CAD kernel returned no scene.')
+  if ('error' in scene) throw Error(scene.error)
+  return scene
+}
+
 /** Product names, colours and the assembly tree of an AP203 or AP214 file. */
-function withScene(imported: RoutedStepImport, text: string): RoutedStepImport {
+function withScene(imported: RoutedStepImport, scene: AttachedStepScene | null): RoutedStepImport {
   try {
-    const { sceneTree, display } = importDirectStepScene(text)
+    const { sceneTree, display } = readScene(scene)
     applySceneToBody(imported.bodies[0]!, sceneTree, display)
     imported.report.metadataLoss = unique([...imported.report.metadataLoss, ...sceneMetadataLoss(sceneTree)])
     Object.assign(imported, { sceneTree, display })
@@ -247,8 +256,27 @@ function withScene(imported: RoutedStepImport, text: string): RoutedStepImport {
   return imported
 }
 
+const MAX_SEPARATE_NOTES = 256
+/** Notes that differ only in the entity become one with a count: a drawing can leave out thousands of lines. */
+export function condenseStepNotes(notes: readonly string[]): string[] {
+  if (notes.length <= MAX_SEPARATE_NOTES) return [...notes]
+  const groups = new Map<string, { first: string; count: number }>()
+  for (const note of notes) {
+    const key = note.replace(/#\d+/g, '#')
+    const group = groups.get(key)
+    if (group) group.count++
+    else groups.set(key, { first: note, count: 1 })
+  }
+  return [...groups.values()].map(({ first, count }) => (count > 1 ? `${first} (${count} entities)` : first))
+}
+
 /** Content-aware workbench import. The retained model remains authoritative; the mesh is preview-only. */
 export function importStepForWorkbench(text: string): RoutedStepImport {
+  const imported = importStepRoute(text)
+  imported.report.metadataLoss = condenseStepNotes(imported.report.metadataLoss)
+  return imported
+}
+function importStepRoute(text: string): RoutedStepImport {
   const { route, tessellated, external, representations } = stepProducts(text)
   if (route === 'faceted-brep')
     return {
@@ -314,10 +342,11 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     )
   }
   if (route !== 'retained-ap242-brep') {
-    const imported = withScene(importProtocolGeometry(text, route), text)
+    const { scene, ...geometry } = importProtocolGeometry(text, route)
+    const imported = withScene(geometry, scene)
     return { ...imported, report: { ...imported.report, representations } }
   }
-  const imported = importDirectStepV10(text)
+  const imported = importDirectStepV10WithScene(text)
   const metadataLoss = [...imported.document.metadataLoss]
   const ignoredEntities = [...(imported.document.ignoredEntities ?? [])]
   if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)
@@ -329,12 +358,11 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     display: DirectStepDisplay | undefined,
     xde: DirectStepSceneProduct[] | undefined
   try {
-    const scene = importDirectStepScene(text)
+    const scene = readScene(imported.scene)
     sceneTree = scene.sceneTree
     display = scene.display
     xde = scene.sceneTree.products
-    ignoredEntities.push(...(scene.report.ignoredEntities ?? []))
-    metadataLoss.push(...scene.report.metadataLoss, ...sceneMetadataLoss(scene.sceneTree))
+    metadataLoss.push(...sceneMetadataLoss(scene.sceneTree))
   } catch (error) {
     metadataLoss.push(`STEP scene/XDE metadata unavailable: ${errorText(error)}`)
   }
@@ -350,7 +378,7 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
     }
   }
   mesh ??= (() => {
-    const { positions, indices, topologyFaceIds } = tessellateNurbsBrep(imported.model, 8)
+    const { positions, indices, topologyFaceIds } = displayImportedBrep(imported.model)
     return { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) }
   })()
   const body: DirectBody = { id: crypto.randomUUID(), name: 'Retained AP242 STEP', brep: imported.model, mesh }
@@ -423,7 +451,7 @@ export const retainedStepSession = {
       return false
     }
     inspectNurbsBrep(model)
-    const preview = tessellateNurbsBrep(model, 8)
+    const preview = displayImportedBrep(model)
     // The export writes the source document, not the model, so an edited model must drop it.
     const retainedDocument =
       document ??

@@ -160,7 +160,8 @@ fn exact_boundary_correspondence(
                 || !close(*weight, scale * wanted_weight)
         })
     {
-        return Err(refuse("Whole-domain rational boundary identity failed"));
+        // No identity at machine precision: the whole-domain comparison decides within its tolerance.
+        return Ok(false);
     }
     Ok(true)
 }

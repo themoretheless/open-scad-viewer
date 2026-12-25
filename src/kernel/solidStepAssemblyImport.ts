@@ -4,7 +4,7 @@ import { composePlacements, isIdentityPlacement, relativePlacement } from '../ap
 import { MAX_DIRECT_INSTANCES } from '../app/directModeling'
 import type { RoutedStepImport } from './cadStepRouting'
 import type { DirectStepAssemblyNode } from './cadNurbsStep'
-import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import { callGeometryRust } from './geometry/kernel'
 
 const MAX_GROUPS = 64
@@ -136,7 +136,7 @@ export function stepAssemblyParts(imported: RoutedStepImport, document: DirectDo
   })
   const sources = new Map<string, DirectBody>()
   independentBodies.forEach(({ body }, i) => {
-    const { positions, indices } = tessellateNurbsBrep(models[i]!, 8)
+    const { positions, indices } = displayImportedBrep(models[i]!)
     body.brep = models[i]!
     body.mesh = { positions, indices }
     sources.set(body.id, body)

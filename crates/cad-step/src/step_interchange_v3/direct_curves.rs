@@ -7,11 +7,11 @@ fn direct_circle_arc(
     origin: &[f64],
     x: &[f64],
     y: &[f64],
-    radius: f64,
+    [major, minor]: [f64; 2],
     start: f64,
     mut end: f64,
 ) -> Result<Curve> {
-    if !radius.is_finite() || radius <= 0. {
+    if !(major > 0. && minor > 0. && major.is_finite() && minor.is_finite()) {
         return Err(refuse("AP242 direct CIRCLE radius must be positive"));
     }
     while end <= start {
@@ -32,7 +32,7 @@ fn direct_circle_arc(
         let point = |angle: f64, factor: f64| {
             (0..3)
                 .map(|axis| {
-                    origin[axis] + factor * radius * (x[axis] * angle.cos() + y[axis] * angle.sin())
+                    origin[axis] + factor * (major * x[axis] * angle.cos() + minor * y[axis] * angle.sin())
                 })
                 .collect::<Vec<_>>()
         };
@@ -63,7 +63,9 @@ fn direct_circle_arc(
 /// Bound an AP242 direct LINE/CIRCLE/B-spline exclusively by its authored edge
 /// vertices. The unbounded basis is never retained as an edge, and no
 /// length-based trim is invented. Point inversion and branch selection are
-/// unique per curve kind.
+/// unique per curve kind. A vertex may miss its curve by the declared
+/// `tolerance_mm`; the curve itself stays as authored.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn direct_bounded_curve(
     entities: &BTreeMap<usize, Entity>,
     geometry: usize,
@@ -72,25 +74,28 @@ pub(crate) fn direct_bounded_curve(
     closed: bool,
     same_sense: bool,
     scale: f64,
+    tolerance_mm: f64,
 ) -> Result<Curve> {
+    let near = tolerance_mm.clamp(1e-7, edge_refit::REACH_MM);
     let parts = components(entities, geometry)?;
     let mut direct_types = parts.iter().filter_map(|(kind, _)| {
-        matches!(*kind, "LINE" | "CIRCLE" | "B_SPLINE_CURVE_WITH_KNOTS").then_some(*kind)
+        matches!(*kind, "LINE" | "CIRCLE" | "ELLIPSE" | "B_SPLINE_CURVE_WITH_KNOTS").then_some(*kind)
     });
     let kind = direct_types
         .next()
-        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE geometry must be LINE, CIRCLE or B-spline"))?;
+        .ok_or_else(|| refuse("AP242 direct EDGE_CURVE geometry must be LINE, CIRCLE, ELLIPSE or B-spline"))?;
     if direct_types.next().is_some() {
         return Err(refuse(
             "AP242 direct EDGE_CURVE has ambiguous curve components",
         ));
     }
     match kind {
-        "LINE" => direct_line_curve(entities, &parts, start, end, same_sense, scale),
+        "LINE" => direct_line_curve(entities, &parts, start, end, same_sense, scale, near),
         "CIRCLE" => direct_circle_curve(
-            entities, &parts, geometry, start, end, closed, same_sense, scale,
+            entities, &parts, geometry, start, end, closed, same_sense, scale, near,
         ),
-        _ => direct_bspline_curve(entities, geometry, start, end, same_sense, scale),
+        "ELLIPSE" => direct_ellipse_curve(entities, &parts, start, end, closed, same_sense, scale, near),
+        _ => direct_bspline_curve(entities, geometry, start, end, same_sense, scale, near),
     }
 }
 
@@ -101,6 +106,7 @@ fn direct_line_curve(
     end: &[f64],
     same_sense: bool,
     scale: f64,
+    near: f64,
 ) -> Result<Curve> {
     let args = component(parts, "LINE").unwrap();
     if args.len() != 3 {
@@ -115,7 +121,7 @@ fn direct_line_curve(
         let residual: f64 = (0..3)
             .map(|i| (p[i] - origin[i] - t * direction[i]).powi(2))
             .sum();
-        if !t.is_finite() || !residual.is_finite() || residual > 1e-14 {
+        if !t.is_finite() || !residual.is_finite() || residual > near * near {
             return Err(refuse(
                 "AP242 direct EDGE_CURVE vertex is not uniquely on LINE: outside its support",
             ));
@@ -142,6 +148,7 @@ fn direct_bspline_curve(
     end: &[f64],
     same_sense: bool,
     scale: f64,
+    near: f64,
 ) -> Result<Curve> {
     let basis = curve_v5(entities, geometry, 3, scale, true)?;
     let [a, b] = basis.domain();
@@ -156,16 +163,56 @@ fn direct_bspline_curve(
         .chain(&first)
         .chain(&last)
         .fold(1.0_f64, |acc, value| acc.max(value.abs()));
-    let limit = 1e-9 * scale_ref;
+    let limit = near.max(1e-9 * scale_ref);
     if same_sense && error(&first, start) <= limit && error(&last, end) <= limit {
         return Ok(basis);
     }
     if !same_sense && error(&first, end) <= limit && error(&last, start) <= limit {
         return basis.reverse();
     }
+    // The vertices may bound a part of a longer curve.
+    let [from, to] = if same_sense { [start, end] } else { [end, start] };
+    if let (Some(from), Some(to)) = (parameter_near(&basis, from, limit)?, parameter_near(&basis, to, limit)?)
+        && to - from > 1e-9 * (b - a)
+    {
+        let part = basis.trim(from, to)?;
+        return if same_sense { Ok(part) } else { part.reverse() };
+    }
     Err(refuse(
         "AP242 direct EDGE_CURVE vertex is not at the B-spline endpoints in the declared orientation",
     ))
+}
+
+/// Parameter of the curve point nearest to `target`, if it is within `limit`.
+fn parameter_near(curve: &Curve, target: &[f64], limit: f64) -> Result<Option<f64>> {
+    const CELLS_PER_SPAN: usize = 16;
+    let [a, b] = curve.domain();
+    let miss = |t: f64| -> Result<f64> {
+        let p = curve.evaluate(t)?.point;
+        Ok(p.iter().zip(target).fold(0_f64, |sum, (x, y)| sum.hypot(x - y)))
+    };
+    let cells = CELLS_PER_SPAN * curve.control_points.len();
+    let station = |i: usize| if i == cells { b } else { a + (b - a) * i as f64 / cells as f64 };
+    let mut best = (0, f64::INFINITY);
+    for i in 0..=cells {
+        let distance = miss(station(i))?;
+        if distance < best.1 {
+            best = (i, distance);
+        }
+    }
+    let (mut low, mut high) = (station(best.0.saturating_sub(1)), station((best.0 + 1).min(cells)));
+    for _ in 0..100 {
+        let [left, right] = [low + (high - low) / 3., high - (high - low) / 3.];
+        if miss(left)? <= miss(right)? { high = right } else { low = left }
+    }
+    let mut nearest = (station(best.0), best.1);
+    for t in [low, high] {
+        let distance = miss(t)?;
+        if distance < nearest.1 {
+            nearest = (t, distance);
+        }
+    }
+    Ok((nearest.1 <= limit).then_some(nearest.0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -178,6 +225,7 @@ fn direct_circle_curve(
     closed: bool,
     same_sense: bool,
     scale: f64,
+    near: f64,
 ) -> Result<Curve> {
     // The bounded circle is rebuilt analytically below; still validate the
     // authored basis first so malformed basis entities fail before trimming.
@@ -213,7 +261,7 @@ fn direct_circle_curve(
             rel[2] - axial * axis[2],
         ];
         let length = radial[0].hypot(radial[1]).hypot(radial[2]);
-        let tolerance = 1e-7 * radius.max(1.);
+        let tolerance = near.max(1e-7 * radius);
         if !length.is_finite() || length == 0. || (length - radius).abs() > tolerance {
             return Err(refuse(
                 "AP242 direct closed CIRCLE start vertex is not on its support",
@@ -254,7 +302,7 @@ fn direct_circle_curve(
         let u = dot(&x);
         let v = dot(&y);
         let residual = (u * u + v * v).sqrt() - radius;
-        if !residual.is_finite() || residual.abs() > 1e-7 || dot(&z).abs() > 1e-7 {
+        if !residual.is_finite() || residual.hypot(dot(&z)) > near {
             return Err(refuse(
                 "AP242 direct CIRCLE vertex is not on the authored circle",
             ));
@@ -274,7 +322,50 @@ fn direct_circle_curve(
     if !same_sense {
         y.iter_mut().for_each(|value| *value = -*value);
     }
-    direct_circle_arc(&origin, &x, &y, radius, start_parameter, end_parameter)
+    direct_circle_arc(&origin, &x, &y, [radius; 2], start_parameter, end_parameter)
+}
+
+/// The authored ellipse between its vertices. A closed one starts at its vertex.
+#[allow(clippy::too_many_arguments)]
+fn direct_ellipse_curve(
+    entities: &BTreeMap<usize, Entity>,
+    parts: &[(&str, &[Value])],
+    start: &[f64],
+    end: &[f64],
+    closed: bool,
+    same_sense: bool,
+    scale: f64,
+    near: f64,
+) -> Result<Curve> {
+    let args = component(parts, "ELLIPSE").ok_or_else(|| refuse("AP242 direct ELLIPSE component is missing"))?;
+    if args.len() != 4 {
+        return Err(refuse("ELLIPSE argument count mismatch"));
+    }
+    let (origin, x, mut y) = axis2(entities, one_ref(&args[1], "direct ELLIPSE placement")?, 3, scale)?;
+    let radii = [
+        number(&args[2], "direct ELLIPSE semi-axis")? * scale,
+        number(&args[3], "direct ELLIPSE semi-axis")? * scale,
+    ];
+    if !radii.iter().all(|r| r.is_finite() && *r > 0.) {
+        return Err(refuse("AP242 direct ELLIPSE semi-axes must be positive"));
+    }
+    if !same_sense {
+        y.iter_mut().for_each(|value| *value = -*value);
+    }
+    let parameter = |target: &[f64]| -> Result<f64> {
+        let along = |axis: &[f64]| (0..3).map(|i| (target[i] - origin[i]) * axis[i]).sum::<f64>();
+        let angle = (along(&y) / radii[1]).atan2(along(&x) / radii[0]);
+        let miss = (0..3)
+            .map(|i| origin[i] + radii[0] * x[i] * angle.cos() + radii[1] * y[i] * angle.sin() - target[i])
+            .fold(0_f64, |sum, d| sum.hypot(d));
+        if !miss.is_finite() || miss > near {
+            return Err(refuse("AP242 direct ELLIPSE vertex is not on the authored ellipse"));
+        }
+        Ok(angle.rem_euclid(std::f64::consts::TAU))
+    };
+    let first = parameter(start)?;
+    let last = if closed { first + std::f64::consts::TAU } else { parameter(end)? };
+    direct_circle_arc(&origin, &x, &y, radii, first, last)
 }
 
 fn direct_project(c3: &Curve, surface: &Surface, tolerance_mm: f64) -> Result<nurbs_core::curve_pullback::Report> {
