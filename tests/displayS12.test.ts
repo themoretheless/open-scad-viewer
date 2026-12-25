@@ -19,7 +19,7 @@ import {
   type IdleScheduler,
 } from '../src/render/displayScheduler'
 import { MeshDisplayController } from '../src/render/meshDisplayController'
-import { createMeshLodState, updateMeshLods } from '../src/render/meshLod'
+import { createMeshLodState, isBaseLevel, updateMeshLods } from '../src/render/meshLod'
 import type { NativePickingCache } from '../src/render/nativePickingCache'
 import { OnDemandLevelSource, type DisplayLevelProvider } from '../src/render/onDemandLevels'
 import { findHitCandidatesForRay } from '../src/render/pickingController'
@@ -358,6 +358,33 @@ describe('levels produced on demand', () => {
     expect(store.state(m, 0)).toBe('ready')
     expect(created).toHaveLength(2)
     expect(isDeferredLevel(m.lod!.levels[1])).toBe(true)
+  })
+
+  it('keeps the published mesh as the finest level when the certified ones are coarser', async () => {
+    const three = [
+      { triangleCount: 4, vertexCount: 12, errorUpper: 4 },
+      { triangleCount: 16, vertexCount: 48, errorUpper: 2 },
+      { triangleCount: 64, vertexCount: 192, errorUpper: 1 },
+    ]
+    const fake = fakeProvider(three)
+    const source = new OnDemandLevelSource(fake.provider, geometryKey)
+    const published = mesh({ assetId: 'asset:a', native: snapshot() })
+    published.indices = new Uint32Array(100 * 3)
+    source.attach([published])
+    fake.answerSummaries()
+    await flushPromises()
+    source.attach([published])
+    const { levels } = published.lod!
+    expect(levels.map(({ triangleCount, errorUpper }) => [triangleCount, errorUpper])).toEqual([
+      [16, 2],
+      [64, 1],
+      [100, 0],
+    ])
+    expect(isBaseLevel(published.lod!, levels[2])).toBe(true)
+    // The coarsest certified level is left out, so the first one here is the second of the kernel.
+    void source.load(published, 0)
+    expect(fake.levels.map(request => request.index)).toEqual([1])
+    await expect(source.load(published, 2)).resolves.toBeUndefined()
   })
 
   it('never binds a placeholder through the synchronous path', async () => {

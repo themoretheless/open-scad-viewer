@@ -11,7 +11,7 @@ import { buildMeshBvh } from './meshBvh'
 import { extractSemanticEdges } from './meshTopology'
 import { prepareBrepDisplayLevels } from './geometry/brep'
 
-/** Levels whose finest mesh exceeds this stay unpublished; the single base mesh is kept. */
+/** Larger levels are not produced; the published mesh stays the finest one. */
 export const MAX_LOD_TRIANGLES = 20_000
 
 export interface DisplayLevelSummaryEntry {
@@ -35,9 +35,12 @@ type LevelEvaluator = (model: unknown) => DisplayLevelData[] | null
 
 /** Native evaluation of every certified level of one B-rep model, or null when it has none. */
 export const evaluateBrepDisplayLevels: LevelEvaluator = model => {
-  const levels = prepareBrepDisplayLevels(model as Parameters<typeof prepareBrepDisplayLevels>[0])
-  if (!levels || levels.length < 2 || levels.length > 3) return null
-  if (levels.some(level => !level.closed || level.triangleCount > MAX_LOD_TRIANGLES)) return null
+  const levels = prepareBrepDisplayLevels(
+    model as Parameters<typeof prepareBrepDisplayLevels>[0],
+    undefined,
+    MAX_LOD_TRIANGLES,
+  )
+  if (!levels || levels.length < 2 || levels.length > 3 || levels.some(level => !level.closed)) return null
   return levels.map(level => {
     const vertices = new Float32Array(level.displayVertices)
     const indices = new Uint32Array(level.displayIndices)

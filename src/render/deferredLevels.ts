@@ -6,6 +6,7 @@
 import type { MeshLodLevel } from '../core/mesh'
 import type { DisplayLevelSummaryEntry } from '../kernel/displayLevelService'
 import { buildMeshBvh } from '../kernel/meshBvh'
+import type { GMesh } from './types'
 
 const deferred = new WeakMap<MeshLodLevel, number>()
 const EMPTY_BVH = buildMeshBvh(new Float32Array(0), new Uint32Array(0))
@@ -31,4 +32,18 @@ export function placeholderLevel(entry: DisplayLevelSummaryEntry): MeshLodLevel 
   }
   deferred.set(level, entry.vertexCount * 6 * 4 + entry.triangleCount * 3 * 4)
   return level
+}
+
+/** The base geometry of a mesh as its finest display level (shares the arrays). */
+export function baseLevel(mesh: GMesh): MeshLodLevel {
+  return {
+    vertices: mesh.vertices,
+    indices: mesh.indices,
+    edgeIndices: mesh.edgeIndices,
+    faceIds: mesh.faceIds,
+    bvh: mesh.bvh,
+    provenance: mesh.provenance,
+    triangleCount: Math.floor(mesh.indices.length / 3),
+    errorUpper: 0,
+  }
 }

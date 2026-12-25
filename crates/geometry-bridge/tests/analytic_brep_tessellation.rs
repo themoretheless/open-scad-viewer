@@ -146,7 +146,7 @@ fn rotated_holed_concave_boolean_chains_preserve_volume_and_manifold_seams() {
 fn certified_display_levels_feed_the_viewer_lod_selector() {
     use geometry_bridge::brep::certified_display_levels;
     for model in [cylinder(3., 7.).unwrap(), sphere(2.).unwrap()] {
-        let levels = certified_display_levels(&model, &[2, 4, 8])
+        let levels = certified_display_levels(&model, &[2, 4, 8], 20_000)
             .unwrap()
             .expect("curved shells refine");
         assert_eq!(
@@ -189,9 +189,9 @@ fn certified_display_levels_feed_the_viewer_lod_selector() {
         );
     }
     let planar = cuboid([0., 0., 0.], [3., 4., 5.]).unwrap();
-    assert!(certified_display_levels(&planar, &[2, 4])
+    assert!(certified_display_levels(&planar, &[2, 4], 20_000)
         .unwrap()
         .is_none());
-    assert!(certified_display_levels(&planar, &[4, 2]).is_err());
-    assert!(certified_display_levels(&planar, &[2]).is_err());
+    assert!(certified_display_levels(&planar, &[4, 2], 20_000).is_err());
+    assert!(certified_display_levels(&planar, &[2], 20_000).is_err());
 }

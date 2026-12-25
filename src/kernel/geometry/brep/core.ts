@@ -458,12 +458,20 @@ export interface BrepDisplayLevel {
   readonly surfaceArea: number
   readonly closed: boolean
 }
-/** Two or three certified display levels, or null when one level already shows the model exactly. */
+/**
+ * Two or three certified display levels of at most `maxTriangles` each, or null
+ * when one level already shows the model exactly or fewer than two fit.
+ */
 export const prepareBrepDisplayLevels = (
   model: NurbsBrep,
   segments: readonly number[] = [2, 4, 8],
+  maxTriangles = 20_000,
 ): BrepDisplayLevel[] | null =>
-  callGeometryRust<{ levels: BrepDisplayLevel[] | null }>('brep_nurbs_display_levels', { model, segments }).levels
+  callGeometryRust<{ levels: BrepDisplayLevel[] | null }>('brep_nurbs_display_levels', {
+    model,
+    segments,
+    maxTriangles,
+  }).levels
 export const prepareBrepDisplay = (
   model: NurbsBrep,
   segments = 4,

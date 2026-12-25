@@ -1,6 +1,6 @@
 //! Boundary-preserving triangulation: duplicate bridge endpoints share coordinates.
 //! No coordinate nudging is allowed: B-rep seams must retain their authored positions.
-pub use crate::monotone::improve_refined_triangles;
+pub use crate::monotone::{improve_refined_triangles, orient_exact as orientation};
 use crate::rings::area;
 use crate::tessellation::FillMesh;
 use crate::{Result, check};

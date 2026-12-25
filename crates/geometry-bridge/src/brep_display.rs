@@ -116,8 +116,9 @@ pub(crate) fn dispatch(mut v: Value) -> Result<Value> {
 /// when a single level already shows the model exactly.
 pub(crate) fn dispatch_levels(mut v: Value) -> Result<Value> {
     let segments: Vec<usize> = field(&v, "segments")?;
+    let max_triangles = if v.get("maxTriangles").is_some() { field(&v, "maxTriangles")? } else { 20_000 };
     let Some(levels) =
-        super::brep::certified_display_levels(&take_field(&mut v, "model")?, &segments)?
+        super::brep::certified_display_levels(&take_field(&mut v, "model")?, &segments, max_triangles)?
     else {
         return Ok(json!({"levels": null, "reason": "deviation-not-decreasing"}));
     };

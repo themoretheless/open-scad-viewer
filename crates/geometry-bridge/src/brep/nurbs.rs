@@ -85,6 +85,57 @@ pub fn nurbs_bounded_edges(
     Ok((mesh, plan))
 }
 
+fn at_face(face: usize, stage: &str, error: nurbs_core::Error) -> nurbs_core::Error {
+    nurbs_core::Error::new(error.code, format!("Face {face} {stage}: {}", error.message))
+}
+
+/// Shared edge samples of every loop of one face, the outer loop first.
+pub(super) struct FaceBoundary {
+    pub(super) wires: Vec<Vec<BoundarySample>>,
+}
+impl FaceBoundary {
+    pub(super) fn sample(model: &brep_core::Model, id: usize, registry: &EdgeSamplingRegistry) -> Result<Self> {
+        let face = &model.faces[id];
+        let wires = std::iter::once(&face.outer).chain(&face.holes)
+            .map(|&wire| registry.sample_wire(model, face, wire))
+            .collect::<Result<Vec<_>>>()
+            .map_err(|error| at_face(id, "boundary", error))?;
+        Ok(Self { wires })
+    }
+}
+
+/// The parameter mesh of one face, as [`EdgeSamplingRegistry::append`] takes it.
+pub(super) fn face_mesh(
+    model: &brep_core::Model,
+    id: usize,
+    segments: usize,
+    registry: &EdgeSamplingRegistry,
+    owners: &BoundaryOwners,
+    boundary: &FaceBoundary,
+    bounded_edges: bool,
+) -> Result<FaceMesh> {
+    let face = &model.faces[id];
+    let fill = || {
+        let authored = bounded_edges.then(|| {
+            std::iter::once(face.outer).chain(face.holes.iter().copied())
+                .map(|i| model.loops[i].coedges.len()).sum()
+        });
+        triangulate_boundary(&boundary.wires[0], &boundary.wires[1..], authored, id, owners)
+            .map_err(|error| at_face(id, "triangulation", error))
+    };
+    if is_affine_plane(&face.surface, model.tolerance_mm) {
+        return fill();
+    }
+    if let Some(rectangular) = rectangular_face(model, face, segments, registry)? {
+        return Ok(rectangular);
+    }
+    if let Some(quarter) = quarter_disk_face(model, face, segments, registry)? {
+        return Ok(quarter);
+    }
+    let refined = refine_trimmed_face(face, fill()?, segments).map_err(|error| at_face(id, "refinement", error))?;
+    clamp_interior_to_trims(model, face, refined)
+}
+
 fn emit(
     model: &brep_core::Model,
     segments: usize,
@@ -98,42 +149,8 @@ fn emit(
     let owners = BoundaryOwners::new(model);
     for shell in &model.shells {
         for use_ in &shell.faces {
-            let face = &model.faces[use_.face];
-            let at_face = |stage: &str, error: nurbs_core::Error| {
-                nurbs_core::Error::new(error.code, format!("Face {} {stage}: {}", use_.face, error.message))
-            };
-            let outer = registry.sample_wire(model, face, face.outer)
-                .map_err(|error| at_face("boundary", error))?;
-            let holes = face
-                .holes
-                .iter()
-                .map(|&wire| registry.sample_wire(model, face, wire))
-                .collect::<Result<Vec<_>>>()
-                .map_err(|error| at_face("boundary", error))?;
-            let fill = || {
-                let authored = bounded_edges.then(|| {
-                    std::iter::once(face.outer).chain(face.holes.iter().copied())
-                        .map(|i| model.loops[i].coedges.len()).sum()
-                });
-                triangulate_boundary(&outer, &holes, authored, use_.face, &owners)
-                    .map_err(|error| at_face("triangulation", error))
-            };
-            let built = if is_affine_plane(&face.surface, model.tolerance_mm) {
-                fill()?
-            } else if let Some(rectangular) = rectangular_face(model, face, segments, &registry)? {
-                rectangular
-            } else if let Some(quarter) = quarter_disk_face(model, face, segments, &registry)? {
-                quarter
-            } else {
-                clamp_interior_to_trims(
-                    model,
-                    face,
-                    refine_trimmed_face(face, fill()?, segments)
-                        .map_err(|error| {
-                            at_face("refinement", error)
-                        })?,
-                )?
-            };
+            let boundary = FaceBoundary::sample(model, use_.face, &registry)?;
+            let built = face_mesh(model, use_.face, segments, &registry, &owners, &boundary, bounded_edges)?;
             registry.append(model, use_, built, &mut face_ids, reduce_linear_rulings)?;
             closed_triangles.resize(face_ids.len(), shell.closed);
         }
@@ -187,8 +204,8 @@ pub fn certified_nurbs(
     model.validate()?;
     let audit = brep_core::solid_audit::audit_solid(model)?;
     // A bound on the coarse regular grid suggests a subdivision count.
-    // A refusal on one grid is local: a C0 knot may land exactly on a finer
-    // grid line. Keep the first typed error only when all counts refuse.
+    // A refusal on one grid is local: a finer parameter mesh can differ.
+    // Keep the first typed error only when all counts refuse.
     fn probe(
         model: &brep_core::Model,
         segments: usize,
@@ -547,16 +564,21 @@ pub(super) fn quarter_disk_face(
     Ok(Some(out))
 }
 
-/// Display levels for the viewer LOD selector: one tessellation per requested
-/// subdivision count, each paired with its certified two-sided deviation.
-/// Counts must be strictly increasing within 1..=32. A model outside the
-/// certified analytic families and the general full-chart NURBS cell is a
-/// typed refusal; a model whose bounds do not
-/// strictly decrease (all-planar bodies have zero deviation at every count)
-/// returns `None`, because one level already displays it exactly.
+/// Display levels for the viewer LOD selector, coarse to fine: tessellations at
+/// the requested subdivision counts, each paired with its certified two-sided
+/// deviation. Counts must be strictly increasing within 1..=32.
+///
+/// A count at which the body has no closed mesh gives way to the next one below
+/// the following requested count. A level is left out when it has more than
+/// `max_triangles`, when its bound is no better than that of the level before, or
+/// when a better level needs no more triangles.
+/// Fewer than two levels give `None`: one level already shows the body exactly,
+/// or none is worth switching to. A body that no count can certify is a typed
+/// refusal.
 pub fn certified_display_levels(
     model: &brep_core::Model,
     segments: &[usize],
+    max_triangles: usize,
 ) -> Result<Option<Vec<(usize, f64, Tessellation)>>> {
     if !(2..=3).contains(&segments.len())
         || segments.windows(2).any(|pair| pair[0] >= pair[1])
@@ -568,23 +590,43 @@ pub fn certified_display_levels(
         ));
     }
     model.validate()?;
-    let bounds = segments
-        .iter()
-        .map(|&count| certified_deviation(model, count).map(|(bound, _)| bound))
-        .collect::<Result<Vec<_>>>()?;
-    if bounds.windows(2).any(|pair| pair[0] <= pair[1]) {
-        return Ok(None);
+    let mut search = crate::brep::certified_general::CertifiedSearchState::default();
+    let mut levels = Vec::<(usize, f64, Tessellation)>::new();
+    let mut refusal = None;
+    let mut certified = false;
+    'levels: for (i, &first) in segments.iter().enumerate() {
+        let end = segments.get(i + 1).map_or(first + 1, |&next| next);
+        for count in first..end {
+            let mesh = match nurbs_with_schedule_validated(model, count, FreeformTessNote::SampledUncertified, false) {
+                Ok(mesh) => mesh,
+                Err(error) => {
+                    let large = error.code == OVER_BUDGET;
+                    refusal.get_or_insert(error);
+                    if large {
+                        break 'levels;
+                    }
+                    continue;
+                }
+            };
+            if mesh.face_ids.len() > max_triangles {
+                break 'levels;
+            }
+            match crate::brep::certified_general::certified_deviation_with_state(model, count, &mut search, true) {
+                Ok((bound, _)) => {
+                    certified = true;
+                    if levels.last().is_none_or(|(_, coarser, _)| bound < *coarser) {
+                        // An earlier level that is neither better nor lighter has no use.
+                        levels.retain(|(_, _, coarser)| coarser.face_ids.len() < mesh.face_ids.len());
+                        levels.push((count, bound, mesh));
+                    }
+                    break;
+                }
+                Err(error) => { refusal.get_or_insert(error); }
+            }
+        }
     }
-    segments
-        .iter()
-        .zip(bounds)
-        .map(|(&count, bound)| {
-            Ok((
-                count,
-                bound,
-                nurbs_with_schedule(model, count, FreeformTessNote::SampledUncertified, false)?,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()
-        .map(Some)
+    match refusal {
+        Some(error) if !certified => Err(error),
+        _ => Ok((levels.len() > 1).then_some(levels)),
+    }
 }

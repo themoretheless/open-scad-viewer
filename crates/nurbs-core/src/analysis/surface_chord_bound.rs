@@ -22,18 +22,34 @@ type KnotPiece = (usize, [f64; 2]);
 
 /// Knot pieces of `[a, b]`, refusing interior knots below `C¹`.
 fn pieces(knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]) -> Result<Vec<KnotPiece>> {
-    check(a < b && a >= knots[degree] && b <= knots[count], "Chord cell must lie inside the surface domain")?;
-    for &k in &knots[degree + 1..count] {
-        if a < k && k < b {
-            let multiplicity = knots.iter().filter(|&&x| x == k).count();
-            if multiplicity + 1 > degree {
-                return Err(Error::new(
-                    "NURBS_CHORD_CELL_CROSSES_KINK",
-                    "Chord cell crosses an interior knot without C1 continuity",
-                ));
-            }
-        }
+    let pieces = any_pieces(knots, degree, count, [a, b])?;
+    if creases(knots, degree, count, [a, b]).next().is_some() {
+        return Err(Error::new(
+            "NURBS_CHORD_CELL_CROSSES_KINK",
+            "Chord cell crosses an interior knot without C1 continuity",
+        ));
     }
+    Ok(pieces)
+}
+
+/// Distinct knots strictly inside `[a, b]` that do not ensure `C¹`, with their multiplicity.
+fn creases(
+    knots: &[f64],
+    degree: usize,
+    count: usize,
+    [a, b]: [f64; 2],
+) -> impl Iterator<Item = (f64, usize)> {
+    (degree + 1..count)
+        .map(|i| knots[i])
+        .filter(move |&k| a < k && k < b)
+        .scan(f64::NAN, |last, k| Some((std::mem::replace(last, k) != k).then_some(k)))
+        .flatten()
+        .map(|k| (k, knots.iter().filter(|&&x| x == k).count()))
+        .filter(move |&(_, multiplicity)| multiplicity + 1 > degree)
+}
+
+fn any_pieces(knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]) -> Result<Vec<KnotPiece>> {
+    check(a < b && a >= knots[degree] && b <= knots[count], "Chord cell must lie inside the surface domain")?;
     Ok((degree..count)
         .filter(|&k| knots[k] < knots[k + 1])
         .filter_map(|k| {
@@ -42,21 +58,6 @@ fn pieces(knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]) -> Resul
             (lo < hi).then_some((k, [lo, hi]))
         })
         .collect())
-}
-
-/// Refuses a cell that crosses an interior knot below C1 continuity, exactly
-/// as [`cell_flatness`] does, without computing any bound. Callers that scan a
-/// whole grid can run this first so a structural refusal does not pay for the
-/// expensive per-vertex and per-cell enclosures.
-pub fn cell_crosses_kink(s: &Surface, domain: [[f64; 2]; 2]) -> Result<()> {
-    pieces(&s.knots_u, s.degree_u, s.control_points.len(), domain[0])?;
-    pieces(
-        &s.knots_v,
-        s.degree_v,
-        s.control_points[0].len(),
-        domain[1],
-    )?;
-    Ok(())
 }
 
 /// Upper bound on `|S(x) - Σ λ_i S(p_i)|` for every parameter triangle whose
@@ -181,6 +182,122 @@ pub fn triangle_interpolation_error(
         vertex_displacement,
         total,
     })
+}
+
+/// Bounds over one parameter rectangle, which may cross creases of the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellBounds {
+    /// Interpolation error of every parameter triangle inside the rectangle.
+    pub interpolation: f64,
+    /// Suprema of `|S_u|` and `|S_v|` per unit of the parameter.
+    pub derivative: [f64; 2],
+}
+
+/// [`cell_interpolation_error`] without the `C¹` admission, together with the
+/// first derivative bounds.
+///
+/// Along a segment that crosses a crease `u = k` Taylor's formula gains the
+/// term `(1-t) J |d_u|`, where `J` is the jump of `S_u` and `t` the crossing.
+/// Its weighted sum over the vertices across the crease is `J` times the chord
+/// error of `max(u - k, 0)`, at most `J (k-a)(b-k)/(b-a)` on `[a, b]`. A crease
+/// that is smooth in space with equal speeds therefore costs nothing, and a
+/// real one costs what the mesh really cuts off. A discontinuity still refuses.
+///
+/// The suprema are taken over about `parts` pieces per axis, which tightens
+/// the enclosures of a wide rectangle.
+pub fn creased_cell_bounds(s: &Surface, domain: [[f64; 2]; 2], parts: usize) -> Result<CellBounds> {
+    check((1..=64).contains(&parts), "Chord cell pieces must be 1..64 per axis")?;
+    let count = parts as f64;
+    let axes = [
+        (&s.knots_u, s.degree_u, s.control_points.len()),
+        (&s.knots_v, s.degree_v, s.control_points[0].len()),
+    ];
+    let width = |d: [f64; 2]| I::point(d[1]).sub(I::point(d[0]));
+    let cell = [width(domain[0])?, width(domain[1])?];
+    let mut pieces = [vec![], vec![]];
+    for axis in 0..2 {
+        let (knots, degree, poles) = axes[axis];
+        let [a, b] = domain[axis];
+        // Rounding dominates the jets of a sliver next to a knot: enclose a wider part of its span.
+        let least = (b - a) / 8.;
+        pieces[axis] = any_pieces(knots, degree, poles, domain[axis])?
+            .into_iter()
+            .flat_map(|(k, [lo, hi])| {
+                let (first, last) = (knots[k], knots[k + 1]);
+                let hi = if hi - lo < least { (lo + least).min(last) } else { hi };
+                let lo = if hi - lo < least { (hi - least).max(first) } else { lo };
+                let steps = ((hi - lo) / (b - a) * count).ceil().max(1.) as usize;
+                let at = move |i: usize| if i == steps { hi } else { lo + (hi - lo) * i as f64 / steps as f64 };
+                (0..steps).map(move |i| (k, [at(i), at(i + 1)]))
+            })
+            .filter(|(_, [lo, hi])| lo < hi)
+            .collect();
+        check(
+            creases(knots, degree, poles, domain[axis]).all(|(_, m)| m <= degree),
+            "Chord cell crosses a discontinuity of the surface",
+        )?;
+    }
+    let (mut first, mut second) = ([0f64; 2], [0f64; 3]);
+    for &(ku, du) in &pieces[0] {
+        for &(kv, dv) in &pieces[1] {
+            let net = jets::original_span_net(s, [ku, kv], [du, dv])?;
+            let origin = &s.control_points[ku - s.degree_u][kv - s.degree_v];
+            let j = jets::jets_second_order(net, origin, [None; 2])?;
+            let (wu, wv) = (width(du)?, width(dv)?);
+            let (su, sv) = (cell[0].div(wu)?, cell[1].div(wv)?);
+            first[0] = first[0].max(norm(j[1][0])?.div(wu)?.hi);
+            first[1] = first[1].max(norm(j[0][1])?.div(wv)?.hi);
+            for (maximum, (jet, scale)) in second.iter_mut().zip([
+                (j[2][0], su.mul(su)?),
+                (j[1][1], su.mul(sv)?),
+                (j[0][2], sv.mul(sv)?),
+            ]) {
+                *maximum = maximum.max(norm(jet)?.mul(scale)?.hi);
+            }
+        }
+    }
+    let [uu, uv, vv] = second.map(I::point);
+    let mut error = uu.add(uv.mul(I::point(2.))?)?.add(vv)?.mul(I::point(0.125))?;
+    for axis in 0..2 {
+        let (knots, degree, count) = axes[axis];
+        let [a, b] = domain[axis];
+        for (k, _) in creases(knots, degree, count, domain[axis]) {
+            let jump = crease_jump(s, axis, k, &pieces)?;
+            let share = width([a, k])?.mul(width([k, b])?)?.div(cell[axis])?;
+            error = error.add(I::point(jump).mul(share)?)?;
+        }
+    }
+    check(
+        error.hi.is_finite() && first.iter().all(|d| d.is_finite()),
+        "Chord cell bound is not finite",
+    )?;
+    Ok(CellBounds { interpolation: error.hi, derivative: first })
+}
+
+/// Largest jump of the first derivative across the crease `k` of one axis.
+fn crease_jump(s: &Surface, axis: usize, k: f64, parts: &[Vec<KnotPiece>; 2]) -> Result<f64> {
+    let missing = || Error::new("NURBS_INPUT_INVALID", "Crease has no adjacent knot spans");
+    let before = parts[axis].iter().find(|(_, d)| d[1] == k).ok_or_else(missing)?;
+    let after = parts[axis].iter().find(|(_, d)| d[0] == k).ok_or_else(missing)?;
+    let mut jump = 0f64;
+    for &(across, range) in &parts[1 - axis] {
+        let side = |&(span, d): &KnotPiece, end: usize| -> Result<[I; 3]> {
+            let order = |along, other| if axis == 0 { [along, other] } else { [other, along] };
+            let [ku, kv] = order(span, across);
+            let domain = if axis == 0 { [d, range] } else { [range, d] };
+            let corner = if axis == 0 { [Some(end), None] } else { [None, Some(end)] };
+            let net = jets::original_span_net(s, [ku, kv], domain)?;
+            let origin = &s.control_points[ku - s.degree_u][kv - s.degree_v];
+            let j = jets::jets_second_order(net, origin, corner)?;
+            let unit = I::point(d[1]).sub(I::point(d[0]))?;
+            let jet = if axis == 0 { j[1][0] } else { j[0][1] };
+            Ok([jet[0].div(unit)?, jet[1].div(unit)?, jet[2].div(unit)?])
+        };
+        let (left, right) = (side(before, 1)?, side(after, 0)?);
+        let step = [right[0].sub(left[0])?, right[1].sub(left[1])?, right[2].sub(left[2])?];
+        jump = jump.max(norm(step)?.hi);
+    }
+    Ok(jump)
 }
 
 fn combine_errors(interpolation: f64, displacement: f64) -> Result<f64> {

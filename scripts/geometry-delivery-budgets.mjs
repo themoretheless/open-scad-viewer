@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v250: raw 24,625,920 bytes; proven mesh bounds for trimmed faces and creased cells
+  // Raised over v249: raw +23,000, total +8,000.
+  '2f52abc7c088115167079a5df1cc1f517f58fc8f0a1af9d60fa401abc25ff4e8': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 266,
+    geometryChunkBytes: 8_750_000,
+    totalAssetBytes: 17_408_000,
+    rawGeometryBytes: 24_627_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 508_000,
+      index: 366_500,
+    }),
+  }),
   // Runtime v249: raw 24,602,494 bytes; proven mass bounds for imported bodies
   // Raised over v248: raw +4,000, DirectModeler chunk +2,000.
   '2b4138ef51c0ce8e6597bac13f2d6cdff00ec37efa43663718ad75eacd4780d9': Object.freeze({

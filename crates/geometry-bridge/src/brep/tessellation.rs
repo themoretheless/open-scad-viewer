@@ -550,14 +550,7 @@ impl EdgeSamplingRegistry {
             }).collect();
             planar_slivers::repair(&mut built, &points);
         }
-        // A pole is one point in space and a whole side of the chart. A triangle
-        // on that side has no area, and its two other edges are the same edge.
-        let poles = std::iter::once(&face.outer).chain(&face.holes)
-            .flat_map(|&wire| &model.loops[wire].coedges)
-            .map(|c| &model.edges[c.edge])
-            .filter(|e| e.degenerate)
-            .map(|e| e.vertices[0])
-            .collect::<Vec<_>>();
+        let poles = pole_vertices(model, face);
         if !poles.is_empty() {
             let points = remap.iter().map(|&i| self.mesh.point(i)).collect::<Result<Vec<_>>>()?;
             turn_pole_chords(&mut built, &points, |i| poles.contains(&remap[i]));
@@ -587,6 +580,16 @@ impl EdgeSamplingRegistry {
         }
         Ok(())
     }
+}
+/// A pole is one point in space and a whole side of the chart. A triangle
+/// on that side has no area, and its two other edges are the same edge.
+pub(super) fn pole_vertices(model: &brep_core::Model, face: &brep_core::Face) -> Vec<usize> {
+    std::iter::once(&face.outer).chain(&face.holes)
+        .flat_map(|&wire| &model.loops[wire].coedges)
+        .map(|c| &model.edges[c.edge])
+        .filter(|e| e.degenerate)
+        .map(|e| e.vertices[0])
+        .collect()
 }
 /// The mesh is too large at this resolution, unlike a face that has no mesh at all.
 pub(super) const OVER_BUDGET: &str = "BREP_TESSELLATION_BUDGET_EXHAUSTED";
@@ -665,7 +668,8 @@ pub(super) fn triangulate_boundary(
 mod adjacency;
 pub(super) use adjacency::BoundaryOwners;
 mod triangle_repair;
-use triangle_repair::{repair_collinear_triangles, split_boundary_chords, turn_pole_chords};
+use triangle_repair::{repair_collinear_triangles, split_boundary_chords};
+pub(super) use triangle_repair::turn_pole_chords;
 
 fn adaptive_edge_divisions(curve: &Curve, segments: usize, is_vertical_pair: bool) -> usize {
     if is_vertical_pair { return (segments / 2).max(2); }

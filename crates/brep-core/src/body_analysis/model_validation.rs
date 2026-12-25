@@ -396,6 +396,21 @@ impl Model {
             sample_pcurve_uv(&pcurve, window, t)
         })
     }
+    /// The part of a coedge's pcurve between two fractions of its use, as a curve of its own.
+    pub fn coedge_uv_arc(&self, c: &crate::Coedge, from: f64, to: f64) -> Result<nurbs_core::curve::Curve> {
+        require(0. <= from && from < to && to <= 1., "Coedge fractions must be ordered in [0,1]")?;
+        let edge = self.edges.get(c.edge).ok_or_else(|| invalid("Unknown coedge edge"))?;
+        let window = resolve_coedge_uv_window(c, &CurveSampler::new(&c.pcurve)?, edge.curve.domain())?;
+        let [a, b] = window.unwrap_or_else(|| c.pcurve.domain());
+        // The parameters of `coedge_uv_sampler`, bit for bit.
+        let at = |t: f64| match (t, window) {
+            (0., _) => a,
+            (1., _) => b,
+            (t, Some(_)) => a * (1. - t) + b * t,
+            (t, None) => a + t * (b - a),
+        };
+        c.pcurve.trim(at(from), at(to))
+    }
     pub fn loop_uv(&self, id: usize, segments: usize) -> Result<Vec<[f64; 2]>> {
         require((1..=64).contains(&segments), "Edge sampling must be 1..64")?;
         let wire = self.loops.get(id).ok_or_else(|| invalid("Unknown loop"))?;

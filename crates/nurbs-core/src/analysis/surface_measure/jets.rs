@@ -1,6 +1,6 @@
 //! Local x/y rational jets through total order three, on original knot cells.
 use crate::{Result, distance_bounds::Interval as I, surface::Surface};
-pub(super) type Net = Vec<Vec<[I; 4]>>;
+pub(crate) type Net = Vec<Vec<[I; 4]>>;
 pub(crate) type Jets = [[[I; 3]; 4]; 4];
 /// Homogeneous corner images of one rectangle, in (00, 10, 11, 01) order.
 pub(crate) type CornerImages = [[I; 3]; 4];
@@ -148,7 +148,7 @@ fn accumulate_ranges(d: &Net, corner: [Option<usize>; 2]) -> Result<[I; 4]> {
 /// Second-order jets only: each derivative net is produced from its parent with
 /// a single `difference` and two small net clones, instead of the generic
 /// order-3 routine's six clones and eight difference passes.
-pub(super) fn jets_second_order(mut net: Net, origin: &[f64], corner: [Option<usize>; 2]) -> Result<Jets> {
+pub(crate) fn jets_second_order(mut net: Net, origin: &[f64], corner: [Option<usize>; 2]) -> Result<Jets> {
     for row in &mut net {
         for h in row {
             for k in 0..3 {

@@ -34,7 +34,7 @@ fn sign(v: f64) -> i8 {
 }
 
 /// Exact sign of the orientation determinant of three binary64 points.
-pub(crate) fn orient_exact(a: P, b: P, c: P) -> i8 {
+pub fn orient_exact(a: P, b: P, c: P) -> i8 {
     let left = (a[0] - c[0]) * (b[1] - c[1]);
     let right = (a[1] - c[1]) * (b[0] - c[0]);
     let det = left - right;

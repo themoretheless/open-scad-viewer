@@ -74,7 +74,7 @@ pub(super) fn split_boundary_chords(
 /// All samples of a pole are one point, so a chord from a sample `a` to the pole can run
 /// over another sample `m` of the same generator and leave a triangle without area. Turn
 /// that chord into `m` and the opposite corner, sample by sample along the pole.
-pub(super) fn turn_pole_chords(mesh: &mut FaceMesh, points: &[[f64; 3]], is_pole: impl Fn(usize) -> bool) {
+pub(in crate::brep) fn turn_pole_chords(mesh: &mut FaceMesh, points: &[[f64; 3]], is_pole: impl Fn(usize) -> bool) {
     let on_chord = |a: usize, m: usize, tip: usize| {
         let leg = |p: usize, q: usize| -> [f64; 3] { std::array::from_fn(|i| points[q][i] - points[p][i]) };
         let dot = |x: [f64; 3], y: [f64; 3]| (0..3).map(|i| x[i] * y[i]).sum::<f64>();

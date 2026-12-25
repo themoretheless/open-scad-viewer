@@ -10,7 +10,7 @@ import type { MeshLodLevel } from '../core/mesh'
 import type { ClusterInput, ClusterPayload } from '../kernel/clusterDecimation'
 import type { DisplayLevelPayload, DisplayLevelSummaryEntry } from '../kernel/displayLevelService'
 import type { DisplayLevelRequest, DisplayLevelResponse } from '../kernel/displayLevelWorkerRuntime'
-import { placeholderLevel, isDeferredLevel } from './deferredLevels'
+import { baseLevel, placeholderLevel, isDeferredLevel } from './deferredLevels'
 import { createMeshLodState } from './meshLod'
 import type { GMesh } from './types'
 
@@ -31,7 +31,25 @@ interface GeometryLevels {
   summaryAbort: AbortController | null
   /** Shared, mutable coarse-to-fine list handed to every instance's LOD state. */
   levels: MeshLodLevel[] | null
+  /** Coarse levels of the summary left out of `levels`. */
+  skipped: number
   inflight: { index: number; abort: AbortController; done: Promise<void> } | null
+}
+
+/** Most levels a mesh may carry (see `createMeshLodState`). */
+const MAX_LEVELS = 3
+
+/**
+ * The certified levels alone when the finest of them is finer than the
+ * published mesh. Otherwise the published mesh stays the finest level, so
+ * coming closer never shows less than what was published.
+ */
+function ladder(mesh: GMesh, summary: readonly DisplayLevelSummaryEntry[]) {
+  const base = baseLevel(mesh)
+  if (summary.at(-1)!.triangleCount > base.triangleCount) return { levels: summary.map(placeholderLevel), skipped: 0 }
+  const coarser = summary.filter(level => level.triangleCount < base.triangleCount)
+  const skipped = Math.max(0, coarser.length - (MAX_LEVELS - 1))
+  return { levels: [...coarser.slice(skipped).map(placeholderLevel), base], skipped }
 }
 
 /** Geometry key → summary state. `geometryKey` comes from the display scheduler. */
@@ -62,13 +80,14 @@ export class OnDemandLevelSource {
         entry = undefined
       }
       if (!entry) {
-        entry = { json, summary: undefined, summaryAbort: null, levels: null, inflight: null }
+        entry = { json, summary: undefined, summaryAbort: null, levels: null, skipped: 0, inflight: null }
         this.geometries.set(key, entry)
         this.requestSummary(key, entry)
         continue
       }
       if (!entry.summary) continue
-      entry.levels ??= entry.summary.map(placeholderLevel)
+      if (!entry.levels) Object.assign(entry, ladder(mesh, entry.summary))
+      if (!entry.levels) continue
       const lod = createMeshLodState(mesh, entry.levels)
       if (!lod) continue
       mesh.lod = lod
@@ -91,7 +110,7 @@ export class OnDemandLevelSource {
     entry.inflight?.abort.abort()
     const abort = new AbortController()
     const base = mesh.lod?.base.provenance[0]
-    const done = this.provider.level(key, entry.json, index, abort.signal).then(payload => {
+    const done = this.provider.level(key, entry.json, index + entry.skipped, abort.signal).then(payload => {
       if (abort.signal.aborted) throw abortError()
       const previous = levels[index]!
       levels[index] = {

@@ -21,7 +21,7 @@ import {
   type ClusterInput,
   type ClusterPayload,
 } from '../kernel/clusterDecimation'
-import { isDeferredLevel, placeholderLevel } from './deferredLevels'
+import { baseLevel, isDeferredLevel, placeholderLevel } from './deferredLevels'
 import { defaultIdleScheduler, type DeferredLevelLoader, type IdleScheduler } from './displayScheduler'
 import { createMeshLodState } from './meshLod'
 import type { GMesh } from './types'
@@ -71,20 +71,6 @@ export function clusterLevel(
 ): MeshLodLevel | null {
   const payload = clusterArrays(base, resolution)
   return payload && withClusterProvenance(payload, base.provenance)
-}
-
-/** The base geometry of a mesh as its finest display level (shares the arrays). */
-function baseLevel(mesh: GMesh): MeshLodLevel {
-  return {
-    vertices: mesh.vertices,
-    indices: mesh.indices,
-    edgeIndices: mesh.edgeIndices,
-    faceIds: mesh.faceIds,
-    bvh: mesh.bvh,
-    provenance: mesh.provenance,
-    triangleCount: Math.floor(mesh.indices.length / 3),
-    errorUpper: 0,
-  }
 }
 
 interface ClusterEntry {
