@@ -30,6 +30,11 @@ pub(crate) fn extract(model: &Model, body: usize) -> (Model, BTreeMap<usize, usi
     extract_range(model, body..body + 1)
 }
 
+/// The bodies alone, without open sheets lying beside them.
+pub(crate) fn solids(model: &Model) -> Model {
+    extract_range(model, 0..model.bodies.len()).0
+}
+
 fn extract_range(model: &Model, bodies: std::ops::Range<usize>) -> (Model, BTreeMap<usize, usize>) {
     let mut shell_ids: BTreeSet<usize> = bodies
         .clone()

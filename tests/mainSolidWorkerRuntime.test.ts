@@ -1289,16 +1289,27 @@ it('creates a dependent bridge and runs B-rep properties/detail in the worker', 
   expect(mainSolidResult(expectation, result)).toBe(true)
   expect(mainSolidResult(expectation, { ...result, id: 'wrong' })).toBe(false)
   expect(mainSolidResult(expectation, { ...result, mass: { ...result.mass, centroid: [NaN, 0, 0] } })).toBe(false)
+  const boundsJob = { ...job, options: { kind: 'massBounds' as const, id: 'box' } }
+  await handle({ version: 1, id: 5, job: boundsJob })
+  const proven = resultOf(messages[2], 'brepTool')
+  if (proven.kind !== 'massBounds') throw Error('Expected proven mass bounds')
+  const { signedVolumeMm3: volume, surfaceAreaMm2: area } = proven.bounds
+  expect(proven.bounds).toMatchObject({ withinTolerance: true, joints: 0, audit: { selfIntersectionComplete: false } })
+  expect(volume.lower <= 6000 && 6000 <= volume.upper && area.lower <= 2200 && 2200 <= area.upper).toBe(true)
+  const boundsExpectation = mainSolidExpectation(boundsJob)
+  expect(mainSolidResult(boundsExpectation, proven)).toBe(true)
+  const swapped = { ...proven.bounds, signedVolumeMm3: { lower: 2, upper: 1 } }
+  expect(mainSolidResult(boundsExpectation, { ...proven, bounds: swapped })).toBe(false)
   await handle({ version: 1, id: 3, job: { ...job, options: { kind: 'mesh', id: 'box', segments: 8 } } })
-  expect(messages[2]).toMatchObject({ ok: true, result: { kind: 'mesh', document: { bodies: [{ id: 'box', brep }] } } })
+  expect(messages[3]).toMatchObject({ ok: true, result: { kind: 'mesh', document: { bodies: [{ id: 'box', brep }] } } })
   const displayJob = { ...job, options: { kind: 'display' as const, id: 'box', offset: 5, normal: [0, 0, 1] } }
   await handle({ version: 1, id: 4, job: displayJob })
-  expect(messages[3]).toMatchObject({
+  expect(messages[4]).toMatchObject({
     ok: true,
     result: { kind: 'display', diagnostics: { report: { boundaryEdges: 0, nonManifoldEdges: 0 } } },
   })
-  expect(mainSolidResult(mainSolidExpectation(displayJob), resultOf(messages[3], 'brepTool'))).toBe(true)
-  expect(resultOf(messages[3], 'brepTool').diagnostics.section.contours.length).toBeGreaterThan(0)
+  expect(mainSolidResult(mainSolidExpectation(displayJob), resultOf(messages[4], 'brepTool'))).toBe(true)
+  expect(resultOf(messages[4], 'brepTool').diagnostics.section.contours.length).toBeGreaterThan(0)
   expect(JSON.stringify(source)).toBe(snapshot)
 })
 

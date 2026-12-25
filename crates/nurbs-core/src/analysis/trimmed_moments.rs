@@ -16,6 +16,10 @@ use crate::{
     numeric_err, resource, surface::Surface,
 };
 
+/// Exact arithmetic of one call, in the units of [`cad_predicates::MAX_WORK`].
+const MAX_FACE_WORK: u64 = 8 * cad_predicates::MAX_WORK;
+const MAX_BODY_WORK: u64 = 64 * cad_predicates::MAX_WORK;
+
 pub struct Patch<'a> {
     pub surface: &'a Surface,
     /// Traversal in the UV chart, outer counterclockwise and holes clockwise.
@@ -35,6 +39,9 @@ pub struct Report {
     pub exact_work: u64,
     pub strips: usize,
     pub within_tolerance: bool,
+    /// Corners closed by a straight UV segment, and the widest of them on the surface.
+    pub joints: usize,
+    pub widest_joint: f64,
 }
 
 /// Bound all components at once. Tolerances are absolute maximum widths
@@ -46,13 +53,30 @@ pub fn integrate(
     widths: [f64; 4],
     max_cells: usize,
 ) -> Result<Report> {
+    integrate_joined(patches, origin, widths, max_cells, 0.)
+}
+
+/// [`integrate`] for loops whose pcurves meet within `joint` in model space rather
+/// than exactly. A straight UV segment closes such a corner, so the enclosures are
+/// those of the region with the segments added. Wider gaps are still refused.
+pub fn integrate_joined(
+    patches: &[Patch<'_>],
+    origin: [f64; 3],
+    widths: [f64; 4],
+    max_cells: usize,
+    joint: f64,
+) -> Result<Report> {
+    check(
+        joint.is_finite() && joint >= 0.,
+        "Corner joint length must be finite and nonnegative",
+    )?;
     check(
         !patches.is_empty() && patches.len() <= 4096 && origin.iter().all(|x| x.is_finite()),
         "Choose finite moment origin and 1 to 4096 patches",
     )?;
     check(
-        widths.iter().all(|x| x.is_finite() && *x > 0.) && (1..=100000).contains(&max_cells),
-        "Expected four positive widths and 1 to 100000 cells",
+        widths.iter().all(|x| x.is_finite() && *x > 0.) && (1..=400_000).contains(&max_cells),
+        "Expected four positive widths and 1 to 400000 cells",
     )?;
     let mut parts = prepare::Prepared {
         charts: vec![],
@@ -62,8 +86,14 @@ pub fn integrate(
             used: 0,
             limit: cad_predicates::MAX_WORK,
         },
+        joint,
+        joints: 0,
+        widest: 0.,
     };
+    // Each face has its own exact-arithmetic allowance, so a body is not refused for having many
+    // simple faces; the total stays bounded.
     for patch in patches {
+        parts.work.limit = (parts.work.used + MAX_FACE_WORK).min(MAX_BODY_WORK);
         parts.add(patch, origin)?;
     }
     let tolerances = [0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3].map(|i| I::point(widths[i]));
@@ -85,5 +115,7 @@ pub fn integrate(
         exact_work: parts.work.used,
         strips: parts.strips.len(),
         within_tolerance: integral.within,
+        joints: parts.joints,
+        widest_joint: parts.widest,
     })
 }

@@ -3,7 +3,7 @@
 use super::*;
 mod validation;
 mod wire_assembly;
-use nurbs_core::surface::Axis;
+use nurbs_core::{curve_partition_agreement::verify_source_closure, surface::Axis};
 pub(super) use validation::{check_seam, check_seams};
 use validation::{preflight, validate_representation};
 
@@ -261,5 +261,49 @@ fn window(
         Ok(s)
     } else {
         s.edit_axis(axis, Curve::reverse)
+    }
+}
+
+/// Joins the ends of a closed edge exactly. Files round the two ends of a ring, or its
+/// knot cycle, separately; a gap within that rounding is not a gap in the shape.
+pub fn closed_ring(mut c: Curve) -> Result<Curve> {
+    if verify_source_closure(&c)? {
+        return Ok(c);
+    }
+    if c.periodic {
+        c.periodic = false;
+        c.validate()?;
+        let [a, b] = c.domain();
+        c = c.trim(a, b)?;
+    }
+    let first = c.control_points[0].clone();
+    let last = c.control_points.len() - 1;
+    let rounding = |(a, b): (&f64, &f64)| (a - b).abs() <= 1e-12 * (1. + a.abs());
+    if clamped(&c.knots, c.degree) && first.iter().zip(&c.control_points[last]).all(rounding) {
+        c.control_points[last] = first;
+    }
+    Ok(c)
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+    fn ring(gap: f64) -> Curve {
+        let xy = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.], [1. + gap, 0.]];
+        Curve {
+            degree: 1,
+            knots: vec![0., 0., 1., 2., 3., 4., 4.],
+            control_points: xy.iter().map(|p| vec![p[0], p[1], 5.]).collect(),
+            weights: vec![1.; 5],
+            periodic: false,
+        }
+    }
+    #[test]
+    fn only_a_rounding_gap_of_a_ring_is_joined() {
+        let joined = closed_ring(ring(1e-14)).unwrap();
+        assert_eq!(joined.control_points[0], joined.control_points[4]);
+        let open = closed_ring(ring(1e-6)).unwrap();
+        assert_eq!(open, ring(1e-6));
+        assert_eq!(closed_ring(ring(0.)).unwrap(), ring(0.));
     }
 }

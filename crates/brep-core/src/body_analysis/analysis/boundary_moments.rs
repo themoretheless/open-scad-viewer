@@ -1,11 +1,11 @@
 //! Enclosures for the signed integrals of authored closed boundaries.
 //! Claims cover the stored geometry. They do not add an independent proof
 //! of global injectivity, shell disjointness, or a manufacturing tolerance.
-use super::{CertifiedInterval, SolidAuditCertificate, audit_solid};
-use crate::{Error, Model, Result};
+use super::{CertifiedInterval, SolidAuditCertificate};
+use crate::{Error, Model, Result, body_edit, solid_audit::audit_measured_solid};
 use nurbs_core::{
     interval_eval::Interval as I,
-    trimmed_moments::{Patch, integrate},
+    trimmed_moments::{Patch, integrate_joined},
 };
 
 #[derive(Clone, Debug)]
@@ -20,6 +20,9 @@ pub struct BoundaryMassBounds {
     pub cells: usize,
     pub strips: usize,
     pub exact_work: u64,
+    /// Face corners whose UV curves meet only within the model tolerance, and the widest one.
+    pub joints: usize,
+    pub widest_joint_mm: f64,
 }
 
 fn interval([lo, hi]: [f64; 2]) -> Result<I> {
@@ -98,17 +101,25 @@ pub fn boundary_mass_bounds(
     relative_width: f64,
     max_cells: usize,
 ) -> Result<BoundaryMassBounds> {
-    if !(1e-12..=1e-2).contains(&relative_width) || !(1..=100_000).contains(&max_cells) {
+    if !(1e-12..=1e-2).contains(&relative_width) || !(1..=400_000).contains(&max_cells) {
         return Err(Error::new(
             "BREP_INVALID_ANALYSIS_OPTIONS",
-            "Use relative width 1e-12 to 1e-2 and 1 to 100000 cells",
+            "Use relative width 1e-12 to 1e-2 and 1 to 400000 cells",
         ));
     }
     model.validate_continuous(100_000)?;
+    // Open sheets beside the bodies bound no volume.
+    let owned: usize = model
+        .bodies
+        .iter()
+        .map(|b| 1 + b.inner_shells.len())
+        .sum();
+    let alone = (0 < owned && owned < model.shells.len()).then(|| body_edit::solids(model));
+    let model = alone.as_ref().unwrap_or(model);
     if model.bodies.is_empty() || model.shells.iter().any(|s| !s.closed) {
         return Err(uncertain("Volume moments require closed body shells"));
     }
-    let audit = audit_solid(model)?;
+    let audit = audit_measured_solid(model)?;
     if !audit.ok {
         return Err(uncertain("Solid ownership or incidence is unresolved"));
     }
@@ -120,7 +131,8 @@ pub fn boundary_mass_bounds(
     let target = |n| relative_width * scale_mm.powi(n);
     let widths = [target(2), target(3) / 16., target(4) / 16., target(5) / 16.];
     let spans = patches(model)?;
-    let mut m = integrate(&spans, origin, widths, max_cells)?;
+    let joint = model.tolerance_mm;
+    let mut m = integrate_joined(&spans, origin, widths, max_cells, joint)?;
     // A thin lens can occupy a tiny fraction of the control box. Division
     // by its volume magnifies the absolute flux errors. Use the first
     // enclosure to allocate the remaining cells, never a sampled volume.
@@ -134,7 +146,7 @@ pub fn boundary_mass_bounds(
     {
         let refined = [widths[0], budget, budget * scale_mm, widths[3]];
         if refined.iter().all(|x| *x > 0. && x.is_finite()) {
-            let next = integrate(&spans, origin, refined, remaining)?;
+            let next = integrate_joined(&spans, origin, refined, remaining, joint)?;
             let narrow = |a: &mut [f64; 2], b: [f64; 2]| {
                 a[0] = a[0].max(b[0]);
                 a[1] = a[1].min(b[1]);
@@ -184,5 +196,7 @@ pub fn boundary_mass_bounds(
         cells: m.cells,
         strips: m.strips,
         exact_work: m.exact_work,
+        joints: m.joints,
+        widest_joint_mm: m.widest_joint,
     })
 }

@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v249: raw 24,602,494 bytes; proven mass bounds for imported bodies
+  // Raised over v248: raw +4,000, DirectModeler chunk +2,000.
+  '2b4138ef51c0ce8e6597bac13f2d6cdff00ec37efa43663718ad75eacd4780d9': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 265,
+    geometryChunkBytes: 8_750_000,
+    totalAssetBytes: 17_400_000,
+    rawGeometryBytes: 24_604_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 508_000,
+      index: 366_500,
+    }),
+  }),
   // Runtime v248: raw 24,597,074 bytes; snaps, edge lines and mass of large foreign STEP bodies; their import repeats no finished proof.
   // Raised over v247: raw +11,000, total +10,000 (the Linux build is about 3 KB larger than the macOS one).
   '843851a94b1d7627b494462f0679336ae32c16786558b031ffa78294e60bb9ea': Object.freeze({

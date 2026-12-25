@@ -79,6 +79,27 @@ fn an_open_sheet_beside_a_body_does_not_stop_its_mass() {
     let mass = mass_properties(&model, 1e-7, 200_000).unwrap();
     near(mass.signed_volume_mm3, 24.);
     near(mass.surface_area_mm2, 52.);
+    let proven = boundary_mass_bounds(&model, 1e-8, 4096).unwrap();
+    assert!(proven.within_tolerance && proven.joints == 0);
+    assert!(proven.volume_mm3.lower <= 24. && 24. <= proven.volume_mm3.upper);
+    assert!(proven.surface_area_mm2.lower <= 52. && 52. <= proven.surface_area_mm2.upper);
+}
+#[test]
+fn proven_bounds_accept_rounded_corners_and_reach_a_whole_cylinder() {
+    let mut model = crate::analytic::frustum(2., 2., 3.).unwrap();
+    let exact = boundary_mass_bounds(&model, 1e-8, 4096).unwrap();
+    assert!(exact.within_tolerance, "{exact:?}");
+    let volume = std::f64::consts::PI * 12.;
+    assert!(exact.volume_mm3.lower <= volume && volume <= exact.volume_mm3.upper);
+    // Move one UV corner by a rounding error.
+    let coedge = &mut model.loops[0].coedges[0];
+    let last = coedge.pcurve.control_points.len() - 1;
+    let k = usize::from(coedge.pcurve.control_points[last][0] == 0.);
+    let corner = &mut coedge.pcurve.control_points[last][k];
+    *corner *= 1. - 1e-12;
+    let rounded = boundary_mass_bounds(&model, 1e-8, 4096).unwrap();
+    assert!(rounded.joints >= 1 && rounded.widest_joint_mm < 1e-10, "{rounded:?}");
+    assert!(rounded.within_tolerance);
 }
 #[test]
 fn horizontal_trim_must_split_for_the_green_integral_along_v() {

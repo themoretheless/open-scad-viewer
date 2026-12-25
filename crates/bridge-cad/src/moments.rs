@@ -49,7 +49,7 @@ pub(super) fn bounds(mut v: Value) -> Result<Value> {
         "surfaceAreaMm2":r.surface_area_mm2, "signedVolumeMm3":r.volume_mm3,
         "centroid":r.centroid,"inertiaMm5":r.inertia_mm5, "scaleMm":r.scale_mm,
         "withinTolerance":r.within_tolerance, "cells":r.cells,"strips":r.strips,
-        "exactWork":r.exact_work,"audit":{
+        "exactWork":r.exact_work,"joints":r.joints,"widestJointMm":r.widest_joint_mm,"audit":{
             "ok":r.audit.ok,"bodyCount":r.audit.body_count,"shellCount":r.audit.shell_count,
             "selfIntersectionComplete":r.audit.self_intersection_complete,
             "selfIntersectionPairsChecked":r.audit.self_intersection_pairs_checked,

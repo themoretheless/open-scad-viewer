@@ -2,7 +2,7 @@ use nurbs_core::{
     curve::Curve,
     patches::bezier,
     surface::Surface,
-    trimmed_moments::{Patch, Report, integrate},
+    trimmed_moments::{Patch, Report, integrate, integrate_joined},
 };
 
 fn wire(vertices: &[[f64; 2]]) -> Vec<Curve> {
@@ -210,4 +210,35 @@ fn both_ends_collapse_to_distinct_points_and_area_stays_positive() {
         encloses(r.area, 1. / 6.);
         encloses(r.volume, if rev { -1. / 6. } else { 1. / 6. });
     }
+}
+
+#[test]
+fn corners_open_within_the_joint_length_are_closed_and_counted() {
+    let s = plane();
+    let open: Vec<Curve> = [
+        [[0., 0.], [1., 0.]],
+        [[1., 1e-7], [1., 1.]],
+        [[1. - 1e-7, 1.], [0., 1.]],
+        [[0., 1.], [0., 0.]],
+    ]
+    .iter()
+    .map(|e| Curve::from_polyline(e.iter().map(|p| p.to_vec()).collect()).unwrap())
+    .collect();
+    let run = |wire: &[Curve], joint: f64| {
+        let patch = Patch {
+            surface: &s,
+            loops: vec![wire.iter().collect()],
+            reversed: false,
+        };
+        integrate_joined(&[patch], [0.; 3], [1e-8; 4], 64, joint)
+    };
+    assert!(run(&open, 0.).is_err());
+    assert!(run(&open, 1e-8).is_err());
+    let r = run(&open, 1e-6).unwrap();
+    assert_eq!(r.joints, 2);
+    assert!((r.widest_joint - 1e-7).abs() < 1e-12);
+    encloses(r.area, 1.);
+    encloses(r.volume, 1.);
+    // A missing edge is not a rounded corner, however generous the joint length.
+    assert!(run(&open[..3], 10.).is_err());
 }

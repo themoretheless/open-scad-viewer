@@ -13,15 +13,23 @@ use crate::{
         exact_curve_arithmetic::{Refusal, clamp_curve_net},
     },
     curve::Curve,
+    surface::Surface,
 };
 use num_rational::BigRational as Q;
-use num_traits::{One, Zero};
+use num_traits::{One, ToPrimitive, Zero};
+
+/// A joint wider than this share of the chart is a missing edge, not a rounded corner.
+const JOINT_SHARE: f64 = 1e-3;
 
 pub(super) struct Prepared {
     pub charts: Vec<Chart>,
     pub strips: Vec<Strip>,
     pub work: Work,
     pub limit: usize,
+    /// Largest model-space distance a straight UV joint may bridge.
+    pub joint: f64,
+    pub joints: usize,
+    pub widest: f64,
 }
 
 struct Axis {
@@ -39,7 +47,8 @@ impl Axis {
         Ok(Self { knots, exact })
     }
 }
-struct Grid {
+struct Grid<'a> {
+    surface: &'a Surface,
     u: Axis,
     v: Axis,
     start: usize,
@@ -95,8 +104,46 @@ fn cut(path: &Net, axis: usize, k: &Q, w: &mut Work) -> Checked<Q> {
     Ok(t)
 }
 
+/// Parameters just before and after the knot crossing of a nonlinear path, so the
+/// certified residual interval is reached in one step instead of forty bisections.
+/// The rounded root only proposes where to split: both outer pieces are tested again.
+fn isolate(path: &Net, axis: usize, k: &Q, w: &mut Work) -> Checked<Option<[Q; 2]>> {
+    const GRID: f64 = (1u64 << 43) as f64;
+    let mut residual = Vec::with_capacity(path.len());
+    for p in path {
+        let y = w.op(&p[2], k, |a, b| a * b)?;
+        let r = w.op(&p[axis], &y, |a, b| a - b)?;
+        residual.push(r.to_f64().ok_or(Refusal::InvalidOutput)?);
+    }
+    let value = |t: f64| {
+        let mut p = residual.clone();
+        for n in (1..p.len()).rev() {
+            for i in 0..n {
+                p[i] += t * (p[i + 1] - p[i]);
+            }
+        }
+        p[0]
+    };
+    let start = residual[0];
+    if start * residual[residual.len() - 1] >= 0. {
+        return Ok(None);
+    }
+    let (mut lo, mut hi) = (0f64, 1f64);
+    for _ in 0..60 {
+        let mid = lo.midpoint(hi);
+        if (value(mid) < 0.) == (start < 0.) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let cell = (lo.midpoint(hi) * GRID).round();
+    let at = |x: f64| Q::new((x.clamp(0., GRID) as u64).into(), (1u64 << 43).into());
+    Ok(Some([at(cell - 1.), at(cell + 1.)]))
+}
+
 impl Prepared {
-    fn push_span(&mut self, grid: &Grid, source: Net) -> Checked<()> {
+    fn push_span(&mut self, grid: &Grid<'_>, source: Net) -> Checked<()> {
         let mut stack = vec![(source, 0)];
         while let Some((path, depth)) = stack.pop() {
             let u = hull(&path, 0, &mut self.work)?;
@@ -113,6 +160,26 @@ impl Prepared {
                 a.exact.get(i).filter(|x| *x < h).map(|x| (k, x))
             });
             if outside || (depth < 42 && crossing.is_some()) {
+                if let (false, Some((axis, k)), true) = (outside, crossing, path.len() > 2)
+                    && let Some([a, b]) = isolate(&path, axis, k, &mut self.work)?
+                {
+                    let mut rest = path;
+                    if b < Q::one() {
+                        let (left, right) = split(rest, b.clone(), &mut self.work)?;
+                        stack.push((right, depth + 1));
+                        rest = left;
+                    }
+                    let mut outer = None;
+                    if a > Q::zero() {
+                        let t = self.work.op(&a, &b, |x, y| x / y)?;
+                        let (left, right) = split(rest, t, &mut self.work)?;
+                        outer = Some(left);
+                        rest = right;
+                    }
+                    stack.push((rest, 42));
+                    stack.extend(outer.map(|left| (left, depth + 1)));
+                    continue;
+                }
                 let t = match crossing {
                     Some((axis, k)) if !outside => cut(&path, axis, k, &mut self.work)?,
                     _ => Q::new(1.into(), 2.into()),
@@ -152,7 +219,41 @@ impl Prepared {
         Ok(())
     }
 
-    fn read_loop(&mut self, grid: &Grid, curves: &[&Curve]) -> Checked<()> {
+    /// Closes a corner whose pcurves meet only within the model tolerance.
+    fn join(&mut self, grid: &Grid<'_>, a: &[Q; 2], b: &[Q; 2]) -> Checked<()> {
+        if a == b {
+            return Ok(());
+        }
+        let float = |q: &[Q; 2]| Some([q[0].to_f64()?, q[1].to_f64()?]);
+        let (Some(from), Some(to)) = (float(a), float(b)) else {
+            return Err(Refusal::DifferentDefinition);
+        };
+        for (axis, k) in [&grid.u.knots, &grid.v.knots].into_iter().enumerate() {
+            let width = k[k.len() - 1] - k[0];
+            if (from[axis] - to[axis]).abs() > JOINT_SHARE * width {
+                return Err(Refusal::DifferentDefinition);
+            }
+        }
+        let point = |q: [f64; 2]| {
+            let at = grid.surface.evaluate(q[0], q[1]);
+            at.map(|e| e.point).map_err(|_| Refusal::InvalidOutput)
+        };
+        let gap = point(from)?
+            .iter()
+            .zip(&point(to)?)
+            .map(|(x, y)| (x - y).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        if self.joint <= 0. || gap.is_nan() || gap > self.joint {
+            return Err(Refusal::DifferentDefinition);
+        }
+        self.joints += 1;
+        self.widest = self.widest.max(gap);
+        let pole = |q: &[Q; 2]| vec![q[0].clone(), q[1].clone(), Q::one()];
+        self.push_span(grid, vec![pole(a), pole(b)])
+    }
+
+    fn read_loop(&mut self, grid: &Grid<'_>, curves: &[&Curve]) -> Checked<()> {
         let mut start = None;
         let mut end = None;
         for c in curves {
@@ -171,19 +272,19 @@ impl Prepared {
                         self.work.op(&p[1], &p[2], |x, y| x / y)?,
                     ])
                 };
-                let from = uv(0)?;
-                if end.as_ref().is_some_and(|e| *e != from) {
-                    return Err(Refusal::DifferentDefinition);
+                let (from, to) = (uv(0)?, uv(c.degree)?);
+                if let Some(end) = &end {
+                    self.join(grid, end, &from)?;
                 }
                 start.get_or_insert(from);
-                end = Some(uv(c.degree)?);
+                end = Some(to);
                 self.push_span(grid, net)?;
             }
         }
-        if start.is_none() || start != end {
-            return Err(Refusal::DifferentDefinition);
+        match (&end, &start) {
+            (Some(end), Some(start)) => self.join(grid, end, start),
+            _ => Err(Refusal::DifferentDefinition),
         }
-        Ok(())
     }
 
     fn read(&mut self, p: &Patch<'_>, origin: [f64; 3]) -> Checked<()> {
@@ -202,7 +303,12 @@ impl Prepared {
                     .push(chart(s, [a[0], a[1], b[0], b[1]], p.reversed, &origin, w)?);
             }
         }
-        let grid = Grid { u, v, start };
+        let grid = Grid {
+            surface: s,
+            u,
+            v,
+            start,
+        };
         for wire in &p.loops {
             self.read_loop(&grid, wire)?;
         }

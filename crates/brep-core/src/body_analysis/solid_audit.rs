@@ -12,6 +12,8 @@ use crate::trim_sew::{SewCertificate, sew_closed_model_edges};
 use nurbs_core::{Error, Result};
 
 pub(crate) const MAX_SOLID_BODIES: usize = 32;
+/// Face pairs a consumer of the audit may still have to test for intersections.
+const MAX_CANDIDATE_PAIRS: usize = 32_640;
 
 fn refuse(message: &str) -> Error {
     Error::new("BREP_SOLID_AUDIT_REFUSED", message)
@@ -475,17 +477,25 @@ pub fn audit_solid(model: &Model) -> Result<SolidAuditCertificate> {
 }
 
 fn audit_validated(model: &Model) -> Result<SolidAuditCertificate> {
-    audit_with_material_roles(model, true)
+    audit_with_material_roles(model, true, MAX_CANDIDATE_PAIRS)
+}
+
+/// [`audit_solid`] for boundary integrals. They test no face pairs, so the number of
+/// candidates is reported without a limit; the certificate still says none was checked.
+pub(crate) fn audit_measured_solid(model: &Model) -> Result<SolidAuditCertificate> {
+    model.validate()?;
+    audit_with_material_roles(model, true, usize::MAX)
 }
 
 pub(crate) fn audit_before_shell_repair(model: &Model) -> Result<SolidAuditCertificate> {
     model.validate()?;
-    audit_with_material_roles(model, false)
+    audit_with_material_roles(model, false, MAX_CANDIDATE_PAIRS)
 }
 
 fn audit_with_material_roles(
     model: &Model,
     check_material_roles: bool,
+    max_pairs: usize,
 ) -> Result<SolidAuditCertificate> {
     let mut notes = Vec::new();
     if model.bodies.len() > MAX_SOLID_BODIES {
@@ -588,7 +598,7 @@ fn audit_with_material_roles(
             }
         }
     }
-    if pair_count > 32_640 {
+    if pair_count > max_pairs {
         return Err(refuse("Bounded self-intersection pair budget exceeded"));
     }
     for (i, j) in narrow_pairs {

@@ -118,7 +118,7 @@ export type MainSolidExpectation =
   | { kind: 'profilePrepare'; chainSegments?: number[] }
   | { kind: 'surfaceMesh'; u: number; v: number }
   | { kind: 'surfaceBoundary'; samples: number }
-  | { kind: 'brepTool'; id: string; operation: 'mass' | 'mesh' | 'display' }
+  | { kind: 'brepTool'; id: string; operation: 'mass' | 'massBounds' | 'mesh' | 'display' }
   | { kind: 'meshContacts'; triangles: number; maxWork: number; maxContacts: number }
   | { kind: 'meshManifold'; objects: { id: string; vertices: number; triangles: number }[] }
   | { kind: 'meshRepair'; vertices: number; triangles: number }

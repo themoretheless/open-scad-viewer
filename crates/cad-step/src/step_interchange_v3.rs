@@ -1545,6 +1545,9 @@ impl<'a> DirectBuilder<'a> {
             if !direct && !same_sense && !bounded_line {
                 c3 = c3.reverse()?;
             }
+            if direct && va == vb {
+                c3 = spline_set::closed_ring(c3)?;
+            }
             let curve_domain = c3.domain();
             let curve_start = c3.evaluate(curve_domain[0])?.point;
             let curve_end = c3.evaluate(curve_domain[1])?.point;

@@ -1172,9 +1172,15 @@
       </section>
       <template v-if="selectedBody?.brep">
         <label class="exact-detail">{{ label('Детализация B-rep', 'B-rep detail') }}<input v-model.number="brepSegments" type="number" min="1" max="32" step="1"></label>
-        <div class="exact-actions"><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && retessellateSelectedBrep()">{{ label('Перестроить mesh', 'Retessellate') }}</button><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && measureSelectedBrep()">{{ label('Свойства B-rep', 'B-rep properties') }}</button></div>
+        <div class="exact-actions"><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && retessellateSelectedBrep()">{{ label('Перестроить mesh', 'Retessellate') }}</button><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && measureSelectedBrep()">{{ label('Свойства B-rep', 'B-rep properties') }}</button><button data-testid="brep-mass-bounds-run" :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && boundSelectedBrep()">{{ label('Доказанные границы', 'Proven bounds') }}</button></div>
         <small v-if="brepMass">V = {{ brepMass.signedVolumeMm3.toFixed(4) }} mm³ · A = {{ brepMass.surfaceAreaMm2.toFixed(4) }} mm² · {{ label('центр', 'centroid') }} [{{ brepMass.centroid.map(v=>v.toFixed(3)).join(', ') }}]</small>
         <small v-if="brepMass">{{ label('Численная оценка; замкнутость тела не сертифицирована. Оценка ошибки V:', 'Numerical estimate; solid validity is not certified. Estimated V error:') }} {{ brepMass.volumeErrorEstimateMm3.toExponential(2) }} mm³</small>
+        <template v-if="brepMassBounds">
+          <small data-testid="brep-mass-bounds">V = {{ formatEnclosure(brepMassBounds.signedVolumeMm3) }} mm³ · A = {{ formatEnclosure(brepMassBounds.surfaceAreaMm2) }} mm² · {{ label('центр', 'centroid') }} [{{ brepMassBounds.centroid.map(formatEnclosure).join(', ') }}]</small>
+          <small>{{ label('Границы доказаны для сохранённых граней. Самопересечения этим расчётом не проверяются.', 'The bounds are proven for the stored faces. This calculation does not check self-intersections.') }}</small>
+          <small v-if="!brepMassBounds.withinTolerance" role="status">{{ label('Границы шире цели 10⁻⁶: достигнут предел вычислений.', 'The bounds are wider than the 10⁻⁶ target: the calculation limit was reached.') }}</small>
+          <small v-if="brepMassBounds.joints">{{ label('Углов граней, замкнутых в пределах допуска: ', 'Face corners closed within tolerance: ') }}{{ brepMassBounds.joints }} (≤ {{ formatUpperMm(brepMassBounds.widestJointMm) }} mm)</small>
+        </template>
       </template>
           </div>
           <p v-else class="scene-empty">{{ label('Выберите эскиз или тело.', 'Select a sketch or a body.') }}</p>

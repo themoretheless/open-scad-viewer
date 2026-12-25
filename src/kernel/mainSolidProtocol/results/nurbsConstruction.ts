@@ -6,6 +6,8 @@ import {
   type MainSolidExpectation,
   type MainSolidResults,
 } from '../../mainSolidProtocol'
+import type { CertifiedInterval } from '../../geometry/brep'
+import type { BrepMassBounds } from '../../geometry/brep/massBounds'
 import type { SolidBooleanResult } from '../../solidBoolean'
 import type { SolidBrepToolResult } from '../../solidBrepTool'
 import { arrayOf, numericSequenceOf } from '../mainSolidExpectation'
@@ -47,6 +49,25 @@ export function validPartialAnnularPreviewResult(
   )
 }
 
+const enclosure = (value: unknown): boolean => {
+  const v = value as CertifiedInterval | null
+  return !!v && finite(v.lower) && finite(v.upper) && v.lower <= v.upper
+}
+function validMassBounds(b: BrepMassBounds | null): boolean {
+  return (
+    !!b &&
+    enclosure(b.surfaceAreaMm2) &&
+    enclosure(b.signedVolumeMm3) &&
+    arrayOf(b.centroid, 3, enclosure) &&
+    arrayOf(b.inertiaMm5, 3, row => arrayOf(row, 3, enclosure)) &&
+    typeof b.withinTolerance === 'boolean' &&
+    isSafeNonnegativeCount(b.cells) &&
+    isSafeNonnegativeCount(b.joints) &&
+    isNonnegativeFinite(b.widestJointMm) &&
+    typeof b.audit?.selfIntersectionComplete === 'boolean'
+  )
+}
+
 export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: 'brepTool' }>, value: unknown): boolean {
   const v = value as SolidBrepToolResult
   if (v.id !== job.id || v.kind !== job.operation) return false
@@ -75,6 +96,7 @@ export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: '
   if (v.kind === 'mesh') {
     return validDirectDocument(v.document) && v.document.bodies.some(b => b.id === v.id)
   }
+  if (v.kind === 'massBounds') return validMassBounds(v.bounds)
   if (v.kind !== 'mass' || !v.mass) return false
   const m = v.mass
   return (

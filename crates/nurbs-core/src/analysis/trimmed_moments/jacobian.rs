@@ -95,7 +95,9 @@ fn combine(p: &mut Poly, a: &Poly, b: &Poly, negative: bool) -> Result<()> {
 pub(super) struct Area(Poly, [f64; 2]);
 impl Area {
     pub(super) fn prepare(c: &Chart) -> Result<Option<Self>> {
-        if c.net.len() != 3 || c.net[0].len() != 3 || c.weights.lo == 1. {
+        let sizes = [c.net.len(), c.net[0].len()];
+        // Quadratic patches and ruled ones (cylinders, cones) with varying weights.
+        if !matches!(sizes, [3, 3] | [3, 2] | [2, 3]) || c.weights.lo == 1. {
             return Ok(None);
         }
         // Around the low-weight end of a monotone quadratic most
@@ -113,8 +115,8 @@ impl Area {
             }
         };
         let o = [
-            anchor(c.net[1][0][3], c.net[2][0][3]),
-            anchor(c.net[0][1][3], c.net[0][2][3]),
+            anchor(c.net[1][0][3], c.net.get(2).map_or(ZERO, |r| r[0][3])),
+            anchor(c.net[0][1][3], c.net[0].get(2).map_or(ZERO, |p| p[3])),
         ];
         let w = centred(&c.net, 3, false, o)?;
         let tangent = |axis: usize| -> Result<Vec<Poly>> {

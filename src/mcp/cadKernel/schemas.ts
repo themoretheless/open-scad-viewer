@@ -129,7 +129,7 @@ export const inputs = {
   brep_mass_bounds: z.strictObject({
     model,
     relativeWidth: scalar.min(1e-12).max(1e-2).default(1e-7),
-    maxCells: momentCells,
+    maxCells: z.number().int().min(1).max(400000).default(4096),
   }),
   brep_exchange_export: z.strictObject({
     model: z.union([model, solidPrimitive]),
@@ -436,6 +436,8 @@ export const outputs = {
     inertiaMm5: z.tuple([boundRow, boundRow, boundRow]),
     scaleMm: positive,
     audit: data,
+    joints: index,
+    widestJointMm: z.number().nonnegative(),
     ...momentsCost,
   }),
   brep_exchange_export: z.object({ text: z.string(), report: exchangeReport, validation: data }),

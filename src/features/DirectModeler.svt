@@ -130,6 +130,8 @@ import ManifoldSettings from '../components/ManifoldSettings.svt'
 import { MESH_EXPORT_FORMATS, MESH_FORMAT_LABELS } from '../exchange/meshConvert'
 import { solidDocumentToMeshDocument } from '../kernel/solidBridge'
 import type {SolidBrepToolOptions} from '../kernel/solidBrepTool'
+import type {BrepMassBounds} from '../kernel/geometry/brep/massBounds'
+import {formatEnclosure} from '../app/provenInterval'
 import type {SolidNurbsEditOptions} from '../kernel/solidNurbsEdit'
 import { type SolidNurbsCurve } from '../kernel/solidNurbs'
 import type { SurfaceJetBoundary} from '../kernel/nurbsConstructors'
@@ -577,7 +579,7 @@ function startVertexDrag(e:PointerEvent,index:number){
  svg.setPointerCapture(e.pointerId)
 }
 const nativeNurbsWorker=createSolidPreviewWorker(),nativeNurbsPending=ref(false)
-const nativeBrepMode=ref<'mass'|'mesh'|null>(null)
+const nativeBrepMode=ref<'mass'|'massBounds'|'mesh'|null>(null)
 let nativeNurbsGeneration=0
 const gizmoWorker=createSolidPreviewWorker(),gizmoPending=ref(false)
 let gizmoEpoch=0,gizmoRevision=0,gizmoRunning=false,gizmoPublishing=false,gizmoHistoryPending=false
@@ -965,8 +967,9 @@ function chooseSketchFace() {
 function resetWorkplane() { cancelGesture();activePlane.value=xyPlane();workplaneOutline.value=[];workplaneBodyId.value='';choosingSketchFace.value=false;selection.value='';extraSelection.value=[] }
 const { manifoldMetrics, manifoldMetricsPending, manifoldMetricsRevision, manifoldMetricsRetryVisible, manifoldMetricsExportPending, manifoldMetricsExportError, exportManifoldMetrics, volumeDistanceOpen, volumeContact, materialPathOpen, materialPathOverlay, measurementOpen, measureTarget, measureA, measureB, curveParameter, formatMeasurement, clearanceOpen, clearanceRevision, clearanceRetryVisible, measurementTarget, clearanceMeasurement, clearancePending, measurementPending, curvaturePending, vertexAValid, vertexBValid, curveParameterValid, measurementRevision, curvatureRevision, measurementRetryVisible, curvatureRetryVisible, measurement, curvatureMeasurement, edgeDistanceOpen, edgeDistanceA, edgeDistanceB, edgeDistanceBudget, edgeDistanceRevision, edgeDistanceRetryVisible, edgeDistancePending, edgeDistance, faceDistanceOpen, faceDistanceA, faceDistanceB, faceDistanceBudget, faceDistanceRevision, faceDistanceRetryVisible, faceDistancePending, faceDistance, shellDistanceOpen, shellDistanceBudget, shellDistanceRevision, shellDistanceRetryVisible, shellDistancePending, shellDistance } = useMeasurements({ document, edgeIndex, label, props, selectedBody, selectedBodies, selection })
 const { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints } = useDiagnostics({ document, label, props, selectedBody })
-const brepMass=shallowRef<BrepMassProperties|null>(null)
-watch(selectedBody,()=>{brepMass.value=null})
+const brepMass=shallowRef<BrepMassProperties|null>(null),brepMassBounds=shallowRef<BrepMassBounds|null>(null)
+watch(selectedBody,()=>{brepMass.value=null;brepMassBounds.value=null})
+function boundSelectedBrep(){void runNativeBrep({kind:'massBounds',id:selection.value})}
 function measureSelectedBrep(){void runNativeBrep({kind:'mass',id:selection.value})}
 function retessellateSelectedBrep(){void runNativeBrep({kind:'mesh',id:selection.value,segments:brepSegments.value})}
 async function runNativeBrep(options:Exclude<SolidBrepToolOptions,{kind:'display'}>){
@@ -977,7 +980,9 @@ async function runNativeBrep(options:Exclude<SolidBrepToolOptions,{kind:'display
   const result=await nativeNurbsWorker.run({kind:'brepTool',document:committedView(),options})
   if(generation!==nativeNurbsGeneration||!props.open)return
   nativeNurbsPending.value=false;nativeBrepMode.value=null
+  if(result.kind!=='mesh')exactCardOpen.value=true
   if(result.kind==='mass')brepMass.value=result.mass
+  else if(result.kind==='massBounds')brepMassBounds.value=result.bounds
   else if(result.kind==='mesh')void commitInWorker(()=>result.document)
  }catch(e){if(generation===nativeNurbsGeneration)error.value=e instanceof Error?e.message:String(e)}
  finally{if(generation===nativeNurbsGeneration){nativeNurbsPending.value=false;nativeBrepMode.value=null}}
