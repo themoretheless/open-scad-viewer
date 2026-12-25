@@ -60,7 +60,12 @@ impl DirectBuilder<'_> {
         let mut cells = 0;
         for c in &self.loops[wire].coedges {
             let edge = &self.edges[c.edge];
-            let work = verify_correspondence(&edge.curve, &c.pcurve, s, c.reversed, true, false)?;
+            let work = if self.rebuilt_trims.contains(&c.edge) {
+                let tolerance = self.tolerance_mm.clamp(1e-10, 1e-2);
+                verify_correspondence_within(&edge.curve, &c.pcurve, s, c.reversed, true, false, tolerance)?
+            } else {
+                verify_correspondence(&edge.curve, &c.pcurve, s, c.reversed, true, false)?
+            };
             self.remaining_trim_work = self
                 .remaining_trim_work
                 .checked_sub(work)

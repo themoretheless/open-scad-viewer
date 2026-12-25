@@ -1374,6 +1374,9 @@ struct DirectBuilder<'a> {
     vertex_map: BTreeMap<usize, usize>,
     edges: Vec<Edge>,
     edge_map: BTreeMap<usize, usize>,
+    /// Edges without an authored UV curve. Their trims are rebuilt within the
+    /// tolerance of the file, so a later check has to use the same tolerance.
+    rebuilt_trims: BTreeSet<usize>,
     /// Oriented world curve and degenerate flag of an EDGE_CURVE, reused by
     /// every additional coedge use of the same edge.
     world_curve_cache: BTreeMap<usize, (Curve, bool)>,
@@ -1595,6 +1598,9 @@ impl<'a> DirectBuilder<'a> {
             self.edge_map.insert(id, index);
             index
         };
+        if direct {
+            self.rebuilt_trims.insert(index);
+        }
         Ok((index, pc))
     }
     fn loop_(&mut self, id: usize, surface_id: usize, surface: &Surface) -> Result<usize> {
@@ -1979,6 +1985,7 @@ fn build_direct_roots(
         vertex_map: BTreeMap::new(),
         edges: vec![],
         edge_map: BTreeMap::new(),
+        rebuilt_trims: BTreeSet::new(),
         world_curve_cache: BTreeMap::new(),
         pcurve_cache: BTreeMap::new(),
         seam_use: BTreeMap::new(),

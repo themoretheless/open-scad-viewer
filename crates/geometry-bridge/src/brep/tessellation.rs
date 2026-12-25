@@ -550,8 +550,19 @@ impl EdgeSamplingRegistry {
             }).collect();
             planar_slivers::repair(&mut built, &points);
         }
+        // A pole is one point in space and a whole side of the chart. A triangle
+        // on that side has no area, and its two other edges are the same edge.
+        let poles = std::iter::once(&face.outer).chain(&face.holes)
+            .flat_map(|&wire| &model.loops[wire].coedges)
+            .map(|c| &model.edges[c.edge])
+            .filter(|e| e.degenerate)
+            .map(|e| e.vertices[0])
+            .collect::<Vec<_>>();
         for triangle in built.triangles {
             let mut mapped = triangle.map(|i| remap[i]);
+            if (0..3).any(|i| mapped[i] == mapped[(i + 1) % 3] && poles.contains(&mapped[i])) {
+                continue;
+            }
             if use_.reversed {
                 mapped.swap(1, 2);
             }
@@ -718,4 +729,20 @@ pub(super) fn rectangular_trim_domain(model: &brep_core::Model, face: &brep_core
         })
         && max_u > min_u && max_v > min_v;
     Ok(rectangular.then_some([min_u, max_u, min_v, max_v]))
+}
+
+#[cfg(test)]
+mod imported_pole_tests {
+    /// The drill tips are half cones: their arcs are not straight trims, so the
+    /// general mesher has to close the faces at the pole.
+    #[test]
+    fn nist_part_with_drill_tips_gets_a_closed_display_mesh() {
+        let source = include_str!("../../../cad-step/tests/fixtures/nist-ctc-01-ap242-e1.stp");
+        let model = cad_step::import_step_geometry(source).unwrap().model;
+        for segments in [2, 4, 8] {
+            let mesh = super::super::nurbs::nurbs(&model, segments).unwrap();
+            assert!(mesh.built.report.closed);
+            assert_eq!(mesh.face_ids.iter().collect::<std::collections::BTreeSet<_>>().len(), 117);
+        }
+    }
 }

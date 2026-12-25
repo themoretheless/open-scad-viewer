@@ -52,6 +52,13 @@ describe('T01.6 STEP representations and import limits', () => {
     expect(inspectStepRoute(PDI)).toBe('retained-ap242-brep')
   })
 
+  it('opens the NIST AP242 original as an exact body with every face', () => {
+    const { bodies, report } = importStepForWorkbench(NIST_AP242)
+    expect(report.route).toBe('retained-ap242-brep')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]!.brep!.faces).toHaveLength(117)
+  })
+
   it('separates annotation-only input and refuses to fabricate an exact body', () => {
     expect(inspectStepRoute(annotations)).toBe('annotations')
     expect(() => importStepForWorkbench(annotations)).toThrow(/only presentation annotations.*no exact body/i)

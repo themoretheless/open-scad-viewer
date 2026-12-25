@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v246: raw 24,494,357 bytes; the NIST AP242 original opens again: rebuilt STEP trims are rechecked within the file tolerance, cone tips close in the general mesher.
+  // Budgets are those of v245.
+  '98096b2ec5580b0eca2618080b4a95a0ea4d191242238bd1d34dd58f9f4b6278': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 262,
+    geometryChunkBytes: 8_710_000,
+    totalAssetBytes: 17_355_000,
+    rawGeometryBytes: 24_496_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 506_000,
+      index: 366_500,
+    }),
+  }),
   // Runtime v245: raw 24,493,291 bytes; sketch parameters, retained STEP and IGES reading, associative drawings and pinned measurements.
   // Raised for the merged work: chunk 8,700,434 bytes (+30,000 to 8,710,000), total 17,341,485 bytes
   // (+110,000 to 17,355,000), main chunk 365,645 bytes (+2,000 to 366,500).

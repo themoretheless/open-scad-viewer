@@ -414,6 +414,7 @@ mod tests {
             vertex_map: BTreeMap::new(),
             edges: vec![],
             edge_map: BTreeMap::new(),
+            rebuilt_trims: BTreeSet::new(),
             world_curve_cache: BTreeMap::new(),
             pcurve_cache: BTreeMap::new(),
             seam_use: BTreeMap::new(),
