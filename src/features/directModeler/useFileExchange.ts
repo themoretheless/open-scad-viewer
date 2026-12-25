@@ -182,7 +182,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
       if (parsed?.language === 'rush/nurbs-1') {
         const next = await historyWorker.run({
           kind: 'rushGraphImport',
-          document: history.document,
+          document: history.draft,
           text,
           ...(activeGroup.value ? { group: activeGroup.value } : {}),
         })
@@ -333,7 +333,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
       const id = crypto.randomUUID()
       await commitInWorker(
         () => {
-          const d = history.document
+          const d = history.draft
           d.bodies.push({
             id,
             name: stripMeshExtension(file.name) || imported.format.toUpperCase(),

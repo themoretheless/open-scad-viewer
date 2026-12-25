@@ -7,14 +7,7 @@ import { type prepareSolidProfile } from '../../kernel/solidProfilePreparation'
 import { sweepGuideFailure, sweepGuideText } from '../../kernel/sweepGuide'
 import { evaluateNurbsSurface } from '../../kernel/nurbsSurface'
 import { type FramedSweepResult, type SurfaceJetBoundary } from '../../kernel/nurbsConstructors'
-import {
-  type DirectDocument,
-  parseDirectDocument,
-  type DirectHistory,
-  type Point2,
-  type DirectBody,
-} from '../../app/directModeling'
-import { stringifyMeshJson } from '../../exchange/meshJson'
+import { type DirectDocument, type DirectHistory, type Point2, type DirectBody } from '../../app/directModeling'
 import { profileBooleanOperation, type Pane } from './helpers'
 import { type NurbsScreenProjection } from '../../kernel/nurbsCurve'
 import { type SolidNurbsCurve, type SolidNurbsSurface } from '../../kernel/solidNurbs'
@@ -487,7 +480,6 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
     )
   }
   function resultAdvanced(_onSweepReport?: (report: FramedSweepResult['report']) => void): DirectDocument {
-    const d = history.document
     switch (advancedOp.value) {
       case 'profile-prepare': {
         const r = profilePreparation.value
@@ -530,7 +522,7 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
         return r.value.document
       }
     }
-    return parseDirectDocument(stringifyMeshJson(d))
+    return history.document
   }
   function bodyCalculationFailure(error: unknown, hasRetryButton = true): string {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined

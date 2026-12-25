@@ -1,5 +1,4 @@
 import { onUnmounted, ref, watch } from 'svet'
-import { parseDirectDocument, serializeDirectDocument } from '../../app/directModeling'
 import { xyPlane } from '../../app/directSketchGeometry'
 import { download } from './helpers'
 import type { UseFileExchangeOptions } from './useFileExchange'
@@ -108,7 +107,7 @@ export function useSvgExchange(options: SvgExchangeOptions) {
       let ids: string[] = []
       await commitInWorker(
         () => {
-          const next = history.document
+          const next = history.draft
           ids = contours.map(points => {
             const id = crypto.randomUUID()
             next.sketches.push({
@@ -119,7 +118,7 @@ export function useSvgExchange(options: SvgExchangeOptions) {
             })
             return id
           })
-          return parseDirectDocument(serializeDirectDocument(next))
+          return next
         },
         () => {
           operation.value = null

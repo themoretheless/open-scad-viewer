@@ -7333,8 +7333,7 @@ it('keeps surface display tied to current geometry, cancels and retries without 
   expect(ui.all().filter(n => n.props['data-surface'] === 'surface-b')).toHaveLength(64)
   await ui.click('Surface A')
   const control = ui.all().find(n => n.tag === 'input' && n.parent && ui.text(n.parent).startsWith('U segments'))!
-  control.props['onUpdate:modelValue'](8)
-  control.props.onChange()
+  control.props.onChange({ target: { value: '8', valueAsNumber: 8 } })
   await flushClearance()
   expect(requests).toHaveLength(4)
   expect(ui.all().some(n => n.props['data-surface'] === 'surface-a')).toBe(false)
@@ -13535,11 +13534,13 @@ it('commits NURBS surface segment fields through the worker', async () => {
     .all()
     .find(n => n.tag === 'label' && ui.text(n).startsWith('U segments'))!
     .children.find(n => n.tag === 'input')!
-  input.props['onUpdate:modelValue'](12)
-  input.props.onChange()
+  const published = ui.doc()
+  input.props.onChange({ target: { value: '12', valueAsNumber: 12 } })
   await flushClearance()
   expect(commits).toHaveLength(1)
   expect(commits[0].job.text).toContain('"segmentsU":12')
+  // The published document stays as it was until the worker accepts the value.
+  expect(ui.doc()).toEqual(published)
   commits[0].resolve(parseDirectDocument(commits[0].job.text))
   await flushClearance()
   expect(ui.doc().surfaces![0].segmentsU).toBe(12)

@@ -100,7 +100,7 @@ export function parseDirectClipboardPayload(text: string): DirectClipboardPayloa
 
 /**
  * Paste into `target` with fresh ids so that the copied base point lands on `targetPoint`
- * (in the target document's units). Returns the new document and the created ids.
+ * (in the target document's units). Returns the new document, for the parser to validate, and the created ids.
  */
 export function pasteDirectClipboardPayload(
   target: DirectDocument,
@@ -152,18 +152,17 @@ export function pasteDirectClipboardPayload(
     id: ids.get(s.id)!,
     surface: { ...s.surface, controlPoints: s.surface.controlPoints.map(row => row.map(shift)) },
   }))
-  let next = parseDirectDocument(
-    serializeDirectDocument({
-      ...target,
-      sketches: [...target.sketches, ...sketches],
-      bodies: [...target.bodies, ...bodies],
-      curves: [...(target.curves ?? []), ...curves],
-      surfaces: [...(target.surfaces ?? []), ...surfaces],
-    }),
-  )
+  const joined: DirectDocument = {
+    ...target,
+    sketches: [...target.sketches, ...sketches],
+    bodies: [...target.bodies, ...bodies],
+    curves: [...(target.curves ?? []), ...curves],
+    surfaces: [...(target.surfaces ?? []), ...surfaces],
+  }
   const created = [...ids.values()]
-  const meshIds = [...sketches, ...bodies].map(o => o.id)
-  if (meshIds.length && delta.some(v => v !== 0))
-    next = parseDirectDocument(serializeDirectDocument(transformSelection(next, meshIds, delta, [0, 0, 1], 0, 1)))
-  return { document: next, ids: created }
+  const moved = [...sketches, ...bodies].map(o => o.id)
+  // The commit validates the result; only a move needs the pasted objects resolved here.
+  if (!moved.length || delta.every(v => v === 0)) return { document: joined, ids: created }
+  const resolved = parseDirectDocument(serializeDirectDocument(joined))
+  return { document: transformSelection(resolved, moved, delta, [0, 0, 1], 0, 1), ids: created }
 }

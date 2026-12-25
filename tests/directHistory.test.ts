@@ -104,3 +104,36 @@ it('reading identities after async restore leaves compact history unmaterialized
   expect(history.objectIds).toEqual([])
   expect(history.storageStats.materializedStates).toBe(0)
 })
+
+it('builds an edit on the published objects without changing the published document', async () => {
+  const sketch = (id: string) => ({
+    id,
+    name: id,
+    points: [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ] as [number, number][],
+    closed: true,
+  })
+  const history = new DirectHistory({ ...emptyDirectDocument(), sketches: [sketch('a'), sketch('b')] })
+  const published = history.syncedDocument
+  const draft = history.draft
+  expect(draft.sketches[0]).toBe(published.sketches[0])
+  draft.sketches.push(sketch('c'))
+  draft.units = 'cm'
+  expect(published.sketches).toHaveLength(2)
+  expect(published.units).toBeUndefined()
+  expect(history.document.sketches).toHaveLength(2)
+
+  const landed = parseDirectDocument(history.commitPayload(draft))
+  expect(await history.commitAsync(async () => landed)).toBe(true)
+  expect(history.draft.sketches[2]).toBe(landed.sketches[2])
+  expect(history.draft.units).toBe('cm')
+
+  // A synchronous commit publishes nothing: the draft still starts from the new state.
+  history.commit({ ...emptyDirectDocument(), sketches: [sketch('d')] })
+  expect(history.draft.sketches.map(s => s.id)).toEqual(['d'])
+  history.undo()
+  expect(history.draft.sketches.map(s => s.id)).toEqual(['a', 'b', 'c'])
+})

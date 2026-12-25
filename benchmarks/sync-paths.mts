@@ -289,6 +289,29 @@ for (const scene of scenes.filter(scene => !sceneFilter || scene.name.includes(s
     },
     c1Setup,
   )
+  // A document-level command (units, environment, pivot): before, it edited a full copy.
+  const commandCommit = (edit: () => DirectDocument) => () => {
+    const candidate = edit()
+    candidate.units = 'cm'
+    prepareDocumentCommit(candidate, c1Published, [], [], '', 'edit', (ru: string) => ru)
+    return c1History.commitPayload(candidate)
+  }
+  await measure(
+    name,
+    'command on a full copy: history.document -> payload (before C1)',
+    'DirectModeler setDocumentUnit, addSketch',
+    'visual',
+    commandCommit(() => c1History.document),
+    c1Setup,
+  )
+  await measure(
+    name,
+    'command on shared objects: history.draft -> payload (C1)',
+    'DirectModeler setDocumentUnit, addSketch',
+    'visual',
+    commandCommit(() => c1History.draft),
+    c1Setup,
+  )
   const c1WorkerCache = new SolidInstanceBatchCache()
   await measure(
     name,

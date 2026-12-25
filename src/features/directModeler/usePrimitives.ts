@@ -194,7 +194,7 @@ export function usePrimitives(options: PrimitivesOptions) {
         throw Error(label('Размер от 0.1 до 10000 мм', 'Size must be 0.1–10000 mm'))
       const next = await primitiveWorker.run({
         kind: 'primitive',
-        document: history.document,
+        document: history.draft,
         options: {
           kind,
           id,
@@ -270,15 +270,16 @@ export function usePrimitives(options: PrimitivesOptions) {
   }
   function updateDimensionSketch(sketch: import('../../app/directModeling').DirectSketch) {
     run(() => {
-      if (!history.document.sketches.some(s => s.id === sketch.id)) return
+      const current = history.draft.sketches
+      if (!current.some(s => s.id === sketch.id)) return
       validateSimpleSketch(sketch.points, sketch.closed)
       // Circle and arc sketches constrained to this one follow it; a dependent that cannot follow refuses the edit.
       resolveDependentCurveSketches(
-        history.document.sketches.map(s => (s.id === sketch.id ? sketch : s)),
+        current.map(s => (s.id === sketch.id ? sketch : s)),
         [sketch.id],
       )
       void commitInWorker(() => {
-        const d = history.document,
+        const d = history.draft,
           index = d.sketches.findIndex(s => s.id === sketch.id)
         if (index < 0) return
         d.sketches[index] = sketch
@@ -304,7 +305,7 @@ export function usePrimitives(options: PrimitivesOptions) {
       const item = kind === 'curve' ? createSolidNurbsCurve() : createSolidNurbsSurface()
       void commitInWorker(
         () => {
-          const d = history.document
+          const d = history.draft
           if (kind === 'curve') d.curves!.push(item as ReturnType<typeof createSolidNurbsCurve>)
           else d.surfaces!.push(item as ReturnType<typeof createSolidNurbsSurface>)
           return d

@@ -237,7 +237,7 @@ async function projectSketch(){
  run(()=>{
   projected.forEach(p=>validateSimpleSketch(p.points,p.closed))
   const ids=projected.map(()=>crypto.randomUUID()),supportBodyId=workplaneBodyId.value
-  void commitInWorker(()=>{const d=history.document;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),...(p.retainedProfile?{retainedProfile:p.retainedProfile}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
+  void commitInWorker(()=>{const d=history.draft;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),...(p.retainedProfile?{retainedProfile:p.retainedProfile}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
  })
 }
 function createTangentArc(){const curve=tangentArcCurve.value,s=selectedSketch.value;if(!curve||!s)return;run(()=>addSketch(sampleCurve(curve),false,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'},{plane:s.plane,curveConstraints:[tangentArcConstraint(s,tangentArcEnd.value)]}))}
@@ -277,7 +277,7 @@ async function editSlot(change:{length?:number;width?:number}){
   if(generation!==slotEditGeneration||document.value!==source)return
   const built=result.document.sketches.find(o=>o.id===result.id)
   if(!result.report.accepted||!built?.retainedProfile)throw Error('Slot profile preparation failed')
-  await commitInWorker(()=>{const d=history.document,t=d.sketches.find(o=>o.id===s.id);if(!t)return undefined;t.points=built.points;t.closed=true;t.retainedProfile=built.retainedProfile;t.slot=next;return d})
+  await commitInWorker(()=>{const d=history.draft,at=d.sketches.findIndex(o=>o.id===s.id);if(at<0)return undefined;d.sketches[at]={...d.sketches[at]!,points:built.points,closed:true,retainedProfile:built.retainedProfile,slot:next};return d})
  }catch{if(generation===slotEditGeneration)refuse()}
  finally{if(generation===slotEditGeneration)slotEditPending.value=false}
 }
@@ -626,7 +626,7 @@ function changeMaterialTexture(texture:SolidTexture|undefined){
  void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value,texture?{...material,texture}:material))
 }
 function changeSceneEnvironment(id:string){
- void commitInWorker(()=>{const d=history.document;if(id==='none')delete d.environment;else d.environment=id;return d})
+ void commitInWorker(()=>{const d=history.draft;if(id==='none')delete d.environment;else d.environment=id;return d})
 }
 function resetBodyMaterial(){void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value))}
 const selectedBody = computed(() => document.value.bodies.find(s => s.id === selection.value))
@@ -647,6 +647,12 @@ function livePatternOptions(options:typeof advanced.value):LiveBodyPattern|null{
 const livePatternSource=computed(()=>document.value.bodies.find(b=>b.id===livePatternSourceId(document.value)))
 const selectedNurbsCurve = computed(() => document.value.curves?.find(s => s.id === selection.value))
 const selectedNurbsSurface = computed(() => document.value.surfaces?.find(s => s.id === selection.value))
+/** The field shows the published value; a refused value is put back. */
+async function setSurfaceSegments(axis: 'segmentsU' | 'segmentsV', event: Event) {
+ const input=event.target as HTMLInputElement,id=selection.value,value=input.valueAsNumber
+ const landed=await commitInWorker(()=>{const d=history.draft;if(!d.surfaces?.some(s=>s.id===id))return undefined;return {...d,surfaces:d.surfaces.map(s=>s.id===id?{...s,[axis]:value}:s)}})
+ if(!landed&&selection.value===id&&selectedNurbsSurface.value)input.value=String(selectedNurbsSurface.value[axis])
+}
 const selectedNurbs = computed(() => selectedNurbsCurve.value ?? selectedNurbsSurface.value)
 const cvU = ref(0), cvV = ref(0), cvX = ref(0), cvY = ref(0), cvZ = ref(0), cvWeight = ref(1), knotValue = ref(.5)
 const cvInvalidField=ref('')
@@ -679,7 +685,7 @@ const groupParentChoices=computed(()=>{
 })
 function reparentActiveGroup(event:Event){
  const name=activeGroup.value,parent=(event.target as HTMLSelectElement).value
- void commitInWorker(()=>{const next=history.document;next.groups=editDirectGroupParent(next.groups??[],name,parent);return next})
+ void commitInWorker(()=>{const next=history.draft;next.groups=editDirectGroupParent(next.groups??[],name,parent);return next})
 }
 function transformActiveGroup(){
  const before=snapDocument.value,branch=directGroupBranch(before.groups??[],activeGroup.value)
@@ -1357,7 +1363,7 @@ function pickEdge(e:PointerEvent|KeyboardEvent,index:number){
  faceIndex.value=-1;advancedOp.value=null
 }
 function trimAt(id:string,p:Point2){void commitInWorker(()=>{
- const d=history.document,s=d.sketches.find(s=>s.id===id);if(!s)return
+ const d=history.draft,s=d.sketches.find(s=>s.id===id);if(!s)return
  const hit=nearestSketchEdge(s.points,s.closed,p);if(!hit)return
  const [index,t]=hit
  const {sketches:pieces,dropped,droppedCurve,droppedDimensions}=trimSketchConstraints(s,index,t,d.sketches.filter(o=>samePlane(o.plane,s.plane)));const curves=dropCurveConstraintsTo(d.sketches,id);if(dropped.length||droppedDimensions.length||curves.dropped.length||droppedCurve.length)notice.value=[droppedConstraintsNotice(dropped,props.locale),droppedDimensionsNotice(droppedDimensions,props.locale),droppedCurveConstraintsNotice([...curves.dropped,...droppedCurve],props.locale)].filter(Boolean).join(' ');pieces.forEach((p,i)=>{if(i)p.id=crypto.randomUUID()});d.sketches=curves.sketches.filter(o=>o.id!==id);d.sketches.push(...pieces);return d
@@ -1479,8 +1485,8 @@ const UNIT_LABELS={mm:['мм','mm'],cm:['см','cm'],m:['м','m'],in:['дюйм'
 function setDocumentUnits(value:unknown){
  let unit
  try{unit=parseDocumentLengthUnit(value)}catch(e){error.value=label('Неизвестная единица длины: '+String(value)+'. Допустимо: мм, см, м, дюйм.','Unknown length unit: '+String(value)+'. Allowed: mm, cm, m, in.');return}
- if(unit===documentUnit(history.document))return
- void commitInWorker(()=>{const d=history.document;if(unit==='mm')delete d.units;else d.units=unit;return d},()=>{notice.value=label('Единицы документа: '+UNIT_LABELS[unit][0]+'. STL читается и пишется в этих единицах.','Document units: '+UNIT_LABELS[unit][1]+'. STL is read and written in these units.')})
+ if(unit===documentUnit(document.value))return
+ void commitInWorker(()=>{const d=history.draft;if(unit==='mm')delete d.units;else d.units=unit;return d},()=>{notice.value=label('Единицы документа: '+UNIT_LABELS[unit][0]+'. STL читается и пишется в этих единицах.','Document units: '+UNIT_LABELS[unit][1]+'. STL is read and written in these units.')})
 }
 let activeCommandCommit: AbortController | undefined
 async function commitAdvancedCommand(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void){
@@ -1549,7 +1555,7 @@ function addSketch(points: Point2[], closed: boolean, analytic?: import('../app/
   validateSimpleSketch(points,closed)
   const id = crypto.randomUUID(), plane = JSON.parse(JSON.stringify(extra&&'plane' in extra?extra.plane??null:activePlane.value)), supportBodyId = workplaneBodyId.value
   void commitInWorker(() => {
-    const d = history.document
+    const d = history.draft
     d.sketches.push({ id, name: label('Эскиз ', 'Sketch ') + (d.sketches.length + 1), points, closed, analytic, ...(retainedProfile?{retainedProfile}:{}), ...(plane?{plane}:{}), ...(supportBodyId?{supportBodyId}:{}), ...(extra?.curveConstraints?.length?{curveConstraints:extra.curveConstraints}:{}), ...(extra?.slot?{slot:extra.slot}:{}) })
     return d
   }, () => { pickObject(id,'2d'); after?.() })
@@ -1899,18 +1905,18 @@ function setPivot(snap: PivotSnap) {
   const vertices=selectionVertices(),center=selectionCenter(vertices)
   const face=selectedFacePoints(),frame=face?frameFromFace(face):null
   const point=snapPivot(snap,face&&snap==='vertex'?frame!.origin:center,{vertices,center})
-  return withSavedPivot(history.document,ids,{point,snap,...(frame?{axes:{x:frame.x,z:frame.z}}:{})})
+  return withSavedPivot(history.draft,ids,{point,snap,...(frame?{axes:{x:frame.x,z:frame.z}}:{})})
  })
 }
-function clearPivot() { const ids=[...selectedIds.value];void commitInWorker(() => withSavedPivot(history.document,ids,null)) }
+function clearPivot() { const ids=[...selectedIds.value];void commitInWorker(() => withSavedPivot(history.draft,ids,null)) }
 function setCPlaneFromFace() { void commitInWorker(() => {
  const face=selectedFacePoints()
  if(!face)throw Error(label('Выберите грань тела, чтобы задать CPlane.','Select a body face to set the CPlane.'))
- return {...history.document,cplane:cplaneFromFrame(frameFromFace(face))}
+ return {...history.draft,cplane:cplaneFromFrame(frameFromFace(face))}
 },()=>{coordinateSystem.value='cplane'}) }
-function clearCPlane() { void commitInWorker(() => { const {cplane:_drop,...rest}=history.document;return rest as DirectDocument },()=>{if(coordinateSystem.value==='cplane')coordinateSystem.value='world'}) }
-function pinClearance(a:string,b:string){void commitInWorker(()=>pinClearanceMeasurement(history.document,a,b).document)}
-function unpinClearance(id:string){void commitInWorker(()=>unpinMeasurement(history.document,id))}
+function clearCPlane() { void commitInWorker(() => { const {cplane:_drop,...rest}=history.draft;return rest as DirectDocument },()=>{if(coordinateSystem.value==='cplane')coordinateSystem.value='world'}) }
+function pinClearance(a:string,b:string){void commitInWorker(()=>pinClearanceMeasurement(history.draft,a,b).document)}
+function unpinClearance(id:string){void commitInWorker(()=>unpinMeasurement(history.draft,id))}
 // Copy with a base point (roadmap C6): the clipboard holds a versioned JSON payload so it can be pasted into another document.
 let clipboardFallback=''
 const pasteTarget=ref<[number,number,number]>([0,0,0])
@@ -1921,8 +1927,8 @@ async function copySelection() {
  try {
   const {createDirectClipboardPayload}=await loadClipboard()
   const base=selectionPivot.value?.point??selectionCenter()
-  const unit=documentUnit(history.document)
-  const text=createDirectClipboardPayload(history.document,selectedIds.value,base.map(v=>fromMillimetres(v,unit)) as Vec3)
+  const source=history.draft,unit=documentUnit(source)
+  const text=createDirectClipboardPayload(source,selectedIds.value,base.map(v=>fromMillimetres(v,unit)) as Vec3)
   clipboardFallback=text
   try{await navigator.clipboard?.writeText(text)}catch{/* Fall back to the in-app clipboard. */}
   clipboardNotice.value=label('Скопировано с опорной точкой ','Copied with base point ')+base.map(v=>Number(fromMillimetres(v,unit).toFixed(4))).join(', ')+' '+unit
@@ -1936,7 +1942,7 @@ async function pasteClipboard() {
  let ids:string[]=[]
  await commitInWorker(()=>{
   if(!text)throw Error(label('Буфер обмена пуст.','The clipboard is empty.'))
-  const pasted=pasteDirectClipboardPayload(history.document,parseDirectClipboardPayload(text),target)
+  const pasted=pasteDirectClipboardPayload(history.draft,parseDirectClipboardPayload(text),target)
   ids=pasted.ids;return pasted.document
  },()=>{
   selection.value=ids[0]??'';extraSelection.value=ids.slice(1)
@@ -2799,7 +2805,7 @@ watch(() => props.appendBodies, request => {
     const replaced = new Set<string>(built ? [built.name] : [])
     // An edit that renamed the group must also drop the bodies filed under the old name.
     if (built?.replaces) replaced.add(built.replaces)
-    const next = { ...history.document }
+    const next = history.draft
     if(next.bodies.some(b=>b.group&&replaced.has(b.group)&&lockedIds.value.includes(b.id)))throw Error(label('Сначала разблокируйте объекты группы','Unlock the group objects first'))
     next.bodies = [
       ...next.bodies.filter(body => body.group === undefined || !replaced.has(body.group)),

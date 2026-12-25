@@ -829,13 +829,29 @@ export class DirectHistory {
   /** Copies whose content is known to equal a snapshot: the UI document after a commit,
    * restore or `syncedDocument`. Autosave reuses the snapshot text instead of serializing. */
   private canonical = new WeakMap<object, DirectSnapshot>()
+  /** The last registered copy: what the UI shows for the state it was registered with. */
+  private published: DirectDocument | undefined
+  private publish(copy: DirectDocument) {
+    this.canonical.set(copy, this.current)
+    this.published = copy
+  }
   /** A fresh copy of the current state, registered as matching the current snapshot. */
   get syncedDocument() {
     const own = this.currentDocument,
       copy = clone(own)
     this.twin(copy, own)
-    this.canonical.set(copy, this.current)
+    this.publish(copy)
     return copy
+  }
+  /** The current state to build an edit from: its lists are new, its objects are the published
+   * ones, so replace an object instead of changing it. Objects an edit leaves alone need no copy,
+   * comparison or serialization when it is committed. */
+  get draft(): DirectDocument {
+    const published = this.published
+    const state = published && this.canonical.get(published) === this.current ? published : this.syncedDocument
+    const out = { ...state } as Record<string, unknown>
+    for (const key of Object.keys(out)) if (Array.isArray(out[key])) out[key] = [...(out[key] as unknown[])]
+    return out as unknown as DirectDocument
   }
   /** Serialized current state when `document` is a registered copy of it (not mutated in place
    * afterwards, which UI state never is); otherwise undefined and the caller serializes. */
@@ -903,25 +919,44 @@ export class DirectHistory {
     return same
   }
   private commitText(document: DirectDocument, derivedNew = false): string {
-    const current = this.current.restored ? this.currentDocument : this.current.document
-    if (!current || !Array.isArray(document.bodies) || !document.bodies.some(body => body?.instance))
-      return stringifyMeshJson(document)
-    const known = new Map(current.bodies.map(body => [body.id, body]))
-    return stringifyMeshJson({
-      ...document,
-      bodies: document.bodies.map(body => {
-        if (!body?.instance || body.mesh === undefined) return body
-        const old = known.get(body.id)
-        // A published copy of the owned item (not mutated in place, as `twins` assumes) is unchanged.
-        if (old ? this.twins.get(body) === old || (derivedNew && this.equalGeometry.get(body) === old) : derivedNew) {
-          const { mesh: _mesh, brep: _brep, ...linked } = body
-          return linked
-        }
-        if (!old?.instance || !sameMeshJson(old.mesh, body.mesh) || !sameMeshJson(old.brep, body.brep)) return body
-        const { mesh: _mesh, brep: _brep, ...linked } = body
-        return linked
-      }),
-    })
+    const current = (this.current.restored ? this.currentDocument : this.current.document) as unknown as
+      Record<string, unknown> | undefined
+    if (!current) return stringifyMeshJson(document)
+    const parts: string[] = []
+    for (const [key, value] of Object.entries(document)) {
+      let text: string | undefined
+      if (HISTORY_COLLECTIONS.has(key) && Array.isArray(value)) {
+        const items = current[key]
+        const owned = new Set<unknown>(Array.isArray(items) ? items : [])
+        const known = new Map(key === 'bodies' ? (items as DirectBody[]).map(body => [body.id, body]) : [])
+        text = `[${value.map(item => this.commitItemText(key, item, owned, known, derivedNew)).join(',')}]`
+      } else text = stringifyMeshJson(value)
+      if (text !== undefined) parts.push(JSON.stringify(key) + ':' + text)
+    }
+    return '{' + parts.join(',') + '}'
+  }
+  private commitItemText(
+    key: string,
+    item: unknown,
+    owned: ReadonlySet<unknown>,
+    known: ReadonlyMap<string, DirectBody>,
+    derivedNew: boolean,
+  ): string {
+    if (!item || typeof item !== 'object') return stringifyMeshJson(item) ?? 'null'
+    // A published copy of an owned item (not mutated in place, as `twins` assumes) is unchanged:
+    // the snapshot already holds its text, without the derived geometry of a linked body.
+    const own = this.twins.get(item)
+    if (own && owned.has(own)) return this.fragment(key, own).text
+    const body = item as DirectBody
+    if (key !== 'bodies' || !body.instance || body.mesh === undefined) return stringifyMeshJson(item)
+    const old = known.get(body.id)
+    const same = old
+      ? (derivedNew && this.equalGeometry.get(body) === old) ||
+        (!!old.instance && sameMeshJson(old.mesh, body.mesh) && sameMeshJson(old.brep, body.brep))
+      : derivedNew
+    if (!same) return stringifyMeshJson(body)
+    const { mesh: _mesh, brep: _brep, ...linked } = body
+    return stringifyMeshJson(linked)
   }
   /** Commits a document the caller has just produced with `parseDirectDocument` and hands over:
    * the history keeps that object as its current state without re-serializing, re-parsing or
@@ -939,7 +974,7 @@ export class DirectHistory {
     const loaded = await load()
     if (generation !== this.restoreGeneration || this.current !== base) return false
     this.commitValidated(this.adopt(loaded), validateChange)
-    if (loaded.blenderProjectId === this.currentDocument.blenderProjectId) this.canonical.set(loaded, this.current)
+    if (loaded.blenderProjectId === this.currentDocument.blenderProjectId) this.publish(loaded)
     return true
   }
   private commitValidated(next: DirectDocument, validateChange?: (resolved: DirectDocument) => void) {
@@ -1015,7 +1050,7 @@ export class DirectHistory {
     // consumer that asks for geometry later adopts it (copying only items this history does
     // not already own) instead of re-parsing the snapshot on this thread.
     this.current = { ...snapshot, restored: loaded }
-    this.canonical.set(loaded, this.current)
+    this.publish(loaded)
     countOperation('historyRestores')
     return true
   }

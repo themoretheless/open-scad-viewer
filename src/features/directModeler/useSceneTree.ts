@@ -139,7 +139,7 @@ export function useSceneTree(options: SceneTreeOptions) {
       cancelGesture()
       void commitInWorker(
         () => {
-          const next = { ...history.document }
+          const next = history.draft
           next.bodies = next.bodies.filter(body => body.group !== name)
           next.sketches = pruneSketchCurveConstraints(next.sketches.filter(item => item.group !== name))
           if (next.curves) next.curves = next.curves.filter(item => item.group !== name)
