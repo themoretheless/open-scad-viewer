@@ -1,6 +1,7 @@
 import type { DirectBody, DirectDocument } from '../app/directModeling'
 import { isIdentityPlacement, isRigidPlacement } from '../app/placementRelations'
 import { drawingJournals } from './drawingThreads'
+import { outgrownThreads } from './importedThreads'
 import { quoted } from './solidStepStrings'
 
 export type StepLossKind =
@@ -101,9 +102,9 @@ export function stepAssemblyLosses(document: DirectDocument, step: string): read
         ),
       },
       {
-        // A scaled or mirrored hole no longer matches the designation of its thread.
+        // A scaled, mirrored or resized hole no longer matches the designation of its thread.
         kind: 'thread',
-        names: names(document.bodies.filter(body => reshaped.has(body.id))),
+        names: names(document.bodies.filter(body => reshaped.has(body.id) || outgrownThreads(body))),
       },
       {
         kind: 'drawing',
@@ -123,6 +124,7 @@ export function stepBodyLosses(document: DirectDocument, body: DirectBody): read
       { kind: 'shared-definition', names: linked ? [body.name] : [] },
       { kind: 'group', names: body.group ? [body.group] : [] },
       { kind: 'colour', names: body.material ? [body.material.name] : [] },
+      { kind: 'thread', names: outgrownThreads(body) ? [body.name] : [] },
       ...sourceLosses(document),
     ],
     editable(body) ? [body.name] : [],

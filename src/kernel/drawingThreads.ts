@@ -1,11 +1,14 @@
 import type { DirectBody, DirectDocument as SolidDocument } from '../app/directModeling'
 import { isRigidPlacement } from '../app/placementRelations'
+import { importedDrawingThreads } from './importedThreads'
 import { directHistory, type DirectDocument, type HoleThreadReport } from './geometry/brep/directEdit'
 
-/** The journal of a drawn body, or of the source of a linked one together with its placement. */
+/** What names the threads of a drawn body, or of the source of a linked one together with its placement. */
 export interface DrawingJournal {
   bodyId: string
-  journal: DirectDocument
+  journal?: DirectDocument
+  /** The body whose imported file named threads. */
+  imported?: Pick<DirectBody, 'brep' | 'importedThreads'>
   matrix?: number[][]
 }
 export interface DrawingThread {
@@ -32,7 +35,7 @@ const threaded = (journal: DirectDocument | undefined) =>
   )
 
 export const modeledThread = ({ journal }: DrawingJournal) =>
-  journal.events.some(
+  !!journal?.events.some(
     ({ change }) =>
       'edit' in change &&
       ((change.edit.kind === 'boss-thread' && change.edit.form !== 'designation') ||
@@ -41,15 +44,25 @@ export const modeledThread = ({ journal }: DrawingJournal) =>
 
 /** Journals that the threads of these bodies are read from. */
 export function drawingJournals(document: SolidDocument, bodies: readonly DirectBody[]): DrawingJournal[] {
-  return bodies.flatMap(({ id, directJournal, instance }) => {
-    const journal = instance
-      ? document.bodies.find(body => body.id === instance.sourceId)?.directJournal
-      : directJournal
-    return journal && threaded(journal) ? [{ bodyId: id, journal, ...(instance && { matrix: instance.matrix }) }] : []
+  return bodies.flatMap(body => {
+    const { id, instance } = body
+    const source = instance ? document.bodies.find(other => other.id === instance.sourceId) : body
+    const journal = threaded(source?.directJournal) ? source!.directJournal : undefined
+    const { brep, importedThreads } = source ?? {}
+    const imported = brep && importedThreads ? { brep, importedThreads } : undefined
+    if (!journal && !imported) return []
+    return [
+      {
+        bodyId: id,
+        ...(journal && { journal }),
+        ...(imported && { imported }),
+        ...(instance && { matrix: instance.matrix }),
+      },
+    ]
   })
 }
 
-function placed({ originMm, direction }: HoleThreadReport, m?: number[][]) {
+function placed({ originMm, direction }: Pick<HoleThreadReport, 'originMm' | 'direction'>, m?: number[][]) {
   if (!m) return { originMm, direction }
   const turn = (v: readonly number[]) =>
     [0, 1, 2].map(i => m[i]![0]! * v[0]! + m[i]![1]! * v[1]! + m[i]![2]! * v[2]!) as [number, number, number]
@@ -61,9 +74,18 @@ function placed({ originMm, direction }: HoleThreadReport, m?: number[][]) {
 
 /** Threads that are still in the bodies, read by replaying the journals. */
 export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThread[] {
-  return journals.flatMap(({ bodyId, journal, matrix }) => {
+  return journals.flatMap(({ bodyId, journal, imported, matrix }) => {
     if (matrix && !isRigidPlacement(matrix)) return []
-    return directHistory({ action: 'replay', document: journal }).steps.flatMap(({ edit, report }) => {
+    const named = (imported ? importedDrawingThreads(imported) : []).map(({ external, ...thread }): DrawingThread => ({
+      ...thread,
+      ...placed(thread, matrix),
+      bodyId,
+      modeled: false,
+      lengthMm: thread.spanMm[1] - thread.spanMm[0],
+      ...(external && { external }),
+    }))
+    if (!journal) return named
+    const own = directHistory({ action: 'replay', document: journal }).steps.flatMap(({ edit, report }) => {
       const thread = report?.thread
       if (!thread?.present) return []
       const inner = edit.kind === 'hole' ? edit.thread : undefined
@@ -85,5 +107,6 @@ export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThre
         },
       ]
     })
+    return [...named, ...own]
   })
 }

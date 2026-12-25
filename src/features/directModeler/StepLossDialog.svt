@@ -28,7 +28,7 @@ const TEXT: Record<StepLossKind, readonly [string, string]> = {
     'Сведения, не прочитанные из исходного файла',
     'Data that was not read from the source file',
   ],
-  thread: ['Обозначения резьбы: масштаб или отражение их меняет', 'Thread designations: scaling or mirroring changes them'],
+  thread: ['Обозначения резьбы: размер или направление витков уже другие', 'Thread designations: the size or the hand is different now'],
   history: ['История правок', 'The history of edits'],
 }
 const SHOWN = 6

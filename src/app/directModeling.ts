@@ -1,4 +1,5 @@
 import { matchesDirectJournal } from './directJournal'
+import { validImportedThreads } from './importedThreads'
 import { isFeatureHistory, type DirectFeatureHistory } from './directFeatureHistory'
 import { assertBrepMeshBounds } from '../kernel/brepMeshBounds'
 import { materialChannelsValid } from '../forma/paletteKernel.mjs'
@@ -87,6 +88,8 @@ export interface DirectBody {
   featureHistory?: DirectFeatureHistory
   gearRecipe?: Extract<import('../kernel/geometry/brep/directEdit').DirectStock, { kind: 'gear' }>
   directJournal?: import('../kernel/geometry/brep/directEdit').DirectDocument
+  /** Threads that the imported STEP file names on faces of this body. */
+  importedThreads?: import('./importedThreads').ImportedThread[]
 }
 /** A group owns the source its bodies were built from, so it stays editable and rebuildable. */
 export interface DirectGroup {
@@ -417,6 +420,8 @@ function* directDocumentValidation(
     if (b.group !== undefined && (typeof b.group !== 'string' || b.group.length === 0 || b.group.length > 100)) {
       throw new Error('Invalid body group.')
     }
+    if (b.importedThreads !== undefined && (!b.brep || b.instance || !validImportedThreads(b.importedThreads)))
+      throw Error('Invalid imported threads.')
     if (
       b.directJournal !== undefined &&
       (!b.brep || b.instance || b.featureHistory || b.exactFullRound || !matchesDirectJournal(b.directJournal, b.brep))

@@ -89,6 +89,8 @@ export function cadOperation(input: DirectDocument, o: CadOptions): DirectDocume
       axis: o.axis,
     }).map(typedBody)
     for (const body of mirrored) {
+      // A mirrored thread turns the other way.
+      delete body.importedThreads
       if (o.mode === 'copy') d.bodies.push({ ...body, id: crypto.randomUUID() })
       else replace(body)
     }

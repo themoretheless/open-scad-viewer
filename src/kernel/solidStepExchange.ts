@@ -6,6 +6,7 @@ import { GROUPS_DROPPED, stepAssemblyParts } from './solidStepAssemblyImport'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
+import { importedThreads } from './importedThreads'
 import { warmGeometryKernel } from './geometry/kernel'
 
 /** Validate the complete addition before replacing the independently retained original. */
@@ -31,6 +32,10 @@ export async function prepareSolidStepImport(
   if (parts) {
     imported.bodies = parts.bodies
     imported.report.metadataLoss.push(...parts.notes)
+  }
+  for (const body of imported.bodies) {
+    const threads = body.brep && !body.instance ? importedThreads(imported.pmi, body.brep) : undefined
+    if (threads) body.importedThreads = threads
   }
   const document = parseDirectDocument(
     stringifyMeshJson({
