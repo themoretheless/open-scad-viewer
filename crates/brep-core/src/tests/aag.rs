@@ -328,7 +328,7 @@ fn invalid_sample_count_is_rejected() {
 
 #[test]
 fn large_model_builds_within_a_second() {
-    // MAX_FACES (1024) caps one Model below the 10^4-face acceptance
+    // MAX_MODEL_FACES (4096) caps one Model below the 10^4-face acceptance
     // target, so the largest in-contract synthetic is assembled by
     // concatenating validated cuboids: 150 boxes = 900 faces / 1800
     // edges. Build cost is linear in edges × samples, so a 10^4-face

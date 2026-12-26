@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v251: raw 24,647,164 bytes; trim-hull distance bounds, models up to 4096 faces, shared assembly import
+  // Raised over v250: raw +22,000, geometry chunk +10,000, total +12,000, index +500.
+  '3fa103bdd2667aa1917d66a250af455305ee3039e55f69c309cb37db376fe581': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 267,
+    geometryChunkBytes: 8_760_000,
+    totalAssetBytes: 17_420_000,
+    rawGeometryBytes: 24_649_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 508_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v250: raw 24,625,920 bytes; proven mesh bounds for trimmed faces and creased cells
   // Raised over v249: raw +23,000, total +8,000.
   '2f52abc7c088115167079a5df1cc1f517f58fc8f0a1af9d60fa401abc25ff4e8': Object.freeze({

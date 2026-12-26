@@ -190,14 +190,52 @@ pub fn patch_lower(a: &Patch, b: &Patch) -> Result<f64> {
         midpoint(a.bounds[1].lo, a.bounds[1].hi),
         midpoint(a.bounds[2].lo, a.bounds[2].hi),
     ];
-    let mut n = [
+    let n = [
         origin[0] * 0.5 - midpoint(b.bounds[0].lo, b.bounds[0].hi) * 0.5,
         origin[1] * 0.5 - midpoint(b.bounds[1].lo, b.bounds[1].hi) * 0.5,
         origin[2] * 0.5 - midpoint(b.bounds[2].lo, b.bounds[2].hi) * 0.5,
     ];
+    Ok(axis_lower.max(support_gap(&a.controls, &b.controls, origin, n)?))
+}
+/// [`patch_lower`] with the direction between the closest points of the two
+/// control hulls as well. Centers mislead for long patches side by side.
+pub fn patch_lower_by_hulls(a: &Patch, b: &Patch) -> Result<f64> {
+    let lower = patch_lower(a, b)?;
+    Ok(hull_gap(&a.controls, &b.controls, lower)?.map_or(lower, |g| g.lower.max(lower)))
+}
+/// Proven distance between two convex hulls and their approximate closest points.
+#[derive(Clone, Copy, Debug)]
+pub struct HullGap {
+    pub lower: f64,
+    pub points: [[f64; 3]; 2],
+}
+/// Distance between the convex hulls of two sets of enclosed points, or `None`
+/// when it is not above `least` or the closest points are not found.
+pub fn hull_gap<P: AsRef<[Interval]>>(a: &[P], b: &[P], least: f64) -> Result<Option<HullGap>> {
+    use crate::distance::convex_distance::{PointCloud, gjk};
+    let cloud = |points: &[P]| PointCloud {
+        points: points
+            .iter()
+            .map(|p| std::array::from_fn(|k| midpoint(p.as_ref()[k].lo, p.as_ref()[k].hi)))
+            .collect(),
+    };
+    // Only a direction is taken from the hull query; the gap along it is proven.
+    match gjk(&cloud(a), &cloud(b)) {
+        Ok(hulls) if hulls.distance > least => {
+            let n = std::array::from_fn(|k| hulls.point_a[k] - hulls.point_b[k]);
+            Ok(Some(HullGap {
+                lower: support_gap(a, b, hulls.point_a, n)?,
+                points: [hulls.point_a, hulls.point_b],
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+/// Proven gap of the control hulls along `n`, or zero.
+fn support_gap<P: AsRef<[Interval]>>(a: &[P], b: &[P], origin: [f64; 3], mut n: [f64; 3]) -> Result<f64> {
     let scale = n[0].abs().max(n[1].abs()).max(n[2].abs());
-    if scale == 0. {
-        return Ok(axis_lower);
+    if !(scale > 0. && scale.is_finite()) || origin.iter().any(|x| !x.is_finite()) {
+        return Ok(0.);
     }
     for v in &mut n {
         *v /= scale;
@@ -207,10 +245,11 @@ pub fn patch_lower(a: &Patch, b: &Patch) -> Result<f64> {
         &[Interval::point(0.); 3],
     )?
     .1;
-    let project = |patch: &Patch| -> Result<Interval> {
+    let project = |points: &[P]| -> Result<Interval> {
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
-        for p in &patch.controls {
+        for p in points {
+            let p = p.as_ref();
             let mut d = Interval::point(0.);
             for k in 0..3 {
                 d = d.add(
@@ -224,7 +263,7 @@ pub fn patch_lower(a: &Patch, b: &Patch) -> Result<f64> {
         Interval::new(lo, hi)
     };
     let gap = box_distance(&[project(a)?], &[project(b)?])?.0;
-    Ok(axis_lower.max((gap / norm_upper).next_down().max(0.)))
+    Ok((gap / norm_upper).next_down().max(0.))
 }
 struct Cell {
     parts: [Patch; 2],

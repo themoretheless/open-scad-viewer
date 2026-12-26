@@ -102,6 +102,10 @@
 .hotspot-action.active .hotspot { fill: color-mix(in srgb, var(--accent, #559dff) 85%, transparent); stroke: #ffffff; stroke-width: 1.2; }
 .hotspot-action:focus-visible .hotspot { stroke: var(--focus, #8ec1ff); stroke-width: 2; }
 
+/* The camera is at the hidden target behind this one. */
+.cube-action.behind .hotspot,
+.cube-action.behind .iso-button { stroke: #ffffff; stroke-dasharray: 3 2; }
+
 .cube-action:hover .face,
 .cube-action:hover .badge,
 .cube-action:hover .iso-button {

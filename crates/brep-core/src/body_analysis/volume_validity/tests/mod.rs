@@ -541,7 +541,10 @@ fn affine_closed_hollow_reuses_fresh_disjoint_face_proofs_for_exact_witnesses() 
     )
     .unwrap();
     assert!(refused_group.parents.is_none() && refused_group.roles_consistent.is_none());
-    assert!(!refused_group.pairs[0].result.boundary_separation_certified);
+    // The trim hulls prove a gap without the removed evidence, but no witness to classify.
+    let fallback = &refused_group.pairs[0].result;
+    assert!(fallback.boundary_separation_certified && fallback.boundary.lower_bound_mm > 0.);
+    assert_eq!(fallback.reason, "boundary-witness-unavailable");
     let mut missing = proof.boundary;
     let cross_pair = missing
         .intersections
@@ -561,9 +564,9 @@ fn affine_closed_hollow_reuses_fresh_disjoint_face_proofs_for_exact_witnesses() 
         .unwrap();
     missing.intersections.pairs.pairs.remove(cross_pair);
     // A positive aggregate flag without every actual cross-shell pair is
-    // insufficient; the exhausted distance fallback stays unresolved.
+    // insufficient; the roles then rest on the measured distance alone.
     assert!(missing.proven);
-    let refused = crate::shell_nesting::inspect_with_boundary(
+    let measured = crate::shell_nesting::inspect_with_boundary(
         &model,
         model.tolerance_mm,
         1e-8,
@@ -573,8 +576,12 @@ fn affine_closed_hollow_reuses_fresh_disjoint_face_proofs_for_exact_witnesses() 
         Some(&missing),
     )
     .unwrap();
-    assert!(refused.parents.is_none() && refused.roles_consistent.is_none());
-    assert!(!refused.pairs[0].result.boundary_separation_certified);
+    let fallback = &measured.pairs[0].result;
+    assert_eq!(fallback.reason, "separated-witness-parities");
+    assert!(fallback.boundary.lower_bound_mm > 0.);
+    assert!(fallback.boundary.lower_bound_mm <= fallback.boundary.upper_bound_mm.unwrap());
+    assert_eq!(measured.parents, Some(vec![None, Some(0)]));
+    assert_eq!(measured.roles_consistent, Some(true));
     fn inspect_with_full_test_limits(model: &Model) -> Report {
         inspect_sweep(
             model,

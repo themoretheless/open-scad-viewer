@@ -230,7 +230,7 @@ fn small_feature_input_errors_and_budget_are_typed() {
 
 #[test]
 fn small_feature_scan_scales_toward_ten_thousand_faces() {
-    // MAX_FACES=1024 prevents a literal 10^4-face in-contract Model. Measure
+    // MAX_MODEL_FACES=4096 prevents a literal 10^4-face in-contract Model. Measure
     // the largest established synthetic instead: 150 disjoint cuboids = 900
     // faces. The no-concave fast path, attribute scan and candidate scan are
     // linear in faces/edges, so release time extrapolates by 10^4/900 ≈ 11.1.

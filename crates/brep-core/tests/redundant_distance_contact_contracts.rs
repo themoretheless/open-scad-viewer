@@ -666,14 +666,21 @@ fn shell_distance_budget_exhaustion_never_certifies_a_false_gap() {
     assert!(dual.cells <= 1 && dual.domain_cells <= 1);
     assert!(dual.faces.is_none() && dual.witness.is_none());
 
+    // One cell is enough for these planes, their trim curves bound them exactly.
+    let planes = shell_distance::distance(&a, &b, TOL_MM, TOL_UV, 1, 10_000).unwrap();
+    assert_shell_gap(&planes, 2., 1, 10_000, "one cell");
+
     // A geometry-cell exhaustion keeps the interval conservative but bounded.
-    let partial = shell_distance::distance(&a, &b, TOL_MM, TOL_UV, 1, 10_000).unwrap();
+    let a = brep_core::sphere(3.).unwrap();
+    let b = translated(&a, [4., 4., 4.]);
+    let gap = 48f64.sqrt() - 6.;
+    let partial = shell_distance::distance(&a, &b, TOL_MM, TOL_UV, 60, 100_000).unwrap();
     assert!(!partial.converged);
     assert_eq!(partial.reason, "work-limit");
-    assert!(partial.cells <= 1 && partial.domain_cells <= 10_000);
+    assert!(partial.cells <= 60 && partial.domain_cells <= 100_000);
     let upper = partial.upper_bound_mm.unwrap();
     assert!(
-        partial.lower_bound_mm <= 2. && 2. <= upper,
+        partial.lower_bound_mm <= gap && gap <= upper,
         "budget exhaustion must keep the analytic gap inside [{}, {upper}]",
         partial.lower_bound_mm
     );

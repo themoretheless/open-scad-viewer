@@ -6,8 +6,11 @@ export { computeSteppedOrbitAngles, type ViewOrbitDirection }
 import { computed } from 'svet'
 import {
   projectAxesToScreen,
+  VIEW_CUBE_TARGETS,
   viewCubeHotspots,
+  viewCubeOpposite,
   viewCubeTargetActive,
+  type ViewCubeTarget,
   type StandardView,
 } from '../render/viewportModel'
 
@@ -30,12 +33,32 @@ const emit = defineEmits<{
 
 /** The top-front-right corner sits under the ISO button, which already orients there. */
 const hotspots = viewCubeHotspots().filter(hotspot => hotspot.target.id !== 'top-front-right')
-const activeHotspot = computed(
-  () => hotspots.find(hotspot => viewCubeTargetActive(hotspot.target, props.yaw, props.pitch))?.target.id ?? null,
+const isoTarget = VIEW_CUBE_TARGETS.find(target => target.id === 'top-front-right')!
+/** Three edges and a corner are never drawn; each is behind a drawn one, whose button leads there when pressed again. */
+const hidden = VIEW_CUBE_TARGETS.filter(
+  target =>
+    target.kind !== 'face' && target !== isoTarget && !hotspots.some(hotspot => hotspot.target.id === target.id),
 )
+const activeTarget = computed(
+  () =>
+    [isoTarget, ...hotspots.map(hotspot => hotspot.target), ...hidden].find(target =>
+      viewCubeTargetActive(target, props.yaw, props.pitch),
+    ) ?? null,
+)
+/** What the button of a drawn target stands for now: the hidden target behind it while the camera is there. */
+const shown = (target: ViewCubeTarget) =>
+  activeTarget.value && hidden.includes(activeTarget.value) && viewCubeOpposite(target) === activeTarget.value
+    ? activeTarget.value
+    : target
+const behindIso = computed(() => shown(isoTarget) !== isoTarget)
 
-function orient(hotspot: (typeof hotspots)[number]) {
-  emit('orient', { id: hotspot.target.id, yaw: hotspot.target.yaw, pitch: hotspot.target.pitch })
+function orient(target: ViewCubeTarget) {
+  const next = activeTarget.value === target ? viewCubeOpposite(target) : target
+  emit('orient', { id: next.id, yaw: next.yaw, pitch: next.pitch })
+}
+function chooseIso() {
+  if (props.activeView === 'iso') orient(isoTarget)
+  else choose('iso')
 }
 
 const labels: Record<StandardView, string> = {
@@ -117,10 +140,10 @@ function handleOrbitKeydown(event: KeyboardEvent) {
     role="group"
     aria-label="View presets / Стандартные виды"
     aria-describedby="view-cube-help"
-    title="View presets. On a focused preset, arrow keys orbit 15°, Shift+Arrow 90°"
+    title="View presets. Press an active edge, corner or ISO again for the opposite side. On a focused preset, arrow keys orbit 15°, Shift+Arrow 90° / Стандартные виды. Повторное нажатие на активное ребро, угол или ISO показывает противоположную сторону. Стрелки вращают на 15°, Shift+стрелка на 90°"
     @keydown="handleOrbitKeydown"
   >
-    <span id="view-cube-help" class="view-cube-sr">Fixed preset faces, edge and corner hotspots with a live axis compass. On a focused preset, arrow keys orbit 15°, Shift+Arrow 90°. / Фиксированные кнопки видов, рёбер и углов и живой компас осей. Стрелки на кнопке вращают на 15°, Shift+стрелка на 90°.</span>
+    <span id="view-cube-help" class="view-cube-sr">Fixed preset faces, edge and corner hotspots with a live axis compass. Press an active edge, corner or ISO again for the opposite side. On a focused preset, arrow keys orbit 15°, Shift+Arrow 90°. / Фиксированные кнопки видов, рёбер и углов и живой компас осей. Повторное нажатие на активное ребро, угол или ISO показывает противоположную сторону. Стрелки на кнопке вращают на 15°, Shift+стрелка на 90°.</span>
     <span class="view-cube-sr" role="status" aria-live="polite">{{ currentViewText }}</span>
     <svg class="cube-svg" viewBox="0 0 128 132">
       <g class="axes" aria-hidden="true">
@@ -200,19 +223,19 @@ function handleOrbitKeydown(event: KeyboardEvent) {
         v-for="hotspot in hotspots"
         :key="hotspot.target.id"
         class="cube-action hotspot-action"
-        :class="[`hotspot-${hotspot.target.kind}`, { active: activeHotspot === hotspot.target.id }]"
+        :class="[`hotspot-${hotspot.target.kind}`, { active: activeTarget === shown(hotspot.target), behind: shown(hotspot.target) !== hotspot.target }]"
         role="button"
         tabindex="0"
         :data-view-cube-target="hotspot.target.id"
         :data-view-cube-kind="hotspot.target.kind"
-        :aria-label="hotspot.target.label"
-        :title="hotspot.target.label"
-        :aria-pressed="activeHotspot === hotspot.target.id"
-        @click="orient(hotspot)"
-        @keydown.enter.prevent="orient(hotspot)"
-        @keydown.space.prevent="orient(hotspot)"
+        :aria-label="shown(hotspot.target).label"
+        :title="shown(hotspot.target).label"
+        :aria-pressed="activeTarget === shown(hotspot.target)"
+        @click="orient(hotspot.target)"
+        @keydown.enter.prevent="orient(hotspot.target)"
+        @keydown.space.prevent="orient(hotspot.target)"
       >
-        <title>{{ hotspot.target.label }}</title>
+        <title>{{ shown(hotspot.target).label }}</title>
         <polygon v-for="(points, index) in hotspot.polygons" :key="index" class="hotspot" :points="points" />
       </g>
 
@@ -272,17 +295,17 @@ function handleOrbitKeydown(event: KeyboardEvent) {
 
       <g
         class="cube-action iso-action"
-        :class="{ active: props.activeView === 'iso' }"
+        :class="{ active: props.activeView === 'iso' || behindIso, behind: behindIso }"
         role="button"
         tabindex="0"
-        :aria-label="labels.iso"
-        :title="labels.iso"
-        :aria-pressed="props.activeView === 'iso'"
-        @click="choose('iso')"
-        @keydown.enter.prevent="choose('iso')"
-        @keydown.space.prevent="choose('iso')"
+        :aria-label="behindIso ? shown(isoTarget).label : labels.iso"
+        :title="behindIso ? shown(isoTarget).label : labels.iso"
+        :aria-pressed="props.activeView === 'iso' || behindIso"
+        @click="chooseIso()"
+        @keydown.enter.prevent="chooseIso()"
+        @keydown.space.prevent="chooseIso()"
       >
-        <title>{{ labels.iso }}</title>
+        <title>{{ behindIso ? shown(isoTarget).label : labels.iso }}</title>
         <circle class="hit" cx="64" cy="62" r="17" />
         <circle class="iso-button" cx="64" cy="62" r="15" />
         <text class="iso-label" x="64" y="65.5">ISO</text>

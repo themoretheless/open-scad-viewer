@@ -239,7 +239,7 @@ pub fn import_step_occurrence_colours(text: &str) -> Result<Vec<Option<[f64; 3]>
     let entities = parse(validate_exchange_structure(text)?)?;
     let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
-        widened: false,
+        widened: false, shared: false,
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
         authored_identity,
@@ -404,7 +404,7 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
     let entities = parse(validate_exchange_structure(text)?)?;
     let authored_identity = super::has_authored_identity(&entities);
     let route = DirectImportRoute {
-        widened: false,
+        widened: false, shared: false,
         entities: &entities, capability: STEP_INTERCHANGE_V9_CAPABILITY,
         analytic_surfaces: true, ap242_composition: true, allow_degenerate: true,
         authored_identity,

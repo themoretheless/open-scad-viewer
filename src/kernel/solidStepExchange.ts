@@ -1,13 +1,33 @@
 import type { DrawingJournal } from './drawingThreads'
 import { stepExport } from './retainedCadClient'
 import type { DocumentLengthUnit } from '../app/documentUnits'
-import { importStepForWorkbench, exportRetainedStepForWorkbench, type StepCapabilityReport } from './cadStepRouting'
+import {
+  importStepForWorkbench,
+  importLargeStepAssembly,
+  exportRetainedStepForWorkbench,
+  type StepCapabilityReport,
+} from './cadStepRouting'
 import { GROUPS_DROPPED, stepAssemblyParts } from './solidStepAssemblyImport'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
 import { importedThreads } from './importedThreads'
 import { warmGeometryKernel } from './geometry/kernel'
+
+/** An assembly beyond the size of one model opens by its parts, without the retained original. */
+function importParts(text: string, document: DirectDocument) {
+  try {
+    const imported = importStepForWorkbench(text)
+    return { imported, parts: stepAssemblyParts(imported, document) }
+  } catch (refusal) {
+    if ((refusal as { code?: string }).code !== 'BREP_RESOURCE_LIMIT') throw refusal
+    const imported = importLargeStepAssembly(text)
+    const parts = imported && stepAssemblyParts(imported, document)
+    if (!parts) throw refusal
+    delete imported.retainedModel
+    return { imported, parts }
+  }
+}
 
 /** Validate the complete addition before replacing the independently retained original. */
 export async function prepareSolidStepImport(
@@ -27,8 +47,7 @@ export async function prepareSolidStepImport(
     onSpline?.()
     return appendStepSplines(snapshot, text, family, signal)
   }
-  const imported = importStepForWorkbench(text)
-  const parts = stepAssemblyParts(imported, snapshot)
+  const { imported, parts } = importParts(text, snapshot)
   if (parts) {
     imported.bodies = parts.bodies
     imported.report.metadataLoss.push(...parts.notes)
@@ -102,6 +121,10 @@ export function stepImportNotice(
   if (refit) {
     ru.push(`файл грубее заявленной точности, рёбер и вершин пересчитано по граням — ${refit}`)
     en.push(`the file is less accurate than it declares, edges and vertices recomputed from their faces: ${refit}`)
+  }
+  if (report.retained === false && report.sceneTree) {
+    ru.push('сборка велика для одной модели, поэтому открыта по деталям, оригинал не сохранён')
+    en.push('the assembly is too large for one model, so it opened by its parts and the original is not saved')
   }
   if (report.retained) {
     ru.push('оригинал сохранён')

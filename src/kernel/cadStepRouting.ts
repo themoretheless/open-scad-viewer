@@ -18,7 +18,13 @@ import type { DirectBody } from '../app/directModeling'
 import type { DocumentLengthUnit } from '../app/documentUnits'
 import { storageGet, storageRemove, storageSet } from '../core/safeStorage'
 import type { CachedStepLod0Import } from '../exchange/stepLod0Cache'
-import { importProtocolGeometry, retainedName, retainedRoute, type RetainedRoute } from './stepProtocolGeometry'
+import {
+  importProtocolGeometry,
+  importSharedStepAssembly,
+  retainedName,
+  retainedRoute,
+  type RetainedRoute,
+} from './stepProtocolGeometry'
 import { scanStepPart21 } from '../language/parserInputBudgets'
 import {
   isStepReplica,
@@ -275,6 +281,20 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
   const imported = importStepRoute(text)
   imported.report.metadataLoss = condenseStepNotes(imported.report.metadataLoss)
   return imported
+}
+/**
+ * The parts and the product tree of an assembly that does not fit into one model. Undefined when the
+ * file has no such tree. The result has no body of its own: only `stepAssemblyParts` can place it.
+ */
+export function importLargeStepAssembly(text: string): RoutedStepImport | undefined {
+  const { route, external, representations } = stepProducts(text)
+  if (external || !representations.assembly) return
+  if (route !== 'retained-ap203-brep' && route !== 'retained-ap214-brep' && route !== 'retained-ap242-brep') return
+  const { model, scene, report } = importSharedStepAssembly(text, route)
+  const { sceneTree, display } = readScene(scene)
+  report.metadataLoss = condenseStepNotes(unique([...report.metadataLoss, ...sceneMetadataLoss(sceneTree)]))
+  Object.assign(report, { sceneTree, display, representations })
+  return { bodies: [], retainedModel: model, sceneTree, display, report }
 }
 function importStepRoute(text: string): RoutedStepImport {
   const { route, tessellated, external, representations } = stepProducts(text)

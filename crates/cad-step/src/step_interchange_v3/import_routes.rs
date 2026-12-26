@@ -164,6 +164,8 @@ struct DirectImportRoute<'a> {
     authored_identity: bool,
     /// Build with a coarser tolerance than the file declares.
     widened: bool,
+    /// Build each repeated definition once, at its first placement.
+    shared: bool,
 }
 
 fn product_hierarchy_entry(id: usize, ty: &str, args: &[Value]) -> Option<String> {
@@ -346,16 +348,16 @@ fn import_step_direct_impl(
         }
         text
     };
-    build_direct(payload,analytic_surfaces,ap242_composition,allow_degenerate,capability,include_semantic)
+    build_direct(payload,analytic_surfaces,ap242_composition,allow_degenerate,capability,include_semantic,false)
 }
 
 fn build_direct(
-    text:&str,analytic_surfaces:bool,ap242_composition:bool,allow_degenerate:bool,capability:&'static str,include_semantic:bool
+    text:&str,analytic_surfaces:bool,ap242_composition:bool,allow_degenerate:bool,capability:&'static str,include_semantic:bool,shared:bool
 )->Result<DirectImport>{
     let entities = parse(text)?;
     let authored_identity = has_authored_identity(&entities);
     let mut route = DirectImportRoute {
-        entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity, widened: false,
+        entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity, widened: false, shared,
     };
     let import = build_route(&route, include_semantic).or_else(|refusal| {
         // Writers miss the accuracy that they declare. One more try with a coarser tolerance
@@ -376,11 +378,8 @@ fn build_route(route: &DirectImportRoute<'_>, include_semantic: bool) -> Result<
     let DirectImportRoute { entities, capability, ap242_composition, authored_identity, .. } = *route;
     let (occurrences, linked, roots, ignored, has_auxiliary) = inspect_direct_graph(route)?;
     let occurrence_count = occurrences.len();
-    let placed: assembly_scene::PlacedBodies = if include_semantic {
-        occurrences.iter().map(|item| (item.path.clone(), item.bodies.clone())).collect()
-    } else {
-        Vec::new()
-    };
+    let owners = if route.shared { route.first_placements(&occurrences)? } else { (0..occurrence_count).collect() };
+    let placed = if include_semantic { assembly_scene::place(&occurrences, &owners) } else { Vec::new() };
     let (definition_identities, occurrence_identities) = route.occurrence_identities(&occurrences)?;
     let product_hierarchy = route.product_hierarchy();
     let external_references = route.external_references();
@@ -394,7 +393,8 @@ fn build_route(route: &DirectImportRoute<'_>, include_semantic: bool) -> Result<
     let length_scale_to_mm = length_scale(entities, &unit_scope, true).ok();
     let declared_uncertainty_mm = units::context_uncertainty_mm(entities, &unit_scope, false).ok().flatten();
     let (mut model, identity_map, mut trim_repairs) = if ap242_composition {
-        route.build_occurrence_model(occurrences)?
+        let built = occurrences.into_iter().zip(&owners).enumerate().filter(|(index, (_, owner))| *index == **owner);
+        route.build_occurrence_model(built.map(|(_, (occurrence, _))| occurrence).collect())?
     } else {
         route.build_root_model(&linked, &roots)?
     };
@@ -509,18 +509,25 @@ pub struct StepGeometryImport {
     pub report:StepV3Report,
 }
 pub fn import_step_geometry(text:&str)->Result<StepGeometryImport>{
-    Ok(geometry_and_scene(text,false)?.0)
+    Ok(geometry_and_scene(text,false,false)?.0)
 }
 
 /// The same geometry with its product tree, names and colours, which can fail on their own.
 pub fn import_step_geometry_with_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>)> {
-    let (geometry, scene) = geometry_and_scene(text, true)?;
+    let (geometry, scene) = geometry_and_scene(text, true, false)?;
     Ok((geometry, scene.expect("metadata=true always returns semantic metadata")))
 }
 
-fn geometry_and_scene(text: &str, scene: bool) -> Result<(StepGeometryImport, Option<Result<StepSemanticMetadata>>)> {
+/// An assembly whose repeated parts are built once, at their first placement. The nodes of the
+/// product tree name that body from every occurrence, so the model alone is not the assembly.
+pub fn import_step_shared_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>)> {
+    let (geometry, scene) = geometry_and_scene(text, true, true)?;
+    Ok((geometry, scene.expect("metadata=true always returns semantic metadata")))
+}
+
+fn geometry_and_scene(text: &str, scene: bool, shared: bool) -> Result<(StepGeometryImport, Option<Result<StepSemanticMetadata>>)> {
     let (protocol,payload)=exchange_structure::retained_payload(text,false)?;
-    let (model,_,mut report,semantic,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,scene)?;
+    let (model,_,mut report,semantic,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,scene,shared)?;
     certify_step_v8_topology_validated(&model)?;
     if protocol!="AP242" {report.metadata_loss.push(format!("{}.geometry_only",protocol.to_ascii_lowercase()));}
     Ok((StepGeometryImport{model,protocol,report},semantic))
@@ -558,7 +565,7 @@ pub fn import_step_scene(text: &str) -> Result<(Model, StepV8Certificate, StepV3
         return import_step_v9_with_metadata(text);
     }
     let (model, _, report, semantic, _, _) =
-        build_direct(payload, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY, true)?;
+        build_direct(payload, true, true, true, STEP_INTERCHANGE_V9_CAPABILITY, true, false)?;
     let certificate = certify_step_v8_topology(&model)?;
     Ok((model, certificate, report, semantic.expect("metadata=true always returns semantic metadata")?))
 }

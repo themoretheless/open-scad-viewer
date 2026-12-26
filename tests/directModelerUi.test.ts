@@ -12882,6 +12882,30 @@ it('P10 ViewCube: the hotspot matching the camera is pressed', async () => {
   expect(pressed.map(n => n.props['data-view-cube-target'])).toEqual(['front-right'])
 })
 
+it('P10 ViewCube: every edge and corner is one or two presses away', async () => {
+  const ViewCube = (await import('../src/components/ViewCube.svt')).default
+  const { VIEW_CUBE_TARGETS, viewCubeOpposite } = await import('../src/render/viewportModel')
+  const reached = new Set<string>()
+  const press = async (view: string, from: (typeof VIEW_CUBE_TARGETS)[number]) => {
+    const ui = await mountP10(ViewCube, {
+      activeView: view,
+      yaw: from.yaw,
+      pitch: from.pitch,
+      onOrient: (target: { id: string }) => reached.add(target.id),
+    })
+    for (const button of ui.all().filter(n => n.props['aria-pressed'] === true)) button.props.onClick()
+    return ui
+  }
+  for (const target of VIEW_CUBE_TARGETS.filter(t => t.kind !== 'face')) {
+    const ui = await press(target.id === 'top-front-right' ? 'iso' : 'custom', target)
+    const pressed = ui.all().filter(n => n.props['aria-pressed'] === true)
+    expect(pressed).toHaveLength(1)
+    if (target.id !== 'top-front-right') expect(pressed[0]!.props['aria-label']).toBe(target.label)
+    expect(reached.has(viewCubeOpposite(target).id) || target.id === 'bottom-back-left', target.id).toBe(true)
+  }
+  for (const id of ['back-left', 'bottom-back', 'bottom-left', 'bottom-back-left']) expect(reached).toContain(id)
+})
+
 it.each(['en', 'ru'] as const)('P10 Inspect panel shows the selected body properties in %s', async locale => {
   const InspectPanel = (await import('../src/components/InspectPanel.svt')).default
   const ui = await mountP10(InspectPanel, {

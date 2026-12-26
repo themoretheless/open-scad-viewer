@@ -22,7 +22,10 @@ fn invalid(message: impl Into<String>) -> Error {
 fn require(ok: bool, message: &str) -> Result<()> {
     math_core::ensure(ok, INVALID_TOPOLOGY, message)
 }
-/// Resource ceilings of one validated model.
+/// Resource ceilings of one validated model, which may hold a whole assembly.
+pub const MAX_MODEL_ENTITIES: usize = 65536;
+pub const MAX_MODEL_FACES: usize = 4096;
+/// Ceilings of one constructed body.
 pub const MAX_ENTITIES: usize = 16384;
 pub const MAX_FACES: usize = 1024;
 pub const MAX_COEDGES: usize = 32768;

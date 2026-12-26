@@ -216,10 +216,16 @@ fn step_geometry(result: &cad_step::StepGeometryImport, max_cells: usize) -> Res
 }
 
 /// `brep_exchange_import` of a STEP text with its product tree, from one build of the model.
+/// With `shared` the model holds each repeated part of an assembly once.
 pub fn import_step_with_scene(
     v: &Value,
 ) -> Result<(Value, brep_core::Model, Result<StepSemanticMetadata>)> {
-    let (result, scene) = cad_step::import_step_geometry_with_scene(text(v)?)?;
+    let read = if v["shared"].as_bool() == Some(true) {
+        cad_step::import_step_shared_scene
+    } else {
+        cad_step::import_step_geometry_with_scene
+    };
+    let (result, scene) = read(text(v)?)?;
     Ok((step_geometry(&result, field(v, "maxCells")?)?, result.model, scene))
 }
 

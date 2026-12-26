@@ -171,6 +171,37 @@ describe('an assembly comes back from STEP as an assembly', () => {
     expect(document.groups!.find(group => group.name === 'Inner (2)')!.parent).toBe('Outer (2)')
   })
 
+  it('opens an assembly beyond the size of one model by its parts', async () => {
+    const source = scene()
+    for (let i = 0; i < 900; i++) {
+      const original = source.bodies.find(body => body.id === (i % 3 ? 'plate' : 'cap'))!
+      const copy: DirectBody = {
+        ...original,
+        id: `extra-${i}`,
+        name: `Extra ${i}`,
+        material: { name: 'Extra', color: i % 2 ? '#00ff00' : '#ffff00' },
+        instance: {
+          sourceId: original.id,
+          matrix: [
+            [0, -1, 0, 200 + (i % 30) * 50],
+            [1, 0, 0, Math.floor(i / 30) * 50],
+            [0, 0, 1, i],
+            [0, 0, 0, 1],
+          ],
+        },
+      }
+      if (i % 5) delete copy.group
+      else copy.group = 'Inner'
+      source.bodies.push(copy)
+    }
+    const placed = resolveSolidInstances(source)
+    const imported = await prepareSolidStepImport(await exportSolidStepAssembly(source), emptyDirectDocument())
+    check(imported.document, placed)
+    expect(imported.document.bodies.filter(body => !body.instance)).toHaveLength(2)
+    expect(stepImportNotice(emptyDirectDocument(), imported)[0]).toBe(
+      'STEP: тел — 903, из них связанных копий — 901, групп — 3, сборка велика для одной модели, поэтому открыта по деталям, оригинал не сохранён.',
+    )
+  }, 120_000)
   it('writes frames without linked copies and names a scaled frame as a loss', async () => {
     const source = scene()
     source.bodies = source.bodies.filter(body => !body.instance)

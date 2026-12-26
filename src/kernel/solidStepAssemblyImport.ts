@@ -37,7 +37,10 @@ export function stepAssemblyParts(imported: RoutedStepImport, document: DirectDo
   const nodes = imported.sceneTree?.assembly
   if (!model || !nodes || nodes.length < 2 || imported.lod0) return
   const owned = nodes.flatMap(node => node.bodies)
-  if (owned.length !== model.bodies.length || new Set(owned).size !== owned.length) return
+  // A large assembly names one model body from every occurrence of its part.
+  const shared = imported.bodies.length === 0
+  const distinct = new Set(owned).size
+  if (distinct !== model.bodies.length || (!shared && distinct !== owned.length)) return
 
   const products = new Map(imported.sceneTree!.products.map(product => [product.entity, product]))
   const label = (node: DirectStepAssemblyNode) => {
@@ -74,20 +77,27 @@ export function stepAssemblyParts(imported: RoutedStepImport, document: DirectDo
     }
   })
   // One occurrence of each product stays independent: the one that carries the product's own name.
-  const definitionKey = (node: DirectStepAssemblyNode) => `${node.productEntity}/${node.bodies.length}`
+  // Of the parts that a large assembly shares, the one that stands where the model holds it.
+  const definitionKey = (node: DirectStepAssemblyNode) =>
+    shared ? node.bodies.join() : `${node.productEntity}/${node.bodies.length}`
   const independentNodes = new Map<string, number>()
   nodes.forEach((node, index) => {
-    if (node.productEntity === null || !node.bodies.length) return
+    if ((node.productEntity === null && !shared) || !node.bodies.length) return
     const key = definitionKey(node)
+    if (shared) {
+      if (!node.repeated) independentNodes.set(key, index)
+      return
+    }
     const known = independentNodes.get(key)
     const own = (at: number) => label(nodes[at]!) === products.get(node.productEntity!)?.name.trim()
     if (known === undefined || (!own(known) && own(index))) independentNodes.set(key, index)
   })
+  if (shared && nodes.some(node => node.bodies.length && !independentNodes.has(definitionKey(node)))) return
   const ids = nodes.map(node => node.bodies.map(() => crypto.randomUUID()))
   nodes.forEach((node, index) => {
     const product = node.productEntity === null ? undefined : products.get(node.productEntity)
     node.bodies.forEach((bodyIndex, position) => {
-      const rgba = imported.display?.bodies[bodyIndex]?.rgba ?? product?.display.rgba
+      const rgba = node.rgba ?? imported.display?.bodies[bodyIndex]?.rgba ?? product?.display.rgba
       const id = ids[index]![position]!
       const name = label(node) + (node.bodies.length > 1 ? ` ${position + 1}` : '')
       const source = independentNodes.get(definitionKey(node)) ?? index

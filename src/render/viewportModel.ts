@@ -153,6 +153,12 @@ export const VIEW_CUBE_TARGETS: readonly ViewCubeTarget[] = Object.freeze(
   ),
 )
 
+/** The target on the other side of the cube. */
+export function viewCubeOpposite(target: Pick<ViewCubeTarget, 'direction'>): ViewCubeTarget {
+  const id = viewCubeTargetId(target.direction.map(v => -v || 0) as unknown as ViewCubeDirection)
+  return VIEW_CUBE_TARGETS.find(other => other.id === id)!
+}
+
 /** True when the camera already looks from `target` (within 1e-6 rad; yaw is free at the poles). */
 export function viewCubeTargetActive(target: Pick<ViewCubeTarget, 'yaw' | 'pitch'>, yaw: number, pitch: number) {
   if (Math.abs(pitch - target.pitch) > 1e-6) return false

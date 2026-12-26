@@ -398,6 +398,8 @@ export interface DirectStepAssemblyNode {
   /** Frame in the parent node, in millimetres. */
   placement: number[][]
   bodies: number[]
+  /** The model holds these bodies where another occurrence of the part stands. */
+  repeated?: boolean
   rgba: StepRgba | null
 }
 export interface DirectStepSceneTree {

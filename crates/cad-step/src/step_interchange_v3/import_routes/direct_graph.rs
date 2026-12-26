@@ -564,6 +564,18 @@ impl DirectImportRoute<'_> {
         Ok(ignored)
     }
 
+    /// For each occurrence, the first one that places the same bodies in the same units.
+    pub(super) fn first_placements(&self, occurrences: &[RepresentationOccurrence]) -> Result<Vec<usize>> {
+        let mut first = BTreeMap::new();
+        occurrences.iter().enumerate().map(|(index, item)| {
+            let scale = length_scale(self.entities, &item.linked, false)?;
+            let tolerance = self.tolerance(&item.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+            let angle = chart_units::angle(self.entities, &item.linked)?;
+            let key = (item.representation, item.bodies.as_slice(), scale.to_bits(), tolerance.to_bits(), angle.to_bits());
+            Ok(*first.entry(key).or_insert(index))
+        }).collect()
+    }
+
     pub(super) fn build_occurrence_model(&self, occurrences: Vec<RepresentationOccurrence>) -> Result<(Model, TopologyMapping, Vec<crate::TrimRepair>)> {
         if occurrences.is_empty() {
             return Err(refuse("Selected placement graph contains no manifold B-rep occurrence"));
@@ -698,7 +710,7 @@ impl DirectImportRoute<'_> {
         notes
     }
 
-    pub(super) fn semantic_metadata(&self, identity_map: &TopologyMapping, placed: &assembly_scene::PlacedBodies) -> Result<StepSemanticMetadata> {
+    pub(super) fn semantic_metadata(&self, identity_map: &TopologyMapping, placed: &[assembly_scene::PlacedBodies]) -> Result<StepSemanticMetadata> {
         let mut xde = step_xde::parse(self.entities, identity_map)?;
         let assembly = if placed.is_empty() {
             Vec::new()
@@ -712,7 +724,7 @@ impl DirectImportRoute<'_> {
                 xde.body_products[body] = xde.body_products[body].or(node.product);
             }
         }
-        let presentation = step_presentation::parse(self.entities, identity_map, &xde.body_products, xde.product_parents.clone())?;
+        let presentation = step_presentation::parse(self.entities, identity_map, &xde.body_products, xde.product_parents.clone(), self.shared)?;
         Ok(StepSemanticMetadata { presentation, xde, assembly })
     }
 }

@@ -2,7 +2,7 @@
 //! orientation, collapsed edges and geometric agreement are *outputs* of the
 //! defect scan, so ordinary solid validation would discard useful evidence.
 use super::{DEFECT_CLASSIFY_INVALID, Model};
-use crate::{MAX_COEDGES, MAX_ENTITIES, MAX_FACES};
+use crate::{MAX_COEDGES, MAX_MODEL_ENTITIES, MAX_MODEL_FACES};
 use nurbs_core::{Error, Result};
 
 fn require(ok: bool, reason: &'static str) -> Result<()> {
@@ -28,7 +28,7 @@ pub(super) fn check(model: &Model) -> Result<()> {
         + model.shells.len()
         + model.bodies.len();
     require(
-        count <= MAX_ENTITIES && model.faces.len() <= MAX_FACES,
+        count <= MAX_MODEL_ENTITIES && model.faces.len() <= MAX_MODEL_FACES,
         "Defect scan entity limit exceeded",
     )?;
     model.validate_ids_and_tolerances(count)?;

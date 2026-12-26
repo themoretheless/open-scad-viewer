@@ -423,10 +423,11 @@ pub(crate) fn parse(
     mapping: &[(TopoKind, usize, usize)],
     body_products: &[Option<usize>],
     product_parents: BTreeMap<usize, usize>,
+    shared: bool,
 ) -> Result<StepPresentation> {
     let face_count = mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Face).count();
     let body_count = mapping.iter().filter(|(kind, _, _)| *kind == TopoKind::Body).count();
-    // A shared definition appears once per occurrence in the model.
+    // A shared definition appears once per occurrence in the model, or once in all when `shared`.
     let copies = |wanted: TopoKind| {
         let mut copies = BTreeMap::<usize, Vec<usize>>::new();
         for &(_, index, entity) in mapping.iter().filter(|(kind, _, _)| *kind == wanted) {
@@ -481,7 +482,7 @@ pub(crate) fn parse(
             } else if let Some(bodies) = body_indices.get(&target) {
                 // A style in the context of one occurrence says nothing about the others;
                 // the assembly nodes carry it.
-                if bodies.len() == 1 || !contextual(entities, &args[1])? {
+                if (bodies.len() == 1 && !shared) || !contextual(entities, &args[1])? {
                     for &body in bodies {
                         result.body_styles[body] = Some(style.clone());
                     }

@@ -1,7 +1,7 @@
 import { callGeometryRust } from './geometry/kernel'
 import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
-import type { RoutedStepImport, StepRoute } from './cadStepRouting'
+import type { RoutedStepImport, StepCapabilityReport, StepRoute } from './cadStepRouting'
 import type { AttachedStepScene } from './cadNurbsStep'
 import { uncheckedStepConformance } from './cadStepConformance'
 import { splitSharedStepBodies } from './stepSharedOccurrences'
@@ -37,6 +37,42 @@ interface ImportedGeometry {
   }
 }
 
+const capabilityReport = (
+  route: RetainedRoute,
+  report: ImportedGeometry['report'],
+  retained: boolean,
+): StepCapabilityReport => ({
+  route,
+  retained,
+  trimRepairs: report.trimRepairs,
+  refusalBoundary: ['configuration and product semantics', 'presentation metadata', 'unresolved external references'],
+  identityLoss: report.identity.preserved ? [] : ['STEP topology assigned local identifiers'],
+  metadataLoss: report.metadataLoss,
+  ignoredEntities: report.ignoredEntities ?? [],
+  definitionIdentities: report.definitionIdentities,
+  occurrenceIdentities: report.occurrenceIdentities,
+  productHierarchy: report.productHierarchy,
+  externalReferences: [],
+  semanticConformance: uncheckedStepConformance(),
+})
+
+/**
+ * An assembly too large for one model: each repeated part is built once and the product tree
+ * names it from every occurrence, so the model alone must never be shown as the whole file.
+ */
+export function importSharedStepAssembly(text: string, route: RetainedRoute) {
+  const { model, report, scene } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
+    format: 'step',
+    text,
+    maxCells: 1_000_000,
+    scene: true,
+    shared: true,
+  })
+  if (report.protocol !== protocol(route)) throw Error('STEP geometry protocol differs from the header.')
+  if (report.externalReferences.length) throw Error('STEP geometry contains unresolved external references.')
+  return { model, scene: scene ?? null, report: capabilityReport(route, report, false) }
+}
+
 /** Called after Part 21 size checks. The native reader is authoritative for
  * schema selection. No AP242 relationship document is built from AP203/214. */
 export function importProtocolGeometry(
@@ -70,23 +106,6 @@ export function importProtocolGeometry(
     scene: scene ?? null,
     retainedModel: model,
     bodies,
-    report: {
-      route,
-      retained: true,
-      trimRepairs: report.trimRepairs,
-      refusalBoundary: [
-        'configuration and product semantics',
-        'presentation metadata',
-        'unresolved external references',
-      ],
-      identityLoss: report.identity.preserved ? [] : ['STEP topology assigned local identifiers'],
-      metadataLoss: report.metadataLoss,
-      ignoredEntities: report.ignoredEntities ?? [],
-      definitionIdentities: report.definitionIdentities,
-      occurrenceIdentities: report.occurrenceIdentities,
-      productHierarchy: report.productHierarchy,
-      externalReferences: [],
-      semanticConformance: uncheckedStepConformance(),
-    },
+    report: capabilityReport(route, report, true),
   }
 }

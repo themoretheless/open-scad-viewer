@@ -7,7 +7,7 @@
 
 use brep_topology::{
     Body, ChangeKind, ChangeProvenance, ChangeSet, Coedge, CoedgeTrim, Edge, EditScope, Face,
-    FaceUse, Loop, MAX_COEDGES, MAX_ENTITIES, MAX_FACES, Model, RevisionState, Shell, TopoId,
+    FaceUse, Loop, MAX_COEDGES, MAX_MODEL_ENTITIES, MAX_MODEL_FACES, Model, RevisionState, Shell, TopoId,
     TopoKind, TopologyChange, TopologySnapshot, TopologyStore, Vertex,
 };
 use std::collections::BTreeMap;
@@ -745,14 +745,14 @@ fn persistent_naming_wire_roundtrip_preserves_ids_and_change_sets() {
 #[test]
 fn resource_ceilings_are_refused_before_dereferencing_entities() {
     let mut too_many_vertices = empty_model();
-    too_many_vertices.vertices = vec![Vertex { point: [0.; 3] }; MAX_ENTITIES + 1];
+    too_many_vertices.vertices = vec![Vertex { point: [0.; 3] }; MAX_MODEL_ENTITIES + 1];
     assert_eq!(
         too_many_vertices.validate_topology().unwrap_err().code,
         "BREP_RESOURCE_LIMIT"
     );
 
     let mut too_many_faces = empty_model();
-    too_many_faces.faces = (0..MAX_FACES + 1)
+    too_many_faces.faces = (0..MAX_MODEL_FACES + 1)
         .map(|outer| Face {
             surface: (),
             outer,
@@ -776,7 +776,7 @@ fn resource_ceilings_are_refused_before_dereferencing_entities() {
     // Exactly at each ceiling is still processed (and then rejected for the
     // dangling references, not for the resource limit).
     let mut at_limit = empty_model();
-    at_limit.vertices = vec![Vertex { point: [0.; 3] }; MAX_ENTITIES];
+    at_limit.vertices = vec![Vertex { point: [0.; 3] }; MAX_MODEL_ENTITIES];
     assert_ne!(
         at_limit.validate_topology().unwrap_err().code,
         "BREP_RESOURCE_LIMIT"

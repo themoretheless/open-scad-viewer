@@ -1,10 +1,19 @@
 //! Global distance between the trimmed boundary images of two B-rep models.
 //! Filled-volume containment is deliberately a separate predicate.
 use crate::{Error, Model, Result, face_domain::FaceDomain};
+use std::{cmp::{Ordering, Reverse}, collections::BinaryHeap};
 use nurbs_core::{
-    surface_distance::{enclosure_distance, rectangle_bounds},
+    surface_distance::{enclosure_distance, hull_gap, rectangle_bounds},
     trimmed_surface_distance::{self, TrimmedDistance},
 };
+
+mod hull;
+use hull::hull;
+
+/// Least work of the first visit that subdivides, and most work of any visit.
+const FIRST_SUBDIVISION: usize = 1024;
+const PAIR_CELLS: usize = 100_000;
+const MAX_PAIRS: usize = 1_000_000;
 
 pub struct ShellDistance {
     pub lower_bound_mm: f64,
@@ -18,6 +27,31 @@ pub struct ShellDistance {
     pub cells: usize,
     pub domain_cells: usize,
 }
+/// Unvisited pairs first, then the least bound.
+struct Rank {
+    visited: bool,
+    lower: f64,
+    index: usize,
+}
+impl Ord for Rank {
+    fn cmp(&self, b: &Self) -> Ordering {
+        self.visited
+            .cmp(&b.visited)
+            .then(self.lower.total_cmp(&b.lower))
+            .then(self.index.cmp(&b.index))
+    }
+}
+impl PartialOrd for Rank {
+    fn partial_cmp(&self, b: &Self) -> Option<Ordering> {
+        Some(self.cmp(b))
+    }
+}
+impl PartialEq for Rank {
+    fn eq(&self, b: &Self) -> bool {
+        self.cmp(b).is_eq()
+    }
+}
+impl Eq for Rank {}
 struct Pair {
     slots: [usize; 2],
     faces: [usize; 2],
@@ -107,10 +141,10 @@ pub fn distance_between_face_sets(
         }
     }
     let pairs = faces_a.len().saturating_mul(faces_b.len());
-    if pairs == 0 || pairs > 100000 {
+    if pairs == 0 || pairs > MAX_PAIRS {
         return Err(Error::new(
             "BREP_RESOURCE_LIMIT",
-            "Shell distance requires 1..100000 face pairs",
+            "Shell distance requires 1..1000000 face pairs",
         ));
     }
     // Any shared finite center gives a valid radial lower bound. Retain the
@@ -206,17 +240,55 @@ pub fn distance_between_face_sets(
             })
         }
     }
-    queue.sort_by(|a, b| a.lower.total_cmp(&b.lower).then(a.faces.cmp(&b.faces)));
+    // Initial knot pairs must fit before entering the face solver.
+    let spans = |s: &nurbs_core::surface::Surface| {
+        let count = |knots: &[f64], degree: usize, n: usize| {
+            (degree..n).filter(|&k| knots[k] < knots[k + 1]).count()
+        };
+        count(&s.knots_u, s.degree_u, s.control_points.len())
+            * count(&s.knots_v, s.degree_v, s.control_points[0].len())
+    };
+    let spans_a = faces_a.iter().map(|&i| spans(&a.faces[i].surface)).collect::<Vec<_>>();
+    let spans_b = faces_b.iter().map(|&j| spans(&b.faces[j].surface)).collect::<Vec<_>>();
     let mut upper = f64::INFINITY;
-    let mut lower = f64::INFINITY;
     let mut witness = None;
     let mut faces = None;
     let mut cells = 0;
     let mut domain_cells = 0;
     let mut evaluated_pairs = 0;
     let mut reason = "pair-resolution-limit";
-    for (pair_index, pair) in queue.iter().enumerate() {
-        // Bounds for pruned and unvisited pairs still participate in the result.
+    // The least bound decides the answer, so the pair that holds it is worked
+    // on next. Every pair is first visited once over its initial knot pairs
+    // only, to find witnesses; each later visit starts over with four times the
+    // work. Pairs that are pruned, stuck or never visited keep their bounds.
+    let mut open = queue
+        .iter()
+        .enumerate()
+        .map(|(index, pair)| Reverse(Rank { visited: false, lower: pair.lower, index }))
+        .collect::<BinaryHeap<_>>();
+    let mut budgets = vec![0; queue.len()];
+    let hulls_a = (faces_a.iter().zip(&aa))
+        .map(|(&i, (_, bounds, ..))| hull(a, &a.faces[i], bounds, tolerance_uv))
+        .collect::<Result<Vec<_>>>()?;
+    let hulls_b = (faces_b.iter().zip(&bb))
+        .map(|(&i, (_, bounds, ..))| hull(b, &b.faces[i], bounds, tolerance_uv))
+        .collect::<Result<Vec<_>>>()?;
+    let mut lower = f64::INFINITY;
+    while let Some(Reverse(rank)) = open.pop() {
+        let pair = &mut queue[rank.index];
+        let mut starts = vec![];
+        if !(pair.lower >= upper || upper - pair.lower <= tolerance_mm) {
+            let hulls = [&hulls_a[pair.slots[0]], &hulls_b[pair.slots[1]]];
+            if let Some(gap) = hull_gap(&hulls[0].points, &hulls[1].points, 0.)? {
+                pair.lower = pair.lower.max(gap.lower);
+                if let [Some(a), Some(b)] = [&hulls[0].plane, &hulls[1].plane] {
+                    starts.extend([1e-6, 1e-4, 1e-2].map(|inward| {
+                        [a.parameters(gap.points[0], inward), b.parameters(gap.points[1], inward)]
+                    }));
+                }
+            }
+        }
+        let pair = &queue[rank.index];
         if pair.lower >= upper || upper - pair.lower <= tolerance_mm {
             lower = lower.min(pair.lower);
             continue;
@@ -232,64 +304,55 @@ pub fn distance_between_face_sets(
         }
         let [i, j] = pair.faces;
         let [slot_a, slot_b] = pair.slots;
-        // Reserve subdivision work for every remaining pair. Otherwise one
-        // near pair can consume the entire budget while overlapping AABBs of
-        // all later (actually separated) pairs retain a zero lower bound.
-        let remaining = ((max_cells - cells) / (queue.len() - pair_index))
-            .max(1)
-            .min(100000);
-        // Initial knot pairs must fit before entering the face solver.
-        let spans = |s: &nurbs_core::surface::Surface| {
-            let count = |knots: &[f64], degree: usize, n: usize| {
-                (degree..n).filter(|&k| knots[k] < knots[k + 1]).count()
-            };
-            count(&s.knots_u, s.degree_u, s.control_points.len())
-                * count(&s.knots_v, s.degree_v, s.control_points[0].len())
-        };
-        let initial = spans(&a.faces[i].surface).saturating_mul(spans(&b.faces[j].surface));
-        if initial > remaining {
+        let initial = spans_a[slot_a].saturating_mul(spans_b[slot_b]);
+        let budget = if rank.visited {
+            (budgets[rank.index] * 4).max(FIRST_SUBDIVISION)
+        } else {
+            initial
+        }
+        .min(PAIR_CELLS);
+        if initial > budget.min(max_cells - cells) {
             lower = lower.min(pair.lower);
             reason = "work-limit";
             continue;
         }
-        evaluated_pairs += 1;
-        let mut pair_lower = pair.lower;
-        let mut empty_pair = false;
-        // First seek witnesses with full initial coverage and no subdivision.
-        // A strong global enclosure can already establish the final tolerance.
-        for budget in [initial, remaining.saturating_sub(initial)] {
-            if budget < initial || cells == max_cells || domain_cells == max_domain_cells {
-                break;
-            }
-            let r = trimmed_surface_distance::distance(
-                &a.faces[i].surface,
-                &aa[slot_a].0.region,
-                &b.faces[j].surface,
-                &bb[slot_b].0.region,
-                tolerance_mm,
-                budget.min(max_cells - cells),
-                max_domain_cells - domain_cells,
-            )?;
-            cells += r.cells;
-            domain_cells += r.domain_cells;
-            if r.reason == nurbs_core::DistanceStopReason::EmptyDomain {
-                empty_pair = true;
-                break;
-            }
-            pair_lower = pair_lower.max(r.lower_bound_mm);
-            if let Some(u) = r.upper_bound_mm {
-                if u < upper {
-                    upper = u;
-                    faces = Some([i, j]);
-                    witness = Some(r)
-                }
-            }
-            if upper - pair_lower <= tolerance_mm {
-                break;
+        if !rank.visited {
+            evaluated_pairs += 1;
+        }
+        let r = trimmed_surface_distance::distance_below(
+            &a.faces[i].surface,
+            &aa[slot_a].0.region,
+            &b.faces[j].surface,
+            &bb[slot_b].0.region,
+            upper,
+            &starts,
+            tolerance_mm,
+            budget.min(max_cells - cells),
+            max_domain_cells - domain_cells,
+        )?;
+        cells += r.cells;
+        domain_cells += r.domain_cells;
+        if r.reason == nurbs_core::DistanceStopReason::EmptyDomain {
+            continue;
+        }
+        let pair_lower = pair.lower.max(r.lower_bound_mm);
+        let spent = budgets[rank.index];
+        budgets[rank.index] = budget;
+        let resolved = r.reason != nurbs_core::DistanceStopReason::WorkLimit
+            && r.reason != nurbs_core::DistanceStopReason::DomainWorkLimit;
+        if let Some(u) = r.upper_bound_mm {
+            if u < upper {
+                upper = u;
+                faces = Some([i, j]);
+                witness = Some(r)
             }
         }
-        if !empty_pair {
-            lower = lower.min(pair_lower)
+        if resolved || spent == PAIR_CELLS {
+            // More work repeats the same answer.
+            lower = lower.min(pair_lower);
+        } else {
+            queue[rank.index].lower = pair_lower;
+            open.push(Reverse(Rank { visited: true, lower: pair_lower, index: rank.index }));
         }
     }
     let empty = lower == f64::INFINITY && upper == f64::INFINITY;
@@ -317,6 +380,32 @@ pub fn distance_between_face_sets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Thousands of face pairs may not starve the few that hold the answer.
+    #[test]
+    fn many_faced_bodies_reach_the_tolerance() {
+        const SIDES: usize = 60;
+        let ring = (0..SIDES)
+            .map(|i| std::f64::consts::TAU * (i as f64 + 0.3) / SIDES as f64)
+            .map(|t| [10. * t.cos(), 10. * t.sin()])
+            .collect::<Vec<_>>();
+        let a = crate::boolean::operations::extrude_polygon_with_holes(&ring, &[], 0., 4.).unwrap();
+        let b = crate::transform::affine(
+            &a,
+            [
+                [0.8, -0.6, 0., 19.],
+                [0.6, 0.8, 0., 11.],
+                [0., 0., 1., 1.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap();
+        let r = distance(&a, &b, 1e-3, 1e-7, 100_000, 1_000_000).unwrap();
+        assert!(r.pairs > 3_800);
+        assert!(r.converged, "{} [{}, {:?}]", r.reason, r.lower_bound_mm, r.upper_bound_mm);
+        // The circles around both polygons are 1.954... apart.
+        assert!(r.lower_bound_mm > 19f64.hypot(11.) - 20. - 1e-3);
+        assert!(r.upper_bound_mm.unwrap() < 19f64.hypot(11.) - 20. * (std::f64::consts::PI / SIDES as f64).cos() + 1e-3);
+    }
     #[test]
     fn oblique_sphere_separation_uses_certified_balls_and_authored_witnesses() {
         let a = crate::sphere(3.).unwrap();

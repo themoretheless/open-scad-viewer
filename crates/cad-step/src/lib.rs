@@ -50,7 +50,7 @@ pub use step_interchange::{
     import_step_v2,
 };
 pub use step_interchange_v3::{
-    import_step_geometry,import_step_geometry_with_scene,StepGeometryImport,
+    import_step_geometry,import_step_geometry_with_scene,import_step_shared_scene,StepGeometryImport,
     import_step_v10_with_pmi, import_step_v10_with_scene, StepImportWithPmi,
     StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     STEP_INTERCHANGE_V3_CAPABILITY, STEP_INTERCHANGE_V4_CAPABILITY, STEP_INTERCHANGE_V5_CAPABILITY,

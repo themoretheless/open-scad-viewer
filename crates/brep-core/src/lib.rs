@@ -22,7 +22,7 @@ use crate::profile::rational_identity;
 pub(crate) use crate::profile::sketch_wire;
 #[cfg(feature = "codec")]
 mod serialization;
-pub use brep_topology::{MAX_COEDGES, MAX_ENTITIES, MAX_FACES};
+pub use brep_topology::{MAX_COEDGES, MAX_ENTITIES, MAX_FACES, MAX_MODEL_ENTITIES, MAX_MODEL_FACES};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 

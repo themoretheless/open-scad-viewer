@@ -403,7 +403,7 @@ impl EdgeSamplingRegistry {
     }
     pub(super) fn verify_boundary_uses(&self, model: &brep_core::Model, face_ids: &[usize]) -> Result<()> {
         // Both tallies are membership checks only. Keys pack (face, low, high)
-        // into one u64 (faces < 1024, positions < 480000), so the ~100k inserts
+        // into one u64 (faces < 2^20, positions < 480000), so the ~100k inserts
         // hash one word with a cheap finalizer instead of a three-word tuple.
         // The mismatch message keeps reporting the smallest differing key.
         #[derive(Default)]

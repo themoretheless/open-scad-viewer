@@ -19,6 +19,11 @@ import {
   type DirectBody,
   type DirectDocument,
 } from '../src/app/directModeling'
+import {
+  createDirectClipboardPayload,
+  parseDirectClipboardPayload,
+  pasteDirectClipboardPayload,
+} from '../src/app/directClipboard'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
 import { prepareDocumentCommit } from '../src/features/directModeler/prepareDocumentCommit'
 import {
@@ -310,6 +315,21 @@ for (const scene of scenes.filter(scene => !sceneFilter || scene.name.includes(s
     'DirectModeler setDocumentUnit, addSketch',
     'visual',
     commandCommit(() => c1History.draft),
+    c1Setup,
+  )
+  const copied = parseDirectClipboardPayload(
+    createDirectClipboardPayload(document, [document.bodies[0]!.id], [0, 0, 0]),
+  )
+  await measure(
+    name,
+    'paste one body with an offset: pasteDirectClipboardPayload -> payload (C1)',
+    'DirectModeler pasteClipboard',
+    'visual',
+    () => {
+      const { document: candidate } = pasteDirectClipboardPayload(c1History.draft, copied, [5, 0, 0])
+      prepareDocumentCommit(candidate, c1Published, [], [], '', 'edit', (ru: string) => ru)
+      return c1History.commitPayload(candidate)
+    },
     c1Setup,
   )
   const c1WorkerCache = new SolidInstanceBatchCache()

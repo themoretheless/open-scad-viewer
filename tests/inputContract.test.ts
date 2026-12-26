@@ -237,6 +237,78 @@ describe('copy with a base point between documents', () => {
     expect(Math.min(...xs(document, 'pasted')) - Math.min(...xs(target, 'cube'))).toBeCloseTo(100, 6)
     expect(Math.max(...xs(document, 'pasted')) - Math.min(...xs(document, 'pasted'))).toBeCloseTo(2, 6)
   })
+  it('keeps the objects of the target scene when the copy is moved', () => {
+    const source = cubeDocument('mm')
+    source.bodies.push({
+      id: 'link',
+      name: 'Link',
+      mesh: { positions: [], indices: [] },
+      instance: {
+        sourceId: 'cube',
+        matrix: [
+          [1, 0, 0, 50],
+          [0, 1, 0, 0],
+          [0, 0, 1, 0],
+          [0, 0, 0, 1],
+        ],
+      },
+    })
+    const payload = parseDirectClipboardPayload(
+      createDirectClipboardPayload(parseDirectDocument(serializeDirectDocument(source)), ['cube', 'link'], [0, 0, 0]),
+    )
+    const target = cubeDocument('mm')
+    const { document, ids } = pasteDirectClipboardPayload(target, payload, [10, 0, 0])
+    expect(document.bodies[0]).toBe(target.bodies[0])
+    const saved = parseDirectDocument(serializeDirectDocument(document))
+    expect(saved.bodies.map(b => b.id)).toEqual(['cube', ...ids])
+    expect(saved.bodies[2]!.instance?.sourceId).toBe(ids[0])
+    const left = (id: string) =>
+      Math.min(...Array.from(saved.bodies.find(b => b.id === id)!.mesh.positions).filter((_, i) => i % 3 === 0))
+    expect(left(ids[0]!) - left('cube')).toBeCloseTo(10, 6)
+    expect(left(ids[1]!) - left('cube')).toBeCloseTo(60, 6)
+  })
+  it('moves linked copies with their source, turned and mirrored ones too', () => {
+    const scene = cubeDocument('mm')
+    const [source] = scene.bodies
+    for (const [i, matrix] of [
+      [
+        [0, -1, 0, 40],
+        [1, 0, 0, 5],
+        [0, 0, 1, -3],
+        [0, 0, 0, 1],
+      ],
+      [
+        [-2, 0, 0, 7],
+        [0, 2, 0, 60],
+        [0, 0, 2, 1],
+        [0, 0, 0, 1],
+      ],
+    ].entries())
+      scene.bodies.push({
+        ...source!,
+        id: `copy-${i}`,
+        name: `Copy ${i}`,
+        instance: { sourceId: source!.id, matrix },
+      })
+    const resolved = parseDirectDocument(serializeDirectDocument(scene))
+    const payload = parseDirectClipboardPayload(
+      createDirectClipboardPayload(
+        resolved,
+        resolved.bodies.map(body => body.id),
+        [0, 0, 0],
+      ),
+    )
+    const { document } = pasteDirectClipboardPayload({ version: 1, sketches: [], bodies: [] }, payload, [10, -20, 30])
+    const pasted = parseDirectDocument(serializeDirectDocument(document))
+    expect(pasted.bodies.filter(body => body.instance)).toHaveLength(2)
+    pasted.bodies.forEach((body, i) => {
+      const before = Array.from(resolved.bodies[i]!.mesh.positions)
+      expect(body.mesh.positions).toHaveLength(before.length)
+      Array.from(body.mesh.positions).forEach((value, k) =>
+        expect(value).toBeCloseTo(before[k]! + [10, -20, 30][k % 3]!, 9),
+      )
+    })
+  })
   it('carries NURBS curves and surfaces with an exact control-point offset', () => {
     const source: DirectDocument = {
       ...cubeDocument('mm'),

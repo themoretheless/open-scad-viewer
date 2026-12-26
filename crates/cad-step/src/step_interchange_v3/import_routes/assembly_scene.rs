@@ -3,8 +3,27 @@ use super::*;
 use crate::step_interchange_v3::step_xde::{decode_step_string, product_graph};
 use crate::step_part21::string_value;
 
-/// Definition bodies per occurrence path, in the order the model received them.
-pub(super) type PlacedBodies = Vec<(Vec<usize>, Vec<usize>)>;
+/// The definition bodies of one occurrence and the model body where they start.
+pub(super) struct PlacedBodies {
+    path: Vec<usize>,
+    bodies: Vec<usize>,
+    first: usize,
+    /// Another occurrence already brought these bodies into the model.
+    repeated: bool,
+}
+
+/// `owners` names, for each occurrence, the one whose bodies the model holds.
+pub(super) fn place(occurrences: &[RepresentationOccurrence], owners: &[usize]) -> Vec<PlacedBodies> {
+    let mut starts = Vec::with_capacity(occurrences.len());
+    let mut count = 0;
+    occurrences.iter().zip(owners).enumerate().map(|(index, (item, &owner))| {
+        let repeated = owner != index;
+        let first = if repeated { starts[owner] } else { count };
+        starts.push(first);
+        if !repeated { count += item.bodies.len(); }
+        PlacedBodies { path: item.path.clone(), bodies: item.bodies.clone(), first, repeated }
+    }).collect()
+}
 
 /// The product and its label written by `NEXT_ASSEMBLY_USAGE_OCCURRENCE`.
 fn labels(entities: &BTreeMap<usize, Entity>, shape: usize) -> Result<(String, String, usize)> {
@@ -21,7 +40,7 @@ fn labels(entities: &BTreeMap<usize, Entity>, shape: usize) -> Result<(String, S
 pub(super) fn read(
     entities: &BTreeMap<usize, Entity>,
     selected: &[usize],
-    placed: &PlacedBodies,
+    placed: &[PlacedBodies],
     map: &TopologyMapping,
 ) -> Result<Vec<StepAssemblyNode>> {
     let nodes = assembly_occurrences::assembly_nodes(entities, selected)?;
@@ -32,7 +51,7 @@ pub(super) fn read(
         map.iter().filter(|(kind, _, _)| *kind == TopoKind::Body).map(|&(_, index, entity)| (index, entity)).collect();
     model_bodies.sort_unstable();
     // Surface models are shells without a body, so the counts can differ.
-    if !model_bodies.iter().map(|body| body.1).eq(placed.iter().flat_map(|(_, bodies)| bodies.iter().copied())) {
+    if !model_bodies.iter().map(|body| body.1).eq(placed.iter().filter(|item| !item.repeated).flat_map(|item| item.bodies.iter().copied())) {
         return Ok(Vec::new());
     }
     let (definition_product, shape_product, _) = product_graph(entities)?;
@@ -63,18 +82,17 @@ pub(super) fn read(
             None => (String::new(), String::new(), root_product),
         };
         result.push(StepAssemblyNode {
-            parent: node.parent, product, id, name, placement: node.placement, bodies: Vec::new(), colour: None,
+            parent: node.parent, product, id, name, placement: node.placement, bodies: Vec::new(), repeated: false, colour: None,
         });
     }
     let by_path: BTreeMap<&[usize], usize> =
         nodes.iter().enumerate().map(|(index, node)| (node.path.as_slice(), index)).collect();
-    let mut first = 0;
-    for (path, bodies) in placed {
+    for PlacedBodies { path, bodies, first, repeated } in placed {
         // An exact representation linked to the product container extends its path.
         let owner = (1..=path.len()).rev().step_by(2).find_map(|length| by_path.get(&path[..length]).copied());
         let Some(owner) = owner else { return Ok(Vec::new()) };
-        result[owner].bodies.extend(first..first + bodies.len());
-        first += bodies.len();
+        result[owner].bodies.extend(*first..first + bodies.len());
+        result[owner].repeated |= *repeated;
         if let Some(&relation) = nodes[owner].path.iter().rev().nth(1)
             && let Some(shape) = shapes.get(&relation)
         {

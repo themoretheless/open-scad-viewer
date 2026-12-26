@@ -104,14 +104,17 @@ fn describe(model: &Model, semantic: &StepSemanticMetadata) -> Result<Value> {
         .map(|node| {
             Ok(json!({
                 "parent":node.parent, "productEntity":node.product, "id":node.id, "name":node.name,
-                "placement":node.placement, "bodies":node.bodies, "rgba":rgba(node.colour)?,
+                "placement":node.placement, "bodies":node.bodies, "repeated":node.repeated, "rgba":rgba(node.colour)?,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
+    // A body that several occurrences share keeps its own colour; their nodes name the others.
     let mut occurrence_colours = vec![None; model.bodies.len()];
+    let mut placements = vec![0; model.bodies.len()];
     for node in &semantic.assembly {
         for &body in &node.bodies {
-            occurrence_colours[body] = node.colour;
+            placements[body] += 1;
+            occurrence_colours[body] = node.colour.filter(|_| placements[body] == 1);
         }
     }
 

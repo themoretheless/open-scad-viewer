@@ -85,11 +85,11 @@ impl<C, S, P, V> Model<C, S, P, V> {
         let uses = self.loops.iter().map(|l| l.coedges.len()).sum::<usize>();
         // Gear bodies carry a few hundred faces (six per tooth, twice for a
         // herringbone); the ceiling stays a guard against runaway authoring.
-        if count > MAX_ENTITIES || uses > MAX_COEDGES || self.faces.len() > MAX_FACES {
+        if count > MAX_MODEL_ENTITIES || uses > MAX_COEDGES || self.faces.len() > MAX_MODEL_FACES {
             return Err(Error {
                 code: "BREP_RESOURCE_LIMIT",
                 message: format!(
-                    "B-rep exceeds {MAX_ENTITIES} entities, {MAX_FACES} faces or {MAX_COEDGES} coedges"
+                    "B-rep exceeds {MAX_MODEL_ENTITIES} entities, {MAX_MODEL_FACES} faces or {MAX_COEDGES} coedges"
                 ),
             });
         }

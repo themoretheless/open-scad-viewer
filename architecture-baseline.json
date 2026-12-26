@@ -460,14 +460,14 @@
     "src/render/gpuTrussSolver.ts::referenceSolveTrussPcg@1": 162
   },
   "clippy": {
-    "brep-core": 778,
+    "brep-core": 777,
     "brep-topology": 1,
     "bridge-analysis": 4,
     "bridge-svg": 1,
     "cad-predicates": 157,
     "cad-step": 21,
     "gcode-core": 1,
-    "geometry-bridge": 54,
+    "geometry-bridge": 53,
     "geometry-ops": 2,
     "mechanics-core": 17,
     "mesh-section": 1,

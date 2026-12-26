@@ -1,6 +1,6 @@
 import type { Vec3 } from '../kernel/geometry/math3d'
 import { transformSelection } from './directSolidTools'
-import { parseDirectDocument, serializeDirectDocument, type DirectDocument } from './directModeling'
+import { parseDirectDocument, serializeDirectDocument, type DirectBody, type DirectDocument } from './directModeling'
 import type { SolidNurbsCurve, SolidNurbsSurface } from '../kernel/solidNurbs'
 import { documentUnit, isDocumentLengthUnit, toMillimetres, type DocumentLengthUnit } from './documentUnits'
 
@@ -126,7 +126,8 @@ export function pasteDirectClipboardPayload(
     payloadSurfaces = payload.surfaces ?? []
   for (const object of [...payload.sketches, ...payload.bodies, ...payloadCurves, ...payloadSurfaces]) {
     let id = newId()
-    while (taken.has(id) || [...ids.values()].includes(id)) id = newId()
+    while (taken.has(id)) id = newId()
+    taken.add(id)
     ids.set(object.id, id)
   }
   const sketches = structuredClone(payload.sketches).map(s => ({ ...s, id: ids.get(s.id)! }))
@@ -160,9 +161,30 @@ export function pasteDirectClipboardPayload(
     surfaces: [...(target.surfaces ?? []), ...surfaces],
   }
   const created = [...ids.values()]
-  const moved = [...sketches, ...bodies].map(o => o.id)
+  const moved = [...sketches, ...bodies.filter(body => !body.instance)].map(o => o.id)
   // The commit validates the result; only a move needs the pasted objects resolved here.
-  if (!moved.length || delta.every(v => v === 0)) return { document: joined, ids: created }
-  const resolved = parseDirectDocument(serializeDirectDocument(joined))
-  return { document: transformSelection(resolved, moved, delta, [0, 0, 1], 0, 1), ids: created }
+  if (!(sketches.length + bodies.length) || delta.every(v => v === 0)) return { document: joined, ids: created }
+  const independent = bodies.filter(body => !body.instance)
+  const resolved = parseDirectDocument(serializeDirectDocument({ version: 1, sketches, bodies: independent }))
+  const placed = moved.length ? transformSelection(resolved, moved, delta, [0, 0, 1], 0, 1) : resolved
+  const placedBodies = new Map(placed.bodies.map(body => [body.id, body]))
+  // A linked copy moves together with its source, so only the frame between them changes.
+  // Its geometry is resolved when the paste is committed.
+  const follow = (body: DirectBody): DirectBody => {
+    const { sourceId, matrix } = body.instance!
+    const follows = placedBodies.has(sourceId)
+    const moveRow = (row: number[], k: number) => {
+      const turned = follows ? row[0]! * delta[0] + row[1]! * delta[1] + row[2]! * delta[2] : 0
+      return [row[0]!, row[1]!, row[2]!, row[3]! + delta[k]! - turned]
+    }
+    return { ...body, instance: { sourceId, matrix: [...matrix.slice(0, 3).map(moveRow), matrix[3]!] } }
+  }
+  return {
+    document: {
+      ...joined,
+      sketches: [...target.sketches, ...placed.sketches],
+      bodies: [...target.bodies, ...bodies.map(body => placedBodies.get(body.id) ?? follow(body))],
+    },
+    ids: created,
+  }
 }

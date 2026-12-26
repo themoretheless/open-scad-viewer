@@ -2,7 +2,7 @@
 //! removed, and only proven inside points may supply an upper distance bound.
 use crate::distance::subdivision::{HeapQueue, Queue, Search, Split};
 use crate::distance_bounds::{Interval, box_distance, midpoint};
-use crate::surface_distance::{Patch, Witness, at, patch_lower, patches};
+use crate::surface_distance::{Patch, Witness, at, patch_lower_by_hulls, patches};
 use crate::{
     Result, check, resource,
     surface::Surface,
@@ -97,6 +97,7 @@ fn sample_pair(
     b: &Surface,
     parts: &[Part; 2],
     domains: &mut Domains,
+    ceiling: f64,
     best: &mut Option<Witness>,
 ) -> Result<()> {
     let mut samples: [Vec<Sample>; 2] = [Vec::with_capacity(9), Vec::with_capacity(9)];
@@ -125,7 +126,7 @@ fn sample_pair(
     for sa in &samples[0] {
         for sb in &samples[1] {
             let upper = box_distance(&sa.bounds, &sb.bounds)?.1;
-            if best.as_ref().is_some_and(|w| w.upper <= upper) {
+            if upper >= ceiling || best.as_ref().is_some_and(|w| w.upper <= upper) {
                 continue;
             }
             let pair = [sa, sb];
@@ -150,6 +151,29 @@ fn sample_pair(
                 });
             }
         }
+    }
+    Ok(())
+}
+fn try_start(
+    a: &Surface,
+    b: &Surface,
+    uv: [[f64; 2]; 2],
+    domains: &mut Domains,
+    best: &mut Option<Witness>,
+) -> Result<()> {
+    let (pa, point_a, bounds_a) = at(a, uv[0])?;
+    let (pb, point_b, bounds_b) = at(b, uv[1])?;
+    let upper = box_distance(&bounds_a, &bounds_b)?.1;
+    if best.as_ref().is_none_or(|w| upper < w.upper)
+        && domains.point(0, pa)? == Location::Inside
+        && domains.point(1, pb)? == Location::Inside
+    {
+        *best = Some(Witness {
+            parameters: [pa, pb],
+            points: [point_a, point_b],
+            bounds: [bounds_a, bounds_b],
+            upper,
+        });
     }
     Ok(())
 }
@@ -180,6 +204,9 @@ fn refine_witness(
             break;
         }
         let mut improved = false;
+        let Some(before) = best.as_ref().map(|witness| witness.parameters) else {
+            return Ok(());
+        };
         for side in 0..2 {
             for axis in 0..2 {
                 for direction in [-1., 1.] {
@@ -213,6 +240,21 @@ fn refine_witness(
         }
         if !improved {
             steps = steps.map(|s| s.map(|v| v * 0.5));
+            continue;
+        }
+        // Repeat the whole move: single coordinates crawl along a pair of nearly parallel faces.
+        let Some(after) = best.as_ref().map(|witness| witness.parameters) else {
+            return Ok(());
+        };
+        let ahead = std::array::from_fn(|side| {
+            std::array::from_fn(|axis| {
+                (2. * after[side][axis] - before[side][axis])
+                    .clamp(ranges[side][axis][0], ranges[side][axis][1])
+            })
+        });
+        if ahead != after && *cells < max_cells {
+            *cells += 1;
+            try_start(a, b, ahead, domains, best)?;
         }
     }
     Ok(())
@@ -223,6 +265,8 @@ struct TrimmedSearch<'a> {
     domains: Domains<'a>,
     best: Option<Witness>,
     axis_lower: f64,
+    ceiling: f64,
+    tolerance: f64,
 }
 impl Search for TrimmedSearch<'_> {
     type Cell = Cell;
@@ -237,6 +281,10 @@ impl Search for TrimmedSearch<'_> {
             return Some(crate::DistanceStopReason::DomainWorkLimit);
         }
         None
+    }
+    fn early_stop_bound(&self, queue_empty: bool, lower: f64) -> Option<crate::DistanceStopReason> {
+        self.early_stop(queue_empty)
+            .or_else(|| (self.ceiling - lower <= self.tolerance).then_some(crate::DistanceStopReason::Separated))
     }
     fn split(&mut self, cell: Cell) -> Result<Split<Cell>> {
         let (side, axis, score) = (0..2)
@@ -271,14 +319,12 @@ impl Search for TrimmedSearch<'_> {
             let patch = Patch::new([self.a, self.b][side], selected.patch.span, domain)?;
             let mut parts = cell.parts.clone();
             parts[side] = Part { patch, location };
-            sample_pair(
-                self.a,
-                self.b,
-                &parts,
-                &mut self.domains,
-                &mut self.best,
-            )?;
-            let lower = patch_lower(&parts[0].patch, &parts[1].patch)?.max(self.axis_lower);
+            let lower = patch_lower_by_hulls(&parts[0].patch, &parts[1].patch)?.max(self.axis_lower);
+            // No point of a farther cell can be a better witness.
+            let ceiling = self.best.as_ref().map_or(self.ceiling, |w| w.upper.min(self.ceiling));
+            if lower < ceiling {
+                sample_pair(self.a, self.b, &parts, &mut self.domains, self.ceiling, &mut self.best)?;
+            }
             if self.best.as_ref().is_none_or(|w| lower <= w.upper) {
                 children[i] = Some((Cell { parts }, lower));
             }
@@ -299,7 +345,27 @@ pub fn distance(
     max_cells: usize,
     max_domain_cells: usize,
 ) -> Result<TrimmedDistance> {
-    distance_with_regions(a, b, [Some(domain_a), Some(domain_b)], tolerance_mm, max_cells, max_domain_cells)
+    distance_below(a, domain_a, b, domain_b, f64::INFINITY, &[], tolerance_mm, max_cells, max_domain_cells)
+}
+
+/// As [`distance`], but the search stops as [`Separated`] once the pair is
+/// proven within the tolerance of `ceiling_mm`, a distance already reached.
+/// `starts` are parameter pairs worth trying as the first witness.
+///
+/// [`Separated`]: crate::DistanceStopReason::Separated
+#[allow(clippy::too_many_arguments)]
+pub fn distance_below(
+    a: &Surface,
+    domain_a: &TrimDomain,
+    b: &Surface,
+    domain_b: &TrimDomain,
+    ceiling_mm: f64,
+    starts: &[[[f64; 2]; 2]],
+    tolerance_mm: f64,
+    max_cells: usize,
+    max_domain_cells: usize,
+) -> Result<TrimmedDistance> {
+    distance_with_regions(a, b, [Some(domain_a), Some(domain_b)], ceiling_mm, starts, tolerance_mm, max_cells, max_domain_cells)
 }
 
 /// Bound the distance from a spatial curve to the retained surface image.
@@ -318,7 +384,7 @@ pub fn curve_distance(
         weights: curve.weights.iter().map(|&w| vec![w, w]).collect(),
         periodic_u: curve.periodic, periodic_v: false,
     };
-    distance_with_regions(&sheet, face, [None, Some(domain)], tolerance_mm, max_cells, max_domain_cells)
+    distance_with_regions(&sheet, face, [None, Some(domain)], f64::INFINITY, &[], tolerance_mm, max_cells, max_domain_cells)
 }
 
 /// Clearance of a ball swept along a spatial centerline, including its end caps.
@@ -346,9 +412,10 @@ pub fn swept_ball_clearance(
     Ok(SweptBallClearance { signed_margin_mm, centerline_distance })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn distance_with_regions(
     a: &Surface, b: &Surface, regions: [Option<&TrimDomain>; 2],
-    tolerance_mm: f64, max_cells: usize, max_domain_cells: usize,
+    ceiling_mm: f64, starts: &[[[f64; 2]; 2]], tolerance_mm: f64, max_cells: usize, max_domain_cells: usize,
 ) -> Result<TrimmedDistance> {
     a.validate()?;
     b.validate()?;
@@ -399,11 +466,16 @@ fn distance_with_regions(
                 continue;
             }
             let parts = [pa.clone(), pb.clone()];
-            if domains.cells < domains.max {
-                sample_pair(a, b, &parts, &mut domains, &mut best)?;
+            let lower = patch_lower_by_hulls(&pa.patch, &pb.patch)?.max(axis_lower);
+            // A start for the refinement below may lie above the ceiling.
+            if domains.cells < domains.max && lower < ceiling_mm {
+                sample_pair(a, b, &parts, &mut domains, f64::INFINITY, &mut best)?;
             }
-            queue.push(Cell { parts }, patch_lower(&pa.patch, &pb.patch)?.max(axis_lower));
+            queue.push(Cell { parts }, lower);
         }
+    }
+    for &start in starts {
+        try_start(a, b, start, &mut domains, &mut best)?;
     }
     refine_witness(a, b, &mut domains, &mut best, &mut cells, max_cells)?;
     let mut search = TrimmedSearch {
@@ -412,6 +484,8 @@ fn distance_with_regions(
         domains,
         best,
         axis_lower,
+        ceiling: ceiling_mm,
+        tolerance: tolerance_mm,
     };
     let outcome =
         crate::distance::subdivision::run(&mut search, &mut queue, cells, max_cells, tolerance_mm)?;

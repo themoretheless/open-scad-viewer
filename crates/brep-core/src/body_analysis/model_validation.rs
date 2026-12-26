@@ -1,5 +1,5 @@
 use crate::{
-    MAX_COEDGES, MAX_ENTITIES, MAX_FACES, Model, Report, TopoKind, boundary_agreement, invalid,
+    MAX_COEDGES, MAX_MODEL_ENTITIES, MAX_MODEL_FACES, Model, Report, TopoKind, boundary_agreement, invalid,
     require,
 };
 use nurbs_core::{
@@ -490,13 +490,13 @@ impl Model {
             + self.bodies.len();
         let uses = self.loops.iter().map(|l| l.coedges.len()).sum::<usize>();
         // Gear bodies carry a few hundred faces (six per tooth, twice for a
-        // herringbone); the ceiling stays a hard guard against runaway
-        // authoring, not a modelling limit.
-        if count > MAX_ENTITIES || uses > MAX_COEDGES || self.faces.len() > MAX_FACES {
+        // herringbone) and an imported assembly one set per occurrence; the
+        // ceiling stays a hard guard, not a modelling limit.
+        if count > MAX_MODEL_ENTITIES || uses > MAX_COEDGES || self.faces.len() > MAX_MODEL_FACES {
             return Err(Error {
                 code: "BREP_RESOURCE_LIMIT",
                 message: format!(
-                    "B-rep exceeds {MAX_ENTITIES} entities, {MAX_FACES} faces or {MAX_COEDGES} coedges"
+                    "B-rep exceeds {MAX_MODEL_ENTITIES} entities, {MAX_MODEL_FACES} faces or {MAX_COEDGES} coedges"
                 ),
             });
         }
