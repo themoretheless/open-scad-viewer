@@ -15520,12 +15520,14 @@ describe('retained CAD bodies', () => {
     })
     await press('revise-1')
     await choose('thread-form', 'modeled')
+    item('thread-full')!.props.onChange({ target: { checked: true } })
+    await settle()
     expect(
       ui
         .all(item('hole-head')!)
         .filter(x => x.tag === 'option')
         .map(x => x.props.value),
-    ).toEqual(['none', 'counterbore'])
+    ).toEqual(['none', 'counterbore', 'countersink'])
     await press('preview')
     await apply(3)
     const turns = box().faces.length

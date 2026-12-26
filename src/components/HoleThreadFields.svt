@@ -2,7 +2,7 @@
 import {computed,watch} from 'svet'
 import type {DocumentLengthUnit} from '../app/documentUnits'
 import type {DrilledHoleEdit,HoleThread} from '../kernel/geometry/brep/directEdit'
-import {METRIC_THREADS,setThreadForm,threadHole} from '../features/directModeler/directEditForm'
+import {METRIC_THREADS,partialThreadDepth,setRunOut,setThreadDepth,setThreadForm,threadHole} from '../features/directModeler/directEditForm'
 import CadQuantityInput from './CadQuantityInput.svt'
 
 const props=defineProps<{edit:DrilledHoleEdit; ru:boolean; unit:DocumentLengthUnit}>()
@@ -24,11 +24,11 @@ function setStarts(event:Event){
  else delete thread.value.starts
 }
 function partial(event:Event){
- if(thread.value)thread.value.depthMm=(event.target as HTMLInputElement).checked?null:Math.min(props.edit.depthMm,thread.value.diameterMm)
+ setThreadDepth(props.edit,(event.target as HTMLInputElement).checked?null:partialThreadDepth(props.edit))
 }
 /* A hidden field cannot keep the form invalid. */
-watch(()=>[thread.value?.form,thread.value?.depthMm===null],()=>{
- for(const name of ['threadDiameter','threadPitch','threadDepth'])valid(name,true)
+watch(()=>[thread.value?.form,thread.value?.depthMm===null,thread.value?.runOutMm===undefined],()=>{
+ for(const name of ['threadDiameter','threadPitch','threadDepth','runOut'])valid(name,true)
 })
 </script>
 
@@ -61,14 +61,18 @@ watch(()=>[thread.value?.form,thread.value?.depthMm===null],()=>{
     <label>{{t('Левая','Left-hand')}}
       <input v-model="thread.left" type="checkbox" data-testid="direct-thread-left" />
     </label>
-    <template v-if="thread.form==='designation'">
-      <label>{{t('На всю длину','Full length')}}
-        <input :checked="thread.depthMm===null" type="checkbox" data-testid="direct-thread-full" @change="partial" />
-      </label>
-      <label v-if="thread.depthMm!==null">{{t('Глубина резьбы','Thread depth')}}
-        <CadQuantityInput v-model="thread.depthMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-depth" @validity="valid('threadDepth',$event)" />
-      </label>
-    </template>
+    <label>{{t('На всю длину','Full length')}}
+      <input :checked="thread.depthMm===null" type="checkbox" data-testid="direct-thread-full" @change="partial" />
+    </label>
+    <label v-if="thread.depthMm!==null">{{t('Глубина резьбы от грани','Thread depth from the face')}}
+      <CadQuantityInput v-model="thread.depthMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-depth" @validity="valid('threadDepth',$event)" />
+    </label>
+    <label v-if="thread.form==='modeled'&&thread.depthMm!==null">{{t('Сбег витков','Thread run-out')}}
+      <input :checked="thread.runOutMm!==undefined" type="checkbox" data-testid="direct-thread-run-out" @change="thread&&setRunOut(thread,($event.target as HTMLInputElement).checked)" />
+    </label>
+    <label v-if="thread.runOutMm!==undefined">{{t('Длина сбега','Run-out length')}}
+      <CadQuantityInput v-model="thread.runOutMm" :min="1e-6" :locale="language" :unit="unit" data-testid="direct-thread-run-out-length" @validity="valid('runOut',$event)" />
+    </label>
   </template>
 </template>
 

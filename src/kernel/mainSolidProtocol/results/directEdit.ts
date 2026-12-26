@@ -181,6 +181,39 @@ function threadSection(major: number, minor: number) {
   const [a, b] = [major / 2, minor / 2]
   return Math.PI * ((a * a) / 8 + (b * b) / 4 + (5 / 24) * (a * a + a * b + b * b))
 }
+/** Volume between a thread and the cone at its start, whose radius is `radius` at the mouth. The cone widens a
+ * hole and narrows a boss. Every phase of the profile is met equally often at each depth. */
+function leadInVolume(major: number, minor: number, radius: number, slope: number) {
+  const inner = radius > major / 2
+  const zone = Math.abs(radius - (inner ? minor : major) / 2) / slope
+  const steps = 64
+  let sum = 0
+  for (let i = 0; i < steps; i++) {
+    const cone = radius + ((inner ? -1 : 1) * slope * zone * (i + 0.5)) / steps
+    for (let j = 0; j < steps; j++) {
+      const phase = ((j + 0.5) / steps) * 0.5
+      const wall = (major + (minor - major) * Math.min(1, Math.max(0, (phase - 1 / 16) / (5 / 16)))) / 2
+      sum += Math.max(0, (inner ? 1 : -1) * (cone * cone - wall * wall))
+    }
+  }
+  return (Math.PI * zone * sum) / steps ** 2
+}
+/** Volume within the wall of a run-out: the cone between the plain wall and the far side of the profile. It
+ * narrows a hole and widens a boss. */
+function runOutVolume(major: number, minor: number, lengthMm: number, external: boolean) {
+  const pick = external ? Math.max : Math.min
+  const [from, to] = external ? [minor, major] : [major, minor]
+  const steps = 64
+  let sum = 0
+  for (let i = 0; i < steps; i++) {
+    const cone = from + ((to - from) * (i + 0.5)) / steps
+    for (let j = 0; j < steps; j++) {
+      const phase = ((j + 0.5) / steps) * 0.5
+      sum += pick(cone, major + (minor - major) * Math.min(1, Math.max(0, (phase - 1 / 16) / (5 / 16)))) ** 2
+    }
+  }
+  return ((Math.PI / 4) * lengthMm * sum) / steps ** 2
+}
 const near = (x: number, y: number) => Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y))
 function designation(diameterMm: number, pitchMm: number, starts: number, left: boolean) {
   const lead = Math.round(starts * pitchMm * 1e9) / 1e9
@@ -207,11 +240,16 @@ function bossThreadMatches(edit: Extract<DirectOperation<string>, { kind: 'boss-
   if (modeled ? !cutsVolume(r) : r.removedMm3 !== 0 || r.volumeBeforeMm3 !== r.volumeAfterMm3) return false
   const { diameterMm, minorDiameterMm } = found
   const crest = minorDiameterMm + profileMm(edit.pitchMm)
-  const volume = ((Math.PI / 4) * diameterMm ** 2 - threadSection(crest, minorDiameterMm)) * edit.lengthMm
+  const chamfer = edit.chamferMm ? leadInVolume(crest, minorDiameterMm, diameterMm / 2 - edit.chamferMm, 1) : 0
+  const { runOutMm = 0 } = edit
+  const runOut = (Math.PI / 4) * diameterMm ** 2 * runOutMm - runOutVolume(crest, minorDiameterMm, runOutMm, true)
+  const volume =
+    ((Math.PI / 4) * diameterMm ** 2 - threadSection(crest, minorDiameterMm)) * edit.lengthMm + chamfer + runOut
   return (
     found.designation === designation(diameterMm, edit.pitchMm, edit.starts, edit.left) &&
     found.modeled === modeled &&
     found.lengthMm === edit.lengthMm &&
+    found.runOutMm === edit.runOutMm &&
     near(found.turns, edit.lengthMm / (edit.starts * edit.pitchMm)) &&
     minorDiameterMm > 0 &&
     (modeled ? crest < diameterMm && Math.abs(r.removedMm3! - volume) <= 0.02 * volume : near(crest, diameterMm))
@@ -221,18 +259,36 @@ function threadMatches(edit: HoleEdit, r: DirectReport) {
   const { thread } = edit
   const found = r.thread
   if (!thread || !found) return !thread && !found
-  const head = edit.head === 'counterbore' ? (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm : 0
+  const slope = Math.tan((edit.headAngleDeg * Math.PI) / 360)
+  const head = {
+    none: () => 0,
+    counterbore: () => (Math.PI / 4) * edit.headDiameterMm ** 2 * edit.headDepthMm,
+    countersink: () => leadInVolume(thread.diameterMm, found.minorDiameterMm, edit.headDiameterMm / 2, slope),
+  }[edit.head]()
   const starts = thread.starts ?? 1
-  const volume = threadSection(thread.diameterMm, found.minorDiameterMm) * found.lengthMm + head
+  const modeled = thread.form === 'modeled'
+  const partial = modeled && thread.depthMm !== null
+  // A modeled thread is measured from the floor of a counterbore, its depth from the face.
+  const above = modeled && edit.head === 'counterbore' ? edit.headDepthMm : 0
+  const { coreMm = 0 } = found
+  const { runOutMm = 0 } = thread
+  const rest = partial && !edit.through ? edit.depthMm - thread.depthMm! - runOutMm : coreMm
+  const point =
+    edit.through || !partial ? 0 : found.minorDiameterMm / 2 / Math.tan((edit.pointAngleDeg * Math.PI) / 360)
+  const runOut = runOutVolume(thread.diameterMm, found.minorDiameterMm, runOutMm, false)
+  const core = (Math.PI / 4) * found.minorDiameterMm ** 2 * (coreMm + point / 3)
+  const volume = threadSection(thread.diameterMm, found.minorDiameterMm) * found.lengthMm + head + core + runOut
   return (
     !found.external &&
     found.designation === designation(thread.diameterMm, thread.pitchMm, starts, thread.left) &&
-    found.modeled === (thread.form === 'modeled') &&
+    found.modeled === modeled &&
+    found.runOutMm === thread.runOutMm &&
+    (partial ? coreMm > 0 && near(coreMm, rest) : found.coreMm === undefined) &&
     found.minRemainingMm !== undefined &&
     found.minRemainingMm >= 0 &&
     near(found.minorDiameterMm, thread.diameterMm - profileMm(thread.pitchMm)) &&
     near(found.turns, found.lengthMm / (starts * thread.pitchMm)) &&
-    (thread.depthMm === null || found.lengthMm === thread.depthMm) &&
+    (thread.depthMm === null || near(found.lengthMm, thread.depthMm - above)) &&
     (!found.modeled || Math.abs(r.removedMm3! - volume) <= 0.01 * volume)
   )
 }

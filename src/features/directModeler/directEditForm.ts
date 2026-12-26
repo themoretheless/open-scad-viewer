@@ -167,11 +167,27 @@ export function setThreadForm(edit: DrilledHoleEdit, form: 'none' | HoleThread['
     threadHole(edit, diameter, pitch)
   }
   edit.thread!.form = form
-  if (form === 'designation') return
-  // Modeled walls take the whole hole below a counterbore and end on a flat floor.
-  edit.thread!.depthMm = null
-  if (edit.head === 'countersink') edit.head = 'none'
-  edit.pointAngleDeg = 180
+  setThreadDepth(edit, edit.thread!.depthMm)
+}
+/** Null threads the whole hole. Modeled turns then end on a flat floor. */
+export function setThreadDepth(edit: DrilledHoleEdit, depthMm: number | null) {
+  if (!edit.thread) return
+  edit.thread.depthMm = depthMm
+  if (edit.thread.form !== 'modeled' || depthMm === null) delete edit.thread.runOutMm
+  if (edit.thread.form === 'modeled' && depthMm === null) edit.pointAngleDeg = 180
+}
+/** Give modeled turns a run-out of 1.25 pitches, the short one of ISO 3508, or take it away. */
+export function setRunOut(thread: { pitchMm: number; runOutMm?: number }, on: boolean) {
+  if (on) thread.runOutMm = Number((thread.pitchMm * 1.25).toPrecision(3))
+  else delete thread.runOutMm
+}
+/** A first depth of a thread that ends inside its hole; modeled turns leave a plain part below them. */
+export function partialThreadDepth(edit: DrilledHoleEdit) {
+  const nominal = edit.thread?.diameterMm ?? edit.diameterMm
+  if (edit.thread?.form !== 'modeled') return Math.min(edit.depthMm, nominal)
+  const above = edit.head === 'counterbore' ? edit.headDepthMm : 0
+  const room = edit.through ? nominal : Math.min(nominal, (edit.depthMm - above) * 0.75)
+  return Number((above + room).toPrecision(6))
 }
 /** A through hole in the middle of the face, a quarter of the face wide. */
 export function holeEdit(m: NurbsBrep, face: number): DirectOperation {
@@ -229,6 +245,17 @@ export function bossThreadEdit(m: NurbsBrep, selected: number): BossThreadEdit {
   const most = diameter ? Math.min(diameter * 1.5, bossHeight(m, face) * 0.8) : pitchMm * 4
   const lengthMm = Number(most.toPrecision(3))
   return { kind: 'boss-thread', form: 'modeled', face, pitchMm, left: false, starts: 1, lengthMm }
+}
+/** Only modeled turns have a chamfer and a run-out. A new chamfer passes the roots of the thread with some spare. */
+export function setBossForm(edit: BossThreadEdit, form: HoleThread['form']) {
+  edit.form = form
+  if (form === 'modeled') return
+  delete edit.chamferMm
+  delete edit.runOutMm
+}
+export function setBossChamfer(edit: BossThreadEdit, on: boolean) {
+  if (on) edit.chamferMm = Number((edit.pitchMm * 0.75).toPrecision(2))
+  else delete edit.chamferMm
 }
 function toothEdit(m: NurbsBrep, face: number, body?: DirectBody): DirectOperation {
   const source = body?.directJournal?.source

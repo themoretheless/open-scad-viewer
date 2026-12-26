@@ -44,6 +44,16 @@ describe('threads of a drawing', () => {
     expect(new TextDecoder().decode(vectorDrawingPdf([russian!]).slice(0, 5))).toBe('%PDF-')
   })
 
+  it('measures a thread in a countersink from the face and one in a counterbore from its floor', () => {
+    const thread = { form: 'designation', diameterMm: 8, pitchMm: 1.25, left: false, depthMm: 9 } as const
+    let sunk = directHistory({ action: 'create', model: { kind: 'block', min: [0, 0, 0], max: [60, 20, 12] } })
+    sunk = drill(sunk, 'a', 15, { head: 'countersink', thread })
+    sunk = drill(sunk, 'b', 42, { head: 'counterbore', thread })
+    const document = { ...emptyDirectDocument(), bodies: [bodyOf(sunk)] }
+    const [sheet] = createDrawingSheets(document.bodies, options(document))
+    expect(callouts(sheet!.svg)).toEqual(['M8×1.25 depth 9', 'M8×1.25 depth 6'])
+  })
+
   it('leaves out a thread whose hole is gone and follows a linked copy', () => {
     const suppressed = directHistory({
       action: 'commit',

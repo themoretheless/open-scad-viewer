@@ -621,7 +621,7 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
         assert!(bridge_cad::request(submit(&four, json!({"type":"revise","id":"tap","edit":hole.clone()}))).is_err());
     }
 
-    // A counterbore above the turns; a countersink there is refused.
+    // A counterbore above the turns.
     hole = four["steps"][1]["edit"].clone();
     for (key, value) in [("head", json!("counterbore")), ("headDiameterMm", json!(13)), ("headDepthMm", json!(4))] {
         hole[key] = value;
@@ -631,8 +631,44 @@ fn a_thread_follows_its_hole_as_a_designation_or_as_modeled_walls() {
     let expected = area * 11. + PI * 6.5 * 6.5 * 4.;
     assert!((field(report, "removedMm3") - expected).abs() < 1e-3 * expected, "{report:?}");
     assert_eq!(field(&report["thread"], "lengthMm"), 11.);
+    // Turns that start in a countersink; its faces are no part of the thread.
     hole["head"] = json!("countersink");
-    assert!(bridge_cad::request(submit(&five, json!({"type":"revise","id":"tap","edit":hole}))).is_err());
+    let angle = hole["headAngleDeg"].as_f64().unwrap().to_radians() / 2.;
+    let six = commit(&five, json!({"type":"revise","id":"tap","edit":hole.clone()}));
+    let report = &six["steps"][1]["report"];
+    let sink = (6.5 - s) / angle.tan();
+    assert_eq!(field(&report["thread"], "lengthMm"), 15.);
+    assert!((report["thread"]["leadInMm"][0].as_f64().unwrap() - sink).abs() < 1e-9, "{report:?}");
+    let m = model(&six);
+    let core = |f: usize| m.faces[f].surface.control_points.iter().flatten().any(|p| (p[0] - 15.).hypot(p[1] - 10.) > 6.);
+    assert!(!field_list(&report["thread"]).into_iter().any(core));
+
+    // The turns end at 8 mm and the hole goes on to a conical point at 11 mm.
+    hole["head"] = json!("none");
+    hole["thread"]["depthMm"] = json!(8);
+    for (key, value) in [("through", json!(false)), ("depthMm", json!(11)), ("pointAngleDeg", json!(90))] {
+        hole[key] = value;
+    }
+    let seven = commit(&six, json!({"type":"revise","id":"tap","edit":hole.clone()}));
+    let report = &seven["steps"][1]["report"];
+    assert_eq!((field(&report["thread"], "lengthMm"), field(&report["thread"], "coreMm")), (8., 3.));
+    let expected = area * 8. + PI * s * s * (3. + s / 3.);
+    assert!((field(report, "removedMm3") - expected).abs() < 2e-3 * expected, "{report:?}");
+    // The turns run out in 2 mm of the plain part.
+    hole["thread"]["runOutMm"] = json!(2);
+    let faded = commit(&seven, json!({"type":"revise","id":"tap","edit":hole.clone()}));
+    let next = &faded["steps"][1]["report"];
+    let thread = &next["thread"];
+    assert_eq!((field(thread, "lengthMm"), field(thread, "coreMm"), field(thread, "runOutMm")), (8., 1., 2.));
+    assert!(field(next, "removedMm3") > field(report, "removedMm3") + 5.);
+    assert!(field_list(thread).len() >= field_list(&report["thread"]).len());
+    hole["thread"]["runOutMm"] = json!(3);
+    assert!(bridge_cad::request(submit(&seven, json!({"type":"revise","id":"tap","edit":hole.clone()}))).is_err());
+    hole["thread"].as_object_mut().unwrap().remove("runOutMm");
+    for depth in [json!(11), json!(13), json!(null)] {
+        hole["thread"]["depthMm"] = depth;
+        assert!(bridge_cad::request(submit(&seven, json!({"type":"revise","id":"tap","edit":hole.clone()}))).is_err());
+    }
 }
 
 fn field(v: &Value, key: &str) -> f64 {

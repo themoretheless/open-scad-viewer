@@ -18,6 +18,10 @@ pub(super) struct Thread {
     through: bool,
     pub modeled: bool,
     external: bool,
+    /// Where a conical start leaves the core of a hole or the end of a rod: its depth and radius there.
+    lead_in: Option<[f64; 2]>,
+    /// The plain wall of modeled turns starts this far beyond the end of the thread.
+    run_out: f64,
 }
 
 fn unit(v: Point) -> Option<Point> {
@@ -76,11 +80,22 @@ pub(super) fn read(v: &Value) -> Result<Vec<Thread>> {
             through: field(v, "through")?,
             modeled: field(v, "modeled")?,
             external: v["external"].as_bool() == Some(true),
+            lead_in: if v.get("leadInMm").is_none() { None } else { Some(field(v, "leadInMm")?) },
+            run_out: if v.get("runOutMm").is_none() { 0. } else { field(v, "runOutMm")? },
         };
         let [major, minor] = thread.radii;
+        if !(thread.run_out >= 0. && thread.run_out < 1e6) {
+            return Err(input("Invalid thread of a drawing"));
+        }
         let finite = thread.origin.iter().chain(&thread.span).all(|x| x.is_finite());
         if !finite || !(minor > 0. && major > minor && major < 1e6) || thread.span[1] <= thread.span[0] {
             return Err(input("Invalid thread of a drawing"));
+        }
+        if let Some([depth, radius]) = thread.lead_in {
+            let inside = depth > 0. && depth < thread.span[1] && radius > 0. && radius <= minor;
+            if !inside {
+                return Err(input("Invalid thread of a drawing"));
+            }
         }
         Ok(thread)
     };
@@ -102,7 +117,7 @@ impl Thread {
                 let v = [p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]];
                 let along = dot(v, self.axis);
                 along >= self.span[0] - slack
-                    && along <= self.span[1] + slack
+                    && along <= self.span[1] + self.run_out + slack
                     && (dot(v, v) - along * along).max(0.).sqrt() <= self.radii[0] + slack
             })
         };
@@ -154,10 +169,33 @@ impl Thread {
         }
         let side = cross(self.axis, toward);
         let [left, right] = [side.map(|x| -x), side];
-        let mut lines = vec![[at(self.span[0], left), at(self.span[1], left)], [at(self.span[0], right), at(self.span[1], right)]];
+        let thick = quarters == 4;
+        let start = match self.lead_in {
+            None => self.span[0],
+            // The chamfer of a rod passes the thin lines of the core, then it reaches the nominal diameter.
+            Some([depth, end]) if self.external && !thick => {
+                self.span[0] + depth * (self.radii[1] - end) / (self.radii[0] - end)
+            }
+            Some([depth, _]) if self.external => self.span[0] + depth,
+            Some([depth, _]) if thick => depth,
+            Some(_) => self.span[0],
+        };
+        // The run-out itself is not shown: the thin lines end with the thread and the plain wall comes up to them.
+        let far = self.span[1] + if thick { self.run_out } else { 0. };
+        let mut lines = vec![[at(start, left), at(far, left)], [at(start, right), at(far, right)]];
+        if let (Some([_, end]), true, true) = (self.lead_in, self.external, thick) {
+            let corner = |side: Point| place(self.span[0], side, end);
+            lines.extend([
+                [corner(left), at(start, left)],
+                [corner(right), at(start, right)],
+                [corner(left), corner(right)],
+                [at(start, left), at(start, right)],
+            ]);
+        }
         // Thick lines close an external thread at both ends; an internal one ends inside its hole.
         let closed = match (self.external, quarters) {
-            (true, 4) => &self.span[..],
+            (true, 4) if self.lead_in.is_none() => &self.span[..],
+            (true, 4) => &self.span[1..],
             // The turns of a modeled thread already end with a line.
             (true, _) if self.modeled => &[],
             (true, _) => &self.span[1..],

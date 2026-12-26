@@ -99,7 +99,17 @@ function holeThread(e: { thread?: HoleThread }) {
   const t = e.thread
   return (
     record(t) &&
-    exact(t, 'form', 'diameterMm', 'pitchMm', 'left', 'depthMm', ...('starts' in t ? ['starts'] : [])) &&
+    exact(
+      t,
+      'form',
+      'diameterMm',
+      'pitchMm',
+      'left',
+      'depthMm',
+      ...('starts' in t ? ['starts'] : []),
+      ...('runOutMm' in t ? ['runOutMm'] : []),
+    ) &&
+    (!('runOutMm' in t) || (t.form === 'modeled' && t.depthMm !== null && positive(t.runOutMm))) &&
     [1, 2, 3, 4, 5, 6, 7, 8].includes(t.starts ?? 1) &&
     ['designation', 'modeled'].includes(t.form) &&
     typeof t.left === 'boolean' &&
@@ -219,7 +229,18 @@ function edit(e: DirectOperation<string>) {
       return hole(e)
     case 'boss-thread':
       return (
-        fields('face', 'pitchMm', 'left', 'starts', 'lengthMm', ...('form' in e ? ['form'] : [])) &&
+        fields(
+          'face',
+          'pitchMm',
+          'left',
+          'starts',
+          'lengthMm',
+          ...('form' in e ? ['form'] : []),
+          ...('chamferMm' in e ? ['chamferMm'] : []),
+          ...('runOutMm' in e ? ['runOutMm'] : []),
+        ) &&
+        (!('chamferMm' in e) || (e.form === 'modeled' && positive(e.chamferMm))) &&
+        (!('runOutMm' in e) || (e.form === 'modeled' && positive(e.runOutMm))) &&
         (!('form' in e) || e.form === 'designation' || e.form === 'modeled') &&
         positive(e.pitchMm) &&
         positive(e.lengthMm) &&

@@ -1,5 +1,6 @@
 //! An external thread on a cylindrical boss, from its free end towards the body.
-use super::threaded::walls;
+use super::lead_in::LeadIn;
+use super::threaded::{Ends, walls};
 use super::*;
 
 pub struct ThreadedBoss {
@@ -143,27 +144,53 @@ pub fn boss_thread(body: &Model, face: usize, pitch: f64, left: bool, starts: us
     Ok((boss, thread))
 }
 
-/// Model a thread on the boss that ends with this face. A plain shank or step stays below the thread.
-pub fn thread_boss(body: &Model, face: usize, pitch: f64, left: bool, starts: usize, length: f64) -> Result<ThreadedBoss> {
+/// How the turns of a boss start and end.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BossEnds {
+    /// Width of a chamfer of 45 degrees on the free end.
+    pub chamfer: Option<f64>,
+    /// Length beyond the thread in which the turns run out to the shank.
+    pub run_out: Option<f64>,
+}
+
+/// Model a thread on the boss that ends with this face. A plain shank or step stays below the thread. A chamfer
+/// of 45 degrees takes `chamfer` off the radius of the free end; it must pass the roots of the thread.
+pub fn thread_boss(
+    body: &Model,
+    face: usize,
+    pitch: f64,
+    left: bool,
+    starts: usize,
+    length: f64,
+    ends: BossEnds,
+) -> Result<ThreadedBoss> {
+    let BossEnds { chamfer, run_out } = ends;
     let (boss, thread) = boss_thread(body, face, pitch, left, starts, length)?;
-    if allowance(pitch) < LEAST_STEP * thread.diameter {
+    // A run-out leaves half of the step.
+    let step = if run_out.is_some() { 0.5 } else { 1. };
+    if step * allowance(pitch) < LEAST_STEP * thread.diameter {
         return Err(invalid("The pitch is too fine for a modeled thread of this diameter"));
     }
+    let lead_in = chamfer.map(|chamfer| LeadIn { radius: boss.radius - chamfer, slope: 1. });
+    if lead_in.is_some_and(|l| !(l.radius > 0. && l.radius < (thread.minor() - allowance(pitch)) / 2.)) {
+        return Err(invalid("The chamfer must pass the roots of the thread and leave a flat end"));
+    }
     let slack = body.tolerance_mm * 4.;
-    if length > boss.height - slack * 10. {
+    let whole = length + run_out.unwrap_or(0.);
+    if whole > boss.height - slack * 10. {
         return Err(invalid("The thread must end before the far end of the boss"));
     }
-    let shank = DrilledHole { diameter: boss.radius * 2., depth: length, head: None, point: 0. };
+    let shank = DrilledHole { diameter: boss.radius * 2., depth: whole, head: None, point: 0. };
     let tool = Tool::new(shank, boss.frame)?;
     let tolerance = body.tolerance_mm.clamp(1e-6, 1e-2);
-    let (mut patch, start, error) = walls(thread, Some(allowance(pitch)), length, true, tolerance)?;
+    let (mut patch, start, error) = walls(thread, Some(allowance(pitch)), length, Ends { lead_in, run_out, core: None, cap: true }, tolerance)?;
     patch.source = tool.place(patch.source, -start)?;
-    let rest = tool.place(cylinder(boss.radius, boss.height - length)?, length)?;
+    let rest = tool.place(cylinder(boss.radius, boss.height - whole)?, whole)?;
     // Its sides and its near end, which the section of the thread then opens.
     let rest = Patch { source: rest, faces: 0..5, inverted: false };
     let dropped: Vec<bool> = (0..body.faces.len()).map(|i| i == face || boss.walls.contains(&i)).collect();
-    let step = body.faces.len() + 4;
-    let model = finish(exchange(body, &dropped, &[rest, patch], &[(step, &tool, length)], slack)?, &[body])?;
+    let face = body.faces.len() + 4;
+    let model = finish(exchange(body, &dropped, &[rest, patch], &[(face, &tool, whole)], slack)?, &[body])?;
     Ok(ThreadedBoss { model, thread, minor: thread.minor() - allowance(pitch), error })
 }
 
@@ -184,7 +211,7 @@ mod tests {
     }
     fn check(body: &Model, face: usize, pitch: f64, left: bool, starts: usize, length: f64) -> Model {
         let radius = boss(body, face).unwrap().radius;
-        let built = thread_boss(body, face, pitch, left, starts, length).unwrap();
+        let built = thread_boss(body, face, pitch, left, starts, length, BossEnds::default()).unwrap();
         crate::trim_sew::sew_closed_model_edges(&built.model).unwrap();
         let crest = radius - allowance(pitch) / 2.;
         let expected = (std::f64::consts::PI * radius * radius - area(crest, built.minor / 2.)) * length;
@@ -206,6 +233,70 @@ mod tests {
     }
 
     #[test]
+    fn a_chamfer_starts_the_thread_of_a_rod() {
+        let rod = cylinder(4., 30.).unwrap();
+        let face = end(&rod, 30.);
+        for (pitch, left, starts, chamfer) in [(1.25, false, 1, 1.), (1.25, true, 1, 0.9), (1., false, 2, 0.8), (0.5, true, 4, 1.5)] {
+            let whole = thread_boss(&rod, face, pitch, left, starts, 12.3, BossEnds::default()).unwrap();
+            let built = thread_boss(&rod, face, pitch, left, starts, 12.3, BossEnds { chamfer: Some(chamfer), run_out: None }).unwrap();
+            crate::trim_sew::sew_closed_model_edges(&built.model).unwrap();
+            assert!(built.model.persistent_naming_complete());
+            // Volume between the cone and the thread, a slice of all phases at each depth.
+            let (crest, root) = (4. - allowance(pitch) / 2., built.minor / 2.);
+            let wall = |x: f64| {
+                let x = (x - x.round()).abs();
+                crest + (root - crest) * ((x - 1. / 16.) / (5. / 16.)).clamp(0., 1.)
+            };
+            let zone = crest - (4. - chamfer);
+            let (n, m) = (4000, 2000);
+            let mut expected = 0.;
+            for i in 0..n {
+                let cone = 4. - chamfer + zone * (f64::from(i) + 0.5) / f64::from(n);
+                expected += (0..m).map(|j| (wall(f64::from(j) / f64::from(m)).powi(2) - cone * cone).max(0.)).sum::<f64>();
+            }
+            expected *= std::f64::consts::PI * zone / f64::from(n) / f64::from(m);
+            let removed = mass(&whole.model) - mass(&built.model);
+            assert!((removed - expected).abs() < 4e-3 * expected, "{removed} is not {expected}: {pitch} {starts}");
+        }
+        for chamfer in [0.5, 4., -1.] {
+            assert!(thread_boss(&rod, face, 1.25, false, 1, 12.3, BossEnds { chamfer: Some(chamfer), run_out: None }).is_err(), "{chamfer}");
+        }
+    }
+
+    #[test]
+    fn the_turns_of_a_rod_run_out_to_its_shank() {
+        let rod = cylinder(4., 30.).unwrap();
+        let face = end(&rod, 30.);
+        for (pitch, left, starts, chamfer, width) in
+            [(1.25, false, 1, None, 1.5625), (1.25, true, 1, Some(0.9), 3.125), (1., false, 2, Some(0.8), 0.6), (0.75, true, 4, None, 1.25)]
+        {
+            let step = BossEnds { chamfer, run_out: None };
+            let whole = thread_boss(&rod, face, pitch, left, starts, 12.3, step).unwrap();
+            let ends = BossEnds { run_out: Some(width), ..step };
+            let built = thread_boss(&rod, face, pitch, left, starts, 12.3, ends).unwrap_or_else(|e| panic!("{pitch} {starts}: {e:?}"));
+            crate::trim_sew::sew_closed_model_edges(&built.model).unwrap();
+            assert!(built.model.persistent_naming_complete());
+            let (crest, root) = (4. - allowance(pitch) / 2., built.minor / 2.);
+            let top = 4. - allowance(pitch) / 4.;
+            let wall = |x: f64| {
+                let x = (x - x.round()).abs();
+                crest + (root - crest) * ((x - 1. / 16.) / (5. / 16.)).clamp(0., 1.)
+            };
+            let (n, m) = (1000, 1000);
+            let mut expected = 0.;
+            for i in 0..n {
+                let cone = root + (top - root) * (f64::from(i) + 0.5) / f64::from(n);
+                expected += (0..m).map(|j| 16. - wall(f64::from(j) / f64::from(m)).max(cone).powi(2)).sum::<f64>();
+            }
+            expected *= std::f64::consts::PI * width / f64::from(n) / f64::from(m);
+            let removed = mass(&whole.model) - mass(&built.model);
+            assert!((removed - expected).abs() < 1e-2 * expected, "{removed} is not {expected}: {pitch} {starts}");
+        }
+        let ends = |width| BossEnds { chamfer: None, run_out: Some(width) };
+        assert!(thread_boss(&rod, face, 1.25, false, 1, 29., ends(1.)).is_err() && thread_boss(&rod, face, 1.25, false, 1, 12., ends(-1.)).is_err());
+    }
+
+    #[test]
     fn a_boss_on_a_plate_keeps_its_shoulder() {
         let plate = cuboid([-20., -20., 0.], [20., 20., 5.]).unwrap();
         let frame = [[1., 0., 0., 3.], [0., 1., 0., 2.], [0., 0., 1., 4.], [0., 0., 0., 1.]];
@@ -215,11 +306,11 @@ mod tests {
         assert!((boss(&body, top).unwrap().height - 15.).abs() < 1e-9);
         let threaded = check(&body, top, 1., false, 1, 12.);
         assert_eq!(boss(&threaded, end(&threaded, 20.)).err().map(|e| e.code), Some(FACE));
-        assert!(thread_boss(&body, top, 1., false, 1, 15.).is_err());
-        assert!(thread_boss(&body, top, 1., false, 1, 0.5).is_err());
-        assert_eq!(thread_boss(&body, top, 1., false, 1, 15.).err().map(|e| e.code), Some(SIZE));
-        assert!(thread_boss(&body, top, 0.05, false, 1, 1.).is_err());
-        assert!(thread_boss(&body, end(&body, 0.), 1., false, 1, 3.).is_err());
+        assert!(thread_boss(&body, top, 1., false, 1, 15., BossEnds::default()).is_err());
+        assert!(thread_boss(&body, top, 1., false, 1, 0.5, BossEnds::default()).is_err());
+        assert_eq!(thread_boss(&body, top, 1., false, 1, 15., BossEnds::default()).err().map(|e| e.code), Some(SIZE));
+        assert!(thread_boss(&body, top, 0.05, false, 1, 1., BossEnds::default()).is_err());
+        assert!(thread_boss(&body, end(&body, 0.), 1., false, 1, 3., BossEnds::default()).is_err());
         // The floor of a blind hole is a disc too, but its walls lead out of the body.
         let hole = DrilledHole { diameter: 6., depth: 3., head: None, point: 0. };
         let drilled = drill_face(&plate, end(&plate, 5.), [0., 0., 5.], hole, false).unwrap();

@@ -50,8 +50,8 @@ export interface PrismRail {
   removedMm3: number
 }
 
-/** An internal metric thread. A designation leaves the drilled wall as it is; a modeled thread replaces it
- * and takes the whole hole. */
+/** An internal metric thread. A designation leaves the drilled wall as it is; a modeled thread replaces it.
+ * Below a modeled thread the hole has its minor diameter. */
 export interface HoleThread {
   form: 'designation' | 'modeled'
   /** Nominal diameter, the widest one of the thread. */
@@ -60,8 +60,10 @@ export interface HoleThread {
   left: boolean
   /** Helices side by side, up to 8; one when missing. The thread advances by `starts` pitches in a turn. */
   starts?: number
-  /** Null threads the whole length of the hole. */
+  /** From the face, head included. Null threads the whole length of the hole. */
   depthMm: number | null
+  /** Length below the depth in which modeled turns run out to the plain wall. */
+  runOutMm?: number
 }
 export interface HoleThreadReport {
   designation: string
@@ -82,6 +84,13 @@ export interface HoleThreadReport {
   direction: Vec3
   /** Start and end of the thread along that direction. */
   spanMm: [number, number]
+  /** Depth at which the countersink reaches the core of the hole, or the chamfer the nominal diameter of the
+   * boss, and the radius of the narrow end of that cone. */
+  leadInMm?: [number, number]
+  /** Length of the plain hole below a modeled thread that ends inside it. */
+  coreMm?: number
+  /** Length beyond the thread in which its turns run out. */
+  runOutMm?: number
   /** In a journal: later steps left the hole in the body, and its placement keeps the size. */
   present?: boolean
   /** In a journal: faces of the final body that the thread is cut in. */
@@ -116,6 +125,10 @@ export interface BossThreadEdit<Ref extends string | number = string | number> {
   left: boolean
   starts: number
   lengthMm: number
+  /** Chamfer of 45 degrees on the free end, from the nominal diameter; for modeled turns. */
+  chamferMm?: number
+  /** Length beyond the thread in which modeled turns run out to the shank. */
+  runOutMm?: number
 }
 
 /** Indices are accepted for a fresh selection. Saved edits use topology IDs. */

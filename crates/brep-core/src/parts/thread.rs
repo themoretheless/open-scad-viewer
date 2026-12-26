@@ -184,7 +184,7 @@ pub use caps::{
 };
 
 mod turns;
-pub use turns::{PatchFit, TurnSheet, clipped_thread_network, untrimmed_turn_sheet};
+pub use turns::{PatchFit, TurnSheet, bounded_thread_network, clipped_thread_network, untrimmed_turn_sheet};
 
 mod alignment;
 pub use alignment::{align_patch_endpoints, align_patch_endpoints_many};

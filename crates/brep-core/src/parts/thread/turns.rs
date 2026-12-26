@@ -42,6 +42,26 @@ pub fn clipped_thread_network(
     )
 }
 
+/// Assemble a thread between planes or cones around its axis. The rim on a cone stays open.
+pub fn bounded_thread_network(
+    spec: nurbs_core::thread::Spec,
+    bounds: [nurbs_core::thread::Bound; 2],
+    fit: PatchFit,
+    max_curve_change: f64,
+    max_verification_cells: usize,
+) -> Result<TurnSheet> {
+    if max_verification_cells > MAX_NETWORK_CELLS {
+        return Err(Error::new(
+            "BREP_INVALID_THREAD_PATCH",
+            "Network budget exceeds 10000000 cells",
+        ));
+    }
+    let clearance = spec.pitch * 1e-3;
+    let trims = nurbs_core::thread::trim_bounded_candidates(spec, bounds, clearance, fit.tolerance)?;
+    let limits = trims.requested_z_bounds;
+    assemble_clipped_network(&trims, spec.starts, limits, fit, max_curve_change, max_verification_cells)
+}
+
 /// Profile segments and quarters of one untrimmed turn/start.
 const TURN_SEGMENTS: usize = 5;
 const TURN_QUARTERS: usize = 4;

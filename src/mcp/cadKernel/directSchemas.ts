@@ -72,6 +72,7 @@ const edit = z.discriminatedUnion('kind', [
         left: z.boolean(),
         starts: z.number().int().min(1).max(8).optional(),
         depthMm: positive.nullable(),
+        runOutMm: positive.optional(),
       })
       .optional(),
   }),
@@ -83,6 +84,8 @@ const edit = z.discriminatedUnion('kind', [
     left: z.boolean(),
     starts: z.number().int().min(1).max(8),
     lengthMm: positive,
+    chamferMm: positive.optional(),
+    runOutMm: positive.optional(),
   }),
   z.strictObject({ kind: z.literal('blend'), edges: z.array(prismFinish).min(1).max(128) }),
   z.strictObject({ kind: z.literal('recognize') }),

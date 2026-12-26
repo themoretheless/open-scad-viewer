@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { emptyDirectDocument, type DirectBody, type DirectDocument } from '../src/app/directModeling'
 import { createDrawingSheets } from '../src/app/drawingSheets'
-import { bossThreadEdit, roundEnd } from '../src/features/directModeler/directEditForm'
+import {
+  bossThreadEdit,
+  roundEnd,
+  setBossChamfer,
+  setBossForm,
+  setRunOut,
+} from '../src/features/directModeler/directEditForm'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
 import { drawingJournals, drawingThreads, modeledThread } from '../src/kernel/drawingThreads'
 import { tessellateNurbsBrep } from '../src/kernel/geometry/brep'
@@ -72,6 +78,49 @@ describe('external thread on a boss', () => {
     })
     expect(sheet!.svg).toContain('>M8×1.25 length 12<')
     expect(sheet!.svg.match(/<path /g)!.length).toBeLessThan(80)
+  })
+
+  it('starts with a chamfer that a drawing shows and runs out to its shank', async () => {
+    const stock = rod(4, 30)
+    const edit = bossThreadEdit(stock.model, 0)
+    setBossChamfer(edit, true)
+    setRunOut(edit, true)
+    expect(edit.runOutMm).toBe(1.56)
+    expect(edit.chamferMm).toBe(0.94)
+    const chamfered = bodyOf(commitEdit(stock, edit))
+    const own = { ...document, bodies: [chamfered] }
+    const journals = drawingJournals(own, [chamfered])
+    expect(drawingThreads(journals)).toMatchObject([
+      { lengthMm: 12, leadInMm: [0.94, expect.closeTo(3.06, 9)], runOutMm: 1.56 },
+    ])
+    const answer = await executeRetainedCad({
+      kind: 'stepExport',
+      request: { scope: 'body', body: chamfered, journal: journals[0]! },
+    })
+    const { text } = answer as { text: string }
+    // The faces of the cone, the end, the shank and the far end do not carry the designation.
+    const cones = chamfered.brep!.faces.filter(({ surface: s }) =>
+      s.controlPoints.every(row => row.every(p => Math.abs(p[2]! - row[0]![2]!) < 1e-12)),
+    ).length
+    expect(cones).toBeGreaterThanOrEqual(2)
+    const [, faces] = /SET_REPRESENTATION_ITEM\(([^)]*)\)/.exec(text)!
+    expect(faces!.split(',').length).toBeLessThanOrEqual(chamfered.brep!.faces.length - 7 - 2)
+    expect(importDirectStepV9(text).model.faces).toHaveLength(chamfered.brep!.faces.length)
+    const draw = (shown: DirectBody) =>
+      createDrawingSheets([shown], {
+        template: 'A4',
+        scale: 1,
+        fit: true,
+        title: 'Rod',
+        author: '',
+        perBody: false,
+        journals: drawingJournals({ ...document, bodies: [shown] }, [shown]),
+      })[0]!.svg
+    expect(draw(chamfered)).toContain('>M8×1.25 length 12<')
+    expect(draw(chamfered).match(/<path /g)!.length).toBeGreaterThan(draw(body).match(/<path /g)!.length)
+    setBossForm(edit, 'designation')
+    expect(edit).not.toHaveProperty('chamferMm')
+    expect(edit).not.toHaveProperty('runOutMm')
   })
 
   it('can be a designation on a plain rod', async () => {

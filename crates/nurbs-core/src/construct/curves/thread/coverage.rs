@@ -90,7 +90,7 @@ fn cyclic_equal(a: &[ExactUvVertex], b: &[ExactUvVertex]) -> bool {
 fn perimeter(v: &ExactUvVertex, p: &[f64]) -> (f64, f64) {
     match v {
         ExactUvVertex::Corner { corner } => (*corner as f64, 0.),
-        ExactUvVertex::EdgePlane { edge, .. } => match edge {
+        ExactUvVertex::EdgePlane { edge, .. } | ExactUvVertex::EdgePoint { edge, .. } => match edge {
             0 => (0., p[0]),
             1 => (1., p[1]),
             2 => (3., -p[0]),
@@ -103,6 +103,7 @@ fn on_plane(v: &ExactUvVertex, coeff: [f64; 3], level: f64) -> bool {
     match v {
         ExactUvVertex::Corner { corner } => corner_sign(*corner, coeff, level) == O::Equal,
         ExactUvVertex::EdgePlane { z_limit, .. } => *z_limit == level,
+        ExactUvVertex::EdgePoint { .. } => false,
     }
 }
 fn stored_isotopy(

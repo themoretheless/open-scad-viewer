@@ -406,7 +406,7 @@
         let rod = brep_core::cylinder(4., 30.).unwrap();
         let flat = |f: &usize| rod.faces[*f].surface.control_points.iter().flatten().all(|p| p[2] == 30.);
         let end = (0..rod.faces.len()).find(flat).unwrap();
-        let built = brep_core::drilled_hole::thread_boss(&rod, end, 1.25, false, 1, 12.).unwrap();
+        let built = brep_core::drilled_hole::thread_boss(&rod, end, 1.25, false, 1, 12., Default::default()).unwrap();
         let thread = json!({"originMm":[0.,0.,30.],"direction":[0.,0.,-1.],"spanMm":[0.,12.],"diameterMm":8.,
             "minorDiameterMm":built.minor,"modeled":true,"external":true,"bodyId":"rod","through":false});
         let round = json!({"id":"rod","brep":built.model,"mesh":crate::brep::nurbs(&built.model,8).unwrap().built.mesh});
@@ -432,6 +432,40 @@
         let marks: Vec<_> = drawn["paths"].as_array().unwrap().iter().filter(|p| p.get("thread").is_some()).collect();
         assert!(marks.len() == 3 && marks.iter().all(|p| p["hidden"] == false), "{marks:?}");
         assert!(marks.iter().any(|p| p["d"] == "M4 -18 L-4 -18"), "{marks:?}");
+    }
+    #[test]
+    fn the_chamfer_of_an_external_thread_and_a_core_below_an_internal_one_are_drawn() {
+        use brep_core::drilled_hole::{BossEnds, Thread, ThreadedHole, thread_boss, thread_hole};
+        let front = |model: &brep_core::Model, thread: Value| {
+            let round = json!({"id":"rod","brep":model,"mesh":crate::brep::nurbs(model,8).unwrap().built.mesh});
+            let drawn = drawing(&json!({"bodies":[round],"view":"front","hidden":"dash","threads":[thread]})).unwrap();
+            drawn["paths"].as_array().unwrap().clone()
+        };
+        let has = |paths: &[Value], d: &str| paths.iter().any(|p| p["d"] == d);
+        let rod = brep_core::cylinder(4., 30.).unwrap();
+        let flat = |m: &brep_core::Model, z: f64| {
+            m.faces.iter().position(|f| f.surface.control_points.iter().flatten().all(|p| p[2] == z)).unwrap()
+        };
+        let built = thread_boss(&rod, flat(&rod, 30.), 1.25, false, 1, 12., BossEnds { chamfer: Some(1.), run_out: Some(2.) }).unwrap();
+        let thread = json!({"originMm":[0.,0.,30.],"direction":[0.,0.,-1.],"spanMm":[0.,12.],"diameterMm":8.,"minorDiameterMm":built.minor,
+            "leadInMm":[1.,3.],"runOutMm":2.,"modeled":true,"external":true,"bodyId":"rod","through":false});
+        let paths = front(&built.model, thread);
+        // The end of radius 3, the slanted lines of the chamfer and its line at the nominal diameter.
+        for (a, b) in [("3 -30", "-3 -30"), ("4 -29", "-4 -29")] {
+            assert!(has(&paths, &format!("M{a} L{b}")) || has(&paths, &format!("M{b} L{a}")), "{a} {b}: {paths:?}");
+        }
+        assert!(paths.iter().all(|p| p["hidden"] == false), "{paths:?}");
+        let plate = brep_core::cuboid([-10., -10., 0.], [20., 20., 20.]).unwrap();
+        let m8 = Thread { diameter: 8., pitch: 1.25, left: false, starts: 1 };
+        let hole = ThreadedHole { end: Some(10.), run_out: Some(2.), ..ThreadedHole::new(m8, Some(15.)) };
+        let built = thread_hole(&plate, flat(&plate, 20.), [0., 0., 20.], hole).unwrap();
+        let thread = json!({"originMm":[0.,0.,20.],"direction":[0.,0.,-1.],"spanMm":[0.,10.],"diameterMm":8.,
+            "minorDiameterMm":m8.minor(),"runOutMm":2.,"modeled":true,"bodyId":"rod","through":false});
+        let paths = front(&built.model, thread);
+        let ends: Vec<_> = paths.iter().filter(|p| p["hidden"] == true).map(|p| p["d"].as_str().unwrap()).collect();
+        // The bore goes on to its floor at 15 mm below the thread that ends at 10 mm. No turns are drawn.
+        assert!(ends.iter().any(|d| d.contains(" -5")) && ends.iter().any(|d| d.contains(" -10")), "{ends:?}");
+        assert!(ends.iter().all(|d| !d.contains('C') || d.ends_with(" -5")), "{ends:?}");
     }
     #[test]
     fn seams_of_a_smooth_wall_are_drawn_only_as_its_outline() {

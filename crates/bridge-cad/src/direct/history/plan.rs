@@ -326,6 +326,16 @@ fn thread_wall(surface: &nurbs_core::surface::Surface, thread: &Value, edit: &Va
     let lead = field::<f64>(thread, "lengthMm")? / field::<f64>(thread, "turns")?;
     let [us, vs] = [(&surface.knots_u, surface.degree_u), (&surface.knots_v, surface.degree_v)]
         .map(|(knots, degree)| [knots[degree], knots[knots.len() - degree - 1]]);
+    if modeled {
+        // The faces of a lead-in cone go around the axis at one height, the turns climb.
+        let height = |v: f64| -> Result<f64> {
+            let p = surface.evaluate((us[0] + us[1]) / 2., vs[0] + (vs[1] - vs[0]) * v)?.point;
+            Ok((0..3).map(|i| p[i] * axis[i]).sum())
+        };
+        if (height(0.8)? - height(0.2)?).abs() < lead * 1e-3 {
+            return Ok(false);
+        }
+    }
     // Modeled walls keep to the ideal ones within a thousandth of the diameter.
     for part in [0.2, 0.5, 0.7] {
         let at = |[a, b]: [f64; 2], part: f64| a + (b - a) * part;

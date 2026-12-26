@@ -26,6 +26,8 @@ export interface DrawingThread {
   /** From the face into the body. */
   direction: [number, number, number]
   spanMm: [number, number]
+  leadInMm?: [number, number]
+  runOutMm?: number
 }
 
 const threaded = (journal: DirectDocument | undefined) =>
@@ -91,15 +93,18 @@ export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThre
       const inner = edit.kind === 'hole' ? edit.thread : undefined
       const diameterMm = inner?.diameterMm ?? thread.diameterMm
       if (!diameterMm) return []
-      const { designation, modeled, spanMm, minorDiameterMm } = thread
+      const { designation, modeled, spanMm, minorDiameterMm, leadInMm, runOutMm } = thread
       return [
         {
           bodyId,
           designation,
           modeled,
           spanMm,
+          ...(leadInMm && { leadInMm }),
+          ...(runOutMm && { runOutMm }),
           minorDiameterMm,
-          lengthMm: spanMm[1] - spanMm[0],
+          // A countersink belongs to the depth of its thread, the floor of a counterbore starts it.
+          lengthMm: spanMm[1] - (edit.kind === 'hole' && edit.head === 'countersink' ? 0 : spanMm[0]),
           through: edit.kind === 'hole' && edit.through && inner?.depthMm === null,
           diameterMm,
           ...(thread.external && { external: thread.external }),

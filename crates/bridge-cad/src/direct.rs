@@ -108,6 +108,7 @@ fn fields(edit: &Value) -> Result<&str> {
     let k = edit["kind"]
         .as_str()
         .ok_or_else(|| input("Missing direct operation kind"))?;
+    let boss_keys;
     let expected: &[&str] = match k {
         "recognize" => &["kind"],
         "remove" => &["kind", "feature", "faceIds"],
@@ -143,7 +144,10 @@ fn fields(edit: &Value) -> Result<&str> {
         "tooth" => tooth::KEYS,
         "lighten" => lighten::KEYS,
         "hole" => hole::keys(edit),
-        "boss-thread" => boss_thread::keys(edit),
+        "boss-thread" => {
+            boss_keys = boss_thread::keys(edit);
+            &boss_keys
+        }
         "fillet" => &["kind", "edge", "radiusMm"],
         "chamfer" => &["kind", "edge", "distanceMm"],
         _ => return Err(input("Unsupported direct operation")),

@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v252: raw 24,684,885 bytes; modeled threads with a countersink, a chamfer, a run-out and a plain part below them
+  // Raised over v251: raw +37,000, geometry chunk +16,000, total +20,000.
+  b6cf5440bc277ca2c9e9a6028d5bde1df8fa8ae989fe104afb9ec9ae2d21b16e: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 268,
+    geometryChunkBytes: 8_776_000,
+    totalAssetBytes: 17_440_000,
+    rawGeometryBytes: 24_686_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 508_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v251: raw 24,647,164 bytes; trim-hull distance bounds, models up to 4096 faces, shared assembly import
   // Raised over v250: raw +22,000, geometry chunk +10,000, total +12,000, index +500.
   '3fa103bdd2667aa1917d66a250af455305ee3039e55f69c309cb37db376fe581': Object.freeze({

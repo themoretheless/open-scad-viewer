@@ -520,6 +520,36 @@ it('keeps the turns of a modeled thread through the worker boundary and a STEP f
     change(root, append('tap', { ...edit, head: 'counterbore', headDiameterMm: 11, headDepthMm: 4 })),
   )
   expect(bored.steps[0]!.report!.thread).toMatchObject({ lengthMm: 6, turns: 6, minRemainingMm: 7 })
+  // The length of a thread in a countersink is measured from the face; the cone reaches its core at 1.541 mm.
+  const sunk = await execute(change(root, append('tap', { ...edit, head: 'countersink', headDiameterMm: 8 })))
+  expect(sunk.steps[0]!.report!.thread).toMatchObject({
+    lengthMm: 10,
+    turns: 10,
+    minRemainingMm: 7,
+    spanMm: [expect.closeTo(1, 9), 10],
+    leadInMm: [expect.closeTo(1.5412658773652743, 9), expect.closeTo(2.4587341226347257, 9)],
+  })
+  expect(sunk.steps[0]!.report!.removedMm3).toBeGreaterThan(removedMm3! + 15)
+  // Below 6 mm of thread the hole goes on at the minor diameter to a conical point.
+  const deep = { ...edit, through: false, depthMm: 8, pointAngleDeg: 118, thread: { ...edit.thread!, depthMm: 6 } }
+  const partial = await execute(change(root, append('tap', deep)))
+  expect(partial.steps[0]!.report!.thread).toMatchObject({ lengthMm: 6, turns: 6, spanMm: [0, 6], coreMm: 2 })
+  const below = await execute(
+    change(root, append('tap', { ...deep, through: true, head: 'counterbore', headDiameterMm: 11, headDepthMm: 2 })),
+  )
+  expect(below.steps[0]!.report!.thread).toMatchObject({ lengthMm: 4, spanMm: [2, 6], coreMm: 4 })
+  const faded = await execute(
+    change(
+      root,
+      append('tap', { ...deep, head: 'countersink', headDiameterMm: 8, thread: { ...deep.thread, runOutMm: 1.25 } }),
+    ),
+  )
+  expect(faded.steps[0]!.report!.thread).toMatchObject({
+    lengthMm: 6,
+    spanMm: [expect.closeTo(1, 9), 6],
+    runOutMm: 1.25,
+    coreMm: 0.75,
+  })
   // Two starts climb 2 mm in a turn and remove as much as one.
   const double = await execute(change(root, append('tap', { ...edit, thread: { ...edit.thread!, starts: 2 } })))
   expect(double.steps[0]!.report!.thread).toMatchObject({ designation: 'M6×Ph2P1', turns: 5 })
@@ -530,6 +560,10 @@ it('keeps the turns of a modeled thread through the worker boundary and a STEP f
     [tapped, removedMm3],
     [double, double.steps[0]!.report!.removedMm3],
     [bored, bored.steps[0]!.report!.removedMm3],
+    [sunk, sunk.steps[0]!.report!.removedMm3],
+    [partial, partial.steps[0]!.report!.removedMm3],
+    [faded, faded.steps[0]!.report!.removedMm3],
+    [below, below.steps[0]!.report!.removedMm3],
   ] as const) {
     const back = importDirectStepV9(exportDirectStepV9(body.model).text).model
     expect(back.faces).toHaveLength(body.model.faces.length)

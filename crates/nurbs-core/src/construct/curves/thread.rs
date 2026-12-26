@@ -1,7 +1,9 @@
 //! Untrimmed multi-start helical thread profile patches; no solid/cap claim.
 use crate::numerics::guards::{Budget, require_finite_f64};
 use crate::{Result, check, curve::Curve, helical_sweep, surface::Surface};
+mod cone;
 mod patches;
+pub use cone::{Bound, Cone, trim_bounded_candidates};
 pub use patches::{Hand, Kind, Patch, Patches, Spec, patches};
 
 /// Exact symbolic UV vertex of the binary64 affine clipping field.
@@ -10,6 +12,16 @@ pub use patches::{Hand, Kind, Patch, Patches, Spec, patches};
 pub enum ExactUvVertex {
     Corner { corner: usize },
     EdgePlane { edge: usize, z_limit: f64 },
+    /// The point of the edge with this coordinate along its axis, as cut by a cone.
+    EdgePoint { edge: usize, at: f64 },
+}
+fn edge_point(edge: usize, at: f64) -> [f64; 2] {
+    match edge {
+        0 => [at, 0.],
+        1 => [1., at],
+        2 => [at, 1.],
+        _ => [0., at],
+    }
 }
 #[derive(Clone, Debug)]
 pub struct TrimCandidate {
@@ -132,6 +144,7 @@ pub fn trim_patch_candidates(
                     // An exact first-plane intersection is classified against
                     // the parallel second plane by the original limits alone.
                     ExactUvVertex::EdgePlane { z_limit, .. } => z_limit.total_cmp(&limit),
+                    ExactUvVertex::EdgePoint { .. } => unreachable!("planes are cut first"),
                 }
             };
             let inside = |sign: std::cmp::Ordering| {
@@ -160,7 +173,7 @@ pub fn trim_patch_candidates(
                             ExactUvVertex::Corner { corner } => {
                                 *corner == e || *corner == (e + 1) % 4
                             }
-                            ExactUvVertex::EdgePlane { edge, .. } => *edge == e,
+                            ExactUvVertex::EdgePlane { edge, .. } | ExactUvVertex::EdgePoint { edge, .. } => *edge == e,
                         };
                         let edge = (0..4)
                             .find(|&e| incident(a, e) && incident(b, e))
@@ -195,6 +208,7 @@ pub fn trim_patch_candidates(
         for vertex in &exact {
             match vertex {
                 ExactUvVertex::Corner { corner } => polygon.push(corners[*corner]),
+                ExactUvVertex::EdgePoint { edge, at } => polygon.push(edge_point(*edge, *at)),
                 ExactUvVertex::EdgePlane { edge, z_limit } => {
                     // Compute only an enclosure/observation of the exact recipe.
                     let (fixed, coefficient, other) = match edge {
@@ -301,6 +315,10 @@ pub fn pcurve_from_exact_vertices(
             ExactUvVertex::Corner { corner } => {
                 check(*corner < 4, "Invalid thread pcurve corner")?;
                 corners[*corner].map(|x| [x, x])
+            }
+            ExactUvVertex::EdgePoint { edge, at } => {
+                check(*edge < 4 && (0. ..=1.).contains(at), "Invalid thread pcurve edge point")?;
+                edge_point(*edge, *at).map(|x| [x, x])
             }
             ExactUvVertex::EdgePlane { edge, z_limit } => {
                 check(
@@ -660,6 +678,7 @@ impl TrimCandidate {
                 match v {
                     ExactUvVertex::Corner { corner } => *corner < 4,
                     ExactUvVertex::EdgePlane { edge, z_limit } => *edge < 4 && z_limit.is_finite(),
+                    ExactUvVertex::EdgePoint { edge, at } => *edge < 4 && (0. ..=1.).contains(at),
                 },
                 "Invalid exact UV vertex recipe",
             )?;
@@ -668,6 +687,7 @@ impl TrimCandidate {
         let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
         let on_plane = |v: &ExactUvVertex| match v {
             ExactUvVertex::EdgePlane { z_limit, .. } => *z_limit == z_plane,
+            ExactUvVertex::EdgePoint { .. } => false,
             ExactUvVertex::Corner { corner } => {
                 let p = corners[*corner];
                 crate::exact_products::sum_sign(&[
