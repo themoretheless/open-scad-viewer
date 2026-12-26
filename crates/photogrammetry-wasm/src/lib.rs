@@ -56,6 +56,12 @@ pub unsafe extern "C" fn photo_add_calibrated(
     }
 }
 
+/// Lens of the added photos of a printed chessboard with this many inner corners.
+#[unsafe(no_mangle)]
+pub extern "C" fn photo_chessboard(columns: usize, rows: usize) -> u64 {
+    photogrammetry_ffi::photo_chessboard(columns, rows)
+}
+
 /// Explicit bounded dense preset; photo_run(2, resolution) remains the legacy default.
 #[unsafe(no_mangle)]
 pub extern "C" fn photo_dense(resolution: usize, preset: u32) -> u64 {

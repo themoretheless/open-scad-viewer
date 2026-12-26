@@ -171,6 +171,16 @@ export class PhotoCollection {
   }
 }
 
+/** Size of a photo as shown, before any reduction. */
+export async function photoSize(file: File): Promise<{ width: number; height: number }> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  try {
+    return { width: bitmap.width, height: bitmap.height }
+  } finally {
+    bitmap.close()
+  }
+}
+
 /** Decodes to the kernel's RGB/pinhole contract; cancellation also closes an in-flight bitmap. */
 export async function decodePhoto(
   file: File,

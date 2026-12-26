@@ -252,6 +252,11 @@ pub unsafe fn photo_dense_finish(ptr: usize, len: usize) -> u64 {
     packed_bytes(session::dense_finish_host(scores))
 }
 
+/// Lens of the added photos of a printed chessboard with this many inner corners.
+pub fn photo_chessboard(columns: usize, rows: usize) -> u64 {
+    packed(session::chessboard_host(columns, rows))
+}
+
 /// Runs in a disposable Worker, so cancellation releases the whole session.
 pub fn photo_run(action: u32, resolution: usize) -> u64 {
     let action = match action {

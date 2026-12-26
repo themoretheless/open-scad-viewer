@@ -103,6 +103,11 @@ async function run(data: PhotoWorkerRequest): Promise<void> {
     const calibrationStart = performance.now()
     for (const image of data.images) kernel.add(image)
     timings.preparationMs = performance.now() - calibrationStart
+    if (data.chessboard) {
+      post({ type: 'chessboard', lens: kernel.chessboard(data.chessboard.columns, data.chessboard.rows) })
+      post({ type: 'done', timings })
+      return
+    }
 
     post({ type: 'stage', stage: 'cameras' })
     const sparseStart = performance.now()

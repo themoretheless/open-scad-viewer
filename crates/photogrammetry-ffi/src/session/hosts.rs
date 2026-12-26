@@ -94,24 +94,125 @@ pub(super) fn dense_report_value(
     }))
 }
 
+fn self_calibration_value(calibration: &SelfCalibration, estimates: &[f64]) -> Value {
+    let groups = calibration
+        .groups
+        .iter()
+        .map(|group| {
+            json!({
+                "images": group.images,
+                "applied": group.applied,
+                "initialFocal": group.images.first().map_or(group.initial_focal, |&i| estimates[i]),
+                "focal": group.calibration.fx,
+                "focalDeviation": group.focal_deviation.map(|d| d * group.calibration.fx),
+                "k1": group.calibration.k1,
+                "k2": group.calibration.k2,
+                "distortionDeviation": group.distortion_deviation,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "groups": groups,
+        "initialRmse": calibration.initial_rmse,
+        "rmse": calibration.rmse,
+    })
+}
+
 impl Session {
+    /// Photos whose lens was measured, which nothing here changes.
+    fn measured(&self) -> Vec<bool> {
+        self.calibrations
+            .iter()
+            .map(|entry| entry["mode"] == json!("measured-brown"))
+            .collect()
+    }
+
+    fn sparse_options(&self) -> ReconstructionOptions {
+        let mut options = ReconstructionOptions {
+            refocus: Some(photogrammetry_core::Refocus {
+                measured: self.measured(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        options.feature_options.acceleration = self.acceleration;
+        options
+    }
+
+    /// Keep a sparse outcome: photos without a measured lens calibrate
+    /// themselves where they can, and every placed photo is checked.
+    fn accept(&mut self, outcome: ReconstructionOutcome) -> Result<Vec<u8>> {
+        let ReconstructionOutcome {
+            reconstruction,
+            mut pixels,
+            focals,
+            report,
+        } = outcome;
+        let mut diagnostics = report_value(&report);
+        diagnostics["calibrations"] = Value::Array(self.calibrations.clone());
+        let mut reconstruction = match reconstruction {
+            Ok(reconstruction) => reconstruction,
+            Err(error) => {
+                self.diagnostics = Some(diagnostics);
+                return Err(error);
+            }
+        };
+        let measured = self.measured();
+        let estimates: Vec<f64> = self.images.iter().map(|image| image.focal).collect();
+        for (image, focal) in self.images.iter_mut().zip(focals) {
+            image.focal = focal;
+        }
+        let refined = photogrammetry_core::self_calibrate(
+            &mut self.images,
+            &mut reconstruction,
+            &mut pixels,
+            &measured,
+            &photogrammetry_core::SelfCalibrationOptions::default(),
+        );
+        match refined {
+            Ok(Some(calibration)) => {
+                diagnostics["selfCalibration"] = self_calibration_value(&calibration, &estimates);
+            }
+            Ok(None) => {}
+            // The first reconstruction stands on its own.
+            Err(error) => {
+                if let Some(warnings) = diagnostics["warnings"].as_array_mut() {
+                    warnings.push(json!(format!("Self-calibration skipped: {error}")));
+                }
+            }
+        }
+        let checks = photogrammetry_core::verify_reconstruction(
+            &self.images,
+            &reconstruction,
+            &pixels,
+            &Default::default(),
+        )?;
+        for check in &checks.cameras {
+            diagnostics["images"][check.camera]["poseCheck"] = json!({
+                "status": match check.status {
+                    PoseStatus::Consistent => "consistent",
+                    PoseStatus::Inconsistent => "inconsistent",
+                    PoseStatus::Insufficient => "insufficient",
+                    PoseStatus::Missing => "missing",
+                },
+                "checks": check.checks,
+                "medianResidual": check.median_residual.is_finite().then_some(check.median_residual),
+            });
+        }
+        response::sparse(
+            self.sparse.insert(reconstruction),
+            self.diagnostics.insert(diagnostics),
+        )
+    }
+
     pub(super) fn sparse(&mut self) -> Result<Vec<u8>> {
         self.sparse = None;
         self.dense = None;
         self.pending_matching = None;
-        let mut options = ReconstructionOptions::default();
-        options.feature_options.acceleration = self.acceleration;
+        let options = self.sparse_options();
         let outcome =
             photogrammetry_core::reconstruct_detailed(&self.images, &options, |_, _, _| true);
-        let mut diagnostics = report_value(&outcome.report);
-        diagnostics["calibrations"] = Value::Array(self.calibrations.clone());
-        self.diagnostics = Some(diagnostics);
-        let reconstruction = outcome.reconstruction?;
-        self.sparse = Some(reconstruction);
-        response::sparse(
-            self.sparse.as_ref().unwrap(),
-            self.diagnostics.as_ref().unwrap(),
-        )
+        self.accept(outcome)
     }
 
     /// Stage 1 of the browser WebGPU sparse matching: validates eligibility,
@@ -121,14 +222,12 @@ impl Session {
         self.pending_matching = None;
         self.sparse = None;
         self.dense = None;
-        let mut options = ReconstructionOptions::default();
-        options.feature_options.acceleration = self.acceleration;
-        let Some(mut plan) =
-            photogrammetry_core::host_matching::prepare_host_matching(
-                &self.images,
-                options.feature_limit,
-                &options.feature_options,
-            )?
+        let options = self.sparse_options();
+        let Some(mut plan) = photogrammetry_core::host_matching::prepare_host_matching(
+            &self.images,
+            options.feature_limit,
+            &options.feature_options,
+        )?
         else {
             return Ok(Value::Null);
         };
@@ -158,15 +257,7 @@ impl Session {
             &bytes,
             |_, _, _| true,
         );
-        let mut diagnostics = report_value(&outcome.report);
-        diagnostics["calibrations"] = Value::Array(self.calibrations.clone());
-        self.diagnostics = Some(diagnostics);
-        let reconstruction = outcome.reconstruction?;
-        self.sparse = Some(reconstruction);
-        response::sparse(
-            self.sparse.as_ref().unwrap(),
-            self.diagnostics.as_ref().unwrap(),
-        )
+        self.accept(outcome)
     }
 
     pub(super) fn dense(&mut self, side: usize, preset: u32) -> Result<Vec<u8>> {

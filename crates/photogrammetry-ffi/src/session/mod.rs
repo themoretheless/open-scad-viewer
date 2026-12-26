@@ -1,7 +1,8 @@
 //! Worker-owned storage and serialization. Reconstruction algorithms do not depend on Value.
 use super::*;
 use photogrammetry_core::{
-    Image, Reconstruction, ReconstructionOptions,
+    Image, Reconstruction, ReconstructionOptions, ReconstructionOutcome, SelfCalibration,
+    camera::PoseStatus,
     calibration::{Calibration, RectificationOptions, RectificationReport, RectifiedImage},
     dense::{
         DenseDiagnostics, DenseEstimator, DenseOptions, HOST_SWEEP_LINEAR_INDEXING_VARIANT_LABEL,
@@ -39,10 +40,12 @@ thread_local! {
     static PHOTO: RefCell<Session> = RefCell::new(Session::default());
 }
 
+mod chessboard;
 mod hosts;
 mod ingest;
 #[cfg(test)]
 use hosts::{JS_MAX_SAFE_COUNTER, browser_dense_options, dense_report_value};
+pub use chessboard::chessboard_host;
 pub use hosts::{dense_finish_host, dense_prepare_host, set_acceleration_host};
 pub use hosts::{sparse_finish_host, sparse_prepare_host};
 pub use ingest::{add, add_calibrated};

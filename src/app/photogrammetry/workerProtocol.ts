@@ -1,4 +1,11 @@
-import type { PhotoDensePreset, PhotoDiagnostics, PhotoPixels, PhotoReconstruction, PhotoSurface } from './kernel'
+import type {
+  PhotoChessboardLens,
+  PhotoDensePreset,
+  PhotoDiagnostics,
+  PhotoPixels,
+  PhotoReconstruction,
+  PhotoSurface,
+} from './kernel'
 import type { WebGpuMemoryArchitecture } from '../../render/webgpuFeatures'
 
 export interface PhotoWorkerRequest {
@@ -8,6 +15,8 @@ export interface PhotoWorkerRequest {
    * remains the fallback and the reference. */
   gpu?: boolean
   images: PhotoPixels[]
+  /** The photos show a printed board: find the lens instead of a model. */
+  chessboard?: { columns: number; rows: number }
   dense: boolean
   resolution: number
   densePreset?: PhotoDensePreset
@@ -37,6 +46,7 @@ export type PhotoWorkerEvent =
   | { type: 'stage'; stage: 'calibration' | 'cameras' | 'depth' }
   | { type: 'sparse'; result: PhotoReconstruction }
   | { type: 'surface'; result: PhotoSurface }
+  | { type: 'chessboard'; lens: PhotoChessboardLens }
   | { type: 'warning'; message: string }
   | { type: 'error'; message: string; diagnostics?: PhotoDiagnostics }
   | { type: 'done'; timings: PhotoTimings }

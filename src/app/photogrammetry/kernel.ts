@@ -23,6 +23,12 @@ export interface PhotoImageReport {
   poseAttempts: number
   registered: boolean
   reason: string
+  /** Agreement with points that only the other photos fix. */
+  poseCheck?: {
+    status: 'consistent' | 'inconsistent' | 'insufficient' | 'missing'
+    checks: number
+    medianResidual: number | null
+  }
 }
 
 export interface PhotoSeedTrialReport {
@@ -54,7 +60,24 @@ export interface PhotoCalibrationProvenance {
   borderPolicy?: 'fully-valid'
 }
 
+/** Lens found from the photos themselves, by group of photos taken alike. */
+export interface PhotoSelfCalibration {
+  groups: {
+    images: number[]
+    applied: boolean
+    initialFocal: number
+    focal: number
+    focalDeviation: number | null
+    k1: number
+    k2: number
+    distortionDeviation: number | null
+  }[]
+  initialRmse: number
+  rmse: number
+}
+
 export interface PhotoDiagnostics {
+  selfCalibration?: PhotoSelfCalibration
   calibrations?: PhotoCalibrationProvenance[]
   images: PhotoImageReport[]
   initialPair: number[] | null
@@ -115,6 +138,24 @@ export interface PhotoReconstruction extends PhotoSurface {
   reprojectionRmse: number
 }
 
+/** Lens in pixels of the photos given to the kernel. */
+export interface PhotoChessboardLens {
+  width: number
+  height: number
+  fx: number
+  fy: number
+  cx: number
+  cy: number
+  k1: number
+  k2: number
+  k3: number
+  p1: number
+  p2: number
+  rms: number
+  /** Corner error of every photo, null where the whole board was not found. */
+  photoRms: (number | null)[]
+}
+
 interface Exports extends WebAssembly.Exports {
   memory: WebAssembly.Memory
   photo_alloc(size: number): number
@@ -129,6 +170,7 @@ interface Exports extends WebAssembly.Exports {
     calibrationPointer: number,
     calibrationSize: number,
   ): bigint
+  photo_chessboard(columns: number, rows: number): bigint
   photo_dense(resolution: number, preset: number): bigint
   photo_dense_prepare(resolution: number, preset: number): bigint
   photo_dense_finish(pointer: number, size: number): bigint
@@ -197,6 +239,11 @@ export class PhotogrammetryKernel {
       if (calibrationPointer && metadata) this.wasm.photo_free(calibrationPointer, metadata.length)
       if (!consumed) this.wasm.photo_free(pointer, rgb.length)
     }
+  }
+
+  /** Lens of the added photos of a printed chessboard, by its inner corners. */
+  chessboard(columns: number, rows: number): PhotoChessboardLens {
+    return this.response<PhotoChessboardLens>(this.wasm.photo_chessboard(columns, rows))
   }
 
   sparse(): PhotoReconstruction {

@@ -20,6 +20,15 @@ pub struct ReconstructionOptions {
     pub seed_options: crate::seeding::SeedOptions,
     /// None explicitly disables joint refinement. Native callers may configure up to 64 cameras.
     pub bundle: Option<bundle::BundleOptions>,
+    /// Correct focal lengths that the photos show to be far off.
+    pub refocus: Option<Refocus>,
+}
+/// Which photos keep their focal length, and how the others find theirs.
+#[derive(Clone, Debug, Default)]
+pub struct Refocus {
+    /// By photo; missing entries are not measured.
+    pub measured: Vec<bool>,
+    pub options: SelfCalibrationOptions,
 }
 impl Default for ReconstructionOptions {
     fn default() -> Self {
@@ -37,11 +46,16 @@ impl Default for ReconstructionOptions {
                 max_cameras: 64,
                 ..Default::default()
             }),
+            refocus: None,
         }
     }
 }
 pub struct ReconstructionOutcome {
     pub reconstruction: Result<Reconstruction>,
+    /// Feature positions by photo, which the observations of the points index.
+    pub pixels: Vec<Vec<[f64; 2]>>,
+    /// Focal length each photo was used with.
+    pub focals: Vec<f64>,
     pub report: ReconstructionReport,
 }
 /// Keeps diagnostics even when reconstruction cannot initialize.
@@ -60,7 +74,9 @@ pub fn reconstruct_detailed(
             .collect(),
         ..Default::default()
     };
-    let reconstruction = run(images, options, &mut report, &mut progress);
+    let mut features = Vec::new();
+    let mut focals: Vec<f64> = images.iter().map(|image| image.focal).collect();
+    let reconstruction = run(images, options, &mut features, &mut focals, &mut report, &mut progress);
     if let Err(error) = &reconstruction {
         for image in &mut report.images {
             if error.message == "Cancelled" && !image.registered {
@@ -72,6 +88,8 @@ pub fn reconstruct_detailed(
     }
     ReconstructionOutcome {
         reconstruction,
+        pixels: positions(&features),
+        focals,
         report,
     }
 }
@@ -98,19 +116,24 @@ pub fn reconstruct_detailed_with_matches(
             .collect(),
         ..Default::default()
     };
+    let mut focals: Vec<f64> = images.iter().map(|image| image.focal).collect();
     let reconstruction = (|| {
         validate_inputs(images, options, &mut report)?;
+        for (image, features) in report.images.iter_mut().zip(&plan.features) {
+            image.accept_features(features.len());
+        }
         let pair_matches =
             crate::host_matching::matches_from_gpu_response(plan, response, &options.feature_options)?;
         let mut cache = MatchGraph::with_options(options.feature_options);
         for ((lo, hi), matches) in pair_matches {
             cache.precompute(lo, hi, matches);
         }
-        solve(
+        solve_focused(
             images,
             &plan.features,
             options,
             cache,
+            &mut focals,
             &mut report,
             &mut progress,
         )
@@ -126,6 +149,8 @@ pub fn reconstruct_detailed_with_matches(
     }
     ReconstructionOutcome {
         reconstruction,
+        pixels: positions(&plan.features),
+        focals,
         report,
     }
 }
@@ -240,14 +265,21 @@ pub fn reconstruct(
 ) -> Result<Reconstruction> {
     reconstruct_detailed(images, &ReconstructionOptions::default(), progress).reconstruction
 }
+fn positions(features: &[Vec<Feature>]) -> Vec<Vec<[f64; 2]>> {
+    features
+        .iter()
+        .map(|photo| photo.iter().map(pixel).collect())
+        .collect()
+}
 fn run(
     images: &[Image],
     options: &ReconstructionOptions,
+    features: &mut Vec<Vec<Feature>>,
+    focals: &mut Vec<f64>,
     report: &mut ReconstructionReport,
     progress: &mut impl FnMut(&str, usize, usize) -> bool,
 ) -> Result<Reconstruction> {
     validate_inputs(images, options, report)?;
-    let mut features = Vec::new();
     for (i, image) in images.iter().enumerate() {
         if !progress("features", i, images.len()) {
             return Err(crate::error("Cancelled"));
@@ -257,15 +289,57 @@ fn run(
             options.feature_limit,
             &options.feature_options,
         )?);
-        report.images[i].features = features[i].len();
-        report.images[i].reason = if features[i].len() < 12 {
-            "insufficient_features"
-        } else {
-            "features_ready"
-        };
+        report.images[i].accept_features(features[i].len());
     }
     let cache = MatchGraph::with_options(options.feature_options);
-    solve(images, &features, options, cache, report, progress)
+    solve_focused(images, features, options, cache, focals, report, progress)
+}
+
+/// Find the cameras, and again with corrected focal lengths while the photos
+/// show them to be far off. Matches do not depend on the focal length.
+fn solve_focused(
+    images: &[Image],
+    features: &[Vec<Feature>],
+    options: &ReconstructionOptions,
+    mut cache: MatchGraph,
+    focals: &mut Vec<f64>,
+    report: &mut ReconstructionReport,
+    progress: &mut impl FnMut(&str, usize, usize) -> bool,
+) -> Result<Reconstruction> {
+    let start = report.clone();
+    let mut found = solve(images, features, options, &mut cache, report, progress)?;
+    let Some(refocus) = &options.refocus else {
+        return Ok(found);
+    };
+    let pixels = positions(features);
+    let mut measured = refocus.measured.clone();
+    measured.resize(images.len(), false);
+    let placed = |r: &Reconstruction| r.cameras.iter().flatten().count();
+    let mut used = std::borrow::Cow::Borrowed(images);
+    for _ in 0..2 {
+        let Some(corrected) = corrected_focals(&used, &found, &pixels, &measured, &refocus.options)
+        else {
+            break;
+        };
+        let mut next = used.into_owned();
+        for (image, &focal) in next.iter_mut().zip(&corrected) {
+            image.focal = focal;
+        }
+        let mut again = start.clone();
+        let result = solve(&next, features, options, &mut cache, &mut again, progress);
+        match result {
+            Ok(better) if placed(&better) >= placed(&found) => {
+                found = better;
+                *report = again;
+                *focals = corrected;
+                used = std::borrow::Cow::Owned(next);
+            }
+            Err(error) if error.message == "Cancelled" => return Err(error),
+            // The first cameras stand.
+            _ => break,
+        }
+    }
+    Ok(found)
 }
 
 /// Validates options and images before any stage runs (shared by the lazy
@@ -325,14 +399,14 @@ fn solve(
     images: &[Image],
     features: &[Vec<Feature>],
     options: &ReconstructionOptions,
-    mut cache: MatchGraph,
+    cache: &mut MatchGraph,
     report: &mut ReconstructionReport,
     progress: &mut impl FnMut(&str, usize, usize) -> bool,
 ) -> Result<Reconstruction> {
     let mut seeds = crate::seeding::propose_with_options(
         images,
         features,
-        &mut cache,
+        cache,
         crate::seeding::SeedSearch {
             limit: options.max_seed_pairs,
             geometry_options: &options.geometry_options,
@@ -365,7 +439,7 @@ fn solve(
         let result = grow(
             images,
             features,
-            &mut cache,
+            cache,
             seed,
             options,
             &mut trial_report,

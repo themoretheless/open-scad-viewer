@@ -14,6 +14,9 @@ use crate::calibration::Calibration;
 use crate::camera::Camera;
 use crate::math::{M3, V3, add, mm, mv, norm, rotation, scale, sub, tr};
 
+mod covariance;
+pub use covariance::*;
+
 /// World -> camera rigid transform: `x_cam = R x + t`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -102,6 +105,8 @@ pub struct IntrinsicsMask {
     pub k3: bool,
     /// p1 and p2.
     pub tangential: bool,
+    /// fx and fy move together, keeping their difference.
+    pub square_pixels: bool,
 }
 
 impl IntrinsicsMask {
@@ -111,6 +116,7 @@ impl IntrinsicsMask {
         radial: false,
         k3: false,
         tangential: false,
+        square_pixels: false,
     };
     /// Focal, principal point, k1/k2 and p1/p2; k3 stays fixed (usually poorly observed).
     pub const STANDARD: Self = Self {
@@ -119,6 +125,7 @@ impl IntrinsicsMask {
         radial: true,
         k3: false,
         tangential: true,
+        square_pixels: false,
     };
     pub const ALL: Self = Self {
         k3: true,
@@ -149,6 +156,26 @@ pub struct IntrinsicBundleSetup {
     /// `[anchor, scale]`: after each step free poses and points are scaled about the
     /// fixed anchor centre so the anchor-to-scale camera baseline is preserved.
     pub scale_gauge: Option<[usize; 2]>,
+    /// What is known of a lens before the photos, for some of the blocks.
+    pub priors: Vec<IntrinsicPrior>,
+}
+
+/// An expected value of one free intrinsic parameter. Its precision weighs a
+/// squared difference against squared pixels: the pixel variance over that of
+/// the expectation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IntrinsicPrior {
+    pub block: usize,
+    /// In the order of the masks.
+    pub parameter: usize,
+    pub value: f64,
+    pub precision: f64,
+}
+
+impl IntrinsicPrior {
+    fn difference(&self, state: &IntrinsicBundleState) -> f64 {
+        intrinsic(&state.intrinsics[self.block], self.parameter) - self.value
+    }
 }
 
 /// Current estimate. Updated in place only when [`optimize_intrinsics`] succeeds.
@@ -247,6 +274,14 @@ fn validate(
     if !setup.fixed_points && !setup.fixed_poses.iter().any(|&f| f) {
         return fail("Free points require at least one fixed pose to define the gauge");
     }
+    if setup.priors.iter().any(|p| {
+        p.block >= state.intrinsics.len()
+            || p.parameter >= INTRINSIC_PARAMETERS
+            || !p.value.is_finite()
+            || !(p.precision > 0. && p.precision.is_finite())
+    }) {
+        return fail("Intrinsic priors must be finite and belong to a block");
+    }
     if let Some([anchor, other]) = setup.scale_gauge
         && (anchor >= cameras
             || other >= cameras
@@ -288,12 +323,16 @@ fn validate(
         .iter()
         .zip(&used_blocks)
         .map(|(mask, &used)| {
-            std::array::from_fn(|i| {
-                (used && mask.free(i)).then(|| {
+            let mut columns: [Option<usize>; INTRINSIC_PARAMETERS] = std::array::from_fn(|i| {
+                (used && mask.free(i) && !(i == 1 && mask.square_pixels)).then(|| {
                     dimension += 1;
                     dimension - 1
                 })
-            })
+            });
+            if mask.square_pixels {
+                columns[1] = columns[0];
+            }
+            columns
         })
         .collect();
     let pose_columns = (0..cameras)
@@ -346,6 +385,9 @@ fn cost(
             Some(d) if s.sqrt() > d => 2. * d * s.sqrt() - d * d,
             _ => s,
         };
+    }
+    for prior in &setup.priors {
+        robust += prior.precision * prior.difference(state).powi(2);
     }
     (robust.is_finite()).then_some((robust, squared))
 }
@@ -497,6 +539,12 @@ fn linearize(
             result.points.push(system);
         }
     }
+    for prior in &setup.priors {
+        if let Some(column) = layout.intrinsic_columns[prior.block][prior.parameter] {
+            result.hessian[column * n + column] += prior.precision;
+            result.rhs[column] -= prior.precision * prior.difference(state);
+        }
+    }
     Some(result)
 }
 
@@ -518,7 +566,12 @@ fn invert3(mut h: M3, damping: f64) -> Option<M3> {
 
 /// In-place dense Cholesky solve of a symmetric positive definite system.
 pub(crate) fn cholesky_solve(a: &mut [f64], b: &mut [f64]) -> Option<()> {
-    let n = b.len();
+    cholesky_factor(a, b.len())?;
+    cholesky_substitute(a, b)
+}
+
+/// Lower Cholesky factor in place of a symmetric positive definite matrix.
+fn cholesky_factor(a: &mut [f64], n: usize) -> Option<()> {
     for j in 0..n {
         let mut d = a[j * n + j];
         for k in 0..j {
@@ -537,6 +590,12 @@ pub(crate) fn cholesky_solve(a: &mut [f64], b: &mut [f64]) -> Option<()> {
             a[i * n + j] = s / d;
         }
     }
+    Some(())
+}
+
+/// Solve with the factor made by [`cholesky_factor`].
+fn cholesky_substitute(a: &[f64], b: &mut [f64]) -> Option<()> {
+    let n = b.len();
     for i in 0..n {
         let mut s = b[i];
         for k in 0..i {
@@ -554,7 +613,9 @@ pub(crate) fn cholesky_solve(a: &mut [f64], b: &mut [f64]) -> Option<()> {
     b.iter().all(|v| v.is_finite()).then_some(())
 }
 
-fn step(linear: &Linearization, damping: f64) -> Option<(Vec<f64>, Vec<V3>)> {
+/// Hessian and right side of the intrinsics and poses after the points are
+/// eliminated, with the inverse block of every point.
+fn reduce(linear: &Linearization, damping: f64) -> Option<(Vec<f64>, Vec<f64>, Vec<M3>)> {
     let n = linear.rhs.len();
     let mut hessian = linear.hessian.clone();
     let mut rhs = linear.rhs.clone();
@@ -573,7 +634,12 @@ fn step(linear: &Linearization, damping: f64) -> Option<(Vec<f64>, Vec<V3>)> {
         }
         inverses.push(inverse);
     }
-    if n > 0 {
+    Some((hessian, rhs, inverses))
+}
+
+fn step(linear: &Linearization, damping: f64) -> Option<(Vec<f64>, Vec<V3>)> {
+    let (mut hessian, mut rhs, inverses) = reduce(linear, damping)?;
+    if !rhs.is_empty() {
         cholesky_solve(&mut hessian, &mut rhs)?;
     }
     let points = linear

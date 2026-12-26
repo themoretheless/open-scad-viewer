@@ -2,7 +2,8 @@
 import {MAX_CALIBRATION_FILE_BYTES, parsePhotoCalibration, photoCalibrationExampleJson, type PhotoCalibrationDocument} from '../app/photogrammetry/calibration'
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'svet'
 import {WebGPURenderer} from '../render/webgpuRenderer'
-import {decodePhoto, PhotoCollection, PhotoInputError, validPhotoFocal, type ImportedPhoto} from '../app/photogrammetry/input'
+import {CHESSBOARD_PHOTO_SIDE, chessboardGroup, validChessboard, withCalibrationGroup} from '../app/photogrammetry/chessboard'
+import {decodePhoto, MAX_PHOTOS, photoSize, PhotoCollection, PhotoInputError, validPhotoFocal, type ImportedPhoto} from '../app/photogrammetry/input'
 import {downloadPhoto, photoCanAppend, PhotoExportError, photoPly, photoScadSource} from '../app/photogrammetry/export'
 import {PhotoPreview, type PhotoPreviewMode} from '../app/photogrammetry/preview'
 import {compilePhotogrammetryKernel} from '../app/photogrammetry/module'
@@ -53,6 +54,7 @@ let generation = 0, viewGeneration = 0, disposed = false
 const status = computed(() => ({
   decode: ru.value ? 'Подготовка фотографий' : 'Preparing photos',
   calibration: ru.value ? 'Исправление оптики по измеренной калибровке' : 'Applying measured calibration',
+  chessboard: ru.value ? 'Измерение объектива по шахматке' : 'Measuring the lens from the chessboard',
   cameras: ru.value ? 'Поиск деталей и восстановление камер' : 'Features and camera reconstruction',
   depth: ru.value ? 'Восстановление глубины и поверхности' : 'Depth and surface reconstruction',
 }[stage.value] ?? stage.value))
@@ -168,6 +170,74 @@ async function importCalibration(event: Event) {
 }
 function saveCalibrationExample() {
   downloadPhoto('photo-calibration-example.json', 'application/json', photoCalibrationExampleJson())
+}
+
+const boardColumns = ref(8), boardRows = ref(6)
+const boardFiles = ref<HTMLInputElement | null>(null)
+const boardValid = computed(() => validChessboard(boardColumns.value, boardRows.value))
+/** Photos of a printed board give a measured group, ready to assign and to save. */
+async function calibrateFromBoard(event: Event) {
+  const input = event.target as HTMLInputElement
+  const selected = [...(input.files ?? [])]
+  input.value = ''
+  if (busy.value || importing.value || !boardValid.value || !selected.length) return
+  if (selected.length > MAX_PHOTOS) { message.value = inputMessage(new PhotoInputError('limit')); return }
+  const board = {columns: boardColumns.value, rows: boardRows.value}
+  message.value = ''
+  warning.value = ''
+  busy.value = true
+  stage.value = 'chessboard'
+  const current = ++generation
+  const abort = new AbortController()
+  decodeAbort = abort
+  try {
+    const modulePromise = compilePhotogrammetryKernel()
+    const original = await photoSize(selected[0]!)
+    const images: PhotoPixels[] = []
+    for (const file of selected) {
+      images.push(await decodePhoto(file, 50, CHESSBOARD_PHOTO_SIDE, abort.signal))
+      if (current !== generation || disposed) return
+    }
+    const kernelModule = await modulePromise
+    if (current !== generation || disposed) return
+    const activeWorker = new Worker(new URL('../workers/photogrammetry.worker.ts', import.meta.url), {type: 'module'})
+    worker = activeWorker
+    const fail = (text: string) => {
+      if (current !== generation || disposed) return
+      message.value = text
+      finish()
+    }
+    activeWorker.onerror = () => fail(ru.value ? 'Ошибка вычислительного процесса. Попробуйте меньше снимков.' : 'Compute worker failed. Try fewer photos.')
+    activeWorker.onmessage = (event: MessageEvent<PhotoWorkerEvent>) => {
+      if (current !== generation || disposed) return
+      const data = event.data
+      if (data.type === 'chessboard') {
+        const group = chessboardGroup(data.lens, original, board, new Date().toISOString().slice(0, 10))
+        // The measurement may replace a group of the same id.
+        photos.value.forEach((photo, index) => { if (photo.calibrationGroupId === group.id) collection.setCalibration(index) })
+        photos.value = collection.entries
+        clearResults()
+        calibrationDocument.value = withCalibrationGroup(calibrationDocument.value, group)
+        allCalibration.value = group.id
+        const used = data.lens.photoRms.filter(rms => rms !== null).length
+        warning.value = ru.value
+          ? `Объектив измерен по ${used} из ${selected.length} снимков, ошибка углов ${data.lens.rms.toFixed(2)} px. Примените группу к снимкам предмета.`
+          : `Lens measured from ${used} of ${selected.length} photos, corner error ${data.lens.rms.toFixed(2)} px. Apply the group to photos of the subject.`
+      }
+      if (data.type === 'error') fail(data.message)
+      if (data.type === 'done') finish()
+    }
+    const request: PhotoWorkerRequest = {module: kernelModule, images, dense: false, resolution: 0, chessboard: board}
+    activeWorker.postMessage(request, images.map(image => image.rgb.buffer))
+  } catch (error) {
+    if (current === generation && !disposed) {
+      message.value = inputMessage(error)
+      finish()
+    }
+  }
+}
+function saveCalibration() {
+  if (calibrationDocument.value) downloadPhoto('photo-calibration.json', 'application/json', JSON.stringify(calibrationDocument.value, null, 2) + '\n')
 }
 
 function releaseWorker() {
@@ -330,7 +400,15 @@ onBeforeUnmount(() => {
    <div class="photo-actions">
     <button type="button" :disabled="busy||importing" @click="calibrationFiles?.click()">{{ru?'Импорт измеренной калибровки JSON':'Import measured calibration JSON'}}</button>
     <button type="button" @click="saveCalibrationExample">{{ru?'Шаблон JSON':'JSON template'}}</button>
+    <button v-if="calibrationDocument" type="button" @click="saveCalibration">{{ru?'Сохранить калибровку':'Save calibration'}}</button>
    </div>
+   <input ref="boardFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden :disabled="busy||importing" @change="calibrateFromBoard">
+   <div class="photo-actions">
+    <label>{{ru?'Углов по ширине':'Corners across'}} <input v-model.number="boardColumns" type="number" min="3" max="32" step="1" :disabled="busy||importing"></label>
+    <label>{{ru?'по высоте':'and down'}} <input v-model.number="boardRows" type="number" min="3" max="32" step="1" :disabled="busy||importing"></label>
+    <button type="button" :disabled="busy||importing||!boardValid" @click="boardFiles?.click()">{{ru?'Измерить по снимкам шахматки':'Measure from chessboard photos'}}</button>
+   </div>
+   <p class="muted">{{ru?'Считайте внутренние углы, где сходятся четыре клетки. Снимите доску целиком с 8–15 наклонов, заполняя весь кадр, тем же объективом и с тем же фокусом.':'Count the inner corners, where four squares meet. Photograph the whole board from 8–15 tilts, filling the frame, with the same lens and focus.'}}</p>
    <p class="muted">{{ru?'Необязательно. Используйте измерения для своего объектива и режима съёмки. Размеры относятся к исходному снимку после поворота; исправление выполняется перед восстановлением. Данные шаблона синтетические, не для Canon или iPhone.':'Optional. Use measurements for your lens and capture settings. Dimensions refer to the original photo after orientation; correction runs before reconstruction. Template values are synthetic, not Canon or iPhone profiles.'}}</p>
    <div v-if="calibrationGroups.length" class="photo-actions">
     <select v-model="allCalibration" :disabled="busy||importing" :aria-label="ru?'Калибровка для всех снимков':'Calibration for all photos'"><option value="">{{ru?'Без измеренной калибровки':'No measured calibration'}}</option><option v-for="group in calibrationGroups" :key="group.id" :value="group.id">{{group.label}}</option></select>
@@ -353,7 +431,8 @@ onBeforeUnmount(() => {
    </template>
    <template v-if="diagnostics">
     <p>{{ru?'Проверено начальных пар':'Seed pairs tested'}}: {{diagnostics.seedPairsTested}}. {{ru?'Вычислено сопоставлений пар':'Computed pair matches'}}: {{diagnostics.computedPairs}} / {{diagnostics.matchingRequests}} {{ru?'запросов (повторные берутся из кэша)':'requests (repeated requests use the cache)'}}.</p>
-    <ul><li v-for="entry in diagnostics.images" :key="entry.image">{{photos[entry.image]?.file.name??`#${entry.image+1}`}} — {{photoRegistrationReason(entry.reason,ru)}}; {{entry.features}} {{ru?'деталей':'features'}}, {{entry.acceptedObservations}} {{ru?'наблюдений':'observations'}}.</li></ul>
+    <ul><li v-for="entry in diagnostics.images" :key="entry.image">{{photos[entry.image]?.file.name??`#${entry.image+1}`}} — {{photoRegistrationReason(entry.reason,ru)}}; {{entry.features}} {{ru?'деталей':'features'}}, {{entry.acceptedObservations}} {{ru?'наблюдений':'observations'}}<template v-if="entry.poseCheck?.status==='inconsistent'">; {{ru?'положение расходится с другими снимками':'the position disagrees with the other photos'}}</template>.</li></ul>
+    <template v-if="diagnostics.selfCalibration"><p v-for="(lens,i) in diagnostics.selfCalibration.groups.filter(group=>group.applied)" :key="i">{{ru?'Объектив уточнён по снимкам':'Lens refined from the photos'}} ({{lens.images.length}}): {{ru?'фокус':'focal length'}} {{lens.initialFocal.toFixed(0)}} → {{lens.focal.toFixed(1)}}<template v-if="lens.focalDeviation!==null"> ± {{lens.focalDeviation.toFixed(1)}}</template> px, k1 {{lens.k1.toFixed(4)}}, k2 {{lens.k2.toFixed(4)}}.</p></template>
     <p v-if="diagnostics.bundleRuns.length" class="muted">{{ru?'Совместная оптимизация: значение функции ошибки до → после. Это не оценка точности в миллиметрах.':'Joint optimization: objective value before → after. This does not measure millimetre accuracy.'}}</p>
     <ul><li v-for="(bundle,i) in diagnostics.bundleRuns" :key="i">#{{i+1}}: {{bundle.initialCost.toFixed(2)}} → {{bundle.finalCost.toFixed(2)}}; {{bundle.acceptedSteps}} / {{bundle.iterations}} {{ru?'принятых шагов':'accepted steps'}}, {{bundle.observations}} {{ru?'наблюдений':'observations'}}.</li></ul>
     <p v-for="(entry,i) in diagnostics.warnings" :key="i" class="muted">{{entry}}</p>

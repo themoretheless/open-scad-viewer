@@ -1,7 +1,7 @@
 //! Chessboard calibration from detected inner-corner sets (Zhang 2000).
 //!
-//! Corner detection stays with the host: every view supplies all inner corners of a
-//! planar board in row-major order. A closed-form pinhole estimate from plane
+//! [`detect_chessboard`] finds the corners in a photo; every view supplies all inner
+//! corners of a planar board in row-major order. A closed-form pinhole estimate from plane
 //! homographies initializes [`optimize_intrinsics`], which then refines focal lengths,
 //! principal point, Brown–Conrady distortion and every board pose with the board
 //! points held fixed.
@@ -12,6 +12,9 @@ use crate::bundle::{
     Observation, Pose, optimize_intrinsics, project_calibrated,
 };
 use crate::math::{M3, V3, cross, dot, mm, mv, norm, scale, smallest, svd, tr};
+
+mod detect;
+pub use detect::detect_chessboard;
 
 /// Planar board: `columns x rows` inner corners spaced `square` apart, z = 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,6 +241,7 @@ pub fn calibrate_chessboard(
         fixed_poses: vec![false; views.len()],
         fixed_points: true,
         scale_gauge: None,
+        priors: Vec::new(),
     };
     let report = optimize_intrinsics(&mut state, &setup, &observations, &options.bundle)?;
     let calibration = state.intrinsics.pop().unwrap();

@@ -19,8 +19,9 @@ mod seeding;
 pub use math_core::{Acceleration, Error, Result};
 pub use model::{Image, Point, Reconstruction};
 pub use pipeline::{
-    ReconstructionOptions, ReconstructionOutcome, reconstruct, reconstruct_detailed,
-    reconstruct_detailed_with_matches,
+    ReconstructionOptions, ReconstructionOutcome, Refocus, SelfCalibratedGroup, SelfCalibration,
+    SelfCalibrationOptions, reconstruct, reconstruct_detailed, reconstruct_detailed_with_matches,
+    self_calibrate, verify_reconstruction,
 };
 pub use seeding::SeedOptions;
 pub const INVALID_INPUT: &str = "PHOTOGRAMMETRY_INVALID_INPUT";

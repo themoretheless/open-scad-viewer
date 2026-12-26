@@ -10,6 +10,16 @@ pub struct ImageReport {
     pub registered: bool,
     pub reason: &'static str,
 }
+impl ImageReport {
+    pub(crate) fn accept_features(&mut self, count: usize) {
+        self.features = count;
+        self.reason = if count < 12 {
+            "insufficient_features"
+        } else {
+            "features_ready"
+        };
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct ReconstructionReport {
     pub images: Vec<ImageReport>,
