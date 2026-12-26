@@ -59,7 +59,7 @@ fn loft(stations: &[(Vec<Vec<Curve>>, f64)]) -> Result<Model> {
         .iter()
         .map(|(loops, height)| LoftStation {
             loops: loops.clone(),
-            height: *height,
+            plane: LoftPlane::level(*height),
         })
         .collect();
     profile_loft(&stations, 1e-7)
@@ -248,13 +248,16 @@ fn sections_without_a_proof_are_refused() {
         wire
     };
     let code = |r: Result<Model>| r.unwrap_err().code;
+    // A hole that would cross the opening on its way to the other arm.
+    let holed = |y: f64| vec![bracket(10., 3.), circle(1., [6., y])];
     assert_eq!(
-        code(loft(&[
-            (vec![c_shape], 0.),
-            (vec![circle(5., [5., 5.])], 10.)
-        ])),
+        code(loft(&[(holed(1.5), 0.), (holed(8.5), 10.)])),
         "BREP_UNSUPPORTED_LOFT"
     );
+    // Closing the opening into a disc is sound.
+    let closing = loft(&[(vec![c_shape], 0.), (vec![circle(5., [5., 5.])], 10.)]).unwrap();
+    check("closing", &closing, closing.faces.len());
+    assert_eq!(closing.bodies.len(), 1);
     if let Ok(model) = loft(&[(vec![bracket(10., 2.)], 0.), (vec![turned], 10.)]) {
         // Allowed only with a sound result.
         check("turned", &model, 10);
@@ -269,4 +272,163 @@ fn sections_without_a_proof_are_refused() {
         "BREP_UNSUPPORTED_LOFT"
     );
     assert_eq!(code(loft(&[(round(), 0.)])), "BREP_UNSUPPORTED_LOFT");
+}
+
+/// Section in the plane through `origin` turned by `angle` about the y axis.
+fn tilted(loops: Vec<Vec<Curve>>, origin: [f64; 3], angle: f64) -> LoftSection {
+    let (sin, cos) = angle.sin_cos();
+    LoftSection {
+        loops,
+        plane: LoftPlane {
+            origin,
+            x: [cos, 0., -sin],
+            y: [0., 1., 0.],
+        },
+    }
+}
+fn mass(model: &Model) -> f64 {
+    let mass = crate::analysis::mass_properties(model, 1e-7, 4_000_000).unwrap();
+    mass.signed_volume_mm3
+}
+
+#[test]
+fn sections_in_tilted_planes_are_joined_by_rulings() {
+    let pi = std::f64::consts::PI;
+    // A cylinder cut aslant: the rulings are its own.
+    for angle in [0.5_f64, 1e-4] {
+        let stretch = |x: f64| x / angle.cos();
+        let mut top = circle(3., [0., 0.]);
+        for p in top.iter_mut().flat_map(|c| &mut c.control_points) {
+            p[0] = stretch(p[0]);
+        }
+        let model = profile_loft_in_planes(
+            &[
+                tilted(vec![circle(3., [0., 0.])], [0.; 3], 0.),
+                tilted(vec![top], [0., 0., 10.], angle),
+            ],
+            1e-7,
+        )
+        .unwrap();
+        assert_eq!(model.faces.len(), 6);
+        assert!((mass(&model) / (90. * pi) - 1.).abs() < 1e-6, "{angle}");
+    }
+
+    // An elbow of straight chords, from either end and with planes facing any way.
+    let bar = |flip: f64| {
+        polygon(&[
+            [flip * 1., 0.],
+            [flip * 3., 0.],
+            [flip * 3., 2.],
+            [flip * 1., 2.],
+        ])
+    };
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let ring = |count: usize, step: f64| -> Vec<LoftSection> {
+        (0..count)
+            .map(|i| tilted(vec![bar(1.)], [0.; 3], step * i as f64))
+            .collect()
+    };
+    let mut elbow = ring(2, quarter);
+    assert!((mass(&profile_loft_in_planes(&elbow, 1e-7).unwrap()) - 8.).abs() < 1e-6);
+    elbow.reverse();
+    assert!((mass(&profile_loft_in_planes(&elbow, 1e-7).unwrap()) - 8.).abs() < 1e-6);
+    elbow[0] = tilted(vec![bar(-1.)], [0.; 3], quarter + std::f64::consts::PI);
+    assert!((mass(&profile_loft_in_planes(&elbow, 1e-7).unwrap()) - 8.).abs() < 1e-6);
+
+    // Most of a turn: parts far apart along the loft come near each other.
+    let model = profile_loft_in_planes(&ring(8, 0.8), 1e-7).unwrap();
+    let expected = 7. * 8. * 0.8_f64.sin();
+    assert!((mass(&model) - expected).abs() < 1e-6);
+    // More than a turn runs into itself.
+    assert_eq!(
+        profile_loft_in_planes(&ring(9, 0.8), 1e-7)
+            .unwrap_err()
+            .code,
+        "BREP_UNSUPPORTED_LOFT"
+    );
+}
+
+#[test]
+fn tilted_sections_of_different_shape_keep_their_holes() {
+    let model = profile_loft_in_planes(
+        &[
+            tilted(vec![square(8.), circle(3., [1., 0.])], [0.; 3], 0.),
+            tilted(
+                vec![ellipse(9., 6., [0., 0.]), square(2.)],
+                [5., 0., 20.],
+                0.6,
+            ),
+            tilted(
+                vec![circle(5., [0., 0.]), circle(2., [0., 1.])],
+                [25., 1., 30.],
+                1.5,
+            ),
+        ],
+        1e-7,
+    )
+    .unwrap();
+    assert_eq!(model.faces.iter().filter(|f| f.holes.len() == 1).count(), 2);
+    assert!(mass(&model) > 0.);
+
+    // The second plane cuts through the first section.
+    let crossing = profile_loft_in_planes(
+        &[
+            tilted(vec![square(8.)], [0.; 3], 0.),
+            tilted(vec![square(2.)], [0., 0., 3.], 1.),
+        ],
+        1e-7,
+    );
+    assert_eq!(crossing.unwrap_err().code, "BREP_UNSUPPORTED_LOFT");
+}
+
+#[test]
+fn sections_with_different_corners_and_no_common_centre_are_joined() {
+    // One corner cut off, another one cut twice.
+    let mut points: Vec<P2> = bracket(12., 3.)
+        .iter()
+        .map(|c| [c.control_points[0][0], c.control_points[0][1]])
+        .collect();
+    points.splice(0..1, [[0., 1.], [1., 0.]]);
+    let cut = || polygon(&points);
+    let plain = || bracket(10., 2.);
+    let up = loft(&[(vec![plain()], 0.), (vec![cut()], 10.)]).unwrap();
+    check("cut", &up, 11);
+    let down = loft(&[(vec![cut()], 0.), (vec![plain()], 10.)]).unwrap();
+    assert!((mass(&up) - mass(&down)).abs() < 1e-6);
+    // The leading station may lie between the others.
+    let both = loft(&[(vec![cut()], 0.), (vec![plain()], 10.), (vec![cut()], 20.)]).unwrap();
+    assert!((mass(&both) - 2. * mass(&up)).abs() < 1e-6);
+
+    // Smooth boundaries that no point sees whole.
+    let bean = |size: f64| {
+        let ring: [P2; 8] = [
+            [0., 4.],
+            [9., 8.],
+            [16., 0.],
+            [12., -3.],
+            [6., 2.],
+            [-6., 2.],
+            [-12., -3.],
+            [-9., 6.],
+        ];
+        let at = |i: usize| ring[i % 8].map(|c| c * size);
+        let middle = |i: usize| {
+            let (a, b) = (at(i), at(i + 1));
+            vec![(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.]
+        };
+        (0..8)
+            .rev()
+            .map(|i| Curve {
+                degree: 2,
+                knots: vec![0., 0., 0., 1., 1., 1.],
+                control_points: vec![middle(i + 1), at(i + 1).to_vec(), middle(i)],
+                weights: vec![1.; 3],
+                periodic: false,
+            })
+            .collect::<Vec<_>>()
+    };
+    let model = loft(&[(vec![bean(1.)], 0.), (vec![bean(1.5)], 12.)]).unwrap();
+    // Similar sections: the area grows with the square of the size.
+    let base = mass(&loft(&[(vec![bean(1.)], 0.), (vec![bean(1.)], 1.)]).unwrap());
+    assert!((mass(&model) / (base * 12. * (1. + 1.5 + 2.25) / 3.) - 1.).abs() < 1e-6);
 }

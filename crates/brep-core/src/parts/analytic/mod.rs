@@ -58,7 +58,7 @@ pub use rational_loft::{
 };
 
 pub mod g2_annular;
-pub use profile_loft::{LoftStation, profile_loft};
+pub use profile_loft::{LoftPlane, LoftSection, LoftStation, profile_loft, profile_loft_in_planes};
 pub use rational_loft::{
     AnnularCaps, AnnularProgressiveBody, ProgressiveBodyEvidence,
     progressive_profile_body_with_annular_caps, progressive_profile_body_with_automatic_caps,

@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v254: raw 24,778,937 bytes; lofts between tilted planes and sections with different corners
+  // Raised over v253: raw +14,000, geometry chunk +10,000 and total +10,000.
+  e0e0d323bb768d64c2be9a72e80af1ca720f9cd90dc22edee4b6e30fed8160f6: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 270,
+    geometryChunkBytes: 8_810_000,
+    totalAssetBytes: 17_550_000,
+    rawGeometryBytes: 24_780_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 509_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v253: raw 24,764,261 bytes; revolve, loft, corner rounding and smooth offset of any curve profile, one shared answer for linked copies
   // Raised over v252: raw +80,000, geometry chunk +24,000, DirectModeler +1,000 and total +100,000,
   // of which 61,000 for the lens calibration of the photo reconstruction.

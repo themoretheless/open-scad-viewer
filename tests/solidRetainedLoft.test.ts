@@ -99,7 +99,34 @@ it('refuses sections that no rulings join without changing them', async () => {
   expect(() => createRuledSketchLoft(solid, ['base', 'top'])).toThrow(/equally many holes/)
   const tilted = structuredClone(sketches)
   tilted[1]!.plane!.u = [0, 0, 1]
-  expect(() => createRuledSketchLoft(tilted, ['base', 'top'])).toThrow(/parallel planes/)
-  expect(() => createRuledSketchLoft(sketches, ['base', 'top', 'base'])).toThrow(/increasing heights/)
+  expect(() => createRuledSketchLoft(tilted, ['base', 'top'])).toThrow(/one side of the next section's plane/)
+  expect(() => createRuledSketchLoft(sketches, ['base', 'top', 'base'])).toThrow(/one side of the next section's plane/)
+  expect(sketches).toEqual(before)
+})
+it('joins sections in tilted planes and keeps them through STEP', async () => {
+  await warmGeometryKernel()
+  // A cylinder cut aslant: the rulings of the loft are its own.
+  const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)]
+  const sketches: DirectSketch[] = [
+    { id: 'round', name: 'Round', closed: true, points: [], analytic: { kind: 'circle', center: [0, 0], radius: 3 } },
+    {
+      ...ellipseSketch({ center: [0, 0], radiusA: 3 / cos, radiusB: 3, rotation: 0 }),
+      id: 'slant',
+      name: 'Slant',
+      closed: true,
+      plane: { origin: [0, 0, 10], u: [cos, 0, -sin], v: [0, 1, 0] },
+    },
+  ]
+  const before = structuredClone(sketches)
+  for (const ids of [
+    ['round', 'slant'],
+    ['slant', 'round'],
+  ]) {
+    const { brep } = createRuledSketchLoft(sketches, ids)
+    expect(analyzeNurbsBrep(brep).signedVolumeMm3).toBeCloseTo(90 * Math.PI, 5)
+    const back = importDirectStepV3(exportDirectStepV3(brep).text).model
+    expect(back.faces).toHaveLength(brep.faces.length)
+    expect(analyzeNurbsBrep(back).signedVolumeMm3).toBeCloseTo(90 * Math.PI, 5)
+  }
   expect(sketches).toEqual(before)
 })

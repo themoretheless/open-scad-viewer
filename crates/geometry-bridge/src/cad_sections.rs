@@ -183,26 +183,41 @@ fn exact_similarity(a: &[Vec<Curve>], b: &[Vec<Curve>]) -> Option<(f64, [f64; 2]
     exact.then_some((scale, offset))
 }
 
-/// Solid between parallel closed sections of any boundary curves.
+/// Solid between closed sections of any boundary curves.
 fn profile_loft(profiles: &[&Value]) -> Result<brep_core::Model> {
     let [origin, u, v] = plane(profiles[0])?;
     if (dot(u, u) - 1.).abs() > 1e-12 || (dot(v, v) - 1.).abs() > 1e-12 || dot(u, v).abs() > 1e-12 {
         return Err(input("Loft sections require an orthonormal sketch basis."));
     }
     let n = cross(u, v);
+    let mut planes = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        planes.push(plane(profile)?);
+    }
+    let parallel = |[_, x, y]: &[[f64; 3]; 3]| {
+        dot(*x, n).abs() <= 1e-9
+            && dot(*y, n).abs() <= 1e-9
+            && (dot(cross(*x, *y), n).abs() - 1.).abs() <= 1e-9
+    };
+    if !planes.iter().all(parallel) {
+        let sections = profiles
+            .iter()
+            .zip(planes)
+            .map(|(profile, [origin, x, y])| {
+                Ok(brep_core::LoftSection {
+                    loops: section_loops(profile)?,
+                    plane: brep_core::LoftPlane { origin, x, y },
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return brep_core::profile_loft_in_planes(&sections, 1e-7);
+    }
     let mut stations = Vec::with_capacity(profiles.len());
     let mut offsets = Vec::with_capacity(profiles.len());
     let mut same_basis = true;
-    for profile in profiles {
+    let mut heights = Vec::with_capacity(profiles.len());
+    for (profile, [start, x, y]) in profiles.iter().zip(planes) {
         let mut loops = section_loops(profile)?;
-        let [start, x, y] = plane(profile)?;
-        let across = cross(x, y);
-        if dot(x, n).abs() > 1e-9
-            || dot(y, n).abs() > 1e-9
-            || (dot(across, n).abs() - 1.).abs() > 1e-9
-        {
-            return Err(input("Loft sections must lie in parallel planes."));
-        }
         let delta: [f64; 3] = std::array::from_fn(|i| start[i] - origin[i]);
         let offset = [dot(delta, u), dot(delta, v)];
         if x == u && y == v {
@@ -227,11 +242,12 @@ fn profile_loft(profiles: &[&Value]) -> Result<brep_core::Model> {
         }
         stations.push(brep_core::LoftStation {
             loops,
-            height: dot(delta, n),
+            plane: brep_core::LoftPlane::level(dot(delta, n)),
         });
+        heights.push(dot(delta, n));
     }
     // Sections may be chosen from either end.
-    let rising = stations[1].height > stations[0].height;
+    let rising = heights[1] > heights[0];
     let similar = if rising && same_basis && stations.len() == 2 {
         let base = section_loops(profiles[0])?;
         exact_similarity(&base, &section_loops(profiles[1])?).map(|(scale, own)| (base, scale, own))
@@ -243,7 +259,7 @@ fn profile_loft(profiles: &[&Value]) -> Result<brep_core::Model> {
         brep_core::prism::loft_scaled(
             &base,
             0.,
-            stations[1].height,
+            heights[1],
             scale,
             [own[0] + offsets[1][0], own[1] + offsets[1][1]],
         )?

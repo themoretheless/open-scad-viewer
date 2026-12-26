@@ -1,4 +1,5 @@
-//! Ruled lofts between parallel sections of general rational curves.
+//! Ruled lofts between sections of general rational curves. Tilted planes are
+//! reduced to parallel ones in `planes`.
 //!
 //! The boundaries of all stations are cut into the same number of pieces and
 //! joined by straight rulings. At every height between two stations the
@@ -8,6 +9,12 @@
 //! run along one direction and all other parts are kept apart by subdivision.
 //! Holes are proved clear of every other boundary by the same subdivision.
 use super::*;
+
+mod matching;
+mod planes;
+use matching::Matching;
+use planes::{Images, face_along, layers_apart};
+pub use planes::{LoftPlane, LoftSection};
 
 fn side(a: P2, b: P2) -> f64 {
     a[0] * b[1] - a[1] * b[0]
@@ -20,11 +27,11 @@ type P2 = [f64; 2];
 /// Control points of a piece as x w, y w, w.
 type Piece = Vec<[f64; 3]>;
 
-/// Boundaries of one station, in the plane coordinates shared by all, and its
-/// height along their common normal.
+/// Boundaries of one station in the coordinates of its plane. All planes face
+/// along the loft, and their axes follow each other without a twist.
 pub struct LoftStation {
     pub loops: Vec<Vec<Curve>>,
-    pub height: f64,
+    pub plane: LoftPlane,
 }
 
 const MAX_FACES: usize = 256;
@@ -646,50 +653,13 @@ fn match_holes(previous: &[Ring], rings: Vec<Ring>) -> Vec<Ring> {
 
 /// Cut one boundary of all stations into matching pieces of one degree and
 /// prove the sections between them simple.
-fn match_pieces(rings: &mut [Ring], by_angle: bool, cells: &mut usize) -> Result<Vec<Vec<Piece>>> {
-    let mut period = 1.;
-    if by_angle {
-        for ring in rings.iter_mut() {
-            ring.place_by_angle()?;
-        }
-    } else {
-        let mut previous: Option<Vec<P2>> = None;
-        for ring in rings.iter_mut() {
-            let corners = ring.corners()?;
-            period = corners.len() as f64;
-            let places = corners
-                .iter()
-                .map(|&i| Ok(difference(point(&ring.spans[i], 0.)?, ring.centre)))
-                .collect::<Result<Vec<_>>>()?;
-            let count = places.len();
-            if count == 0 || previous.as_ref().is_some_and(|p| p.len() != count) {
-                return Err(refused("Loft sections have different corners"));
-            }
-            let first = previous.as_ref().map_or(0, |previous| {
-                let cost = |shift: usize| -> f64 {
-                    (0..count)
-                        .map(|i| {
-                            let d = difference(places[(i + shift) % count], previous[i]);
-                            d[0] * d[0] + d[1] * d[1]
-                        })
-                        .sum()
-                };
-                (0..count)
-                    .min_by(|&a, &b| cost(a).total_cmp(&cost(b)))
-                    .unwrap_or(0)
-            });
-            let start = corners[first];
-            let total = ring.spans.len();
-            ring.start_at(start);
-            let mut corners: Vec<_> = corners
-                .iter()
-                .map(|c| (c + total - start) % total)
-                .collect();
-            corners.sort_unstable();
-            ring.place_by_corners(&corners)?;
-            previous = Some((0..count).map(|i| places[(i + first) % count]).collect());
-        }
-    }
+fn match_pieces(
+    rings: &mut [Ring],
+    planes: &[&LoftPlane],
+    matching: Matching,
+    cells: &mut usize,
+) -> Result<Vec<Vec<Piece>>> {
+    let period = matching::place(rings, matching)?;
     let mut cuts: Vec<f64> = Vec::new();
     for joint in rings.iter().flat_map(|ring| &ring.joints) {
         if !cuts.iter().any(|c| {
@@ -722,13 +692,23 @@ fn match_pieces(rings: &mut [Ring], by_angle: bool, cells: &mut usize) -> Result
             station[i] = elevate(std::mem::take(&mut station[i]), degree);
         }
     }
-    for (pair, rings) in stations.windows(2).zip(rings.windows(2)) {
-        let turned = pair[0]
+    for ((pair, rings), planes) in stations
+        .windows(2)
+        .zip(rings.windows(2))
+        .zip(planes.windows(2))
+    {
+        let images = Images::new([planes[0], planes[1]], [&pair[0], &pair[1]])?;
+        let [a, b] = [0, 1].map(|side| {
+            let pieces = pair[side].iter().map(|p| images.piece(side, p));
+            pieces.collect::<Vec<_>>()
+        });
+        let [ca, cb] = [0, 1].map(|side| images.centre(side, &rings[side]));
+        let turned = a
             .iter()
-            .zip(&pair[1])
-            .try_for_each(|(a, b)| turns_one_way(a, rings[0].centre, b, rings[1].centre, cells));
+            .zip(&b)
+            .try_for_each(|(a, b)| turns_one_way(a, ca, b, cb, cells));
         if turned.is_err() {
-            stays_simple(&pair[0], &pair[1], cells)?;
+            stays_simple(&a, &b, cells)?;
         }
     }
     Ok(stations)
@@ -748,18 +728,26 @@ fn curve(piece: &Piece, place: impl Fn(P2) -> Vec<f64>) -> Curve {
     }
 }
 
-/// Solid between two or more parallel sections, joined by straight rulings.
-/// Boundaries with equally many corners are joined corner to corner, others
-/// along equal directions from their centres. Heights must increase.
+/// Solid through sections in planes of any directions, in the order given.
+pub fn profile_loft_in_planes(sections: &[LoftSection], tolerance: f64) -> Result<Model> {
+    if !(2..=64).contains(&sections.len()) {
+        return Err(refused("Loft requires 2..64 sections"));
+    }
+    profile_loft(&face_along(sections, tolerance)?, tolerance)
+}
+
+/// Solid between two or more sections, joined by straight rulings. Boundaries
+/// with equally many corners are joined corner to corner, others along equal
+/// directions from their centres or, failing that, at their nearest corners.
+/// Every section must lie ahead of the one
+/// before it, and that one behind it.
 pub fn profile_loft(stations: &[LoftStation], tolerance: f64) -> Result<Model> {
     if !(2..=64).contains(&stations.len()) {
         return Err(refused("Loft requires 2..64 sections"));
     }
-    let rises = |p: &[LoftStation]| {
-        p[1].height - p[0].height > 1e-7 && p.iter().all(|s| s.height.abs() <= 1e6)
-    };
-    if !stations.windows(2).all(rises) {
-        return Err(refused("Loft sections must lie at increasing heights"));
+    let planes: Vec<_> = stations.iter().map(|s| &s.plane).collect();
+    if !planes.iter().all(|p| p.is_valid()) {
+        return Err(refused("Loft planes need orthonormal axes"));
     }
     let mut rings: Vec<Vec<Ring>> = Vec::with_capacity(stations.len());
     for station in stations {
@@ -778,10 +766,17 @@ pub fn profile_loft(stations: &[LoftStation], tolerance: f64) -> Result<Model> {
     let mut pieces = Vec::with_capacity(rings[0].len());
     for _ in 0..rings[0].len() {
         let mut one: Vec<Ring> = rings.iter_mut().map(|r| r.remove(0)).collect();
-        pieces.push(match match_pieces(&mut one, false, &mut cells) {
-            Ok(matched) => matched,
-            Err(_) => match_pieces(&mut one, true, &mut cells)?,
-        });
+        let mut attempt = |matching| {
+            // What a failed attempt spent does not count against the next.
+            let mut left = cells;
+            let matched = match_pieces(&mut one, &planes, matching, &mut left);
+            matched.map(|matched| (matched, left))
+        };
+        let (matched, left) = attempt(Matching::Corners)
+            .or_else(|_| attempt(Matching::Directions))
+            .or_else(|_| attempt(Matching::Nearest))?;
+        cells = left;
+        pieces.push(matched);
     }
     let faces: usize = pieces.iter().map(|b| b[0].len()).sum();
     if faces * (stations.len() - 1) + 2 > MAX_FACES {
@@ -790,17 +785,41 @@ pub fn profile_loft(stations: &[LoftStation], tolerance: f64) -> Result<Model> {
             "Ruled loft exceeds 256 faces",
         ));
     }
-    for (i, a) in pieces.iter().enumerate() {
-        for b in &pieces[i + 1..] {
-            for (a, b) in a.windows(2).zip(b.windows(2)) {
-                for (a0, a1) in a[0].iter().zip(&a[1]) {
-                    for (b0, b1) in b[0].iter().zip(&b[1]) {
-                        stay_apart([a0, a1], [b0, b1], &mut cells)?;
-                    }
+    for layer in 0..stations.len() - 1 {
+        let whole = |station: usize| -> Vec<Piece> {
+            let all = pieces.iter().flat_map(|b| &b[station]);
+            all.cloned().collect()
+        };
+        let sections = [whole(layer), whole(layer + 1)];
+        let images = Images::new(
+            [planes[layer], planes[layer + 1]],
+            [&sections[0], &sections[1]],
+        )?;
+        let walls: Vec<Vec<[Piece; 2]>> = pieces
+            .iter()
+            .map(|b| {
+                let ends = b[layer].iter().zip(&b[layer + 1]);
+                ends.map(|(p, q)| [images.piece(0, p), images.piece(1, q)])
+                    .collect()
+            })
+            .collect();
+        for (i, a) in walls.iter().enumerate() {
+            for a in a {
+                for b in walls[i + 1..].iter().flatten() {
+                    stay_apart([&a[0], &a[1]], [&b[0], &b[1]], &mut cells)?;
                 }
             }
         }
     }
+    let points: Vec<Vec<[f64; 3]>> = (0..stations.len())
+        .map(|station| {
+            let controls = pieces.iter().flat_map(|b| b[station].iter().flatten());
+            controls
+                .map(|p| planes[station].place([p[0] / p[2], p[1] / p[2]]))
+                .collect()
+        })
+        .collect();
+    layers_apart(&planes, &points)?;
     // Holes run the other way, with the material on their left.
     for boundary in &mut pieces[1..] {
         for station in boundary {
@@ -819,8 +838,8 @@ fn build(pieces: &[Vec<Vec<Piece>>], stations: &[LoftStation], tolerance: f64) -
     let mut caps = [Vec::new(), Vec::new()];
     for boundary in pieces {
         let spatial = |station: usize, i: usize| {
-            let z = stations[station].height;
-            curve(&boundary[station][i], |p| vec![p[0], p[1], z])
+            let plane = &stations[station].plane;
+            curve(&boundary[station][i], |p| plane.place(p).to_vec())
         };
         let count = boundary[0].len();
         let ids: Vec<Vec<usize>> = (0..stations.len())
@@ -880,7 +899,7 @@ fn build(pieces: &[Vec<Vec<Piece>>], stations: &[LoftStation], tolerance: f64) -
         caps[1].push(ids[stations.len() - 1].clone());
     }
     for (caps, station) in caps.iter().zip([0, stations.len() - 1]) {
-        let z = stations[station].height;
+        let place = |x: f64, y: f64| stations[station].plane.place([x, y]).to_vec();
         let outer: Vec<Curve> = pieces[0][station]
             .iter()
             .map(|p| curve(p, |p| p.to_vec()))
@@ -895,7 +914,7 @@ fn build(pieces: &[Vec<Vec<Piece>>], stations: &[LoftStation], tolerance: f64) -
                     build.coedge(
                         ids[i],
                         ids[(i + 1) % ids.len()],
-                        curve(piece, |p| vec![p[0], p[1], z]),
+                        curve(piece, |p| place(p[0], p[1])),
                         curve(piece, |p| {
                             (0..2)
                                 .map(|k| (p[k] - min[k]) / (max[k] - min[k]))
@@ -914,8 +933,8 @@ fn build(pieces: &[Vec<Vec<Piece>>], stations: &[LoftStation], tolerance: f64) -
                 knots_u: vec![0., 0., 1., 1.],
                 knots_v: vec![0., 0., 1., 1.],
                 control_points: vec![
-                    vec![vec![min[0], min[1], z], vec![min[0], max[1], z]],
-                    vec![vec![max[0], min[1], z], vec![max[0], max[1], z]],
+                    vec![place(min[0], min[1]), place(min[0], max[1])],
+                    vec![place(max[0], min[1]), place(max[0], max[1])],
                 ],
                 weights: vec![vec![1., 1.], vec![1., 1.]],
                 periodic_u: false,

@@ -195,13 +195,13 @@ pub use crate::sweep_offset::sweep_retained_walls;
 pub use crate::sweep_offset::sweep_station_reconstruction;
 pub use analytic::{
     AffinePose, AffineStationLimits, AffineStationWalls, FiberedBody, FiberedBodyAttempt,
-    FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, LoftStation, SmoothStationWalls,
+    FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, LoftPlane, LoftSection, LoftStation, SmoothStationWalls,
     affine_station_walls, capped_loft_surfaces, capped_loft_with_caps,
     capped_loft_with_caps_checked, construct_fibered_body, cylinder, frustum, natural_section_loft,
     periodic_section_loft, progressive_affine_profile_body, progressive_authored_profile_body,
     progressive_guided_profile_body, progressive_profile_body, rational_section_loft, revolve,
     revolve_angle, revolve_region, revolve_region_angle, revolve_wire, revolve_wire_angle,
-    profile_loft, ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
+    profile_loft, profile_loft_in_planes, ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
     verify_fibered_body,
 };
 pub use analytic_boolean::{BooleanCertificate, analytic_boolean, analytic_boolean_audited};
