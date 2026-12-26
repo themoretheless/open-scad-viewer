@@ -350,8 +350,8 @@ function* directDocumentValidation(
       validateSlotDefinition(s.slot)
     }
     if (s.retainedProfile) {
-      if (s.analytic || s.dimensions?.length || s.constraints?.length)
-        throw Error('Retained profiles cannot carry polygon dimensions or a second analytic definition.')
+      if (s.analytic || s.constraints?.length || (s.editablePath && s.dimensions?.length))
+        throw Error('Retained profiles cannot carry polygon constraints or a second analytic definition.')
       const profile = validateBrepProfile(s.retainedProfile.loops, 'material-left', s.retainedProfile.toleranceMm)
       const next = withRetainedProfile(s, profile)
       Object.assign(s, next)

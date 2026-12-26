@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sketchNodes } from '../app/directDimensions'
 import { useSurfaceBody } from './directModeler/useSurfaceBody'
 import { useRetainedFaceSelection } from './directModeler/useRetainedFaceSelection'
 import { isTrackpadPan } from '../render/cameraGestures'
@@ -265,6 +266,7 @@ function createExactSlot(){const sketch=numericSlotResult.value;if(tool.value!==
 const slotEditWorker=createSolidPreviewWorker(),slotEditError=ref(''),slotEditPending=ref(false)
 let slotEditGeneration=0
 onUnmounted(()=>{slotEditGeneration++;slotEditWorker.cancel();slotEditWorker.dispose()})
+const dimensionNodes=computed<Point2[]>(()=>{const s=selectedSketch.value;if(!s||s.analytic||s.editablePath||!exactCardOpen.value)return[];try{return sketchNodes(s).points}catch{return[]}})
 const selectedSlot=computed(()=>{const s=selectedSketch.value;return s?.slot&&s.retainedProfile?slotDimensions(s.slot):null})
 async function editSlot(change:{length?:number;width?:number}){
  const s=selectedSketch.value,generation=++slotEditGeneration;slotEditError.value=''

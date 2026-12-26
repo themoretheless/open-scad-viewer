@@ -48,6 +48,7 @@ mod cad_clearance;
 mod cad_client_geometry;
 mod cad_diagnostics;
 mod cad_dimensions;
+mod cad_profile_dimensions;
 mod cad_display;
 mod step_lod0;
 mod step_scene;

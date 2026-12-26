@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v255: raw 24,824,160 bytes; dimensions of any curve profile, smooth offsets where parts disappear, robust self-crossing outlines
+  // Raised over v254: raw +46,000, geometry chunk +10,000 and total +12,000.
+  af1785ca993a0254113190246b19c4031aaa22b9a8627a86763320a5906c65b4: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 271,
+    geometryChunkBytes: 8_820_000,
+    totalAssetBytes: 17_562_000,
+    rawGeometryBytes: 24_826_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 509_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v254: raw 24,778,937 bytes; lofts between tilted planes and sections with different corners
   // Raised over v253: raw +14,000, geometry chunk +10,000 and total +10,000.
   e0e0d323bb768d64c2be9a72e80af1ca720f9cd90dc22edee4b6e30fed8160f6: Object.freeze({

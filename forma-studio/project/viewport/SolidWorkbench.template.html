@@ -284,7 +284,7 @@
                 <g pointer-events="none" fill="#ffc45b" :font-size="views['2d']/25">
                   <template v-for="d in dimensionLabels" :key="'lines-'+d.key"><polyline v-for="(line,i) in d.lines" :key="i" :points="line.map(p=>`${p[0]},${-p[1]}`).join(' ')" fill="none" stroke="#ffc45b" stroke-width="1" vector-effect="non-scaling-stroke" /></template>
                   <text v-for="d in dimensionLabels" :key="d.key" :x="d.point[0]" :y="-d.point[1]-views['2d']/35" text-anchor="middle">{{ d.text }}</text>
-                  <template v-if="selectedSketch && exactCardOpen && !selectedSketch.analytic && !selectedSketch.retainedProfile"><text v-for="(p,i) in selectedSketch.points" :key="'point-'+i" v-show="selectedSketch.points.length<=16 || selectedSketch.dimensions?.some(d=>'a' in d && (d.a===i || d.b===i || (d.kind==='angle' && d.c===i)))" :x="p[0]+views['2d']/100" :y="-p[1]+views['2d']/75">{{ i }}</text></template>
+                  <template v-if="selectedSketch && exactCardOpen"><text v-for="(p,i) in dimensionNodes" :key="'point-'+i" v-show="dimensionNodes.length<=16 || selectedSketch.retainedProfile || selectedSketch.dimensions?.some(d=>d.a===i || ('b' in d && d.b===i) || (d.kind==='angle' && d.c===i))" :x="p[0]+views['2d']/100" :y="-p[1]+views['2d']/75">{{ i }}</text></template>
                 </g>
                 <path v-for="(loop,i) in workplaneOutline" :key="'workplane-'+i" :d="'M '+loop.map(p=>project(p,'2d').join(',')).join(' L ')+' Z'" fill="var(--border)" fill-opacity=".2" stroke="var(--text-dim)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" pointer-events="none" />
                 <g v-for="s in visibleSketches" v-show="!(profileBooleanOperation(advancedOp) && advancedPreview.document && surfaceInputs.includes(s.id))" :key="s.id" :pointer-events="objectSelectable(s.id)?undefined:'none'">
@@ -996,7 +996,7 @@
         <template #opacity><input type="number" min="0" max="1" step=".1" :aria-label="label('Непрозрачность','Opacity')" :value="selectedBody.material?.opacity??1" @change="changeMaterialParameter('opacity',$event)"></template>
       </FormaRegion>
       <MaterialTextureControls v-if="selectedBody" :key="'texture-'+selectedBody.id" :texture="selectedBody.material?.texture" :environment="document.environment??'none'" :gpu="gpuActive" :locale="locale" :unit="editorUnit" @texture="changeMaterialTexture" @environment="changeSceneEnvironment" />
-      <SketchDimensionPanel :unit="editorUnit" v-if="selectedSketch && !selectedSketch.retainedProfile" :key="selectedSketch.id" :sketch="selectedSketch" :sketches="document.sketches" :locale="locale" @change="updateDimensionSketch" />
+      <SketchDimensionPanel :unit="editorUnit" v-if="selectedSketch && !selectedSketch.editablePath" :key="selectedSketch.id" :sketch="selectedSketch" :sketches="document.sketches" :locale="locale" @change="updateDimensionSketch" />
       <section v-if="selectedSlot" :key="'slot-'+selectedSketch!.id" :aria-label="label('Размеры паза','Slot dimensions')">
         <FormaRegion :source="slotDimensionsUi" :state="{lengthLabel:lengthLabel('Длина паза, мм','Slot length, mm'),widthLabel:lengthLabel('Ширина паза, мм','Slot width, mm'),error:slotEditError,showError:!!slotEditError}">
           <template #length><CadQuantityInput :unit="editorUnit" :model-value="selectedSlot.length" :locale="locale" :min=".02" :max="2000000" :aria-label="lengthLabel('Длина выбранного паза, мм','Selected slot length, mm')" @update:model-value="value=>editSlot({length:value})" /></template>

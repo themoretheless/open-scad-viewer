@@ -208,7 +208,7 @@ export function trimSketchConstraints(
   // exactly one match) in one piece keeps measuring the same distance or angle there; the rest are dropped.
   const droppedDimensions: SketchDimension[] = []
   for (const d of s.dimensions ?? []) {
-    const ends = 'a' in d ? ('c' in d ? [d.a, d.b, d.c] : [d.a, d.b]) : []
+    const ends = 'b' in d ? ('c' in d ? [d.a, d.b, d.c] : [d.a, d.b]) : []
     const hit = ends.length
       ? carried.flatMap(piece => {
           const to = ends.map(k => {

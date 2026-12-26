@@ -82,7 +82,7 @@ fn minkowski_result(c:brep_core::profile_certificate::MinkowskiRegionCertificate
 }
 
 /// The offset as smooth curves, admitted only next to a certified polygon of the
-/// whole region offset. None where part of the boundary disappears.
+/// whole region offset.
 fn smooth_offset(loops:&[Vec<Curve>],distance:f64,e:f64,tolerance:f64)->Option<Value>{
     let curves=brep_core::smooth_offset::offset(loops,distance,e/20.,tolerance).ok()?;
     let nominal=e/4.;
@@ -607,12 +607,13 @@ mod tests {
             {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[-9.,0.],[-9.,-5.],[0.,-5.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false},
             {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[0.,-5.],[9.,-5.],[9.,0.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false}
         ]]);
-        for (distance, smooth) in [(2., true), (-1.5, true), (-4., false)] {
+        // At -4 the tight ends of the ellipse disappear.
+        for distance in [2., -1.5, -4.] {
             let result = dispatch(json!({"op":"brep_profile_offset","loops":ellipse,"distance":distance})).unwrap();
             let curves: Vec<Vec<Curve>> = value_codec::from_value(result["loops"].clone()).unwrap();
             assert_eq!(curves.len(), 1);
-            assert_eq!(curves[0].iter().all(|c| c.degree == 3), smooth, "{distance}");
-            assert!(!smooth || curves[0].len() <= 16, "{}", curves[0].len());
+            assert!(curves[0].iter().all(|c| c.degree == 3), "{distance}");
+            assert!(curves[0].len() <= 16, "{}", curves[0].len());
             assert_eq!(result["maximumSourceDeviationMm"], json!(0.02));
         }
     }

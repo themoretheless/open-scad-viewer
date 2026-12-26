@@ -216,10 +216,12 @@ export function transformRetainedSketch(
     offset += curve.controlPoints.length
   }
   const [a, b] = transformed.points.slice(offset) as Point2[]
-  return withRetainedProfile(
+  const moved = withRetainedProfile(
     slot ? { ...sketch, slot: { a: a!, b: b!, width: slot.width * scale } } : sketch,
     validateBrepProfile(profile.loops, 'material-left', profile.toleranceMm),
   )
+  // The curves are the same ones, so dimensions still name them.
+  return sketch.dimensions?.length ? { ...moved, dimensions: sketch.dimensions } : moved
 }
 export function requirePolylineSketch(sketch: DirectSketch) {
   if (sketch.editablePath) throw Error('Edit the source Bézier path before using this polygon-only operation.')

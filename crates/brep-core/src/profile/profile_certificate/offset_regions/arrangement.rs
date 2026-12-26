@@ -7,6 +7,28 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::profile::profile_certificate) type Point = [Q; 2];
 pub(in crate::profile::profile_certificate) type Rings = Vec<Vec<Point>>;
 type Edge = (Point, Point);
+/// Doubles on both sides of every coordinate, to settle most comparisons
+/// without multiplying long integers.
+type Near = [[f64; 2]; 2];
+fn near(p: &Point) -> Near {
+    use num_traits::ToPrimitive;
+    std::array::from_fn(|k| {
+        let v = p[k].to_f64().filter(|v| v.is_finite());
+        v.map_or([f64::NEG_INFINITY, f64::INFINITY], |v| {
+            [v.next_down().next_down(), v.next_up().next_up()]
+        })
+    })
+}
+/// Exact order of coordinate `k` of two points.
+fn order(p: (&Point, &Near), q: (&Point, &Near), k: usize) -> std::cmp::Ordering {
+    if p.1[k][1] < q.1[k][0] {
+        std::cmp::Ordering::Less
+    } else if p.1[k][0] > q.1[k][1] {
+        std::cmp::Ordering::Greater
+    } else {
+        p.0[k].cmp(&q.0[k])
+    }
+}
 fn difference(a: &Point, b: &Point) -> Point {
     [&a[0] - &b[0], &a[1] - &b[1]]
 }
@@ -92,7 +114,9 @@ fn winding(p: &Point, edges: &[Edge]) -> Result<i64> {
 /// Exact limiting winding at M + epsilon*N, epsilon -> 0+. Each ray
 /// predicate is linear in epsilon, so the first nonzero coefficient gives
 /// its sign. Atomic edge interiors contain no other crossing vertex.
-fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
+fn winding_limit(m: &Point, n: &Point, edges: &[Edge], bounds: &[[Near; 2]]) -> Result<i64> {
+    use std::cmp::Ordering::{Greater, Less};
+    let place = (m, &near(m));
     let sign = |a: Q, b: Q| {
         if !a.is_zero() {
             a.cmp(&Q::zero())
@@ -103,13 +127,18 @@ fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
     let mut value = 0;
     let level = -&n[1];
     let level = level.cmp(&Q::zero());
-    let above = |p: &Point| p[1].cmp(&m[1]).then(level) == std::cmp::Ordering::Greater;
-    for (a, b) in edges {
+    for ((a, b), [near_a, near_b]) in edges.iter().zip(bounds) {
         // Comparisons settle an edge whose box does not hold M. M is off such an edge, the ray crosses it only
         // when its ends are on both sides, and M left of the box is left of the crossing.
-        let [up, down] = [!above(a) && above(b), above(a) && !above(b)];
-        let [left, right] = [m[0] < a[0] && m[0] < b[0], m[0] > a[0] && m[0] > b[0]];
-        let apart = left || right || (m[1] < a[1] && m[1] < b[1]) || (m[1] > a[1] && m[1] > b[1]);
+        let heights = [order((a, near_a), place, 1), order((b, near_b), place, 1)];
+        let [above_a, above_b] = heights.map(|h| h.then(level) == Greater);
+        let [up, down] = [!above_a && above_b, above_a && !above_b];
+        if !up && !down && heights[0] == heights[1] && heights[0].is_ne() {
+            continue;
+        }
+        let sides = [order((a, near_a), place, 0), order((b, near_b), place, 0)];
+        let left = sides == [Greater; 2];
+        let apart = left || sides == [Less; 2] || heights == [Greater; 2] || heights == [Less; 2];
         if apart {
             value += i64::from(left && up) - i64::from(left && down);
             continue;
@@ -227,28 +256,23 @@ type AtomicEdges = BTreeMap<Edge, Vec<i64>>;
 /// Parameters along every input edge where another edge meets it, always
 /// including both ends.
 fn segment_cuts(original: &[OwnedEdge]) -> Result<Vec<Vec<Q>>> {
-    let bboxes: Vec<[(&Q, &Q); 2]> = original
+    let bounds: Vec<[Near; 2]> = original
         .iter()
-        .map(|((a, b), _)| {
-            [
-                ((&a[0]).min(&b[0]), (&a[0]).max(&b[0])),
-                ((&a[1]).min(&b[1]), (&a[1]).max(&b[1])),
-            ]
-        })
+        .map(|((a, b), _)| [near(a), near(b)])
         .collect();
+    // Bounds that lie apart; `parameters` compares the rest exactly.
+    let apart = |[a, b]: &[Near; 2], [c, d]: &[Near; 2]| {
+        (0..2).any(|k| {
+            a[k][1].max(b[k][1]) < c[k][0].min(d[k][0])
+                || c[k][1].max(d[k][1]) < a[k][0].min(b[k][0])
+        })
+    };
     let mut cuts = vec![vec![Q::zero(), Q::one()]; original.len()];
     let mut incidences = 0;
     for i in 0..original.len() {
-        let box_i = &bboxes[i];
         let ((a, b), _) = &original[i];
         for j in i + 1..original.len() {
-            // Exact axis boxes avoid rational division for separated segments.
-            let box_j = &bboxes[j];
-            if box_i[0].1 < box_j[0].0
-                || box_j[0].1 < box_i[0].0
-                || box_i[1].1 < box_j[1].0
-                || box_j[1].1 < box_i[1].0
-            {
+            if apart(&bounds[i], &bounds[j]) {
                 continue;
             }
             let ((c, d), _) = &original[j];
@@ -293,6 +317,10 @@ fn material_boundary(
     material: &dyn Fn(&[i64]) -> bool,
 ) -> Result<BTreeSet<Edge>> {
     let mut selected = BTreeSet::<Edge>::new();
+    let bounds: Vec<Vec<[Near; 2]>> = originals
+        .iter()
+        .map(|edges| edges.iter().map(|(a, b)| [near(a), near(b)]).collect())
+        .collect();
     for ((a, b), jump) in atomic {
         if jump.iter().all(|j| *j == 0) {
             continue;
@@ -302,7 +330,8 @@ fn material_boundary(
         let normal = [-&direction[1], direction[0].clone()];
         let left = originals
             .iter()
-            .map(|edges| winding_limit(&middle, &normal, edges))
+            .zip(&bounds)
+            .map(|(edges, bounds)| winding_limit(&middle, &normal, edges, bounds))
             .collect::<Result<Vec<_>>>()?;
         let right: Vec<_> = left.iter().zip(jump).map(|(a, b)| a - b).collect();
         if material(&left) && !material(&right) {

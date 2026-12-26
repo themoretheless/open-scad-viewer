@@ -1,7 +1,8 @@
 //! Even-odd arrangement of authored spans. Native intersections split original
 //! carriers; winding probes separated from every control hull choose material.
 use super::arrangement_ops as arrangement;
-use super::{Result, controls, injective, point_inside, refused};
+use super::probe_ops::material_sides;
+use super::{Result, controls, injective, refused, refused_at};
 use crate::Curve;
 use nurbs_core::intersection::{CurveCurveComponentKind, intersect_curve_curve_report};
 
@@ -9,16 +10,8 @@ use nurbs_core::intersection::{CurveCurveComponentKind, intersect_curve_curve_re
 const MAX_WIRES: usize = 32;
 /// Roundoff multiple admitted when conforming trim endpoints and jets.
 const JET_ROUNDOFF: f64 = 512.;
-/// Side-probe distances, in tolerances; both must agree.
-const PROBE_DISTANCES: [f64; 2] = [32., 64.];
-/// Subdivision work allowed while separating side probes from other hulls.
-const PROBE_WORK_BUDGET: usize = 100_000;
-/// Subdivision depth allowed while separating a side probe from one hull.
-const PROBE_SPLIT_DEPTH: usize = 40;
-/// Roundoff multiple of the tangent-coordinate monotonicity test.
-const TANGENT_ROUNDOFF: f64 = 256.;
-/// Roundoff multiple of the probe/hull separation test.
-const PROBE_ROUNDOFF: f64 = 512.;
+/// Halvings of a span whose stationary parameters are not proved complete.
+const HALVINGS: u8 = 12;
 
 /// Upward-rounded L1 distance between the first two coordinates.
 fn l1_upper(p: &[f64], q: &[f64]) -> f64 {
@@ -55,9 +48,83 @@ fn conform_endpoint_jets(c: &mut Curve, tolerance: f64) -> Result<()> {
     Ok(())
 }
 
+/// Boundaries of the points that the wires go around an odd number of times.
 pub fn normalize(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {
-    if wires.is_empty() {
+    let (curves, mut work) = arrange(wires, tolerance)?;
+    if curves.is_empty() {
         return Ok(Vec::new());
+    }
+    let pieces = orient_fragments(&curves, tolerance, &mut work)?;
+    super::boolean_ops::assemble(pieces, tolerance, true)
+}
+
+/// The parts of the wires between their crossings, each followed the way it
+/// was given, with their scores.
+pub(crate) fn scored_parts(
+    wires: &[Vec<Curve>],
+    tolerance: f64,
+    score: impl Fn(&Curve) -> Result<f64>,
+) -> Result<Vec<(Curve, f64)>> {
+    let (parts, _) = arrange(wires, tolerance)?;
+    parts
+        .into_iter()
+        .map(|part| score(&part).map(|s| (part, s)))
+        .collect()
+}
+
+/// Boundaries made of the parts whose score is at least `limit`. Where more
+/// parts come to a point than leave it, or the other way round, those with the
+/// lowest score go; with `single` also where the boundary passes twice.
+pub(crate) fn assemble_parts(
+    parts: &[(Curve, f64)],
+    limit: f64,
+    single: bool,
+    tolerance: f64,
+) -> Result<Vec<Vec<Curve>>> {
+    let mut vertices: Vec<[f64; 2]> = Vec::new();
+    let mut vertex = |p: &[f64]| {
+        let near =
+            |q: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) <= arrangement::HULL_GAP * tolerance;
+        vertices.iter().position(near).unwrap_or_else(|| {
+            vertices.push([p[0], p[1]]);
+            vertices.len() - 1
+        })
+    };
+    let mut kept = Vec::new();
+    for (i, (part, score)) in parts.iter().enumerate() {
+        if *score >= limit {
+            let (first, last) = arrangement::control_ends(&part.control_points)?;
+            kept.push((i, vertex(first), vertex(last)));
+        }
+    }
+    let count = vertices.len();
+    loop {
+        // Parts that leave every point and that come to it.
+        let mut uses = vec![[0_u32; 2]; count];
+        for (_, from, to) in &kept {
+            uses[*from][0] += 1;
+            uses[*to][1] += 1;
+        }
+        let excess = |at: usize, side: usize| {
+            uses[at][side] > uses[at][1 - side] || (single && uses[at][side] > 1)
+        };
+        let lowest = (0..kept.len())
+            .filter(|&k| excess(kept[k].1, 0) || excess(kept[k].2, 1))
+            .min_by(|&a, &b| parts[kept[a].0].1.total_cmp(&parts[kept[b].0].1));
+        let Some(lowest) = lowest else {
+            break;
+        };
+        kept.remove(lowest);
+    }
+    let kept = kept.iter().map(|k| (parts[k.0].0.clone(), k.0)).collect();
+    super::boolean_ops::assemble(kept, tolerance, true)
+}
+
+/// The parts of the wires between their crossings, without those that occur an
+/// even number of times, and the work done so far.
+fn arrange(wires: &[Vec<Curve>], tolerance: f64) -> Result<(Vec<Curve>, usize)> {
+    if wires.is_empty() {
+        return Ok((Vec::new(), 0));
     }
     if !tolerance.is_finite() || tolerance <= 0. || wires.len() > MAX_WIRES {
         return Err(refused("Invalid Bézier normalization options"));
@@ -86,8 +153,7 @@ pub fn normalize(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>
         tolerance,
     };
     let curves = parity.odd_fragments(&spans.curves, &mut cuts, &mut work)?;
-    let pieces = orient_fragments(&curves, tolerance, &mut work)?;
-    super::boolean_ops::assemble(pieces, tolerance, true)
+    Ok((curves, work))
 }
 
 /// Checked self-intersection census of a high-degree parent.
@@ -183,15 +249,34 @@ fn stationary_cuts(c: &Curve, tolerance: f64, cuts: &mut Vec<f64>) -> Result<()>
                 None if c.degree > 3 && crate::profile_certificate::nonstationary_span(c, k)? => {
                     Vec::new()
                 }
-                None => {
-                    return Err(refused(
-                        "Authored stationary parameter completeness is unresolved",
-                    ));
-                }
+                None => return halving_cuts(c, c.domain(), tolerance, HALVINGS, cuts),
             },
         );
     }
     Ok(())
+}
+
+/// Halve a span until every part runs one way along an axis.
+fn halving_cuts(
+    c: &Curve,
+    [low, high]: [f64; 2],
+    tolerance: f64,
+    depth: u8,
+    cuts: &mut Vec<f64>,
+) -> Result<()> {
+    if injective(&c.trim(low, high)?, tolerance) {
+        return Ok(());
+    }
+    if depth == 0 {
+        return Err(refused_at(
+            "Authored stationary parameter completeness is unresolved",
+            &c.evaluate(low * 0.5 + high * 0.5)?.point,
+        ));
+    }
+    let middle = low * 0.5 + high * 0.5;
+    cuts.push(middle);
+    halving_cuts(c, [low, middle], tolerance, depth - 1, cuts)?;
+    halving_cuts(c, [middle, high], tolerance, depth - 1, cuts)
 }
 
 /// Trim one stationary interval and conform its endpoints to the source.
@@ -214,15 +299,19 @@ fn conformed_trim(c: &Curve, interval: [f64; 2], tolerance: f64) -> Result<Curve
             c.evaluate(t)?.point
         };
         if l1_upper(&piece.control_points[index], &point) > limit {
-            return Err(refused(
+            return Err(refused_at(
                 "Stationary trim endpoint conformance exceeds roundoff budget",
+                &point,
             ));
         }
         piece.control_points[index] = point;
     }
     conform_endpoint_jets(&mut piece, tolerance)?;
     if !injective(&piece, tolerance) {
-        return Err(refused("Authored cusp/injectivity remains unresolved"));
+        return Err(refused_at(
+            "Authored cusp/injectivity remains unresolved",
+            &super::between(&piece, &piece),
+        ));
     }
     Ok(piece)
 }
@@ -268,10 +357,21 @@ impl<'a> NormalizeCensus<'a> {
             arrangement::merge_alias(&mut self.aliases, i, j);
             return Ok(());
         }
+        if self.proved_separate(i, j) {
+            return Ok(());
+        }
         if self.same_parent_events(i, j)?
             || self.parent_events(i, j)?
             || self.trim_relation(i, j)?
         {
+            return Ok(());
+        }
+        let (a, b) = (&self.spans.curves[i], &self.spans.curves[j]);
+        if let Some(crossings) = super::curve_crossings(a, b, super::SEPARATION_CELLS) {
+            for [t, u] in crossings {
+                self.cuts[i].push(t);
+                self.cuts[j].push(u);
+            }
             return Ok(());
         }
         self.report_events(i, j)
@@ -293,6 +393,20 @@ impl<'a> NormalizeCensus<'a> {
             .into_iter()
             .find(|p| p == b_first || p == b_last);
         Ok(shared.is_some_and(|p| super::shared_hulls_separate(&a, &b, p)))
+    }
+
+    /// Whether subdivision proves that the spans meet at most where one ends
+    /// and the other begins.
+    fn proved_separate(&self, i: usize, j: usize) -> bool {
+        const CELLS: usize = super::SEPARATION_CELLS / 8;
+        let (a, b) = (&self.spans.curves[i], &self.spans.curves[j]);
+        let joins = |a: &Curve, b: &Curve| a.control_points.last() == b.control_points.first();
+        match (joins(a, b), joins(b, a)) {
+            (false, false) => super::curves_apart(a, b, CELLS),
+            (true, false) => super::curves_meet_at_joint(a, b, CELLS),
+            (false, true) => super::curves_meet_at_joint(b, a, CELLS),
+            (true, true) => false,
+        }
     }
 
     fn duplicate_carrier(&self, i: usize, j: usize) -> bool {
@@ -417,14 +531,16 @@ impl<'a> NormalizeCensus<'a> {
                 }
                 return Ok(());
             }
-            return Err(refused(&format!(
-                "Self-intersection normalization is unresolved for spans {i} and {j}"
-            )));
+            return Err(refused_at(
+                &format!("Self-intersection normalization is unresolved for spans {i} and {j}"),
+                &super::between(&curves[i], &curves[j]),
+            ));
         }
         for event in report.report.components {
             if event.kind != CurveCurveComponentKind::Point || event.residual > self.tolerance {
-                return Err(refused(
+                return Err(refused_at(
                     "Self-overlap normalization requires a resolved point event",
+                    &curves[i].evaluate(event.first)?.point,
                 ));
             }
             self.cuts[i].push(event.first);
@@ -455,7 +571,8 @@ impl FragmentParity<'_> {
                 if range[1] <= range[0] {
                     continue;
                 }
-                let piece = source.trim(range[0], range[1])?;
+                let mut piece = source.trim(range[0], range[1])?;
+                conform_endpoint_jets(&mut piece, self.tolerance)?;
                 if let Some(j) = self.duplicate(&piece, self.aliases[i], &fragments)? {
                     fragments[j].2 = !fragments[j].2;
                 } else {
@@ -528,8 +645,9 @@ fn orient_fragments(
     for (i, source) in curves.iter().enumerate() {
         let (left, right) = material_sides(curves, i, tolerance, work)?;
         if left == right {
-            return Err(refused(
+            return Err(refused_at(
                 "Normalization side probes do not resolve the material boundary",
+                &super::between(source, source),
             ));
         }
         let c = if left {
@@ -543,177 +661,4 @@ fn orient_fragments(
         }
     }
     Ok(pieces)
-}
-
-/// Midpoint normal probe of one fragment.
-struct NormalProbe {
-    point: Vec<f64>,
-    /// Scaled midpoint tangent.
-    d: [f64; 2],
-    length: f64,
-    /// Unit left normal.
-    n: [f64; 2],
-}
-
-impl NormalProbe {
-    fn new(source: &Curve, tolerance: f64) -> Result<Self> {
-        let interval = source.domain();
-        let e = source.evaluate(interval[0] * 0.5 + interval[1] * 0.5)?;
-        let raw =
-            e.d1.ok_or_else(|| refused("Normalization tangent is unresolved"))?;
-        let span = interval[1] - interval[0];
-        let d = [raw[0] * span, raw[1] * span];
-        let length = d[0].hypot(d[1]);
-        if !length.is_finite() || length <= tolerance {
-            return Err(refused("Normalization cusp is unresolved"));
-        }
-        Ok(Self {
-            point: e.point,
-            d,
-            length,
-            n: [-d[1] / length, d[0] / length],
-        })
-    }
-
-    fn offset(&self, distance: f64) -> [f64; 2] {
-        [
-            self.point[0] + self.n[0] * distance,
-            self.point[1] + self.n[1] * distance,
-        ]
-    }
-
-    /// Ordered tangent-coordinate controls give a fast uniqueness proof.
-    /// Unordered controls need not mean an ambiguous curve.
-    fn tangent_monotone(&self, source: &Curve) -> Result<bool> {
-        let d = self.d;
-        Ok(controls(source)?.windows(2).all(|p| {
-            if p[0] == p[1] {
-                return true;
-            }
-            let value = (p[1][0] - p[0][0]) * d[0] + (p[1][1] - p[0][1]) * d[1];
-            let round = TANGENT_ROUNDOFF
-                * f64::EPSILON
-                * ((p[0][0].abs() + p[1][0].abs()) * d[0].abs()
-                    + (p[0][1].abs() + p[1][1].abs()) * d[1].abs());
-            value > round
-        }))
-    }
-}
-
-/// Two distances must agree. Each winding call admits its decision only
-/// after complete control-hull separation from the probe.
-fn material_sides(
-    curves: &[Curve],
-    i: usize,
-    tolerance: f64,
-    work: &mut usize,
-) -> Result<(bool, bool)> {
-    let source = &curves[i];
-    let probe = NormalProbe::new(source, tolerance)?;
-    let mut decision = None;
-    for factor in PROBE_DISTANCES {
-        let distance = factor * tolerance;
-        let monotone = probe.tangent_monotone(source)?;
-        let endpoints = [probe.offset(-distance), probe.offset(distance)];
-        if !monotone {
-            require_unique_probe_crossing(source, &endpoints, tolerance)?;
-        }
-        for (other_id, other) in curves.iter().enumerate() {
-            if other_id != i {
-                separate_probe(other, &endpoints, &probe, tolerance, work)?;
-            }
-        }
-        let left = point_inside(curves, probe.offset(distance), tolerance)?;
-        let right = point_inside(curves, probe.offset(-distance), tolerance)?;
-        if decision.is_some_and(|v| v != (left, right)) {
-            return Err(refused(
-                "Normalization material side is tolerance-ambiguous",
-            ));
-        }
-        decision = Some((left, right));
-    }
-    decision
-        .ok_or_else(|| refused("Normalization side probes do not resolve the material boundary"))
-}
-
-/// Count intersections with the actual represented finite probe. This uses
-/// original curve coordinates and weights, not rounded rotated controls. An
-/// uncertain census cannot become an empty or unique intersection report.
-fn require_unique_probe_crossing(
-    source: &Curve,
-    endpoints: &[[f64; 2]; 2],
-    tolerance: f64,
-) -> Result<()> {
-    let probe = Curve::from_polyline(endpoints.iter().map(|p| p.to_vec()).collect())?;
-    let unique = matches!(
-        nurbs_core::intersection::planar_scalar::intersect(source, &probe, tolerance)?,
-        Some(nurbs_core::intersection::planar_scalar::Relation::Points(points))
-            if points.len() == 1 && points[0].multiplicity == 1
-    );
-    if unique {
-        Ok(())
-    } else {
-        Err(refused(
-            "Normalization normal-probe uniqueness is unresolved",
-        ))
-    }
-}
-
-/// Subdivide `other` until every piece's control hull is separated from the
-/// probe segment along a coordinate axis or the probe tangent.
-fn separate_probe(
-    other: &Curve,
-    endpoints: &[[f64; 2]; 2],
-    probe: &NormalProbe,
-    tolerance: f64,
-    work: &mut usize,
-) -> Result<()> {
-    let tangent = [probe.d[0] / probe.length, probe.d[1] / probe.length];
-    let mut pending = vec![(other.clone(), 0usize)];
-    while let Some((part, depth)) = pending.pop() {
-        *work += 1;
-        if *work > PROBE_WORK_BUDGET || depth > PROBE_SPLIT_DEPTH {
-            return Err(refused("Normalization probe separation budget exceeded"));
-        }
-        let hull = controls(&part)?;
-        if [[1., 0.], [0., 1.], tangent]
-            .into_iter()
-            .any(|axis| hull_separated_along(&hull, endpoints, axis, tolerance))
-        {
-            continue;
-        }
-        let [a, b] = part.domain();
-        let [left, right] = part.split(a * 0.5 + b * 0.5)?;
-        pending.push((right, depth + 1));
-        pending.push((left, depth + 1));
-    }
-    Ok(())
-}
-
-fn hull_separated_along(
-    hull: &[[f64; 2]],
-    endpoints: &[[f64; 2]; 2],
-    axis: [f64; 2],
-    tolerance: f64,
-) -> bool {
-    let bounds = |points: &[[f64; 2]]| {
-        points
-            .iter()
-            .fold([f64::INFINITY, f64::NEG_INFINITY], |r, p| {
-                let v = p[0] * axis[0] + p[1] * axis[1];
-                [r[0].min(v), r[1].max(v)]
-            })
-    };
-    let a = bounds(hull);
-    let b = bounds(endpoints);
-    let round = PROBE_ROUNDOFF
-        * f64::EPSILON
-        * hull
-            .iter()
-            .flatten()
-            .chain(endpoints.iter().flatten())
-            .map(|v| v.abs())
-            .fold(1., f64::max);
-    let gap = arrangement::HULL_GAP * tolerance;
-    a[1] + gap + round < b[0] || b[1] + gap + round < a[0]
 }

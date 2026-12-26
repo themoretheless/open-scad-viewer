@@ -119,9 +119,12 @@ fn cells(r: &Rings) -> Result<Rings> {
         .iter()
         .flat_map(|ring| (0..ring.len()).map(|i| (&ring[i], &ring[(i + 1) % ring.len()])))
         .collect();
-    let mut out = Vec::new();
+    let mut out: Vec<Vec<Point>> = Vec::new();
+    // Pieces that reach the present slab, still open for its trapezoids.
+    let mut open: Vec<Piece> = Vec::new();
     let two = Q::from_integer(2.into());
     for slab in xs.windows(2) {
+        let mut reached = Vec::new();
         let mid = (&slab[0] + &slab[1]) / &two;
         let mut hits = Vec::new();
         for (a, b) in &edges {
@@ -155,17 +158,26 @@ fn cells(r: &Rings) -> Result<Rings> {
                 let (lo, hi) = lower
                     .take()
                     .ok_or_else(|| refused("Incomplete Minkowski vertical winding"))?;
-                let cell = hull(vec![
-                    [slab[0].clone(), lo],
-                    [slab[1].clone(), hi],
-                    [slab[1].clone(), hits[i].2.clone()],
+                let lower = [[slab[0].clone(), lo], [slab[1].clone(), hi]];
+                let upper = [
                     [slab[0].clone(), hits[i].1.clone()],
-                ]);
-                if !cell.is_empty() {
-                    out.push(cell);
-                    if out.len() > 1024 {
-                        return Err(refused("Minkowski convex cell budget exceeded"));
+                    [slab[1].clone(), hits[i].2.clone()],
+                ];
+                let piece = match open.iter().position(|p| p.takes(&lower, &upper)) {
+                    Some(k) => {
+                        let mut piece = open.swap_remove(k);
+                        piece.lower.push(lower[1].clone());
+                        piece.upper.push(upper[1].clone());
+                        piece
                     }
+                    None => Piece {
+                        lower: lower.into(),
+                        upper: upper.into(),
+                    },
+                };
+                reached.push(piece);
+                if out.len() + open.len() + reached.len() > 1024 {
+                    return Err(refused("Minkowski convex cell budget exceeded"));
                 }
             }
             i = j;
@@ -173,13 +185,103 @@ fn cells(r: &Rings) -> Result<Rings> {
         if winding != 0 || lower.is_some() {
             return Err(refused("Minkowski vertical winding does not close"));
         }
+        out.extend(open.into_iter().filter_map(Piece::ring));
+        open = reached;
     }
+    out.extend(open.into_iter().filter_map(Piece::ring));
+    Ok(out)
+}
+/// Convex union of trapezoids in slabs that follow each other.
+struct Piece {
+    lower: Vec<Point>,
+    upper: Vec<Point>,
+}
+impl Piece {
+    /// Whether a trapezoid continues the whole last side and keeps the piece convex.
+    fn takes(&self, lower: &[Point; 2], upper: &[Point; 2]) -> bool {
+        let turn = |chain: &[Point], next: &[Point; 2]| {
+            let n = chain.len();
+            cross(&sub(&chain[n - 1], &chain[n - 2]), &sub(&next[1], &next[0]))
+        };
+        self.lower.last() == Some(&lower[0])
+            && self.upper.last() == Some(&upper[0])
+            && turn(&self.lower, lower) >= Q::zero()
+            && turn(&self.upper, upper) <= Q::zero()
+    }
+    fn ring(self) -> Option<Vec<Point>> {
+        let ring = hull(self.lower.into_iter().chain(self.upper).collect());
+        (!ring.is_empty()).then_some(ring)
+    }
+}
+/// Boundary of a ring carried around a convex hull: every edge of the ring at
+/// the vertex of the hull that is extreme for it, joined at the corners by the
+/// edges of the hull in between, backwards where the ring turns clockwise.
+fn convolution(ring: &[Point], hull: &[Point]) -> Vec<Point> {
+    let sides = directions(hull);
+    let count = sides.len();
+    let edges = directions(ring);
+    // The first side that turns further than the edge starts at its vertex.
+    let extreme: Vec<usize> = edges
+        .iter()
+        .map(|e| sides.partition_point(|s| before(s, e).is_le()) % count)
+        .collect();
+    let mut out = Vec::with_capacity(2 * ring.len() + count);
+    for i in 0..ring.len() {
+        let next = (i + 1) % ring.len();
+        let mut place = |p: &Point, k: usize| out.push([&p[0] + &hull[k][0], &p[1] + &hull[k][1]]);
+        place(&ring[i], extreme[i]);
+        let step = if cross(&edges[i], &edges[next]) < Q::zero() {
+            count - 1
+        } else {
+            1
+        };
+        let mut k = extreme[i];
+        while k != extreme[next] {
+            place(&ring[next], k);
+            k = (k + step) % count;
+        }
+        if extreme[i] == extreme[next] {
+            place(&ring[next], k);
+        }
+    }
+    out
+}
+/// Sum of any region and a convex hull. The winding number of the convolution
+/// about a point counts the parts of the region that the hull, reflected about
+/// the point, meets. A part with a hole inside the hull would count less, so
+/// holes that no hull fits into are filled first.
+fn sum_with_convex(a: &Rings, b: &[Point]) -> Result<Rings> {
+    let least = -arrangement::area(b);
+    let cycles: Rings = a
+        .iter()
+        .filter(|ring| {
+            let area = arrangement::area(ring);
+            area > Q::zero() || area < least
+        })
+        .map(|ring| convolution(ring, b))
+        .collect();
+    let out = arrangement::union(&cycles)?;
+    bounded(&out)?;
     Ok(out)
 }
 pub(super) fn sum(a: &Rings, b: &Rings) -> Result<Rings> {
     if a.is_empty() || b.is_empty() {
         return Ok(Vec::new());
     }
+    for (region, other) in [(a, b), (b, a)] {
+        if other.len() == 1
+            && let Some(convex) = convex_ring(&other[0])
+            && !(region.len() == 1 && convex_ring(&region[0]).is_some())
+        {
+            bounded(region)?;
+            bounded(other)?;
+            return sum_with_convex(region, &convex);
+        }
+    }
+    sum_of_cells(a, b)
+}
+/// Union of the sums of all pairs of convex pieces.
+fn sum_of_cells(a: &Rings, b: &Rings) -> Result<Rings> {
     let a = cells(a)?;
     let b = cells(b)?;
     if a.len().saturating_mul(b.len()) > 2048 {
@@ -313,6 +415,52 @@ mod tests {
         a.iter()
             .map(|p| p.map(|v| Q::from_integer(v.into())))
             .collect()
+    }
+    #[test]
+    fn a_convolution_covers_the_sums_of_all_pieces() {
+        let mut seed = 5_u64;
+        let mut draw = |n: i64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as i64 % n
+        };
+        let hulls = [
+            ring(&[[-2, -1], [1, -2], [3, 1], [0, 3], [-2, 1]]),
+            ring(&[[0, 0], [7, 0], [7, 7], [0, 7]]),
+            ring(&[[-1, 0], [1, -1], [1, 1]]),
+        ];
+        for round in 0..40 {
+            // Teeth of random depth around, with a hole that may fill up.
+            let depths: Vec<i64> = (0..8).map(|_| 9 + draw(16)).collect();
+            let around = [
+                [1, 0],
+                [1, 1],
+                [0, 1],
+                [-1, 1],
+                [-1, 0],
+                [-1, -1],
+                [0, -1],
+                [1, -1],
+            ];
+            let outer: Vec<[i64; 2]> = around
+                .iter()
+                .zip(&depths)
+                .map(|(d, r)| [d[0] * r, d[1] * r])
+                .collect();
+            let size = 1 + draw(4);
+            let region = vec![
+                ring(&outer),
+                ring(&[[-size, 0], [0, size], [size, 0], [0, -size]]),
+            ];
+            let hull = &hulls[round % 3];
+            let sum = sum_with_convex(&region, hull).unwrap();
+            assert_eq!(
+                sum,
+                sum_of_cells(&region, &vec![hull.clone()]).unwrap(),
+                "{round}"
+            );
+        }
     }
     fn sum_of_all_vertices(a: &[Point], b: &[Point]) -> Vec<Point> {
         hull(

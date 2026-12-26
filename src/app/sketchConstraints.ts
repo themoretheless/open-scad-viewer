@@ -362,7 +362,7 @@ export function droppedDimensionsNotice(dropped: readonly SketchDimension[], loc
   const ru = locale === 'ru'
   const names = dropped.map(d => {
     const name = DIMENSION_NAMES[d.kind]?.[ru ? 0 : 1] ?? d.kind
-    if (!('a' in d)) return name
+    if (!('b' in d)) return name
     return `${name} (${('c' in d ? [d.a, d.b, d.c] : [d.a, d.b]).map(k => k + 1).join('–')})`
   })
   return ru

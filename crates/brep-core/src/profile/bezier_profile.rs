@@ -1,13 +1,18 @@
 //! Conservative admission of positive-weight rational Bézier boundaries.
 //! Definitions are retained. Injective spans and shared-endpoint separation are
 //! proved from Bernstein control hulls; other pairs use interval intersection.
+use crate::profile::curve_crossings::{curve_crossings, curves_apart, curves_meet_at_joint};
 use crate::{Curve, Error, Result};
 const MAX_CURVES: usize = 128;
+/// Subdivisions that may prove one pair of spans apart before the intersection
+/// search has to decide.
+const SEPARATION_CELLS: usize = 2_000;
 #[path = "bezier_profile_boolean.rs"]
 mod boolean_ops;
 pub use boolean_ops::boolean;
 #[path = "bezier_profile_normalize.rs"]
 mod normalize_ops;
+pub(crate) use normalize_ops::{assemble_parts, scored_parts};
 pub use normalize_ops::normalize;
 #[path = "bezier_profile_area.rs"]
 mod area_ops;
@@ -19,6 +24,11 @@ mod coincidence_ops;
 mod departure_ops;
 #[path = "bezier_profile_joint.rs"]
 mod joint_ops;
+#[path = "bezier_profile_place.rs"]
+mod place_ops;
+#[path = "bezier_profile_probe.rs"]
+mod probe_ops;
+use place_ops::{between, refused_at};
 /// Keep the specialized line/circle arrangement where it applies; route
 /// polynomial quadratics, general conics and rational cubics to this kernel.
 pub fn requires_general(curve: &Curve, tolerance: f64) -> bool {
@@ -340,8 +350,9 @@ pub fn validate_single_wire(wire: &[Curve], tolerance: f64) -> Result<f64> {
     let points = wire.iter().map(controls).collect::<Result<Vec<_>>>()?;
     for (i, p) in points.iter().enumerate() {
         if !injective(&wire[i], tolerance) {
-            return Err(refused(
+            return Err(refused_at(
                 "Bézier span injectivity is unresolved; split the span at an extremum",
+                &between(&wire[i], &wire[i]),
             ));
         }
         if *p.last().unwrap() != points[(i + 1) % points.len()][0] {
@@ -367,23 +378,31 @@ pub fn validate_single_wire(wire: &[Curve], tolerance: f64) -> Result<f64> {
                 None
             };
             if let Some(point) = shared {
+                let [before, after] = if j == i + 1 { [i, j] } else { [j, i] };
                 if !shared_hulls_separate(&points[i], &points[j], point)
+                    && !curves_meet_at_joint(&wire[before], &wire[after], SEPARATION_CELLS)
                     && !joint_ops::exact_endpoint_only(&wire[i], &wire[j], point, tolerance)?
                 {
-                    return Err(refused(
+                    return Err(refused_at(
                         "Bézier joint control-hull separation is unresolved",
+                        &point,
                     ));
                 }
-            } else if !hulls_apart(&points[i], &points[j], tolerance) {
+            } else if !hulls_apart(&points[i], &points[j], tolerance)
+                && !curves_apart(&wire[i], &wire[j], SEPARATION_CELLS)
+            {
                 if let Some(nurbs_core::intersection::planar_scalar::Relation::Points(points)) =
                     nurbs_core::intersection::planar_scalar::intersect(
                         &wire[i], &wire[j], tolerance,
                     )?
                 {
-                    if points.is_empty() {
+                    let Some(point) = points.first() else {
                         continue;
-                    }
-                    return Err(refused("Bézier boundary has an intersection"));
+                    };
+                    return Err(refused_at(
+                        "Bézier boundary has an intersection",
+                        &wire[i].evaluate(point.first)?.point,
+                    ));
                 }
                 let lift = |curve: &Curve| {
                     let mut c = curve.clone();
@@ -398,8 +417,13 @@ pub fn validate_single_wire(wire: &[Curve], tolerance: f64) -> Result<f64> {
                     None,
                 )?;
                 if !audit.report.components.is_empty() || !audit.report.unresolved.is_empty() {
-                    return Err(refused(
+                    let place = match audit.report.components.first() {
+                        Some(event) => wire[i].evaluate(event.first)?.point,
+                        None => between(&wire[i], &wire[j]).into(),
+                    };
+                    return Err(refused_at(
                         "Bézier boundary has an intersection or unresolved curve pair",
+                        &place,
                     ));
                 }
             }
@@ -550,6 +574,9 @@ fn boundaries_separate(a: &[Curve], b: &[Curve], tolerance: f64) -> Result<bool>
                 touching = true;
                 continue;
             }
+            if curves_apart(ca, cb, SEPARATION_CELLS) {
+                continue;
+            }
             work += 1;
             if work > 8192 {
                 return Err(refused("Bézier boundary separation budget exceeded"));
@@ -564,18 +591,19 @@ fn boundaries_separate(a: &[Curve], b: &[Curve], tolerance: f64) -> Result<bool>
             {
                 match relation {
                     nurbs_core::intersection::planar_scalar::Relation::Points(points) => {
-                        if points
+                        if let Some(p) = points
                             .iter()
-                            .any(|p| !endpoint(ca, p.first) || !endpoint(cb, p.second))
+                            .find(|p| !endpoint(ca, p.first) || !endpoint(cb, p.second))
                         {
-                            return Err(refused(
+                            return Err(refused_at(
                                 "Bézier boundaries intersect away from their endpoints",
+                                &ca.evaluate(p.first)?.point,
                             ));
                         }
                         touching |= !points.is_empty();
                         continue;
                     }
-                    _ => return Err(refused("Bézier boundaries overlap")),
+                    _ => return Err(refused_at("Bézier boundaries overlap", &between(ca, cb))),
                 }
             }
             let lift = |c: &Curve| {
@@ -588,15 +616,19 @@ fn boundaries_separate(a: &[Curve], b: &[Curve], tolerance: f64) -> Result<bool>
             let audit =
                 nurbs_core::intersection::intersect_curve_curve_report(&lift(ca), &lift(cb), None)?;
             if !audit.report.unresolved.is_empty() {
-                return Err(refused("Bézier boundary separation is unresolved"));
+                return Err(refused_at(
+                    "Bézier boundary separation is unresolved",
+                    &between(ca, cb),
+                ));
             }
             for event in audit.report.components {
                 if event.kind != nurbs_core::intersection::CurveCurveComponentKind::Point
                     || !endpoint(ca, event.first)
                     || !endpoint(cb, event.second)
                 {
-                    return Err(refused(
+                    return Err(refused_at(
                         "Bézier boundaries intersect away from their endpoints",
+                        &ca.evaluate(event.first)?.point,
                     ));
                 }
                 touching = true;
@@ -695,6 +727,9 @@ mod tests;
 #[cfg(test)]
 #[path = "bezier_profile/tests/corner_tests.rs"]
 mod corner_tests;
+#[cfg(test)]
+#[path = "bezier_profile/tests/self_crossing_tests.rs"]
+mod self_crossing_tests;
 
 /// Normalize nested polynomial boundaries to material-left winding.
 pub fn orient_even_odd(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {

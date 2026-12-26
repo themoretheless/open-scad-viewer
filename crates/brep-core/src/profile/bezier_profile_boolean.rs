@@ -1,7 +1,7 @@
 //! Native transverse polynomial profile Boolean. Trims retain source controls;
 //! only shared endpoint roundoff is conformed within the requested tolerance.
 use super::arrangement_ops as arrangement;
-use super::{Result, controls, point_inside, refused};
+use super::{Result, controls, point_inside, refused, refused_at};
 use crate::Curve;
 use nurbs_core::intersection::{
     ContactClass, CurveCurveComponentKind, intersect_curve_curve_report,
@@ -310,7 +310,10 @@ impl<'a> BooleanCensus<'a> {
                 }
                 return Ok(());
             }
-            return Err(refused("Bézier Boolean intersection is unresolved"));
+            return Err(refused_at(
+                "Bézier Boolean intersection is unresolved",
+                &super::between(ca, cb),
+            ));
         }
         for event in report.report.components {
             if event.kind == CurveCurveComponentKind::Overlap {
@@ -318,7 +321,12 @@ impl<'a> BooleanCensus<'a> {
                 let y = cb.trim(event.second_interval[0], event.second_interval[1])?;
                 let forward = same(&x, &y, self.tolerance)
                     .or_else(|| coefficient_orientation(&x, &y))
-                    .ok_or_else(|| refused("Bézier overlap carrier identity is unresolved"))?;
+                    .ok_or_else(|| {
+                        refused_at(
+                            "Bézier overlap carrier identity is unresolved",
+                            &super::between(&x, &y),
+                        )
+                    })?;
                 self.cuts[i].extend(event.first_interval);
                 self.cuts[self.a_spans.len() + j].extend(event.second_interval);
                 self.record_shared(i, j, forward, event.first_interval, event.second_interval);
@@ -331,10 +339,16 @@ impl<'a> BooleanCensus<'a> {
                     | ContactClass::OddTangency
                     | ContactClass::EvenTangency
             ) {
-                return Err(refused("Bézier Boolean contact is unresolved"));
+                return Err(refused_at(
+                    "Bézier Boolean contact is unresolved",
+                    &ca.evaluate(event.first)?.point,
+                ));
             }
             if event.residual > self.tolerance {
-                return Err(refused("Bézier Boolean event residual exceeds tolerance"));
+                return Err(refused_at(
+                    "Bézier Boolean event residual exceeds tolerance",
+                    &ca.evaluate(event.first)?.point,
+                ));
             }
             self.push_event(i, j, event.first, event.second);
         }
@@ -500,8 +514,8 @@ pub(super) fn assemble(
     tolerance: f64,
     contacts: bool,
 ) -> Result<Vec<Vec<Curve>>> {
-    let (vertex_count, links) = cluster_vertices(&mut selected, tolerance)?;
-    let outgoing = outgoing_links(&links, vertex_count, contacts)?;
+    let (vertices, links) = cluster_vertices(&mut selected, tolerance)?;
+    let outgoing = outgoing_links(&links, &vertices, contacts)?;
     let next = successors(&selected, &links, &outgoing)?;
     let loops = trace_loops(&selected, &next, tolerance)?;
     if !loops.is_empty() {
@@ -510,12 +524,13 @@ pub(super) fn assemble(
     Ok(loops)
 }
 
-/// Snap fragment endpoints to unique vertex clusters; returns the vertex
-/// count and each fragment's `[start, end]` vertex.
+/// Fragment ends as vertices.
+type Links = Vec<[usize; 2]>;
+/// Snap fragment ends to unique vertices, returned with those of each fragment.
 fn cluster_vertices(
     selected: &mut [(Curve, usize)],
     tolerance: f64,
-) -> Result<(usize, Vec<[usize; 2]>)> {
+) -> Result<(Vec<Vec<f64>>, Links)> {
     let mut vertices: Vec<Vec<f64>> = Vec::new();
     let mut links = Vec::new();
     for (curve, _) in selected.iter_mut() {
@@ -544,7 +559,10 @@ fn cluster_vertices(
                 .map(|(i, _)| i)
                 .collect();
             if nearby.len() > 1 {
-                return Err(refused("Bézier Boolean vertex clustering is ambiguous"));
+                return Err(refused_at(
+                    "Bézier Boolean vertex clustering is ambiguous",
+                    p,
+                ));
             }
             pair[side] = if let Some(i) = nearby.first() {
                 *i
@@ -562,33 +580,37 @@ fn cluster_vertices(
             }
         }
         if pair[0] == pair[1] {
-            return Err(refused(
+            return Err(refused_at(
                 "Bézier Boolean fragment collapses at the vertex tolerance",
+                &vertices[pair[0]],
             ));
         }
         links.push(pair);
     }
-    Ok((vertices.len(), links))
+    Ok((vertices, links))
 }
 
 /// Outgoing fragments per vertex, refusing unbalanced or forbidden contacts.
 fn outgoing_links(
     links: &[[usize; 2]],
-    vertex_count: usize,
+    vertices: &[Vec<f64>],
     contacts: bool,
 ) -> Result<Vec<Vec<usize>>> {
-    let mut outgoing = vec![Vec::new(); vertex_count];
-    let mut incoming = vec![0usize; vertex_count];
+    let mut outgoing = vec![Vec::new(); vertices.len()];
+    let mut incoming = vec![0usize; vertices.len()];
     for (i, p) in links.iter().enumerate() {
         outgoing[p[0]].push(i);
         incoming[p[1]] += 1;
     }
-    if incoming
+    if let Some(vertex) = incoming
         .iter()
         .zip(&outgoing)
-        .any(|(n, out)| *n != out.len() || (!contacts && *n != 1))
+        .position(|(n, out)| *n != out.len() || (!contacts && *n != 1))
     {
-        return Err(refused("Bézier Boolean has a nonmanifold boundary contact"));
+        return Err(refused_at(
+            "Bézier Boolean has a nonmanifold boundary contact",
+            &vertices[vertex],
+        ));
     }
     Ok(outgoing)
 }
@@ -611,8 +633,11 @@ fn successors(
         )?;
         predecessor[next[i]] += 1;
     }
-    if predecessor.iter().any(|n| *n != 1) {
-        return Err(refused("Boundary traversal is nonmanifold"));
+    if let Some(i) = predecessor.iter().position(|n| *n != 1) {
+        return Err(refused_at(
+            "Boundary traversal is nonmanifold",
+            &selected[i].0.control_points[0],
+        ));
     }
     Ok(next)
 }
@@ -624,13 +649,14 @@ fn successor(
     order_work: &mut usize,
 ) -> Result<usize> {
     let reverse = curve.reverse()?;
+    let place = &reverse.control_points[0];
     let d = super::departure_ops::direction(&reverse)
-        .ok_or_else(|| refused("Boundary direction is unresolved"))?;
+        .ok_or_else(|| refused_at("Boundary direction is unresolved", place))?;
     let back = d[1].atan2(d[0]);
     let mut candidates = Vec::new();
     for &j in outgoing {
         let d = super::departure_ops::direction(&selected[j].0)
-            .ok_or_else(|| refused("Boundary cusp has no nonzero jet"))?;
+            .ok_or_else(|| refused_at("Boundary cusp has no nonzero jet", place))?;
         candidates.push((
             (back - d[1].atan2(d[0])).rem_euclid(std::f64::consts::TAU),
             j,
@@ -639,16 +665,17 @@ fn successor(
     if candidates.len() > 1 && angles_tied(&candidates) {
         let branches: Vec<_> = outgoing.iter().map(|j| (*j, &selected[*j].0)).collect();
         return super::departure_ops::continuation(curve, &branches, order_work)?
-            .ok_or_else(|| refused("Boundary tangent departure ordering is unresolved"));
+            .ok_or_else(|| refused_at("Boundary tangent departure ordering is unresolved", place));
     }
     if candidates.is_empty() {
-        return Err(refused(
+        return Err(refused_at(
             "Boundary has only zero-angle tangent continuations",
+            place,
         ));
     }
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
     if candidates.len() > 1 && (candidates[0].0 - candidates[1].0).abs() < ANGLE_TIE {
-        return Err(refused("Boundary tangent ordering is ambiguous"));
+        return Err(refused_at("Boundary tangent ordering is ambiguous", place));
     }
     Ok(candidates[0].1)
 }
@@ -681,7 +708,10 @@ fn trace_loops(
         loop {
             if used[current] {
                 if current != first {
-                    return Err(refused("Bézier Boolean boundary traversal is ambiguous"));
+                    return Err(refused_at(
+                        "Bézier Boolean boundary traversal is ambiguous",
+                        &selected[current].0.control_points[0],
+                    ));
                 }
                 break;
             }

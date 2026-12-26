@@ -47,9 +47,13 @@ pub(super) fn synchronize(
     Ok(())
 }
 
+/// Part of the tolerance within which cuts are one. A numerical search can
+/// report one crossing several times, further apart than roundoff.
+const SAME_CUT: f64 = 0.01;
+
 /// Parameter distance has no geometric units. Coalesce cuts only when an
 /// outward enclosure of the *original* source bounds the entire intervening
-/// image within the endpoint roundoff budget. Keep both source-domain ends.
+/// image within `SAME_CUT`. Keep both source-domain ends.
 pub(super) fn coalesce(
     c: &Curve,
     cuts: &mut Vec<f64>,
@@ -67,13 +71,7 @@ pub(super) fn coalesce(
     cuts.extend(domain);
     cuts.sort_by(f64::total_cmp);
     cuts.dedup();
-    let scale = c
-        .control_points
-        .iter()
-        .flatten()
-        .map(|v| v.abs())
-        .fold(1., f64::max);
-    let limit = (4096. * f64::EPSILON * scale).min(tolerance * 0.001);
+    let limit = tolerance * SAME_CUT;
     let mut retained = Vec::new();
     for t in cuts.iter().copied() {
         if let Some(&previous) = retained.last() {

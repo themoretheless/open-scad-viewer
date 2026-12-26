@@ -2,6 +2,9 @@
 //! around a (length) or c around b (signed angle a-b-c).
 use super::{Result, Value, field, input, json};
 pub fn dimensions(v: Value) -> Result<Value> {
+    if v.get("loops").is_some() {
+        return super::cad_profile_dimensions::dimensions(&v);
+    }
     let mut points: Vec<[f64; 2]> = field(&v, "points")?;
     if points.len() < 2
         || points.len() > 512

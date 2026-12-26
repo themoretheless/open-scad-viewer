@@ -1,9 +1,10 @@
-//! Offset of a curved region as smooth curves, for the common case where no
-//! part of the moved boundary disappears.
+//! Offset of a curved region as smooth curves.
 //!
 //! Lines and circles move exactly. Every other span is followed by cubics that
 //! share position and tangent with the exact offset at their ends. Gaps at
-//! corners are closed by exact arcs, overlaps are cut at the crossing. Nothing
+//! corners are closed by exact arcs, overlaps are cut at the crossing. Where a
+//! part of the boundary disappears, the moved boundary crosses itself instead,
+//! and only its parts at the full distance from the source are kept. Nothing
 //! here decides whether the result is the whole region offset: the caller
 //! compares it with an independently built polygon by `stays_near`.
 use crate::{Curve, Error, Result, bezier_profile};
@@ -37,6 +38,16 @@ struct Moved {
 }
 
 fn moved(curve: &Curve, t: f64, distance: f64) -> Result<Moved> {
+    let (moved, growth) = moved_anyway(curve, t, distance)?;
+    if growth <= 1e-3 {
+        return Err(refused("The boundary turns tighter than the offset"));
+    }
+    Ok(moved)
+}
+
+/// The same where the boundary may turn tighter than the offset, with the
+/// speed of the offset relative to that of the source.
+fn moved_anyway(curve: &Curve, t: f64, distance: f64) -> Result<(Moved, f64)> {
     let [low, high] = curve.domain();
     let at = curve.evaluate(t.clamp(low, high))?;
     let (Some(d1), Some(d2)) = (at.d1, at.d2) else {
@@ -51,11 +62,11 @@ fn moved(curve: &Curve, t: f64, distance: f64) -> Result<Moved> {
     let along = [d1[0] / speed, d1[1] / speed].map(|v| if v.abs() < 1e-12 { 0. } else { v });
     let curvature = cross([d1[0], d1[1]], [d2[0], d2[1]]) / speed.powi(3);
     let growth = 1. + distance * curvature;
-    if !growth.is_finite() || growth <= 1e-3 {
-        return Err(refused("The boundary turns tighter than the offset"));
+    if !growth.is_finite() {
+        return Err(refused("The boundary has no direction at a point"));
     }
     let source = [at.point[0], at.point[1]];
-    Ok(Moved {
+    let moved = Moved {
         source,
         along,
         point: [
@@ -63,7 +74,8 @@ fn moved(curve: &Curve, t: f64, distance: f64) -> Result<Moved> {
             source[1] - distance * along[0],
         ],
         slope: along.map(|v| v * speed * growth),
-    })
+    };
+    Ok((moved, growth))
 }
 
 fn bezier(degree: usize, points: Vec<P2>, weights: Vec<f64>) -> Curve {
@@ -311,6 +323,66 @@ fn span(curve: &Curve, distance: f64, accuracy: f64) -> Result<Span> {
     Ok(Span { ends, curves })
 }
 
+/// The moved span with a chord in place of every part that turns tighter than
+/// the offset: nothing of such a part remains.
+fn span_anyway(curve: &Curve, distance: f64, accuracy: f64) -> Result<Span> {
+    const STEPS: usize = 64;
+    /// Relative speed below which the offset is no longer followed.
+    const SLOW: f64 = 0.02;
+    if let Ok(span) = span(curve, distance, accuracy) {
+        return Ok(span);
+    }
+    let [low, high] = curve.domain();
+    let at = |i: usize| low + (high - low) * i as f64 / STEPS as f64;
+    let good = |t: f64| Ok::<_, Error>(moved_anyway(curve, t, distance)?.1 > SLOW);
+    let mut stops = turning_points(curve)?;
+    let mut previous = good(low)?;
+    for i in 0..STEPS {
+        let next = good(at(i + 1))?;
+        if next != previous {
+            // Stop on the side that is still followed.
+            let (mut a, mut b) = (at(i), at(i + 1));
+            for _ in 0..50 {
+                let middle = (a + b) / 2.;
+                if good(middle)? == previous {
+                    a = middle;
+                } else {
+                    b = middle;
+                }
+            }
+            stops.push(if previous { a } else { b });
+        }
+        previous = next;
+    }
+    stops.push(high);
+    stops.sort_by(f64::total_cmp);
+    let mut curves: Vec<Curve> = Vec::new();
+    let mut from = low;
+    for to in stops {
+        if to - from <= 1e-9 * (high - low) {
+            continue;
+        }
+        if good((from + to) / 2.)? {
+            follow(curve, [from, to], distance, accuracy, 10, &mut curves)?;
+        } else {
+            let start = match curves.last().and_then(last) {
+                Some(start) => start,
+                None => moved_anyway(curve, from, distance)?.0.point,
+            };
+            let end = moved_anyway(curve, to, distance)?.0.point;
+            curves.push(bezier(1, vec![start, end], vec![1.; 2]));
+        }
+        from = to;
+    }
+    Ok(Span {
+        ends: [
+            moved_anyway(curve, low, distance)?.0,
+            moved_anyway(curve, high, distance)?.0,
+        ],
+        curves,
+    })
+}
+
 /// Arcs about a corner of the source from one moved end to the other.
 fn arcs(centre: P2, from: P2, to: P2, turn: f64) -> Vec<Curve> {
     let count = if turn.abs() > std::f64::consts::FRAC_PI_2 + 1e-9 {
@@ -393,7 +465,14 @@ fn cut(before: &mut Vec<Curve>, after: &mut Vec<Curve>, tolerance: f64) -> Resul
 }
 
 /// Move a boundary with the material on its left outwards by `distance`.
-fn move_wire(wire: &[Curve], distance: f64, accuracy: f64, tolerance: f64) -> Result<Vec<Curve>> {
+/// With `crossing`, overlaps at corners stay and lead through the corner.
+fn move_wire(
+    wire: &[Curve],
+    distance: f64,
+    accuracy: f64,
+    tolerance: f64,
+    crossing: bool,
+) -> Result<Vec<Curve>> {
     let mut spans = Vec::new();
     for curve in wire {
         let [low, high] = curve.domain();
@@ -410,7 +489,11 @@ fn move_wire(wire: &[Curve], distance: f64, accuracy: f64, tolerance: f64) -> Re
             .collect::<nurbs_core::Result<Vec<_>>>()?;
         bezier_profile::rejoin(curve, &mut pieces);
         for piece in &pieces {
-            spans.push(span(piece, distance, accuracy)?);
+            spans.push(if crossing {
+                span_anyway(piece, distance, accuracy)?
+            } else {
+                span(piece, distance, accuracy)?
+            });
         }
         if spans.len() > MAX_CURVES {
             return Err(refused("The offset needs too many curves"));
@@ -449,6 +532,16 @@ fn move_wire(wire: &[Curve], distance: f64, accuracy: f64, tolerance: f64) -> Re
                 return Err(refused("A part of the boundary disappears"));
             };
             joints.push(arcs(a.source, from, to, turn));
+        } else if crossing {
+            let ends = [
+                spans[i].curves.last().and_then(last),
+                spans[next].curves.first().and_then(first),
+            ];
+            let [Some(from), Some(to)] = ends else {
+                return Err(refused("A part of the boundary disappears"));
+            };
+            let through = |a: P2, b: P2| bezier(1, vec![a, b], vec![1.; 2]);
+            joints.push(vec![through(from, a.source), through(a.source, to)]);
         } else {
             if i == next {
                 return Err(refused("A part of the boundary disappears"));
@@ -468,8 +561,43 @@ fn move_wire(wire: &[Curve], distance: f64, accuracy: f64, tolerance: f64) -> Re
         .collect())
 }
 
+/// Distance from a point to the source, whose curves are given with points at
+/// even steps of their parameters.
+fn distance_to(p: P2, source: &[(Curve, Vec<P2>)]) -> Result<f64> {
+    let mut best = f64::INFINITY;
+    for (curve, points) in source {
+        let far: Vec<f64> = points.iter().map(|q| apart(p, *q)).collect();
+        let [low, high] = curve.domain();
+        let last = points.len() - 1;
+        for i in 0..=last {
+            let (before, after) = (i.saturating_sub(1), (i + 1).min(last));
+            // Only a nearest point can lead below the best distance so far.
+            let reach = apart(points[before], points[after]);
+            if far[i] > far[before] || far[i] > far[after] || far[i] - reach > best {
+                continue;
+            }
+            let at = |t: f64| -> Result<f64> {
+                let q = curve.evaluate(t.clamp(low, high))?.point;
+                Ok(apart(p, [q[0], q[1]]))
+            };
+            let step = (high - low) / last as f64;
+            let (mut a, mut b) = (low + step * before as f64, low + step * after as f64);
+            for _ in 0..40 {
+                let third = (b - a) / 3.;
+                if at(a + third)? < at(b - third)? {
+                    b -= third;
+                } else {
+                    a += third;
+                }
+            }
+            best = best.min(at((a + b) / 2.)?).min(far[i]);
+        }
+    }
+    Ok(best)
+}
+
 /// The boundaries of a region moved by `distance`, outwards where it is
-/// positive. Refused wherever a part of the boundary would disappear.
+/// positive.
 pub fn offset(
     loops: &[Vec<Curve>],
     distance: f64,
@@ -483,15 +611,78 @@ pub fn offset(
         &bezier_profile::one_way_spans(loops, tolerance)?,
         tolerance,
     )?;
-    let moved = loops
-        .iter()
-        .map(|wire| move_wire(wire, distance, accuracy, tolerance))
-        .collect::<Result<Vec<_>>>()?;
-    if moved.iter().map(Vec::len).sum::<usize>() > MAX_CURVES {
-        return Err(refused("The offset needs too many curves"));
-    }
-    bezier_profile::validate_profile(&moved, tolerance)?;
-    Ok(moved)
+    let moved = |crossing: bool| {
+        loops
+            .iter()
+            .map(|wire| move_wire(wire, distance, accuracy, tolerance, crossing))
+            .collect::<Result<Vec<_>>>()
+    };
+    let checked = |moved: Vec<Vec<Curve>>| {
+        if moved.iter().map(Vec::len).sum::<usize>() > MAX_CURVES {
+            return Err(refused("The offset needs too many curves"));
+        }
+        if moved.is_empty() {
+            return Err(refused("Nothing remains of the region"));
+        }
+        bezier_profile::validate_profile(&moved, tolerance)?;
+        Ok(moved)
+    };
+    moved(false).and_then(checked).or_else(|_| {
+        let source = sampled(loops.iter().flatten())?;
+        // The rest of the moved boundary lies nearer to another part of the
+        // source; the score of a part tells by how much.
+        let parts = bezier_profile::scored_parts(&moved(true)?, tolerance, |part| {
+            Ok(distance_to(middle_of(part)?, &source)? - distance.abs())
+        })?;
+        const SLACK: f64 = 4.;
+        // A short part at a shallow crossing is nearer by less than the
+        // accuracy, and with a wrong choice the boundary does not close.
+        let kept = |slack: f64, single: bool| -> Result<Vec<Vec<Curve>>> {
+            let kept =
+                bezier_profile::assemble_parts(&parts, -slack * accuracy, single, tolerance)?;
+            let kept = checked(kept)?;
+            // What was dropped in doubt must run along the result.
+            let result = sampled(kept.iter().flatten())?;
+            for (part, score) in &parts {
+                if *score >= -SLACK * accuracy
+                    && distance_to(middle_of(part)?, &result)? > 4. * SLACK * accuracy
+                {
+                    return Err(refused("A part of the boundary disappears"));
+                }
+            }
+            Ok(kept)
+        };
+        kept(SLACK, false).or_else(|first| {
+            [4., 2., 1., 0.5, 0.25]
+                .into_iter()
+                .find_map(|slack| kept(slack, true).ok())
+                .ok_or(first)
+        })
+    })
+}
+
+fn middle_of(curve: &Curve) -> Result<P2> {
+    let [low, high] = curve.domain();
+    let p = curve.evaluate((low + high) / 2.)?.point;
+    Ok([p[0], p[1]])
+}
+
+/// Curves with points at even steps of their parameters, for `distance_to`.
+fn sampled<'a>(curves: impl Iterator<Item = &'a Curve>) -> Result<Vec<(Curve, Vec<P2>)>> {
+    const STEPS: usize = 32;
+    curves
+        .map(|curve| {
+            let [low, high] = curve.domain();
+            let points = (0..=STEPS)
+                .map(|i| {
+                    let t = low + (high - low) * i as f64 / STEPS as f64;
+                    let p = curve.evaluate(t.min(high))?.point;
+                    Ok([p[0], p[1]])
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok((curve.clone(), points))
+        })
+        .collect()
 }
 
 /// A boundary as a chain of points, and how far the curves leave its chords.

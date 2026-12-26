@@ -79,8 +79,15 @@ fn an_ellipse_keeps_smooth_sides_both_ways() {
             area(&result)
         );
     }
-    // Tighter than the end of the ellipse: 25 / 9.
-    assert!(offset(&source, -3., 2e-4, TOLERANCE).is_err());
+    // Tighter than the ends of the ellipse, 25 / 9: they become corners.
+    for distance in [-3., -4.5] {
+        let result = offset(&source, distance, 2e-4, TOLERANCE).unwrap();
+        assert_eq!(result.len(), 1);
+        let away = error(&source, &result, distance);
+        assert!(away < 3e-4, "{away}");
+    }
+    // Nothing remains.
+    assert!(offset(&source, -5.5, 2e-4, TOLERANCE).is_err());
 }
 
 #[test]
@@ -119,8 +126,57 @@ fn corners_become_arcs_outside_and_crossings_inside() {
             assert!((p[0].hypot(p[1] - 4.2) - (1. - distance)).abs() < 1e-12);
         }
     }
-    // The notch closes, so its sides disappear.
-    assert!(offset(&source, 3., 2e-4, TOLERANCE).is_err());
+    // The notch closes, so its sides disappear, and so does the hole.
+    let closed = offset(&source, 3., 2e-4, TOLERANCE).unwrap();
+    assert_eq!(closed.len(), 1);
+    let away = error(&source, &closed, 3.);
+    assert!(away < 3e-4, "{away}");
+    // The hole opens through the top and the notch cuts the rest in two.
+    let parts = offset(&source, -1.2, 2e-4, TOLERANCE).unwrap();
+    assert_eq!(parts.len(), 2);
+    let away = error(&source, &parts, -1.2);
+    assert!(away < 3e-4, "{away}");
+}
+
+/// Parts at a shallow crossing differ from the kept ones by less than the accuracy.
+#[test]
+fn random_outlines_lose_exactly_the_parts_that_come_too_near() {
+    let mut seed = 11_u64;
+    let mut draw = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 40) as f64 / (1_u64 << 24) as f64
+    };
+    for round in 0..75 {
+        let corners: Vec<P2> = (0..10)
+            .map(|i| {
+                let angle = std::f64::consts::TAU * i as f64 / 10.;
+                let radius = 5. + 12. * draw();
+                [radius * angle.cos(), radius * angle.sin()]
+            })
+            .collect();
+        let middle = |i: usize| {
+            let (a, b) = (corners[i % 10], corners[(i + 1) % 10]);
+            vec![(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.]
+        };
+        let source = vec![
+            (0..10)
+                .map(|i| Curve {
+                    degree: 2,
+                    knots: vec![0., 0., 0., 1., 1., 1.],
+                    control_points: vec![middle(i), corners[(i + 1) % 10].to_vec(), middle(i + 1)],
+                    weights: vec![1.; 3],
+                    periodic: false,
+                })
+                .collect::<Vec<_>>(),
+        ];
+        let distance = [4., -1., -2.5][round % 3];
+        let result = offset(&source, distance, 1e-3, TOLERANCE)
+            .unwrap_or_else(|e| panic!("{round}: {}", e.message));
+        let away = error(&source, &result, distance);
+        assert!(away < 2e-3, "{round}: {away}");
+    }
 }
 
 #[test]

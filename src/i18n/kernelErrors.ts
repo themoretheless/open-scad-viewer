@@ -53,6 +53,7 @@ export const KERNEL_ERROR_REASONS = [
   'revolveAxis',
   'loftSections',
   'loftUnproved',
+  'profileDimension',
   'profileCorner',
   'sketchSelfIntersection',
   'ellipseInput',
@@ -300,6 +301,7 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   FRAME_INVALID_INPUT: { reason: 'sweepFrame', input: 'curve', step: 'changeGeometry', detail: true },
   BREP_UNSUPPORTED_OPERATION: { reason: 'unsupportedOperation', input: 'body', step: 'changeGeometry', detail: true },
   BREP_UNSUPPORTED_LOFT: { reason: 'loftUnproved', input: 'sketch', step: 'selectSections', detail: true },
+  BREP_PROFILE_DIMENSION: { reason: 'profileDimension', input: 'sketch', step: 'changeParameters', detail: true },
   NURBS_NUMERIC_ERROR: { reason: 'numeric', input: 'curve', step: 'reduceComplexity', detail: true },
   BREP_RESOURCE_LIMIT: { reason: 'brepLimit', input: 'body', step: 'simplify' },
   NURBS_RESOURCE_LIMIT: { reason: 'nurbsLimit', input: 'curve', step: 'reduceComplexity' },
@@ -500,9 +502,12 @@ export function presentKernelError(
     lang === 'en' && (!spec || !(code in SPECIFIC) || spec.detail) && raw.trim()
       ? ` ${translate(lang, 'kernelErrorDetail', { detail: raw.trim() })}`
       : ''
+  // Contour operations name where they stopped, in the coordinates of the sketch.
+  const spot = /near \((-?[\d.]+), (-?[\d.]+)\) mm/.exec(raw)
+  const where = spot ? ` ${translate(lang, 'kernelErrorPlace', { x: Number(spot[1]), y: Number(spot[2]) })}` : ''
   return {
     code,
-    message: `${prefix}${reason} ${step}${detail}`,
+    message: `${prefix}${reason}${where} ${step}${detail}`,
     reason,
     step,
     input: spec?.input ?? 'none',

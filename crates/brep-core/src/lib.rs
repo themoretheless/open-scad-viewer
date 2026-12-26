@@ -125,7 +125,7 @@ pub use crate::features::import_policy;
 pub use crate::minkowski::affine_lattice;
 pub use crate::model::closed_solid;
 pub use crate::parts::freeform_cuboid;
-pub use crate::profile::{bezier_profile, smooth_offset};
+pub use crate::profile::{bezier_profile, profile_dimensions, smooth_offset};
 pub use crate::source_body::source_exchange_plan;
 /// Authored trimmed patch networks with continuous admission audits.
 pub use crate::source_body::trimmed_shell;

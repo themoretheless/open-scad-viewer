@@ -1,4 +1,5 @@
-import { requirePolylineSketch } from './retainedSketchProfile'
+import { requirePolylineSketch, withRetainedProfile } from './retainedSketchProfile'
+import type { BrepProfile } from '../kernel/geometry/brepProfile'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { callGeometryRust } from '../kernel/geometry/kernel'
 import type { DirectSketch, Point2 } from './directModeling'
@@ -15,13 +16,66 @@ export type SketchDimension =
   | { kind: 'length'; a: number; b: number; expression?: string }
   | { kind: 'angle'; a: number; b: number; c: number; expression?: string }
   | { kind: 'horizontal' | 'vertical'; a: number; b: number; expression?: string }
-  | { kind: 'radius' | 'diameter'; expression?: string }
+  /** `a` is the start of the arc in a retained profile; a circle or arc of its own needs none. */
+  | { kind: 'radius' | 'diameter'; a?: number; expression?: string }
 export interface DimensionResult {
   points: Point2[]
   measurements: { value: number | null; label: Point2; lines: Point2[][] }[]
 }
 const measuredCache = new WeakMap<DirectSketch, DimensionResult>()
+interface ProfileDimensionResult extends DimensionResult {
+  arcs: number[]
+  profile: BrepProfile | null
+}
+const profileDimensions = (
+  profile: BrepProfile,
+  dimensions: readonly SketchDimension[],
+  edits: readonly { index: number; value: number }[] = [],
+) =>
+  callGeometryRust<ProfileDimensionResult>('cad_dimensions', {
+    loops: profile.loops,
+    toleranceMm: profile.toleranceMm,
+    dimensions,
+    edits,
+  })
+export interface SketchNodes {
+  points: Point2[]
+  /** Nodes where an arc starts. */
+  arcs: number[]
+}
+const nodesCache = new WeakMap<BrepProfile, SketchNodes>()
+/** Points that dimensions refer to: the vertices of a polyline, or the starts of the curves of a retained profile. */
+export function sketchNodes(sketch: DirectSketch): SketchNodes {
+  const profile = sketch.retainedProfile
+  if (!profile) return { points: sketch.points, arcs: [] }
+  let nodes = nodesCache.get(profile)
+  if (!nodes) {
+    // An outline with more curves than dimensions support, such as a line of text, has no nodes to offer.
+    const supported = profile.loops.reduce((sum, loop) => sum + loop.length, 0) <= 128
+    nodes = supported ? profileDimensions(profile, []) : { points: [], arcs: [] }
+    nodesCache.set(profile, nodes)
+  }
+  return nodes
+}
+function editProfileDimensions(sketch: DirectSketch, edits: ReadonlyMap<number, number>): DirectSketch {
+  const dimensions = sketch.dimensions ?? []
+  const { profile } = profileDimensions(
+    sketch.retainedProfile!,
+    dimensions,
+    [...edits].map(([index, value]) => ({ index, value })),
+  )
+  return profile ? { ...withRetainedProfile(sketch, profile), dimensions } : sketch
+}
 export function sketchDimensions(sketch: DirectSketch, edit?: { index: number; value: number }): DimensionResult {
+  if (sketch.retainedProfile && sketch.dimensions?.length && !sketch.editablePath) {
+    if (edit) return sketchDimensions(editProfileDimensions(sketch, new Map([[edit.index, edit.value]])))
+    let result = measuredCache.get(sketch)
+    if (!result) {
+      result = profileDimensions(sketch.retainedProfile, sketch.dimensions)
+      measuredCache.set(sketch, result)
+    }
+    return result
+  }
   if (edit || sketch.dimensions?.length) requirePolylineSketch(sketch)
   if (!edit && (!sketch.dimensions || sketch.dimensions.length === 0)) {
     return { points: sketch.points, measurements: [] }
@@ -98,6 +152,7 @@ export function sketchDimensions(sketch: DirectSketch, edit?: { index: number; v
   return measured
 }
 export function editSketchDimension(sketch: DirectSketch, index: number, value: number): DirectSketch {
+  if (sketch.retainedProfile) return editProfileDimensions(sketch, new Map([[index, value]]))
   if (sketch.analytic) {
     const dimension = sketch.dimensions?.[index]
     if (!dimension || (dimension.kind !== 'radius' && dimension.kind !== 'diameter'))
@@ -132,6 +187,7 @@ export function editSketchDimension(sketch: DirectSketch, index: number, value: 
 /** Apply one or more dimension edits in a single constrained solver pass when constraints are present. */
 export function editSketchDimensions(sketch: DirectSketch, edits: ReadonlyMap<number, number>): DirectSketch {
   if (!edits.size) return sketch
+  if (sketch.retainedProfile) return editProfileDimensions(sketch, edits)
   if (edits.size === 1) {
     const first = edits.entries().next().value!
     return editSketchDimension(sketch, first[0], first[1])
@@ -296,6 +352,7 @@ export function sketchDimensionStatus(sketch: DirectSketch) {
   const constraints: readonly SketchConstraint[] = sketch.constraints ?? []
   if (
     sketch.analytic ||
+    sketch.retainedProfile ||
     sketch.points.length < 3 ||
     sketch.points.length > 16 ||
     !(dimensions.length || constraints.length) ||

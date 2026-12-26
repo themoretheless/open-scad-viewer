@@ -541,6 +541,15 @@ describe('C4 OpenSCAD warnings and worker errors', () => {
     expect(presentKernelError(error, 'ru').message).toContain('CAD_CRASH')
   })
 
+  it('names the place where a contour operation stopped', () => {
+    const error = Object.assign(new Error('Boundary traversal is nonmanifold near (-12.500, 0.040) mm'), {
+      code: 'BREP_UNSUPPORTED_BEZIER_PROFILE',
+    })
+    expect(presentKernelError(error, 'ru').message).toContain('Место на эскизе: X -12.5, Y 0.04 мм.')
+    expect(presentKernelError(error, 'en').message).toContain('Place in the sketch: X -12.5, Y 0.04 mm.')
+    expect(presentKernelError(new Error('near (1.000, 2.000) mm'), 'ru').message).not.toContain('Место')
+  })
+
   it('tints only the refused faces or the faces next to refused edges', async () => {
     const { invalidSubshapeTriangles, subshapeTriangleHue } =
       await import('../src/features/directModeler/invalidSubshape')

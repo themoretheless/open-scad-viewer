@@ -272,7 +272,8 @@ export function usePrimitives(options: PrimitivesOptions) {
     run(() => {
       const current = history.draft.sketches
       if (!current.some(s => s.id === sketch.id)) return
-      validateSimpleSketch(sketch.points, sketch.closed)
+      // The kernel has checked the curves of a retained profile already.
+      if (!sketch.retainedProfile) validateSimpleSketch(sketch.points, sketch.closed)
       // Circle and arc sketches constrained to this one follow it; a dependent that cannot follow refuses the edit.
       resolveDependentCurveSketches(
         current.map(s => (s.id === sketch.id ? sketch : s)),

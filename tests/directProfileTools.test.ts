@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { directCornerTool, directRevolveTool, applyDirectRevolve } from '../src/app/directProfileTools'
-import { DirectHistory, emptyDirectDocument, extrudeDirectSketch, type DirectSketch } from '../src/app/directModeling'
-import { offsetSketch } from '../src/app/directSketchGeometry'
-import { ellipseSketch, profileCorners, withRetainedProfile } from '../src/app/retainedSketchProfile'
-import { authorBrepProfile, booleanBrepProfiles } from '../src/kernel/geometry/brepProfile'
+import {
+  DirectHistory,
+  emptyDirectDocument,
+  extrudeDirectSketch,
+  parseDirectDocument,
+  type DirectSketch,
+} from '../src/app/directModeling'
+import { editSketchDimension, editSketchDimensions, sketchDimensions, sketchNodes } from '../src/app/directDimensions'
+import { offsetSketch, transformSketch } from '../src/app/directSketchGeometry'
+import { ellipseSketch, profileCorners, sketchProfile, withRetainedProfile } from '../src/app/retainedSketchProfile'
+import { authorBrepProfile, booleanBrepProfiles, roundBrepProfileCorner } from '../src/kernel/geometry/brepProfile'
 import { inspectPolygonMesh } from '../src/kernel/geometry/polygon'
 const square: DirectSketch = {
   id: 's',
@@ -189,7 +196,6 @@ describe('direct corner and revolve operations', () => {
   })
 })
 
-import { parseDirectDocument } from '../src/app/directModeling'
 import { prepareSolidProfile } from '../src/kernel/solidProfilePreparation'
 describe('native profile preparation', () => {
   const document = () => ({
@@ -396,4 +402,68 @@ it('offsets an ellipse as one smooth boundary that extrudes to smooth walls', ()
     }
     expect(moved.areaMm2).toBeCloseTo(Math.PI * (12 * 7 + distance ** 2) + distance * perimeter, 1)
   }
+})
+
+it('keeps an offset smooth where the tight ends of the ellipse disappear', () => {
+  const sketch = {
+    id: 'ellipse',
+    name: 'Ellipse',
+    closed: true,
+    ...ellipseSketch({ center: [3, -2], radiusA: 12, radiusB: 7, rotation: 20 }),
+  } as DirectSketch
+  // The ends turn with a radius of 49 / 12, less than the distance.
+  const moved = offsetSketch(sketch, -5.5).retainedProfile!
+  expect(moved.loops).toHaveLength(1)
+  expect(moved.loops[0]!.length).toBeLessThanOrEqual(12)
+  expect(moved.loops[0]!.every(curve => curve.degree === 3)).toBe(true)
+})
+
+it('drives an outline with curves by its dimensions and keeps them in the document', () => {
+  const base = {
+    id: 'plate',
+    name: 'Plate',
+    closed: true,
+    points: [
+      [0, 0],
+      [40, 0],
+      [40, 20],
+      [0, 20],
+    ],
+  } as DirectSketch
+  const rounded = withRetainedProfile(base, roundBrepProfileCorner(sketchProfile(base), { loop: 0, preceding: 0 }, 5))
+  const nodes = sketchNodes(rounded)
+  expect(nodes.arcs).toHaveLength(1)
+  const arc = nodes.arcs[0]!,
+    at = (x: number, y: number) => nodes.points.findIndex(p => Math.hypot(p[0] - x, p[1] - y) < 1e-6)
+  const sketch: DirectSketch = {
+    ...rounded,
+    dimensions: [
+      { kind: 'horizontal', a: at(0, 20), b: at(40, 20) },
+      { kind: 'diameter', a: arc },
+    ],
+  }
+  const value = (s: DirectSketch, i: number) => sketchDimensions(s).measurements[i]!.value!
+  expect(value(sketch, 0)).toBeCloseTo(40, 9)
+  expect(value(sketch, 1)).toBeCloseTo(10, 9)
+  const wider = editSketchDimension(sketch, 0, 52)
+  expect(value(wider, 0)).toBeCloseTo(52, 9)
+  expect(value(wider, 1)).toBeCloseTo(10, 9)
+  expect(wider.retainedProfile!.areaMm2).toBeCloseTo(52 * 20 - (1 - Math.PI / 4) * 25, 6)
+  const both = editSketchDimensions(
+    sketch,
+    new Map([
+      [0, 30],
+      [1, 16],
+    ]),
+  )
+  expect(both.retainedProfile!.areaMm2).toBeCloseTo(30 * 20 - (1 - Math.PI / 4) * 64, 6)
+  expect(() => editSketchDimension(sketch, 1, 90)).toThrow()
+  // Dimensions follow the sketch through a move and the document.
+  const moved = transformSketch(wider, [3, 4], 30, 1)
+  expect(moved.dimensions).toEqual(sketch.dimensions)
+  expect(value(moved, 1)).toBeCloseTo(10, 9)
+  const document = { version: 1, sketches: [wider], bodies: [] }
+  const read = parseDirectDocument(JSON.stringify(document)).sketches[0]!
+  expect(read.dimensions).toEqual(sketch.dimensions)
+  expect(value(read, 0)).toBeCloseTo(52, 9)
 })
