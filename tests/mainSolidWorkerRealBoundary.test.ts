@@ -1341,9 +1341,12 @@ it('builds a retained holed loft through postMessage without changing source pro
   expect(result.bodies[0].brep!.faces.filter(face => face.holes.length === 1)).toHaveLength(2)
   expect(result.sketches).toEqual(sketches)
   expect(document).toEqual(before)
+  // Either order of the sections gives the same body.
+  const turned = await client.run({ kind: 'sceneEdit', document, options: { ...options, ids: ['top', 'base'] } })
+  expect(turned.bodies[0].brep!.faces).toHaveLength(result.bodies[0].brep!.faces.length)
   await expect(
-    client.run({ kind: 'sceneEdit', document, options: { ...options, ids: ['top', 'base'] } }),
-  ).rejects.toThrow(/positive sketch normal/)
+    client.run({ kind: 'sceneEdit', document, options: { ...options, ids: ['base', 'base'] } }),
+  ).rejects.toThrow()
   expect(document).toEqual(before)
 })
 

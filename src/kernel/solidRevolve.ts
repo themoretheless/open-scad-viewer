@@ -29,8 +29,12 @@ function authoredRevolve(sketch: DirectSketch, options: SolidRevolveOptions) {
   if (!sketch.retainedProfile) requirePolylineSketch(sketch)
   const axis = options.axis,
     offset = options.offset
-  const sourcePoints =
-    sketch.retainedProfile?.loops.flatMap(loop => loop.flatMap(curve => curve.controlPoints)) ?? sketch.points
+  // A circle keeps its exact curve; its display points only serve the faceted result.
+  const exact =
+    sketch.retainedProfile || (options.geometry === 'exact' && sketch.analytic?.kind === 'circle')
+      ? sketchProfile(sketch)
+      : null
+  const sourcePoints = exact?.loops.flatMap(loop => loop.flatMap(curve => curve.controlPoints)) ?? sketch.points
   const sign = revolveSide(sourcePoints, axis, offset)
   if (!sign)
     throw new DirectInputError(
@@ -41,13 +45,13 @@ function authoredRevolve(sketch: DirectSketch, options: SolidRevolveOptions) {
     )
   const profile = radialProfile(sketch.points, axis, offset)
   let local: NurbsBrep
-  if (sketch.retainedProfile) {
+  if (exact) {
     if (options.geometry !== 'exact') throw Error('Retained profile revolution requires exact geometry.')
     const matrix =
       axis === 'y'
         ? [sign, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -sign * offset, 0, 0, 1]
         : [0, 1, 0, 0, sign, 0, 0, 0, 0, 0, 1, 0, -sign * offset, 0, 0, 1]
-    const retained = transformBrepProfile(sketchProfile(sketch), matrix)
+    const retained = transformBrepProfile(exact, matrix)
     local = callGeometryRust<{ model: NurbsBrep }>('brep_semantic_geometry', {
       node: { kind: 'rotate-extrude-analytic', valueType: { space: 'd3' }, angleDegrees: options.angle },
       inputs: [{ kind: 'profile', profile: retained }],

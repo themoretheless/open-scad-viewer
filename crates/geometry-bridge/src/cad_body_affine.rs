@@ -1,6 +1,7 @@
 //! Atomic affine operations on body records and their retained B-rep.
 use super::{Result, Value, encode, field, input};
 use polygon_core::Mesh;
+mod placements;
 mod retained;
 pub(super) use retained::check_edit_history;
 /// Decode one source once and derive its placements in one transport call.
@@ -13,6 +14,9 @@ pub fn instances(v: Value) -> Result<Value> {
     let matrices: Vec<[[f64; 4]; 4]> = field(&v, "matrices")?;
     if matrices.len() > 1000 {
         return Err(input("At most 1000 instance placements per batch."));
+    }
+    if v.get("shared").and_then(Value::as_bool) == Some(true) {
+        return placements::shared(&mesh, brep.as_ref(), &matrices);
     }
     let placements = brep
         .as_ref()

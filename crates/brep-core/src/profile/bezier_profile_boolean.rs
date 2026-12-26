@@ -520,6 +520,14 @@ fn cluster_vertices(
     let mut links = Vec::new();
     for (curve, _) in selected.iter_mut() {
         let mut pair = [0usize; 2];
+        // Axes along which the control points run one way.
+        let ordered = [0, 1].map(|axis| {
+            let mut steps = curve
+                .control_points
+                .windows(2)
+                .map(|p| p[1][axis] - p[0][axis]);
+            steps.clone().all(|d| d >= 0.) || steps.all(|d| d <= 0.)
+        });
         let last = curve
             .control_points
             .len()
@@ -545,6 +553,13 @@ fn cluster_vertices(
                 vertices.len() - 1
             };
             curve.control_points[index] = vertices[pair[side]].clone();
+        }
+        // A moved end must not turn such a piece back by its rounding.
+        for axis in (0..2).filter(|&axis| ordered[axis]) {
+            let ends = [0, last].map(|i| curve.control_points[i][axis]);
+            for p in &mut curve.control_points[1..last.max(1)] {
+                p[axis] = p[axis].clamp(ends[0].min(ends[1]), ends[0].max(ends[1]));
+            }
         }
         if pair[0] == pair[1] {
             return Err(refused(

@@ -81,6 +81,19 @@ fn minkowski_result(c:brep_core::profile_certificate::MinkowskiRegionCertificate
     Ok(json!({"components":components,"nominalExactRings":r.nominal_exact(),"innerExactRings":r.inner_exact(),"outerExactRings":r.outer_exact(),"certificate":c,"exactSetResult":r.exact_set_result(),"geometryStatus":"bounded_approximation","regionStatus":"inclusion_verified","modelingStatus":if refusal.is_some(){"refused"}else{"validated"},"modelingRefusal":refusal}))
 }
 
+/// The offset as smooth curves, admitted only next to a certified polygon of the
+/// whole region offset. None where part of the boundary disappears.
+fn smooth_offset(loops:&[Vec<Curve>],distance:f64,e:f64,tolerance:f64)->Option<Value>{
+    let curves=brep_core::smooth_offset::offset(loops,distance,e/20.,tolerance).ok()?;
+    let nominal=e/4.;
+    let(c,r)=brep_core::profile_certificate::certify_minkowski_disk_offset(loops,distance,nominal).ok()?;
+    let polygons:Vec<Vec<Curve>>=r.components(nominal).ok()?.into_iter().flatten().collect();
+    // The polygon keeps its own bound; the curves may use the rest.
+    if !brep_core::smooth_offset::stays_near(&curves,&polygons,e-nominal).ok()? {return None;}
+    let p=profile(curves,tolerance).ok()?;
+    Some(json!({"kind":"brep-profile","loops":p["loops"],"areaMm2":p["areaMm2"],"toleranceMm":tolerance,"geometryStatus":"bounded_approximation","maximumSourceDeviationMm":e,"minkowskiCertificate":c,"innerExactRings":r.inner_exact(),"outerExactRings":r.outer_exact(),"regionStatus":"inclusion_verified"}))
+}
+
 pub fn dispatch(v: Value) -> Result<Value> {
     let tolerance = match v.get("toleranceMm") {
         Some(_) => field::<f64>(&v, "toleranceMm")?,
@@ -326,11 +339,22 @@ pub fn dispatch(v: Value) -> Result<Value> {
             let loops:Vec<Vec<Curve>>=field(&v,"loops")?;let distance:f64=field(&v,"distance")?;
             if loops.iter().flatten().any(|c|brep_core::bezier_profile::requires_general(c,tolerance)){
                 let e=v.get("maximumSourceDeviationMm").map(|_|field::<f64>(&v,"maximumSourceDeviationMm")).transpose()?.unwrap_or(0.02);
+                if let Some(smooth)=smooth_offset(&loops,distance,e,tolerance){return Ok(smooth);}
                 let(c,r)=brep_core::profile_certificate::certify_minkowski_disk_offset(&loops,distance,e)?;
                 let output=r.components(e)?.into_iter().flatten().collect();let p=profile(output,tolerance)?;
                 Ok(json!({"kind":"brep-profile","loops":p["loops"],"areaMm2":p["areaMm2"],"toleranceMm":tolerance,"geometryStatus":"bounded_approximation","maximumSourceDeviationMm":e,"minkowskiCertificate":c,"innerExactRings":r.inner_exact(),"outerExactRings":r.outer_exact(),"regionStatus":"inclusion_verified"}))
             }else{profile(planar_trim::offset(&loops,distance,tolerance)?,tolerance)}
         },
+        Some("brep_profile_round_corner") => profile(
+            brep_core::bezier_profile::round_corner(
+                &field::<Vec<Vec<Curve>>>(&v, "loops")?,
+                field(&v, "loop")?,
+                field(&v, "preceding")?,
+                field(&v, "radius")?,
+                tolerance,
+            )?,
+            tolerance,
+        ),
         Some("brep_profile_transform") => profile(
             brep_core::transform::profile(
                 &field::<Vec<Vec<Curve>>>(&v, "loops")?,
@@ -574,6 +598,23 @@ mod tests {
             dispatch(json!({"op":"brep_profile_offset","loops":loops,"distance":-5.})).unwrap();
         assert_eq!(empty["loops"], json!([]));
         assert_eq!(empty["geometryStatus"], json!("numerical_uncertified"));
+    }
+    #[test]
+    fn a_curved_profile_offset_stays_smooth() {
+        let ellipse = json!([[
+            {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[9.,0.],[9.,5.],[0.,5.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false},
+            {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[0.,5.],[-9.,5.],[-9.,0.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false},
+            {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[-9.,0.],[-9.,-5.],[0.,-5.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false},
+            {"degree":2,"knots":[0.,0.,0.,1.,1.,1.],"controlPoints":[[0.,-5.],[9.,-5.],[9.,0.]],"weights":[1.,0.5f64.sqrt(),1.],"periodic":false}
+        ]]);
+        for (distance, smooth) in [(2., true), (-1.5, true), (-4., false)] {
+            let result = dispatch(json!({"op":"brep_profile_offset","loops":ellipse,"distance":distance})).unwrap();
+            let curves: Vec<Vec<Curve>> = value_codec::from_value(result["loops"].clone()).unwrap();
+            assert_eq!(curves.len(), 1);
+            assert_eq!(curves[0].iter().all(|c| c.degree == 3), smooth, "{distance}");
+            assert!(!smooth || curves[0].len() <= 16, "{}", curves[0].len());
+            assert_eq!(result["maximumSourceDeviationMm"], json!(0.02));
+        }
     }
     #[test]
     fn profile_measure_transport_checks_exact_area_and_rejects_tampering() {

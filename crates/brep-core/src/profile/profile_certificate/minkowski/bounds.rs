@@ -148,6 +148,7 @@ pub(super) fn verify(loops: &[Vec<Curve>], eps: &Q, paths: &[Vec<String>]) -> Re
     let mut first = vec![None; loops.len()];
     let mut last = vec![None; loops.len()];
     let mut tubes = Vec::new();
+    let mut lines = 0;
     for ((wire, net), leaves) in nets.iter().zip(paths) {
         let a = point(&net[0]);
         let b = point(net.last().unwrap());
@@ -186,6 +187,8 @@ pub(super) fn verify(loops: &[Vec<Curve>], eps: &Q, paths: &[Vec<String>]) -> Re
                     })
                     .collect();
                 tubes.push(polygon::hull(vertices));
+            } else {
+                lines += 1;
             }
         }
     }
@@ -200,12 +203,36 @@ pub(super) fn verify(loops: &[Vec<Curve>], eps: &Q, paths: &[Vec<String>]) -> Re
         }
     }
     rings.retain(|r| r.len() >= 3);
-    let nominal = arrangement::union(&rings)?;
+    let convex = match rings.as_slice() {
+        [ring] => polygon::convex_ring(ring),
+        _ => None,
+    };
+    let nominal = match &convex {
+        Some(ring) => vec![ring.clone()],
+        None => arrangement::union(&rings)?,
+    };
     let exact = tubes.is_empty();
     if exact {
         return Ok(Bound {
             inner: nominal.clone(),
             outer: nominal.clone(),
+            nominal,
+            exact,
+        });
+    }
+    // The tubes of a whole boundary are that boundary plus a square. Around a
+    // convex region they add the square to it and take the same rim away.
+    if lines == 0 && convex.is_some() {
+        let r = eps.clone();
+        let square = vec![polygon::hull(vec![
+            [-&r, -&r],
+            [r.clone(), -&r],
+            [r.clone(), r.clone()],
+            [-&r, r],
+        ])];
+        return Ok(Bound {
+            inner: polygon::erode(&nominal, &square)?,
+            outer: polygon::sum(&nominal, &square)?,
             nominal,
             exact,
         });

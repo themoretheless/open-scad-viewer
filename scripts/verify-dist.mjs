@@ -147,7 +147,7 @@ const jsChunkBudgets = [
   // Native sweep Solid admission and boundary proof adapters: measured 150,489 bytes.
   [/^assets\/mainSolid\.worker-[^/]+\.js$/, 177_338], // Mixed wall transport measured 177,215; retain 123-byte margin. Owned pole transport measured 174,559; retain 123-byte margin.  Retained gap transport: measured 172,262 bytes; retain 123-byte margin. Previously regular refinement counters: measured 169,974 bytes; retain 123-byte margin.  Pole proof counters: measured 169,389 bytes; retain 123-byte margin. Previously: Factored-normal transport: measured 168817 bytes; retain 123-byte margin.
   // Native sweep/miter adapters and acknowledged preview lifecycle: measured 569,369 bytes.
-  [/^assets\/geometry\.worker-[^/]+\.js$/, 584_000], // Retained STEP and IGES reading, pinned measurements: measured 583,030 bytes (was 580,000).
+  [/^assets\/geometry\.worker-[^/]+\.js$/, 587_000], // Exact placement of linked copies, loft and corner refusals: measured 585,026 bytes (was 584,000).
   // Theme uniforms + default-material setters added ~0.8 kB; measured: 100,763 bytes.
   // Textured matcap (group-2 capture binding, texture loading, material alpha)
   // adds ~4 kB; measured: 107,981 bytes.
@@ -167,7 +167,7 @@ const jsChunkBudgets = [
   [/^assets\/forma-palette-bytes-[^/]+\.js$/, 118_000],
   // Both the original file and its packed delivery form have the same delivery limit.
   [/^assets\/forma-solid-[^/]+\.bin$/, 415_000],
-  // Photogrammetry kernel bytes, measured after WGSL variants: 243,472 bytes.
+  // Photogrammetry kernel bytes with lens self-calibration and chessboards, measured: 265,268 bytes.
   [/^assets\/photogrammetry-bytes-[^/]+\.js$/, 270_000],
   // Sweep preview and boundary proof status app shell, measured: 241,848 bytes.
   // Merge of origin/main UI changes: measured 250,058 bytes (was 245,473 for the integration batch).
@@ -250,7 +250,11 @@ if (solidBytes.length !== 1 || files.some(file => /^assets\/solid_bg-[^/]+\.wasm
 const solidPayload = readFileSync(join(root, solidBytes[0].path))
 const expectedSolid = readFileSync(new URL('../src/generated/forma-solid/solid_bg.wasm', import.meta.url))
 if (solidPayload.readUInt32LE() !== expectedSolid.length) throw new Error('Forma Solid decoded length mismatch')
-verifyRawWasm(inflateRawSync(solidPayload.subarray(4), { maxOutputLength: expectedSolid.length }), expectedSolid, 'Forma Solid')
+verifyRawWasm(
+  inflateRawSync(solidPayload.subarray(4), { maxOutputLength: expectedSolid.length }),
+  expectedSolid,
+  'Forma Solid',
+)
 const geometryBytes = files.filter(file => /^assets\/geometry-kernel-bytes-[^/]+\.js$/.test(file.path))
 if (geometryBytes.length !== 1 || geometryBytes[0].bytes > geometryChunkBudget) {
   throw new Error(`Expected one shared geometry kernel chunk within ${geometryChunkBudget} bytes`)

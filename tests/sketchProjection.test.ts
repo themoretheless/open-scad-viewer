@@ -9,6 +9,9 @@ import {
 } from '../src/app/sketchProjection'
 import { DirectInputError, presentKernelError } from '../src/i18n/kernelErrors'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import { cross3, dot3, type Vec3 } from '../src/kernel/geometry/math3d'
+import { sub } from '../src/kernel/pathPlacementMath'
+import { sampleSolidNurbsCurve } from '../src/kernel/solidNurbs'
 
 beforeAll(warmGeometryKernel)
 
@@ -86,14 +89,36 @@ describe('sketch contour projection', () => {
     expect(circle.analytic).toEqual({ kind: 'circle', center: [1, 1], radius: 2, start: 0, sweep: 360 })
   })
 
+  it('turns an open arc on a tilted plane into its exact elliptic curve', () => {
+    const tilt = 0.7
+    const oblique: SketchPlane = { origin: [1, 2, 3], u: [0, 1, 0], v: [-Math.cos(tilt), 0, Math.sin(tilt)] }
+    const arc = {
+      closed: false,
+      points: [] as Point2[],
+      analytic: { kind: 'arc' as const, center: [4, -2] as Point2, radius: 5, start: 30, sweep: -200 },
+    }
+    const { curve, analytic, closed } = projectSketchToPlane(arc, oblique)
+    expect([analytic, closed]).toEqual([undefined, false])
+    const n = cross3(oblique.u, oblique.v)
+    const samples = sampleSolidNurbsCurve(curve!, 60) as Vec3[]
+    const angles = samples.map(p => {
+      expect(dot3(sub(p, oblique.origin), n)).toBeCloseTo(0, 11)
+      // Back along the projection direction every point lies on the source circle.
+      const back = p.map((x, k) => x - (p[2]! / n[2]) * n[k]!)
+      expect(Math.hypot(back[0]! - 4, back[1]! + 2)).toBeCloseTo(5, 11)
+      return Math.atan2(back[1]! + 2, back[0]! - 4)
+    })
+    expect(angles[0]).toBeCloseTo(Math.PI / 6, 11)
+    expect(angles.at(-1)).toBeCloseTo((-170 * Math.PI) / 180, 11)
+  })
+
   it('refuses inexact and degenerate projections with registered codes', () => {
     const arc = {
       closed: false,
       points: [] as Point2[],
       analytic: { kind: 'arc' as const, center: [0, 0] as Point2, radius: 1, start: 0, sweep: 90 },
     }
-    const oblique: SketchPlane = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, Math.SQRT1_2, Math.SQRT1_2] }
-    expect(code(() => projectSketchToPlane(arc, oblique))).toBe('DIRECT_SKETCH_PROJECTION_NOT_EXACT')
+    expect(code(() => projectSketchToPlane(arc, xz))).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
     // A circle seen edge-on is a segment.
     const circle = { ...arc, closed: true, analytic: { ...arc.analytic, kind: 'circle' as const, sweep: 360 } }
     expect(code(() => projectSketchToPlane(circle, xz))).toBe('DIRECT_SKETCH_PROJECTION_INPUT')
@@ -126,8 +151,8 @@ describe('sketch contour projection', () => {
     )
     const ru = presentKernelError(new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', 'x'), 'ru')
     const en = presentKernelError(new DirectInputError('DIRECT_SKETCH_PROJECTION_NOT_EXACT', 'x'), 'en')
-    expect(JSON.stringify(ru)).toContain('эллипс')
-    expect(JSON.stringify(en)).toContain('ellipse')
+    expect(JSON.stringify(ru)).toContain('плоской')
+    expect(JSON.stringify(en)).toContain('planar')
   })
 })
 

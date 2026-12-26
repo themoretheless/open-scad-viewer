@@ -179,6 +179,28 @@ export function encodeBinary(value: unknown, { denseArrays = false } = {}): Uint
   }
 }
 
+/** Field names repeat in every record of a CAD answer. One slot per hash keeps the last
+ * short name with its exact bytes, so the memory is bounded and a hit needs no UTF-8 pass. */
+const KEY_SLOTS = 1024
+const MAX_CACHED_KEY = 48
+const cachedKeys = new Array<{ bytes: Uint8Array; text: string } | undefined>(KEY_SLOTS).fill(undefined)
+function readKey(data: Uint8Array, start: number, length: number): string {
+  if (!length || length > MAX_CACHED_KEY) return decoder.decode(data.subarray(start, start + length))
+  let hash = length
+  for (let i = 0; i < length; i++) hash = (Math.imul(hash, 31) + data[start + i]!) | 0
+  const slot = (hash ^ (hash >>> 15)) & (KEY_SLOTS - 1)
+  const known = cachedKeys[slot]
+  if (known && known.bytes.length === length) {
+    let i = 0
+    while (i < length && known.bytes[i] === data[start + i]) i++
+    if (i === length) return known.text
+  }
+  const bytes = data.slice(start, start + length)
+  const text = decoder.decode(bytes)
+  cachedKeys[slot] = { bytes, text }
+  return text
+}
+
 export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unknown {
   if (data.length > LIMIT || data.length < 4 || data[0] !== 77 || data[1] !== 71 || data[2] !== 86 || data[3] !== 49) {
     throw new Error('Invalid binary header or size')
@@ -303,7 +325,7 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
         // A numeric prefix has a fixed stride. Commit its node count before
         // returning to recursive decoding at the first non-numeric element.
         let i = 0
-        if (depth < 128 && n >= 8 && n * 9 <= data.length - offset) {
+        if (depth < 128 && n * 9 <= data.length - offset) {
           for (; i < n; i++) {
             const item = data[offset]
             if (item !== 3 && item !== 7 && item !== 8) break
@@ -317,8 +339,14 @@ export function decodeBinary(data: Uint8Array, hints?: BinaryTripleHints): unkno
       }
       const out: Record<string, unknown> = {}
       for (let i = 0; i < n; i++) {
-        const k = get(depth + 1)
-        if (typeof k !== 'string' || Object.hasOwn(out, k)) throw new Error('Invalid or duplicate binary object key')
+        if (depth >= 128 || ++nodes > 4_000_000) throw new Error('Binary nesting or item limit')
+        need(1)
+        if (data[offset++] !== 4) throw new Error('Invalid or duplicate binary object key')
+        const length = count()
+        need(length)
+        const k = readKey(data, offset, length)
+        offset += length
+        if (Object.hasOwn(out, k)) throw new Error('Invalid or duplicate binary object key')
         const val = get(depth + 1, hints?.[k])
         if (k === '__proto__') {
           Object.defineProperty(out, k, { value: val, enumerable: true, writable: true, configurable: true })

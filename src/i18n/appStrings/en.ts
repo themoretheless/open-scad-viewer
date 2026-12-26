@@ -253,13 +253,15 @@ export const en = {
   'kernelError.extrudeHeight': 'The extrusion height must be nonzero.',
   'kernelError.revolveAngle': 'The revolve angle must be between 0.00001 and 360°.',
   'kernelError.revolveAxis': 'The profile crosses the rotation axis.',
+  'kernelError.loftUnproved': 'These sections cannot be joined by straight lines without the walls crossing.',
+  'kernelError.profileCorner': 'No arc of this radius touches both sides of the corner.',
   'kernelError.loftSections': 'A loft needs 2 to 64 closed sections.',
   'kernelError.sketchSelfIntersection': 'The sketch contour intersects itself.',
   'kernelError.ellipseInput': 'The ellipse needs a finite center and radii from 0.01 to 1,000,000 mm.',
   'kernelError.projectionInput':
     'Only an outline with finite points that is not seen edge-on can be projected; a segment must not collapse to a point.',
   'kernelError.projectionNotExact':
-    'The sketch has no exact projection: an open arc on a non-parallel plane becomes an arc of an ellipse, and a face must be planar. No projection was created.',
+    'The sketch has no exact projection: a face must be planar and its edges must run between their vertices. No projection was created.',
   'kernelError.stepUnsupportedRoot': 'The STEP file has no supported B-rep, faceted or tessellated body.',
   'kernelError.shellTransition':
     'The offset shell surfaces could not be joined without a risk of intersection ({code}).',
@@ -375,7 +377,7 @@ export const en = {
   'kernelStep.selectSections': 'Shift-select more sections in loft order.',
   'kernelStep.redrawSketch': 'Reorder the vertices so the edges do not cross.',
   'kernelStep.enterEllipse': 'Correct the ellipse center and radii.',
-  'kernelStep.useParallelProjection': 'Project an arc onto a plane parallel to its sketch, or choose a closed outline.',
+  'kernelStep.choosePlanarFace': 'Choose a planar face or project a sketch.',
   'kernelStep.checkRidge': 'Check the convex rim order, ridge radii and transition heights.',
   'kernelStep.reviewCells': 'Choose the extrusion axis and check the cell pitch, ribs, rim and end skins.',
   'kernelStep.reviewBlends': 'Select parallel edges of a convex prism and check the setbacks on both faces.',

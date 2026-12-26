@@ -515,3 +515,116 @@ fn rejects_singular_and_invalid_round_solids() {
     assert!(tube(2., 2., 3.).is_err());
     assert!(tube(2., 3., 3.).is_err());
 }
+/// Volume swept by a material-left region: half the angle times the integral
+/// of the squared radius along its boundary.
+fn swept_volume(loops: &[Vec<Curve>], angle: f64) -> f64 {
+    const STEPS: usize = 20_000;
+    let mut sum = 0.;
+    for curve in loops.iter().flatten() {
+        let [a, b] = curve.domain();
+        let at = |i: usize| {
+            let t = a + (b - a) * i as f64 / STEPS as f64;
+            curve.evaluate(t.min(b)).unwrap().point
+        };
+        let mut from = at(0);
+        for i in 1..=STEPS {
+            let to = at(i);
+            let square = from[0] * from[0] + from[0] * to[0] + to[0] * to[0];
+            sum += square * (to[1] - from[1]) / 3.;
+            from = to;
+        }
+    }
+    sum * angle.abs().to_radians() / 2.
+}
+#[test]
+fn regions_of_general_rational_curves_revolve() {
+    let ellipse = |a: f64, b: f64, x: f64| -> Vec<Curve> {
+        let turn = std::f64::consts::FRAC_1_SQRT_2;
+        let mut wire = crate::sketch::circle_wire(1.).unwrap();
+        for p in wire.iter_mut().flat_map(|c| &mut c.control_points) {
+            let (u, v) = (a * p[0], b * p[1]);
+            *p = vec![x + turn * (u - v), turn * (u + v)];
+        }
+        wire
+    };
+    let curve = |degree: usize, knots: &[f64], points: &[[f64; 2]]| Curve {
+        degree,
+        knots: knots.to_vec(),
+        control_points: points.iter().map(|p| p.to_vec()).collect(),
+        weights: vec![1.; points.len()],
+        periodic: false,
+    };
+    let straight = |a: [f64; 2], b: [f64; 2]| super::line(a.to_vec(), b.to_vec());
+    let cubic = [0., 0., 0., 0., 1., 1., 1., 1.];
+    let nested =
+        crate::bezier_profile::orient_even_odd(&[ellipse(8., 4., 20.), ellipse(4., 2., 20.)], 1e-7)
+            .unwrap();
+    let cases = [
+        // Loops, faces around, caps with a hole.
+        (vec![ellipse(8., 4., 20.)], 4, 0),
+        (nested, 8, 2),
+        // A spline with an inner knot closed by a line.
+        (
+            vec![vec![
+                curve(
+                    3,
+                    &[0., 0., 0., 0., 0.5, 1., 1., 1., 1.],
+                    &[[20., -5.], [30., -5.], [32., 2.], [24., 9.], [20., 5.]],
+                ),
+                straight([20., 5.], [20., -5.]),
+            ]],
+            4,
+            0,
+        ),
+        // One closed curve.
+        (
+            vec![vec![curve(
+                2,
+                &[0., 0., 0., 0.25, 0.5, 0.75, 1., 1., 1.],
+                &[
+                    [20., 0.],
+                    [26., -6.],
+                    [34., 0.],
+                    [28., 8.],
+                    [22., 7.],
+                    [20., 0.],
+                ],
+            )]],
+            4,
+            0,
+        ),
+        // Closed on the axis, which bounds no face.
+        (
+            vec![vec![
+                curve(3, &cubic, &[[0., -5.], [8., -5.], [6., 3.], [0., 6.]]),
+                straight([0., 6.], [0., -5.]),
+            ]],
+            2,
+            0,
+        ),
+    ];
+    for (case, (loops, around, holed)) in cases.iter().enumerate() {
+        for angle in [360., 90., -200.] {
+            let model = super::revolve_region_angle(loops, 1e-7, angle).unwrap();
+            let full = angle == 360.;
+            let sectors = if full {
+                4
+            } else {
+                (angle.abs() / 90.).ceil() as usize
+            };
+            let caps = if full { 0 } else { 2 };
+            assert_eq!(model.faces.len(), around * sectors + caps, "{case} {angle}");
+            let holes = model.faces.iter().filter(|f| !f.holes.is_empty()).count();
+            assert_eq!(holes, if full { 0 } else { *holed });
+            let mass = crate::analysis::mass_properties(&model, 1e-7, 2_000_000).unwrap();
+            let expected = swept_volume(loops, angle);
+            assert!(
+                (mass.signed_volume_mm3 / expected - 1.).abs() < 1e-6,
+                "{case} {angle}: {} {expected}",
+                mass.signed_volume_mm3
+            );
+        }
+    }
+    // A region across the axis stays refused.
+    assert!(super::revolve_region_angle(&[ellipse(8., 4., 3.)], 1e-7, 360.).is_err());
+}

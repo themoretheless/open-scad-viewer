@@ -1,5 +1,76 @@
 use super::*;
 
+type Spans = Vec<Vec<Curve>>;
+/// A boundary cut at its inner knots into single spans over 0..1, halved until
+/// there are at least `least`.
+pub(super) fn single_spans(wire: &[Curve], least: usize) -> Result<Vec<Curve>> {
+    let mut spans = Vec::new();
+    for curve in wire {
+        curve.validate()?;
+        let [low, high] = curve.domain();
+        let mut knots: Vec<f64> = curve.knots.clone();
+        knots.retain(|k| (low..=high).contains(k));
+        knots.dedup();
+        while wire.len() * (knots.len() - 1) < least {
+            knots = knots
+                .windows(2)
+                .flat_map(|k| [k[0], (k[0] + k[1]) / 2.])
+                .chain([high])
+                .collect();
+        }
+        if spans.len() + knots.len() > 129 {
+            return Err(Error::new(
+                "BREP_RESOURCE_LIMIT",
+                "A profile boundary has more than 128 spans",
+            ));
+        }
+        let first = spans.len();
+        for k in knots.windows(2) {
+            let mut span = if knots.len() == 2 && curve.control_points.len() == curve.degree + 1 {
+                curve.clone()
+            } else {
+                curve.trim(k[0], k[1])?
+            };
+            let n = span.degree + 1;
+            span.knots[..n].fill(0.);
+            span.knots[n..].fill(1.);
+            spans.push(span);
+        }
+        if !curve.periodic {
+            crate::bezier_profile::rejoin(curve, &mut spans[first..]);
+        }
+    }
+    Ok(spans)
+}
+
+/// Outer boundaries, each with its holes.
+type Components = Vec<(usize, Vec<usize>)>;
+
+/// A profile of general rational curves as single spans, at least three for
+/// every boundary, with its outer boundaries and their holes.
+fn general_spans(
+    loops: &[Vec<Curve>],
+    tolerance: f64,
+) -> Result<Option<(Spans, Components)>> {
+    use crate::bezier_profile;
+    let general = loops.iter().flatten().any(|curve| {
+        curve.control_points.len() > curve.degree + 1
+            || bezier_profile::requires_general(curve, tolerance)
+    });
+    if !general {
+        return Ok(None);
+    }
+    let mut result = Vec::with_capacity(loops.len());
+    for wire in loops {
+        // The faces need a boundary of three pieces.
+        result.push(single_spans(wire, 3)?);
+    }
+    let proved = bezier_profile::one_way_spans(&result, tolerance)?;
+    bezier_profile::validate_profile(&proved, tolerance)?;
+    let (components, _) = bezier_profile::classify_components(&proved, tolerance)?;
+    Ok(Some((result, components)))
+}
+
 /// Region revolution with cavity shells for full turns and holed caps for partial turns.
 pub fn revolve_region_angle(loops: &[Vec<Curve>], tolerance: f64, angle: f64) -> Result<Model> {
     if !angle.is_finite() || !(1e-5..=360.).contains(&angle.abs()) {
@@ -9,8 +80,13 @@ pub fn revolve_region_angle(loops: &[Vec<Curve>], tolerance: f64, angle: f64) ->
         ));
     }
     let full = angle.abs() == 360.;
+    let general = general_spans(loops, tolerance)?;
+    let admitted = general.is_some();
+    let (loops, components) = match &general {
+        Some((spans, components)) => (spans.as_slice(), components.clone()),
+        None => (loops, planar_trim::components(loops, tolerance)?),
+    };
     let spans = loops.iter().map(Vec::len).sum::<usize>();
-    let components = planar_trim::components(loops, tolerance)?;
     let segments = (angle.abs() / 90.).ceil() as usize;
     if spans > 64 || spans * segments + if full { 0 } else { 2 * components.len() } > 256 {
         return Err(Error::new(
@@ -33,7 +109,11 @@ pub fn revolve_region_angle(loops: &[Vec<Curve>], tolerance: f64, angle: f64) ->
                     .map(Curve::reverse)
                     .collect::<Result<Vec<_>>>()?
             };
-            let model = revolve_wire_angle(&wire, tolerance, angle)?;
+            let model = if admitted {
+                revolve_wire_assembly(&wire, tolerance, angle)?
+            } else {
+                revolve_wire_angle(&wire, tolerance, angle)?
+            };
             let (v, e, l, f) = (
                 result.vertices.len(),
                 result.edges.len(),
@@ -136,6 +216,9 @@ pub fn revolve_wire_angle(wire: &[Curve], tolerance: f64, angle_degrees: f64) ->
             "BREP_INVALID_ANGLE",
             "Revolve angle magnitude must be in 0.00001..360 degrees",
         ));
+    }
+    if let Some((loops, _)) = general_spans(&[wire.to_vec()], tolerance)? {
+        return revolve_wire_assembly(&loops[0], tolerance, angle_degrees);
     }
     planar_trim::validate(&[wire.to_vec()], tolerance)?;
     revolve_wire_assembly(wire, tolerance, angle_degrees)

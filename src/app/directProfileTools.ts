@@ -1,5 +1,6 @@
 import { callGeometryRust } from '../kernel/geometry/kernel'
-import { requirePolylineSketch } from './retainedSketchProfile'
+import { roundBrepProfileCorner } from '../kernel/geometry/brepProfile'
+import { profileCorners, requirePolylineSketch, withRetainedProfile } from './retainedSketchProfile'
 import { bakeSketch } from './directSketchGeometry'
 import { normalizePolygonMesh, type PolygonMesh, booleanPolygonMeshes } from '../kernel/geometry/polygon'
 import {
@@ -11,13 +12,18 @@ import {
 } from './directModeling'
 import { stringifyMeshJson } from '../exchange/meshJson'
 
-/** Bake a single corner to a sampled arc; never mutate the source sketch. */
+/** Round a corner of a retained profile exactly, or bake a polygon corner to a sampled arc; never mutate the source. */
 export function directCornerTool(
   sketch: DirectSketch,
   vertex: number,
   radius: number,
   kind: 'fillet' | 'dogear',
 ): DirectSketch {
+  if (sketch.retainedProfile && kind === 'fillet') {
+    const corner = profileCorners(sketch.retainedProfile)[vertex]
+    if (!corner) throw new Error('Choose a corner of the profile.')
+    return withRetainedProfile(sketch, roundBrepProfileCorner(sketch.retainedProfile, corner, radius))
+  }
   requirePolylineSketch(sketch)
   if (!Number.isFinite(radius)) throw new Error('Radius must be at least 0.01 mm.')
   const points = callGeometryRust<Point2[]>('cad_sampled_corner', { sketch, vertex, radius, kind })

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { directCornerTool, directRevolveTool, applyDirectRevolve } from '../src/app/directProfileTools'
 import { DirectHistory, emptyDirectDocument, extrudeDirectSketch, type DirectSketch } from '../src/app/directModeling'
+import { offsetSketch } from '../src/app/directSketchGeometry'
+import { ellipseSketch, profileCorners, withRetainedProfile } from '../src/app/retainedSketchProfile'
+import { authorBrepProfile, booleanBrepProfiles } from '../src/kernel/geometry/brepProfile'
 import { inspectPolygonMesh } from '../src/kernel/geometry/polygon'
 const square: DirectSketch = {
   id: 's',
@@ -34,6 +37,44 @@ describe('direct corner and revolve operations', () => {
     expect(rounded.points[0][1]).toBeCloseTo(2)
     expect(rounded.points[18][0]).toBeCloseTo(2)
     expect(square.points).toHaveLength(4)
+  })
+  it('rounds the corners of a retained profile and of its holes exactly', () => {
+    // A square with an elliptical bite and a square hole.
+    const bite = ellipseSketch({ center: [0, 0], radiusA: 6, radiusB: 4, rotation: 0 }).retainedProfile!
+    const outer = booleanBrepProfiles(
+      authorBrepProfile({ kind: 'polygon', rings: [square.points] }),
+      bite,
+      'difference',
+    )
+    const hole = authorBrepProfile({
+      kind: 'polygon',
+      rings: [
+        [
+          [7, 7],
+          [9, 7],
+          [9, 9],
+          [7, 9],
+        ],
+      ],
+    })
+    const sketch = withRetainedProfile(square, booleanBrepProfiles(outer, hole, 'difference'))
+    const before = structuredClone(sketch),
+      corners = profileCorners(sketch.retainedProfile!)
+    expect(corners).toHaveLength(9)
+    const at = (x: number, y: number) => corners.findIndex(c => Math.hypot(c.point[0] - x, c.point[1] - y) < 1e-6)
+    const change = (index: number, radius: number) => {
+      const next = directCornerTool(sketch, index, radius, 'fillet')
+      expect(profileCorners(next.retainedProfile!)).toHaveLength(8)
+      return next.retainedProfile!.areaMm2 - sketch.retainedProfile!.areaMm2
+    }
+    const right = 1 - Math.PI / 4
+    expect(change(at(10, 10), 2)).toBeCloseTo(-4 * right, 6)
+    expect(change(at(7, 7), 0.5)).toBeCloseTo(0.25 * right, 6)
+    // Between the ellipse and a side.
+    expect(change(at(6, 0), 1)).toBeLessThan(0)
+    expect(() => directCornerTool(sketch, at(6, 0), 40, 'fillet')).toThrow(/Round/)
+    expect(() => directCornerTool(sketch, 9, 1, 'fillet')).toThrow(/corner of the profile/)
+    expect(sketch).toEqual(before)
   })
   it('creates an outward semicircular DogEar and a closed extrudable contour', () => {
     const relief = directCornerTool(square, 0, 2, 'dogear')
@@ -331,4 +372,28 @@ it('assembles arcs and lines without consulting display chords, preserving ident
   expect(parseDirectDocument(JSON.stringify(result.document)).sketches[0].retainedProfile).toEqual(
     sketch.retainedProfile,
   )
+})
+
+it('offsets an ellipse as one smooth boundary that extrudes to smooth walls', () => {
+  const sketch = {
+    id: 'ellipse',
+    name: 'Ellipse',
+    closed: true,
+    ...ellipseSketch({ center: [3, -2], radiusA: 12, radiusB: 7, rotation: 20 }),
+  } as DirectSketch
+  for (const distance of [2.5, -2]) {
+    const moved = offsetSketch(sketch, distance).retainedProfile!
+    expect(moved.loops).toHaveLength(1)
+    // A polygon within the same bound needs about a hundred sides.
+    expect(moved.loops[0]!.length).toBeLessThanOrEqual(16)
+    expect(moved.loops[0]!.every(curve => curve.degree === 3)).toBe(true)
+    // Steiner's formula with the perimeter of the ellipse.
+    const steps = 4000
+    let perimeter = 0
+    for (let i = 0; i < steps; i++) {
+      const t = (2 * Math.PI * (i + 0.5)) / steps
+      perimeter += (Math.hypot(12 * Math.sin(t), 7 * Math.cos(t)) * 2 * Math.PI) / steps
+    }
+    expect(moved.areaMm2).toBeCloseTo(Math.PI * (12 * 7 + distance ** 2) + distance * perimeter, 1)
+  }
 })

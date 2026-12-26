@@ -79,8 +79,23 @@ export function transformBrepProfile(profile: BrepProfile, matrix: readonly numb
   return keepSlowCheck(() => checkKey(result.loops, 'material-left', toleranceMm), since, result)
 }
 
+/** Replaces the corner after curve `preceding` of a loop by an exact tangent arc. */
+export const roundBrepProfileCorner = (
+  { loops, toleranceMm }: BrepProfile,
+  corner: { loop: number; preceding: number },
+  radius: number,
+): BrepProfile =>
+  callGeometryRust<BrepProfile>('brep_profile_round_corner', {
+    loops,
+    loop: corner.loop,
+    preceding: corner.preceding,
+    radius,
+    toleranceMm,
+  })
+
 /** Round Euclidean region offset. Line/circle inputs retain their analytic route;
- * general curves use a nominal polygon plus checked exact region inclusions. */
+ * general curves stay smooth next to a certified polygon, or become that polygon
+ * where a part of the boundary disappears. */
 export const offsetBrepProfile = (
   profile: BrepProfile,
   distance: number,

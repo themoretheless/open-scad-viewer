@@ -5,6 +5,7 @@ import { normalizePolygonMesh } from './geometry/polygon'
 import { callGeometryRust } from './geometry/kernel'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { sha256Hex } from '../core/sha256'
+import { expandPlacements, type SharedPlacements } from './sharedPlacements'
 export interface SolidInstanceLink {
   sourceId: string
   matrix: number[][]
@@ -86,7 +87,7 @@ export function resolveSolidInstances(
       if (!group.length) continue
     }
     const sourceText = stringifyMeshJson({ mesh: source.mesh, brep: source.brep })
-    const batchSize = Math.max(1, Math.min(32, Math.floor(1_000_000 / sourceText.length)))
+    const batchSize = Math.max(1, Math.min(500, Math.floor(8_000_000 / sourceText.length)))
     // Each instance is an independent transform of the source, so results are cached per
     // (source, matrix): editing one placement re-runs only that instance, not its whole batch.
     const sourceKey = cache ? sha256Hex(sourceText) : ''
@@ -101,15 +102,18 @@ export function resolveSolidInstances(
         } else missing.push(body)
       }
     // Bound temporary native Value/transport allocations, not just the final document.
-    // A single 1000-body packet caused a 37-second first allocation in qualification.
+    // The kernel holds 32 bodies at a time and answers with the numbers that differ between them.
     for (let start = 0; start < missing.length; start += batchSize) {
       const batch = missing.slice(start, start + batchSize)
       const input = {
         mesh: source.mesh,
         ...(source.brep ? { brep: source.brep } : {}),
         matrices: batch.map(body => body.instance!.matrix),
+        shared: true,
       }
-      const result = callGeometryRust<Pick<DirectBody, 'mesh' | 'brep'>[]>('cad_instances', input)
+      const result = expandPlacements(
+        callGeometryRust<SharedPlacements<Pick<DirectBody, 'mesh' | 'brep'>>>('cad_instances', input),
+      )
       if (result.length !== batch.length) throw Error('Instance batch returned an incomplete result.')
       result.forEach((item, i) => {
         if (cache) cache.set(keyOf(batch[i]!), [item])

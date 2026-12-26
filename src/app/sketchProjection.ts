@@ -2,6 +2,7 @@ import { DirectInputError } from '../i18n/kernelErrors'
 import { cross3, dot3, type Vec3 } from '../kernel/geometry/math3d'
 import { authorBrepProfile, validateBrepProfile, type BrepProfile } from '../kernel/geometry/brepProfile'
 import type { NurbsCurve } from '../kernel/nurbsCurve'
+import { ellipseNurbsArc } from '../kernel/nurbsConstructors'
 import { len, sub } from '../kernel/pathPlacementMath'
 import type { DirectSketch, Point2 } from './directModeling'
 import { sampleCurve, worldPoint, xyPlane, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
@@ -17,6 +18,8 @@ export interface ProjectedSketch {
   analytic?: AnalyticCurve
   /** Exact rational outline with its holes, for curves a sketch cannot keep as a circle or an arc. */
   retainedProfile?: BrepProfile
+  /** Exact open rational curve in world space. A sketch keeps no open rational curves, so it becomes a curve object. */
+  curve?: NurbsCurve
   plane: SketchPlane
 }
 
@@ -39,7 +42,7 @@ const collapsed = () => refuseInput('A projected segment collapses to a point.')
  * refused), and circles and arcs from a plane parallel to the target stay what they are (an arc seen from the
  * opposite side keeps its geometry with the sweep reversed). On any other plane a circle becomes an exact rational
  * ellipse, and a profile of rational curves keeps its curves through their control points. An open arc on a
- * non-parallel plane is refused with `DIRECT_SKETCH_PROJECTION_NOT_EXACT`: a sketch keeps no open rational curves.
+ * non-parallel plane becomes the exact rational `curve` of its elliptic arc.
  */
 export function projectSketchToPlane(
   source: Pick<DirectSketch, 'points' | 'closed' | 'analytic' | 'plane' | 'retainedProfile' | 'editablePath'>,
@@ -66,11 +69,14 @@ export function projectSketchToPlane(
   }
   if (source.editablePath) throw refuseInput('Finish the path before projecting it.')
   if (curve) {
-    if (!parallel)
-      throw refuseNotExact(
-        'An arc on a non-parallel plane projects to an open elliptic arc; refusing an approximation.',
-      )
     const center = local(worldPoint(curve.center, from), plane)
+    if (!parallel) {
+      if (Math.abs(dot3(nSource, nTarget)) <= PROJECTION_PARALLEL_TOLERANCE) throw refuseInput('The sketch is edge-on.')
+      const flat = (v: Vec3) =>
+        [0, 1, 2].map(k => (plane.u[k]! * dot3(v, plane.u) + plane.v[k]! * dot3(v, plane.v)) * curve.radius) as Vec3
+      const arc = ellipseNurbsArc(worldPoint(center, plane), flat(from.u), flat(from.v), curve.start, curve.sweep)
+      return { points: arc.controlPoints.map(p => local(p as Vec3, plane)), closed: false, curve: arc, plane }
+    }
     const rad = (curve.start * Math.PI) / 180
     const dir: Vec3 = [0, 1, 2].map(k => Math.cos(rad) * from.u[k]! + Math.sin(rad) * from.v[k]!) as Vec3
     const start = (Math.atan2(dot3(dir, plane.v), dot3(dir, plane.u)) * 180) / Math.PI

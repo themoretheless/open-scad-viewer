@@ -1,5 +1,6 @@
 //! Native workbench section selection, placement, matching and mesh construction.
 use super::{Result, Value, cad_path, cad_sketch, encode, field, input};
+use nurbs_core::curve::Curve;
 fn placed(sketch: &Value, close: bool) -> Result<Vec<[f64; 3]>> {
     let mut points: Vec<[f64; 2]> = field(sketch, "points")?;
     if !(2..=512).contains(&points.len()) {
@@ -85,68 +86,81 @@ pub fn build(v: Value) -> Result<Value> {
     encode(built.mesh)
 }
 
-fn retained_loft(profiles: &[&Value]) -> Result<Value> {
-    use nurbs_core::curve::Curve;
-    if profiles.len() != 2 {
-        return Err(input(
-            "Retained loft currently requires two corresponding sections; use two sections or split the loft.",
-        ));
+fn plane(sketch: &Value) -> Result<[[f64; 3]; 3]> {
+    match sketch.get("plane").filter(|p| !p.is_null()) {
+        Some(p) => Ok([field(p, "origin")?, field(p, "u")?, field(p, "v")?]),
+        None => Ok([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]),
     }
-    let loops = |sketch: &Value| -> Result<Vec<Vec<Curve>>> {
-        if !field::<bool>(sketch, "closed")? {
+}
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| a[i] * b[i]).sum()
+}
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Exact boundaries of a closed sketch in its own plane.
+fn section_loops(sketch: &Value) -> Result<Vec<Vec<Curve>>> {
+    if !field::<bool>(sketch, "closed")? {
+        return Err(input("Loft sections must be closed."));
+    }
+    let present = |name: &str| sketch.get(name).filter(|v| !v.is_null());
+    let loops: Vec<Vec<Curve>> = if let Some(profile) = present("retainedProfile") {
+        field(profile, "loops")?
+    } else if let Some(circle) = present("analytic") {
+        if circle.get("kind").and_then(Value::as_str) != Some("circle") {
             return Err(input("Loft sections must be closed."));
         }
-        if let Some(profile) = sketch.get("retainedProfile") {
-            field(profile, "loops")
-        } else if sketch.get("analytic").is_none() {
-            Ok(vec![brep_core::sketch::polygon_wire(field(
-                sketch, "points",
-            )?)?])
-        } else {
-            Err(input(
-                "Prepare analytic curves as retained profiles before loft.",
-            ))
+        let center: [f64; 2] = field(circle, "center")?;
+        let mut wire = brep_core::sketch::circle_wire(field(circle, "radius")?)?;
+        for p in wire.iter_mut().flat_map(|c| &mut c.control_points) {
+            p[0] += center[0];
+            p[1] += center[1];
         }
+        vec![wire]
+    } else {
+        vec![brep_core::sketch::polygon_wire(field(sketch, "points")?)?]
     };
-    let a = loops(profiles[0])?;
-    let b = loops(profiles[1])?;
-    for profile in [&a, &b] {
-        if profile.len() > brep_core::prism::MAX_PROFILE_LOOPS
-            || profile.iter().map(Vec::len).sum::<usize>() > brep_core::prism::MAX_PROFILE_CURVES
-            || profile
-                .iter()
-                .flatten()
-                .map(|c| c.control_points.len())
-                .sum::<usize>()
-                > brep_core::prism::MAX_PROFILE_CONTROLS
-        {
-            return Err(input(
-                "Retained loft exceeds profile loop, span or control budget.",
-            ));
-        }
-    }
-    if a.is_empty() || a.len() != b.len() || a.iter().zip(&b).any(|(a, b)| a.len() != b.len()) {
+    let curves = loops.iter().flatten();
+    if loops.len() > brep_core::prism::MAX_PROFILE_LOOPS
+        || curves.clone().count() > brep_core::prism::MAX_PROFILE_CURVES
+        || curves
+            .clone()
+            .map(|c| c.control_points.len())
+            .sum::<usize>()
+            > brep_core::prism::MAX_PROFILE_CONTROLS
+    {
         return Err(input(
-            "Loft sections require matching contour and segment counts.",
+            "Retained loft exceeds profile loop, span or control budget.",
         ));
     }
-    for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
-        a.validate()?;
-        b.validate()?;
-        if a.degree != b.degree
+    for curve in curves {
+        curve.validate()?;
+        if curve.control_points.iter().any(|p| p.len() != 2) {
+            return Err(input("Retained profiles require 2D control points"));
+        }
+    }
+    Ok(loops)
+}
+
+/// Scale and offset that take every control point of the first section onto the
+/// second exactly.
+fn exact_similarity(a: &[Vec<Curve>], b: &[Vec<Curve>]) -> Option<(f64, [f64; 2])> {
+    if a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.len() != b.len()) {
+        return None;
+    }
+    if a.iter().flatten().zip(b.iter().flatten()).any(|(a, b)| {
+        a.degree != b.degree
             || a.knots != b.knots
             || a.weights != b.weights
             || a.periodic != b.periodic
             || a.control_points.len() != b.control_points.len()
-            || a.control_points
-                .iter()
-                .chain(&b.control_points)
-                .any(|p| p.len() != 2)
-        {
-            return Err(input(
-                "Retained loft requires matching curve degrees, knots, weights and control counts; align the source curves.",
-            ));
-        }
+    }) {
+        return None;
     }
     let points: Vec<_> = a
         .iter()
@@ -154,67 +168,91 @@ fn retained_loft(profiles: &[&Value]) -> Result<Value> {
         .flat_map(|c| &c.control_points)
         .zip(b.iter().flatten().flat_map(|c| &c.control_points))
         .collect();
-    let (first, top) = points[0];
-    let scale = points
-        .iter()
-        .find_map(|(p, q)| {
-            (0..2)
-                .find(|&i| (p[i] - first[i]).abs() > 1e-10)
-                .map(|i| (q[i] - top[i]) / (p[i] - first[i]))
-        })
-        .ok_or_else(|| input("Loft profile has degenerate control bounds."))?;
+    let (first, top) = points.first()?;
+    let scale = points.iter().find_map(|(p, q)| {
+        (0..2)
+            .find(|&i| (p[i] - first[i]).abs() > 1e-10)
+            .map(|i| (q[i] - top[i]) / (p[i] - first[i]))
+    })?;
     let offset = [top[0] - scale * first[0], top[1] - scale * first[1]];
-    if !scale.is_finite()
-        || scale <= 0.
-        || points
+    let exact = scale.is_finite()
+        && scale > 0.
+        && points
             .iter()
-            .any(|(p, q)| (0..2).any(|i| scale * p[i] + offset[i] != q[i]))
-    {
-        return Err(input(
-            "Retained loft requires an exactly corresponding positive uniform scale and translation; edit the section copies.",
-        ));
+            .all(|(p, q)| (0..2).all(|i| scale * p[i] + offset[i] == q[i]));
+    exact.then_some((scale, offset))
+}
+
+/// Solid between parallel closed sections of any boundary curves.
+fn profile_loft(profiles: &[&Value]) -> Result<brep_core::Model> {
+    let [origin, u, v] = plane(profiles[0])?;
+    if (dot(u, u) - 1.).abs() > 1e-12 || (dot(v, v) - 1.).abs() > 1e-12 || dot(u, v).abs() > 1e-12 {
+        return Err(input("Loft sections require an orthonormal sketch basis."));
     }
-    let plane = |s: &Value| {
-        s.get("plane").cloned().unwrap_or_else(
-            || value_codec::json!({"origin":[0.,0.,0.],"u":[1.,0.,0.],"v":[0.,1.,0.]}),
-        )
+    let n = cross(u, v);
+    let mut stations = Vec::with_capacity(profiles.len());
+    let mut offsets = Vec::with_capacity(profiles.len());
+    let mut same_basis = true;
+    for profile in profiles {
+        let mut loops = section_loops(profile)?;
+        let [start, x, y] = plane(profile)?;
+        let across = cross(x, y);
+        if dot(x, n).abs() > 1e-9
+            || dot(y, n).abs() > 1e-9
+            || (dot(across, n).abs() - 1.).abs() > 1e-9
+        {
+            return Err(input("Loft sections must lie in parallel planes."));
+        }
+        let delta: [f64; 3] = std::array::from_fn(|i| start[i] - origin[i]);
+        let offset = [dot(delta, u), dot(delta, v)];
+        if x == u && y == v {
+            offsets.push(offset);
+        } else {
+            same_basis = false;
+        }
+        for p in loops
+            .iter_mut()
+            .flatten()
+            .flat_map(|c| &mut c.control_points)
+        {
+            let (a, b) = (p[0], p[1]);
+            *p = if x == u && y == v {
+                vec![a + offset[0], b + offset[1]]
+            } else {
+                vec![
+                    a * dot(x, u) + b * dot(y, u) + offset[0],
+                    a * dot(x, v) + b * dot(y, v) + offset[1],
+                ]
+            };
+        }
+        stations.push(brep_core::LoftStation {
+            loops,
+            height: dot(delta, n),
+        });
+    }
+    // Sections may be chosen from either end.
+    let rising = stations[1].height > stations[0].height;
+    let similar = if rising && same_basis && stations.len() == 2 {
+        let base = section_loops(profiles[0])?;
+        exact_similarity(&base, &section_loops(profiles[1])?).map(|(scale, own)| (base, scale, own))
+    } else {
+        None
     };
-    let pa = plane(profiles[0]);
-    let pb = plane(profiles[1]);
-    let origin: [f64; 3] = field(&pa, "origin")?;
-    let end: [f64; 3] = field(&pb, "origin")?;
-    let u: [f64; 3] = field(&pa, "u")?;
-    let v: [f64; 3] = field(&pa, "v")?;
-    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
-    if u != field::<[f64; 3]>(&pb, "u")?
-        || v != field::<[f64; 3]>(&pb, "v")?
-        || (dot(u, u) - 1.).abs() > 1e-12
-        || (dot(v, v) - 1.).abs() > 1e-12
-        || dot(u, v).abs() > 1e-12
-    {
-        return Err(input(
-            "Retained loft requires parallel sections with the same orthonormal sketch basis.",
-        ));
-    }
-    let n = [
-        u[1] * v[2] - u[2] * v[1],
-        u[2] * v[0] - u[0] * v[2],
-        u[0] * v[1] - u[1] * v[0],
-    ];
-    let delta = std::array::from_fn(|i| end[i] - origin[i]);
-    let height = dot(delta, n);
-    if !height.is_finite() || height <= 0. {
-        return Err(input(
-            "Order loft sections along the positive sketch normal with distinct planes.",
-        ));
-    }
-    let local = brep_core::prism::loft_scaled(
-        &a,
-        0.,
-        height,
-        scale,
-        [offset[0] + dot(delta, u), offset[1] + dot(delta, v)],
-    )?;
+    let local = if let Some((base, scale, own)) = similar {
+        // Similar sections of any shape; no section between them can cross.
+        brep_core::prism::loft_scaled(
+            &base,
+            0.,
+            stations[1].height,
+            scale,
+            [own[0] + offsets[1][0], own[1] + offsets[1][1]],
+        )?
+    } else {
+        if !rising {
+            stations.reverse();
+        }
+        brep_core::profile_loft(&stations, 1e-7)?
+    };
     let matrix = std::array::from_fn(|i| {
         if i == 3 {
             [0., 0., 0., 1.]
@@ -222,17 +260,15 @@ fn retained_loft(profiles: &[&Value]) -> Result<Value> {
             [u[i], v[i], n[i], origin[i]]
         }
     });
-    let model = brep_core::transform::affine(&local, matrix)?;
-    let mesh = super::brep::nurbs(&model, 4)?.built.mesh;
-    Ok(value_codec::json!({"brep":model,"mesh":mesh}))
+    brep_core::transform::affine(&local, matrix)
 }
 
-/// Preserve authored polygon vertices for ruled B-rep correspondence.
+/// Ruled solid through closed sketches in the order given.
 pub fn ruled(v: Value) -> Result<Value> {
     let sketches: Vec<Value> = field(&v, "sketches")?;
     let ids: Vec<String> = field(&v, "ids")?;
     if !(2..=64).contains(&ids.len()) {
-        return Err(input("Select 2–64 closed polygon sketches in loft order."));
+        return Err(input("Select 2–64 closed sketches in loft order."));
     }
     let profiles: Vec<_> = ids
         .iter()
@@ -243,23 +279,26 @@ pub fn ruled(v: Value) -> Result<Value> {
                 .ok_or_else(|| input("Loft section is missing."))
         })
         .collect::<Result<_>>()?;
-    if profiles.iter().any(|s| s.get("retainedProfile").is_some()) {
-        return retained_loft(&profiles);
-    }
-    let mut sections = Vec::with_capacity(ids.len());
-    for id in ids {
-        let sketch = sketches
+    let polygons = profiles.iter().all(|s| {
+        ["retainedProfile", "analytic"]
             .iter()
-            .find(|s| s.get("id").and_then(Value::as_str) == Some(id.as_str()))
-            .ok_or_else(|| input("Select only closed polygon sketches for ruled loft."))?;
-        if !field::<bool>(sketch, "closed")? || sketch.get("analytic").is_some() {
-            return Err(input(
-                "Ruled loft requires closed polygon sketches; analytic curves are not supported.",
-            ));
-        }
-        sections.push(placed(sketch, false)?);
-    }
-    let model = brep_core::ruled_loft(&sections)?;
+            .all(|name| s.get(name).is_none_or(Value::is_null))
+            && field::<bool>(s, "closed").unwrap_or(false)
+    });
+    // Convex polygons with equally many vertices keep their own matching.
+    let polygonal = if polygons {
+        let sections = profiles
+            .iter()
+            .map(|s| placed(s, false))
+            .collect::<Result<Vec<_>>>()?;
+        brep_core::ruled_loft(&sections).ok()
+    } else {
+        None
+    };
+    let model = match polygonal {
+        Some(model) => model,
+        None => profile_loft(&profiles)?,
+    };
     let mesh = super::brep::nurbs(&model, 4)?.built.mesh;
     Ok(value_codec::json!({"brep":model,"mesh":mesh}))
 }
@@ -267,6 +306,7 @@ pub fn ruled(v: Value) -> Result<Value> {
 #[cfg(test)]
 mod retained_tests {
     use super::*;
+
     #[test]
     fn square_loft_from_a_face_workplane_encloses_the_frustum() {
         let result = ruled(value_codec::json!({
@@ -276,7 +316,8 @@ mod retained_tests {
                 {"id":"top","closed":true,"points":[[8,-2],[8,-8],[2,-8],[2,-2]],
                  "plane":{"origin":[0,10,10],"u":[1,0,0],"v":[0,1,0]}}
             ]
-        })).unwrap();
+        }))
+        .unwrap();
         let mesh: polygon_core::Mesh = field(&result, "mesh").unwrap();
         let report = mesh.inspect().unwrap();
         assert!(report.closed);
@@ -310,9 +351,28 @@ mod retained_tests {
         assert_eq!(model.bodies.len(), 1);
         assert_eq!(model.faces.iter().filter(|f| f.holes.len() == 1).count(), 2);
         assert_eq!(request, before);
-        let mut invalid = request.clone();
-        invalid["sketches"][1]["retainedProfile"]["loops"][0][0]["controlPoints"][1][0] =
-            Value::from(123.);
-        assert!(ruled(invalid).is_err());
+        // A section that is no scaled copy is joined by rulings, from either end.
+        let mut other = request.clone();
+        other["sketches"][1] = value_codec::json!({"id":"top","closed":true,"points":[],
+            "analytic":{"kind":"circle","center":[5.,7.],"radius":4.},
+            "plane":{"origin":[0.,0.,10.],"u":[0.,1.,0.],"v":[1.,0.,0.]}});
+        assert!(ruled(other.clone()).is_err(), "a hole is missing above");
+        other["sketches"][0]["retainedProfile"]["loops"] = value_codec::json!([
+            brep_core::sketch::polygon_wire(vec![[-3., -3.], [3., -3.], [3., 3.], [-3., 3.]])
+                .unwrap()
+        ]);
+        for ids in [["base", "top"], ["top", "base"]] {
+            other["ids"] = value_codec::json!(ids);
+            let result = ruled(other.clone()).unwrap();
+            let mesh: polygon_core::Mesh = field(&result, "mesh").unwrap();
+            let report = mesh.inspect().unwrap();
+            assert!(report.closed);
+            // Between the inscribed and the circumscribed loft of the circle.
+            assert!((425. ..445.).contains(&report.signed_volume_mm3));
+        }
+        // The hole would be crossed on the way up.
+        let mut crossing = request.clone();
+        crossing["sketches"][1]["plane"]["u"] = value_codec::json!([0., 0., 1.]);
+        assert!(ruled(crossing).is_err());
     }
 }

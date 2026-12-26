@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v253: raw 24,764,261 bytes; revolve, loft, corner rounding and smooth offset of any curve profile, one shared answer for linked copies
+  // Raised over v252: raw +80,000, geometry chunk +24,000, DirectModeler +1,000 and total +100,000,
+  // of which 61,000 for the lens calibration of the photo reconstruction.
+  '65091a015c05f1522c8d6efae9c7840c12086640e2ed669c6da8b7597d15d4e5': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 269,
+    geometryChunkBytes: 8_800_000,
+    totalAssetBytes: 17_540_000,
+    rawGeometryBytes: 24_766_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 509_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v252: raw 24,684,885 bytes; modeled threads with a countersink, a chamfer, a run-out and a plain part below them
   // Raised over v251: raw +37,000, geometry chunk +16,000, total +20,000.
   b6cf5440bc277ca2c9e9a6028d5bde1df8fa8ae989fe104afb9ec9ae2d21b16e: Object.freeze({

@@ -127,6 +127,7 @@ const OPS: &[&str] = &[
     "brep_scene_plan",
     "brep_semantic_geometry",
     "brep_profile_transform",
+    "brep_profile_round_corner",
     "brep_profile_author",
     "brep_profile_validate",
     "brep_profile_offset",
@@ -249,6 +250,7 @@ fn handle(v: Value) -> Result<Value> {
         | "brep_profile_verify_certificate"
         | "brep_profile_normalize" | "brep_profile_cleanup" | "brep_profile_transform"
         | "brep_profile_author"
+        | "brep_profile_round_corner"
         | "brep_profile_validate"
         | "brep_profile_offset"
         | "brep_profile_boolean"

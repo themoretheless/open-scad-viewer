@@ -57,6 +57,105 @@ fn injective(c: &Curve, tolerance: f64) -> bool {
         delta.abs() > 8. * tolerance && nurbs_core::intersection::planar_scalar::monotone(c, axis)
     })
 }
+/// Replace the corner between curve `preceding` of a boundary and the next one
+/// by a tangent arc. Material may lie on either side of the corner.
+pub fn round_corner(
+    loops: &[Vec<Curve>],
+    boundary: usize,
+    preceding: usize,
+    radius: f64,
+    tolerance: f64,
+) -> Result<Vec<Vec<Curve>>> {
+    use nurbs_core::offset::profile_corner::round;
+    let mut loops = loops.to_vec();
+    let wire = loops
+        .get_mut(boundary)
+        .filter(|wire| preceding < wire.len())
+        .ok_or_else(|| Error::new("BREP_INVALID_INPUT", "The profile has no such corner"))?;
+    let before = if wire.len() == 1 { 1 } else { preceding };
+    if let [whole] = wire.as_slice() {
+        // Both sides of the corner are one curve.
+        let [low, high] = whole.domain();
+        let middle = (low + high) / 2.;
+        let mut halves = [whole.trim(low, middle)?, whole.trim(middle, high)?];
+        rejoin(whole, &mut halves);
+        *wire = halves.to_vec();
+    }
+    let after = (before + 1) % wire.len();
+    let accuracy = tolerance / 32.;
+    let (a, b) = (&wire[before], &wire[after]);
+    let slope = |curve: &Curve, end: usize| -> Result<Vec<f64>> {
+        curve
+            .evaluate(curve.domain()[end])?
+            .d1
+            .ok_or_else(|| Error::new("BREP_INVALID_INPUT", "The profile corner is singular"))
+    };
+    let (da, db) = (slope(a, 1)?, slope(b, 0)?);
+    let pieces = if da[0] * db[1] - da[1] * db[0] > 0. {
+        let corner = round(a, b, radius, accuracy)?;
+        [corner.incoming(), corner.bridge(), corner.outgoing()].map(Clone::clone)
+    } else {
+        // Seen the other way round, the corner turns left.
+        let corner = round(&b.reverse()?, &a.reverse()?, radius, accuracy)?;
+        [
+            corner.outgoing().reverse()?,
+            corner.bridge().reverse()?,
+            corner.incoming().reverse()?,
+        ]
+    };
+    let [incoming, bridge, outgoing] = pieces;
+    wire[before] = incoming;
+    wire[after] = outgoing;
+    wire.insert(before + 1, bridge);
+    Ok(loops)
+}
+/// Undo the rounding at the ends of pieces cut from one curve.
+pub(crate) fn rejoin(curve: &Curve, pieces: &mut [Curve]) {
+    let ends = |c: &Curve| {
+        [
+            c.control_points.first().cloned(),
+            c.control_points.last().cloned(),
+        ]
+    };
+    let [mut start, end] = ends(curve);
+    let count = pieces.len();
+    for (i, piece) in pieces.iter_mut().enumerate() {
+        let last = piece.control_points.len() - 1;
+        if let Some(start) = start.take() {
+            piece.control_points[0] = start;
+        }
+        if let (true, Some(end)) = (i + 1 == count, &end) {
+            piece.control_points[last].clone_from(end);
+        }
+        start = Some(piece.control_points[last].clone());
+    }
+}
+/// The same boundaries with every span halved until it runs one way along an
+/// axis, as the proofs here need. Spans that never do are left whole.
+pub(crate) fn one_way_spans(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {
+    fn split(curve: &Curve, tolerance: f64, depth: u8, out: &mut Vec<Curve>) -> Result<()> {
+        if depth == 0 || injective(curve, tolerance) {
+            out.push(curve.clone());
+            return Ok(());
+        }
+        let [low, high] = curve.domain();
+        let middle = (low + high) / 2.;
+        split(&curve.trim(low, middle)?, tolerance, depth - 1, out)?;
+        split(&curve.trim(middle, high)?, tolerance, depth - 1, out)
+    }
+    wires
+        .iter()
+        .map(|wire| {
+            let mut out = Vec::with_capacity(wire.len());
+            for curve in wire {
+                let first = out.len();
+                split(curve, tolerance, 4, &mut out)?;
+                rejoin(curve, &mut out[first..]);
+            }
+            Ok(out)
+        })
+        .collect()
+}
 fn hull_side(points: &[[f64; 2]], origin: [f64; 2], n: [f64; 2]) -> Option<i8> {
     let mut sign = 0;
     for p in points {
@@ -86,7 +185,9 @@ fn hull_side(points: &[[f64; 2]], origin: [f64; 2], n: [f64; 2]) -> Option<i8> {
 fn hulls_apart(a: &[[f64; 2]], b: &[[f64; 2]], tolerance: f64) -> bool {
     (0..2).any(|k| {
         let bounds = |p: &[[f64; 2]]| {
-            p.iter().fold([f64::INFINITY, f64::NEG_INFINITY], |r, q| [r[0].min(q[k]), r[1].max(q[k])])
+            p.iter().fold([f64::INFINITY, f64::NEG_INFINITY], |r, q| {
+                [r[0].min(q[k]), r[1].max(q[k])]
+            })
         };
         let (x, y) = (bounds(a), bounds(b));
         x[1] + 8. * tolerance < y[0] || y[1] + 8. * tolerance < x[0]
@@ -590,6 +691,10 @@ pub fn classify_components(
 #[cfg(test)]
 #[path = "bezier_profile/tests/tests_integration.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bezier_profile/tests/corner_tests.rs"]
+mod corner_tests;
 
 /// Normalize nested polynomial boundaries to material-left winding.
 pub fn orient_even_odd(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {

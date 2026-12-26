@@ -53,7 +53,44 @@ fn bounded(r: &Rings) -> Result<()> {
     }
     Ok(())
 }
-fn convex_ring(r: &[Point]) -> Option<Vec<Point>> {
+/// Directions of a hull run once around from its lowest-left vertex: first the
+/// lower chain to the right, then the upper one back.
+fn before(a: &Point, b: &Point) -> std::cmp::Ordering {
+    let upper = |e: &Point| e[0] < Q::zero() || (e[0].is_zero() && e[1] < Q::zero());
+    upper(a)
+        .cmp(&upper(b))
+        .then_with(|| Q::zero().cmp(&cross(a, b)))
+}
+fn directions(r: &[Point]) -> Vec<Point> {
+    (0..r.len())
+        .map(|i| sub(&r[(i + 1) % r.len()], &r[i]))
+        .collect()
+}
+/// Sum of two hulls: their edges merged by direction.
+fn convex_sum(a: &[Point], b: &[Point]) -> Vec<Point> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let (ea, eb) = (directions(a), directions(b));
+    let (mut i, mut j) = (0, 0);
+    let mut at = [&a[0][0] + &b[0][0], &a[0][1] + &b[0][1]];
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    while i < ea.len() || j < eb.len() {
+        out.push(at.clone());
+        let order = match (ea.get(i), eb.get(j)) {
+            (Some(a), Some(b)) => before(a, b),
+            (Some(_), None) => Less,
+            _ => Greater,
+        };
+        for (e, step) in [(ea.get(i), order != Greater), (eb.get(j), order != Less)] {
+            if let (Some(e), true) = (e, step) {
+                at = [&at[0] + &e[0], &at[1] + &e[1]];
+            }
+        }
+        i += usize::from(matches!(order, Less | Equal));
+        j += usize::from(matches!(order, Greater | Equal));
+    }
+    out
+}
+pub(super) fn convex_ring(r: &[Point]) -> Option<Vec<Point>> {
     let h = hull(r.to_vec());
     if h.len() != r.len() || h.len() < 3 {
         return None;
@@ -152,13 +189,7 @@ pub(super) fn sum(a: &Rings, b: &Rings) -> Result<Rings> {
     let mut count = 0;
     for x in &a {
         for y in &b {
-            let mut points = Vec::with_capacity(x.len() * y.len());
-            for p in x {
-                for q in y {
-                    points.push([&p[0] + &q[0], &p[1] + &q[1]]);
-                }
-            }
-            let h = hull(points);
+            let h = convex_sum(x, y);
             count += h.len();
             if count > 8192 {
                 return Err(refused("Minkowski union edge budget exceeded"));
@@ -166,7 +197,11 @@ pub(super) fn sum(a: &Rings, b: &Rings) -> Result<Rings> {
             parts.push(h);
         }
     }
-    let out = arrangement::union(&parts)?;
+    let out = if parts.len() == 1 {
+        parts
+    } else {
+        arrangement::union(&parts)?
+    };
     bounded(&out)?;
     Ok(out)
 }
@@ -175,32 +210,61 @@ fn shifted(r: &Rings, p: &Point) -> Rings {
         .map(|r| r.iter().map(|q| [&q[0] - &p[0], &q[1] - &p[1]]).collect())
         .collect()
 }
+/// Erosion of a hull: every edge moves inwards by the support of the kernel.
+/// The half planes stay sorted by direction, so one pass with a double-ended
+/// queue intersects them. Touching at a point leaves no area.
 fn convex_erode(a: &[Point], b: &Rings) -> Vec<Point> {
-    let mut out: Vec<_> = a.iter().map(|p| sub(p, &b[0][0])).collect();
-    for i in 0..a.len() {
-        if out.is_empty() {
-            break;
-        }
-        let edge = sub(&a[(i + 1) % a.len()], &a[i]);
+    type Side = (Point, Q);
+    // Points of a side satisfy `cross(edge, p) >= offset`.
+    let inside = |(edge, offset): &Side, p: &Point| cross(edge, p) > *offset;
+    let meet = |a: &Side, b: &Side| -> Option<Point> {
+        let turn = cross(&a.0, &b.0);
+        (turn > Q::zero())
+            .then(|| std::array::from_fn(|k| (&a.1 * &b.0[k] - &b.1 * &a.0[k]) / &turn))
+    };
+    // Neighbours in the queue with the corner between them.
+    let mut sides: std::collections::VecDeque<Side> = Default::default();
+    let mut corners: std::collections::VecDeque<Point> = Default::default();
+    for (edge, start) in directions(a).into_iter().zip(a) {
         let support = b.iter().flatten().map(|p| cross(&edge, p)).min().unwrap();
-        let side = |p: &Point| cross(&edge, &sub(p, &a[i])) + &support;
-        let mut clipped = Vec::with_capacity(out.len() + 1);
-        for j in 0..out.len() {
-            let p = &out[j];
-            let q = &out[(j + 1) % out.len()];
-            let x = side(p);
-            let y = side(q);
-            if x >= Q::zero() {
-                clipped.push(p.clone());
-            }
-            if (x < Q::zero() && y > Q::zero()) || (x > Q::zero() && y < Q::zero()) {
-                let t = &x / (&x - &y);
-                clipped.push([&p[0] + (&q[0] - &p[0]) * &t, &p[1] + (&q[1] - &p[1]) * &t]);
-            }
+        let offset = cross(&edge, start) - support;
+        let side = (edge, offset);
+        while corners.back().is_some_and(|p| !inside(&side, p)) {
+            corners.pop_back();
+            sides.pop_back();
         }
-        out = hull(clipped);
+        while corners.front().is_some_and(|p| !inside(&side, p)) {
+            corners.pop_front();
+            sides.pop_front();
+        }
+        if let Some(last) = sides.back() {
+            // A turn of a half circle or more after the removals: nothing is left.
+            let Some(corner) = meet(last, &side) else {
+                return Vec::new();
+            };
+            corners.push_back(corner);
+        }
+        sides.push_back(side);
     }
-    out
+    while corners.back().is_some_and(|p| !inside(&sides[0], p)) {
+        corners.pop_back();
+        sides.pop_back();
+    }
+    while corners
+        .front()
+        .is_some_and(|p| !inside(&sides[sides.len() - 1], p))
+    {
+        corners.pop_front();
+        sides.pop_front();
+    }
+    if sides.len() < 3 {
+        return Vec::new();
+    }
+    let Some(corner) = meet(&sides[sides.len() - 1], &sides[0]) else {
+        return Vec::new();
+    };
+    corners.push_back(corner);
+    hull(corners.into())
 }
 pub(super) fn erode(a: &Rings, b: &Rings) -> Result<Rings> {
     if b.is_empty() {
@@ -249,6 +313,76 @@ mod tests {
         a.iter()
             .map(|p| p.map(|v| Q::from_integer(v.into())))
             .collect()
+    }
+    fn sum_of_all_vertices(a: &[Point], b: &[Point]) -> Vec<Point> {
+        hull(
+            a.iter()
+                .flat_map(|p| b.iter().map(|q| [&p[0] + &q[0], &p[1] + &q[1]]))
+                .collect(),
+        )
+    }
+    /// Cuts the whole polygon by one side after another.
+    fn erode_by_clipping(a: &[Point], b: &Rings) -> Vec<Point> {
+        let mut out: Vec<_> = a.iter().map(|p| sub(p, &b[0][0])).collect();
+        for i in 0..a.len() {
+            let edge = sub(&a[(i + 1) % a.len()], &a[i]);
+            let support = b.iter().flatten().map(|p| cross(&edge, p)).min().unwrap();
+            let side = |p: &Point| cross(&edge, &sub(p, &a[i])) + &support;
+            let mut clipped = Vec::new();
+            for j in 0..out.len() {
+                let (p, q) = (&out[j], &out[(j + 1) % out.len()]);
+                let (x, y) = (side(p), side(q));
+                if x >= Q::zero() {
+                    clipped.push(p.clone());
+                }
+                if (x < Q::zero() && y > Q::zero()) || (x > Q::zero() && y < Q::zero()) {
+                    let t = &x / (&x - &y);
+                    clipped.push([&p[0] + (&q[0] - &p[0]) * &t, &p[1] + (&q[1] - &p[1]) * &t]);
+                }
+            }
+            out = hull(clipped);
+        }
+        out
+    }
+    #[test]
+    fn convex_shortcuts_match_the_general_operations() {
+        let mut seed = 7u64;
+        let mut random = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) % n) as i64
+        };
+        let mut polygon = |count: usize, size: u64| {
+            hull(ring(
+                &(0..count)
+                    .map(|_| [random(size), random(size)])
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        let (mut empty, mut solid) = (0, 0);
+        for round in 0..400 {
+            let a = polygon(3 + round % 14, 24);
+            let b = polygon(3 + round % 5, 3 + (round % 17) as u64);
+            if a.is_empty() || b.is_empty() {
+                continue;
+            }
+            let whole = convex_sum(&a, &b);
+            assert_eq!(whole, sum_of_all_vertices(&a, &b));
+            // One ring is already in the form that a union gives.
+            assert_eq!(
+                arrangement::union(&vec![whole.clone()]).unwrap(),
+                vec![whole]
+            );
+            let eroded = convex_erode(&a, &vec![b.clone()]);
+            assert_eq!(eroded, erode_by_clipping(&a, &vec![b]));
+            if eroded.is_empty() {
+                empty += 1;
+            } else {
+                solid += 1;
+            }
+        }
+        assert!(empty > 40 && solid > 40, "{empty} {solid}");
     }
     #[test]
     fn exact_nonconvex_holes_and_collapsed_erosion() {

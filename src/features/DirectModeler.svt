@@ -88,7 +88,7 @@ import {type SurfaceBoundaryReport,type SurfaceBoundaryOptions} from '../kernel/
 import { defineAsyncComponent, computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch, watchEffect } from 'svet'
 import {solidVertexCount} from '../kernel/solidMeasurements'
 import {isSolidProfileEdit,type SolidProfileEditOptions} from '../kernel/solidProfileEdit'
-import {combineSketchProfiles,ellipseSketch,sketchProfileRegionDisplay,sketchProfileRegions} from '../app/retainedSketchProfile'
+import {combineSketchProfiles,ellipseSketch,profileCorners,sketchProfileRegionDisplay,sketchProfileRegions} from '../app/retainedSketchProfile'
 import {isSolidSceneEdit} from '../kernel/solidSceneEdit'
 import {isSolidBodyEdit} from '../kernel/solidBodyEditOperation'
 import type {SolidBodyEditOptions} from '../kernel/solidBodyEdit'
@@ -237,9 +237,9 @@ async function projectSketch(){
  }catch(e){error.value=presentKernelError(e,lang).message;return}
  if(!projected.length)return
  run(()=>{
-  projected.forEach(p=>validateSimpleSketch(p.points,p.closed))
+  projected.forEach(p=>p.curve||validateSimpleSketch(p.points,p.closed))
   const ids=projected.map(()=>crypto.randomUUID()),supportBodyId=workplaneBodyId.value
-  void commitInWorker(()=>{const d=history.draft;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),...(p.retainedProfile?{retainedProfile:p.retainedProfile}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
+  void commitInWorker(()=>{const d=history.draft;projected.forEach((p,i)=>{if(p.curve){(d.curves??=[]).push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.curves.length+1),curve:p.curve});return}d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),...(p.retainedProfile?{retainedProfile:p.retainedProfile}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})})});return d},()=>pickObject(ids[0]!,projected[0]!.curve?'3d':'2d'))
  })
 }
 function createTangentArc(){const curve=tangentArcCurve.value,s=selectedSketch.value;if(!curve||!s)return;run(()=>addSketch(sampleCurve(curve),false,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'},{plane:s.plane,curveConstraints:[tangentArcConstraint(s,tangentArcEnd.value)]}))}
@@ -419,6 +419,7 @@ const sketchEditFailure=computed(()=>{
   'Radius exceeds the adjacent edges. Use a smaller radius.':'Радиус превышает длину соседних рёбер. Уменьшите радиус.',
   'Radius creates a self-intersection. Use a smaller radius.':'Радиус создаёт самопересечение. Уменьшите радиус.',
   'DogEar requires a right-angle corner.':'Для DogEar выберите прямой угол.',
+  'Choose a corner of the profile.':'Выберите угол профиля.',
   'Select a non-collinear corner.':'Выберите вершину, в которой рёбра не лежат на одной прямой.',
   'Radius must be at least 0.01 mm.':'Радиус должен быть не меньше 0,01 мм.',
  }
@@ -427,6 +428,7 @@ const sketchEditFailure=computed(()=>{
 let sketchEditGeneration=0
 function cancelSketchEdit(){sketchEditGeneration++;sketchEditWorker.cancel();sketchEditPending.value=false;sketchEditResult.value=null;sketchEditError.value=''}
 onUnmounted(()=>{cancelSketchEdit();sketchEditWorker.dispose()})
+const cornerPoints = computed<Point2[]>(() => { const s=cornerActive.value?selectedSketch.value:null; return !s?[]:s.retainedProfile&&operation.value==='fillet'?profileCorners(s.retainedProfile).map(c=>c.point):s.points })
 const cornerPreview = computed(() => ({sketch:cornerActive.value?sketchEditResult.value?.sketches.find(s=>s.id===selection.value)??null:null,error:sketchEditFailure.value}))
 function beginCorner(kind: 'fillet'|'dogear') { boxSelect.value=false; if (!selectedSketch.value?.closed) return; cancelCommand(); tool.value = 'select'; operation.value = kind; mode.value = '2d' }
 function applySketchEdit(){const next=sketchEditResult.value;if(!next||sketchEditPending.value)return;return commitInWorker(()=>next,()=>{operation.value=null})}
@@ -828,7 +830,7 @@ const {
   snap,
   geometrySnap,
   objectInView,
-  getAdvancedPreviewDocument: () => advancedPreview.value.document,
+  getAdvancedPreviewDocument: () => cornerActive.value ? sketchEditResult.value : advancedPreview.value.document,
   onSnapCacheInvalidated: () => { snapSceneCache = undefined },
   label,
   error,
@@ -1501,16 +1503,16 @@ async function commitAdvancedCommand(build:()=>DirectDocument|undefined,after?:(
  try{return await commitInWorker(build,after,undefined,controller.signal)}
  finally{if(activeCommandCommit===controller)activeCommandCommit=undefined}
 }
-function commitInWorker(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void,onError?:(message:string)=>void,signal?:AbortSignal):Promise<boolean>{
+function commitInWorker(build:()=>DirectDocument|undefined|Promise<DirectDocument>,after?:(next:DirectDocument)=>void,onError?:(message:string)=>void,signal?:AbortSignal):Promise<boolean>{
  error.value=''
  pendingDocumentCommits.value++
  const task=commitQueue.then(async()=>{
   try{
    if(signal?.aborted)return false
-   const next=build()
-   if(!next)return false
-   const {validateLocked,added}=prepareCommit(next)
    const base=history.snapshotKey
+   const built=build(),next=built instanceof Promise?await built:built
+   if(!next||signal?.aborted||history.snapshotKey!==base||!props.open)return false
+   const {validateLocked,added}=prepareCommit(next)
    // Against the published state: the worker answers only the objects that differ from it (and
    // reuses its resident parse of that state for unchanged linked instances), so the unchanged
    // objects stay the published ones and `commitAsync` adopts them without comparing.
@@ -1940,15 +1942,19 @@ async function copySelection() {
  } catch(e) { error.value=e instanceof Error?e.message:String(e) }
 }
 async function pasteClipboard() {
- const {parseDirectClipboardPayload,pasteDirectClipboardPayload}=await loadClipboard()
+ const {parseDirectClipboardPayload,preparePaste}=await loadClipboard()
  let text=clipboardFallback
  try{const read=await navigator.clipboard?.readText();if(read)text=read}catch{/* Use the in-app clipboard. */}
  const target=[...pasteTarget.value] as Vec3
  let ids:string[]=[]
  await commitInWorker(()=>{
   if(!text)throw Error(label('Буфер обмена пуст.','The clipboard is empty.'))
-  const pasted=pasteDirectClipboardPayload(history.draft,parseDirectClipboardPayload(text),target)
-  ids=pasted.ids;return pasted.document
+  const pasted=preparePaste(history.draft,parseDirectClipboardPayload(text),target)
+  ids=pasted.ids
+  if(!pasted.move)return pasted.document
+  const {objects,ids:moved,delta}=pasted.move
+  // Resolving and moving hundreds of bodies takes a third of a second: leave it to the worker.
+  return commitWorker.run({kind:'sceneEdit',document:objects,options:{operation:'transform',id:moved[0]!,ids:moved,createdId:'',x:delta[0],y:delta[1],z:delta[2],axis:'z',angle:0,scale:1}}).then(pasted.finish)
  },()=>{
   selection.value=ids[0]??'';extraSelection.value=ids.slice(1)
   clipboardNotice.value=label('Вставлено объектов: ','Pasted objects: ')+ids.length

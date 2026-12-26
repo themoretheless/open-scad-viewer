@@ -211,7 +211,7 @@ export function applySolidSceneEdit(
       if (p.ids.length < 2 || p.ids.length > 64)
         throw new DirectInputError(
           'DIRECT_LOFT_SECTIONS',
-          'Select 2–64 closed polygon sketches in loft order.',
+          'Select 2–64 closed sketches in loft order.',
           undefined,
           p.ids,
         )

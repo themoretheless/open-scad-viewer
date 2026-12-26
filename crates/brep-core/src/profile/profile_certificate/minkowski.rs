@@ -419,6 +419,33 @@ mod tests {
         }
     }
     #[test]
+    fn a_convex_curved_source_has_the_bounds_of_its_tubes() {
+        let wire: Vec<Curve> = crate::sketch::circle_wire(3.).unwrap();
+        let eps = Q::from_float(0.05).unwrap();
+        let paths = bounds::produce(std::slice::from_ref(&wire), &eps).unwrap();
+        let bound = bounds::verify(&[wire], &eps, &paths).unwrap();
+        // The rim is the union of a square moved along every chord.
+        let ring = &bound.nominal[0];
+        let rim: Rings = (0..ring.len())
+            .map(|i| {
+                let ends = [&ring[i], &ring[(i + 1) % ring.len()]];
+                let corners = ends.iter().flat_map(|p| {
+                    [(-1i64, -1i64), (1, -1), (1, 1), (-1, 1)].map(|(x, y)| {
+                        [
+                            &p[0] + &eps * Q::from_integer(x.into()),
+                            &p[1] + &eps * Q::from_integer(y.into()),
+                        ]
+                    })
+                });
+                polygon::hull(corners.collect())
+            })
+            .collect();
+        let rim = arrangement::union(&rim).unwrap();
+        let boolean = |op| arrangement::boolean(&bound.nominal, &rim, op).unwrap();
+        assert_eq!(bound.inner, boolean("difference"));
+        assert_eq!(bound.outer, boolean("union"));
+    }
+    #[test]
     fn erosion_of_a_narrow_neck_splits_components() {
         let wire = crate::sketch::polygon_wire(vec![
             [0., 0.],

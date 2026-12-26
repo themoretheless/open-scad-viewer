@@ -2810,6 +2810,50 @@ it('C7 coincident adds a polyline vertex on a circle centre in the dimension pan
   expect(ui.doc()).toEqual(withTwo)
 })
 
+it('C7 projects an open arc onto a tilted sketch plane as an exact curve', async () => {
+  const [u, v] = [
+    [1, 0, 0],
+    [0, 0.6, 0.8],
+  ] as [[number, number, number], [number, number, number]]
+  const ui = await mount({
+    initialDocument: {
+      version: 1,
+      bodies: [],
+      sketches: [
+        {
+          id: 'tilted',
+          name: 'Tilted',
+          closed: false,
+          points: [
+            [0, 0],
+            [5, 0],
+          ],
+          plane: { origin: [0, 0, 0], u, v },
+        },
+        {
+          id: 'arc',
+          name: 'Bend source',
+          closed: false,
+          points: [],
+          analytic: { kind: 'arc', center: [0, 0], radius: 5, start: 0, sweep: 90 },
+        },
+      ],
+    },
+  })
+  await ui.click('Tilted')
+  await ui.click('Bend source', true)
+  await ui.click(ui.commands().find(c => c.id === 'project-sketch')!.label)
+  await vi.waitFor(() => expect(ui.doc().curves).toHaveLength(1))
+  const { curve } = ui.doc().curves![0]!
+  // The arc runs from the axis that both planes share to the shortened one: (0, 5, 0) goes to 3 · v.
+  expect(curve.controlPoints[0]).toEqual([5, 0, 0].map(x => expect.closeTo(x, 12)))
+  expect(curve.controlPoints.at(-1)).toEqual([0, 1.8, 2.4].map(x => expect.closeTo(x, 12)))
+  expect(ui.doc().sketches.map(({ id }) => id)).toEqual(['tilted', 'arc'])
+  await ui.click('↶')
+  expect(ui.doc().curves ?? []).toEqual([])
+  expect(ui.doc().sketches).toHaveLength(2)
+})
+
 it('C7 coincident is pruned when the referenced circle is deleted', async () => {
   const ui = await mount()
   await ui.click('Profile')
@@ -5780,6 +5824,69 @@ it('uses the latest corner candidate and ignores circular copies after Escape', 
   requests[2].resolve(applySolidSketchEdit(requests[2].job.document, requests[2].job.options))
   await flushClearance()
   expect(ui.doc()).toEqual(before)
+})
+
+it('C1 pastes with an offset after the worker moved the copies, as one undo step', async () => {
+  const ui = await mount()
+  const before = ui.doc()
+  const source = before.bodies[0]
+  await ui.click(source.name)
+  await commandKey(ui, 'c', undefined, { ctrlKey: true })
+  const moves: MainSolidJob[] = []
+  previewWorkerRun.mockImplementation((job: MainSolidJob) => {
+    if (job.kind === 'sceneEdit') moves.push(job)
+    return undefined
+  })
+  // The base point, the middle of the body, lands on the origin.
+  await commandKey(ui, 'v', undefined, { ctrlKey: true })
+  await vi.waitFor(() => expect(ui.doc().bodies).toHaveLength(before.bodies.length + 1))
+  // The worker sees the pasted body alone, not the scene.
+  expect(moves).toHaveLength(1)
+  expect(moves[0]).toMatchObject({ document: { bodies: [{ name: source.name }] }, options: { operation: 'transform' } })
+  const pasted = ui.doc().bodies.at(-1)!
+  const volume = (body: DirectBody) => inspectPolygonMesh(body.mesh).signedVolumeMm3
+  expect(volume(pasted)).toBeCloseTo(volume(source), 6)
+  expect(pasted.id).not.toBe(source.id)
+  expect(pasted.mesh.positions).not.toEqual(source.mesh.positions)
+  await ui.click('↶')
+  expect(ui.doc().bodies).toEqual(before.bodies)
+})
+
+it('C18 rounds a corner of a profile with an elliptical side from the corner list', async () => {
+  const { ellipseSketch, profileCorners, withRetainedProfile } = await import('../src/app/retainedSketchProfile')
+  const { authorBrepProfile, booleanBrepProfiles } = await import('../src/kernel/geometry/brepProfile')
+  await geometryKernel.warmGeometryKernel()
+  const points: [number, number][] = [
+    [0, 0],
+    [30, 0],
+    [30, 20],
+    [0, 20],
+  ]
+  const profile = booleanBrepProfiles(
+    authorBrepProfile({ kind: 'polygon', rings: [points] }),
+    ellipseSketch({ center: [0, 0], radiusA: 9, radiusB: 6, rotation: 0 }).retainedProfile!,
+    'difference',
+  )
+  const ui = await mount({
+    initialDocument: {
+      version: 1,
+      bodies: [],
+      sketches: [withRetainedProfile({ id: 'bitten', name: 'Bitten plate', closed: true, points }, profile)],
+    },
+  })
+  await ui.click('Bitten plate')
+  await ui.click('Fillet')
+  await flushClearance()
+  const handles = ui.all().filter(n => 'data-profile-corner' in n.props)
+  expect(handles).toHaveLength(profileCorners(profile).length)
+  const index = profileCorners(profile).findIndex(c => Math.abs(c.point[0] - 9) < 1e-6)
+  handles[index]!.props.onPointerdown({ stopPropagation() {} })
+  quantityField(ui, 'Radius, mm').props['onUpdate:modelValue']('1')
+  await flushClearance()
+  await ui.click('Apply · Enter')
+  const rounded = ui.doc().sketches[0]!.retainedProfile!
+  expect(rounded.areaMm2).toBeLessThan(profile.areaMm2)
+  expect(profileCorners(rounded)).toHaveLength(handles.length - 1)
 })
 
 it('applies one circular-copy candidate and exposes invalid array parameters', async () => {

@@ -125,7 +125,7 @@ pub use crate::features::import_policy;
 pub use crate::minkowski::affine_lattice;
 pub use crate::model::closed_solid;
 pub use crate::parts::freeform_cuboid;
-pub use crate::profile::bezier_profile;
+pub use crate::profile::{bezier_profile, smooth_offset};
 pub use crate::source_body::source_exchange_plan;
 /// Authored trimmed patch networks with continuous admission audits.
 pub use crate::source_body::trimmed_shell;
@@ -195,13 +195,13 @@ pub use crate::sweep_offset::sweep_retained_walls;
 pub use crate::sweep_offset::sweep_station_reconstruction;
 pub use analytic::{
     AffinePose, AffineStationLimits, AffineStationWalls, FiberedBody, FiberedBodyAttempt,
-    FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, SmoothStationWalls,
+    FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, LoftStation, SmoothStationWalls,
     affine_station_walls, capped_loft_surfaces, capped_loft_with_caps,
     capped_loft_with_caps_checked, construct_fibered_body, cylinder, frustum, natural_section_loft,
     periodic_section_loft, progressive_affine_profile_body, progressive_authored_profile_body,
     progressive_guided_profile_body, progressive_profile_body, rational_section_loft, revolve,
     revolve_angle, revolve_region, revolve_region_angle, revolve_wire, revolve_wire_angle,
-    ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
+    profile_loft, ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
     verify_fibered_body,
 };
 pub use analytic_boolean::{BooleanCertificate, analytic_boolean, analytic_boolean_audited};

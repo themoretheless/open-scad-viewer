@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { authorBrepProfile, transformBrepProfile } from '../src/kernel/geometry/brepProfile'
-import { withRetainedProfile } from '../src/app/retainedSketchProfile'
+import { analyzeNurbsBrep } from '../src/kernel/geometry/brep'
+import { ellipseSketch, withRetainedProfile } from '../src/app/retainedSketchProfile'
 import { applySolidRevolve, type SolidRevolveOptions } from '../src/kernel/solidRevolve'
 import type { DirectDocument } from '../src/app/directModeling'
 const options: SolidRevolveOptions = {
@@ -31,6 +32,24 @@ it('revolves retained rational circular controls without replacing them by displ
   expect(result.bodies[0].brep!.faces.some(face => face.surface.weights.flat().some(weight => weight !== 1))).toBe(true)
   expect(doc).toEqual(before)
   expect(result.sketches[0].retainedProfile).toEqual(profile)
+})
+it.each([
+  ['ellipse', { center: [20, 0], radiusA: 8, radiusB: 4, rotation: 30 }, 32],
+  ['analytic circle', { center: [20, 0], radiusA: 5, radiusB: 5, rotation: 0 }, 25],
+] as const)('revolves an authored %s exactly', async (_name, input, area) => {
+  await warmGeometryKernel()
+  const sketch = {
+    ...ellipseSketch({ ...input, center: [...input.center] }),
+    id: 'profile',
+    name: 'Profile',
+    closed: true,
+  }
+  for (const angle of [360, 90, -200]) {
+    const body = applySolidRevolve({ version: 1, bodies: [], sketches: [sketch] }, { ...options, angle }).bodies[0]!
+    // Pappus: the area times the way of its centre.
+    const expected = (area * Math.PI * 20 * Math.abs(angle) * Math.PI) / 180
+    expect(analyzeNurbsBrep(body.brep!).signedVolumeMm3 / expected).toBeCloseTo(1, 6)
+  }
 })
 it('retains inner contours on partial revolution caps and rejects faceted substitution', async () => {
   await warmGeometryKernel()

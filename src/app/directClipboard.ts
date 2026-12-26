@@ -108,6 +108,30 @@ export function pasteDirectClipboardPayload(
   targetPoint: Vec3,
   newId: () => string = () => crypto.randomUUID(),
 ): { document: DirectDocument; ids: string[] } {
+  const paste = preparePaste(target, payload, targetPoint, newId)
+  if (!paste.move) return { document: paste.document, ids: paste.ids }
+  const { objects, ids, delta } = paste.move
+  const placed = transformSelection(parseDirectDocument(serializeDirectDocument(objects)), ids, delta, [0, 0, 1], 0, 1)
+  return { document: paste.finish(placed), ids: paste.ids }
+}
+
+export interface PreparedPaste {
+  /** The pasted objects where they were copied. */
+  document: DirectDocument
+  ids: string[]
+  /** The sketches and independent bodies that must move, as a document of their own; absent when nothing moves. */
+  move?: { objects: DirectDocument; ids: string[]; delta: Vec3 }
+  /** The final document from the moved objects. Linked copies follow without their geometry. */
+  finish: (placed: DirectDocument) => DirectDocument
+}
+
+/** Everything of a paste but the move of the objects, which the caller may leave to a worker. */
+export function preparePaste(
+  target: DirectDocument,
+  payload: DirectClipboardPayload,
+  targetPoint: Vec3,
+  newId: () => string = () => crypto.randomUUID(),
+): PreparedPaste {
   if (!finiteVec3(targetPoint)) throw Error('The target point must be three finite numbers.')
   const baseMm = payload.basePoint.map(v => toMillimetres(v, payload.units)) as Vec3
   const targetMm = targetPoint.map(v => toMillimetres(v, documentUnit(target))) as Vec3
@@ -130,8 +154,9 @@ export function pasteDirectClipboardPayload(
     taken.add(id)
     ids.set(object.id, id)
   }
-  const sketches = structuredClone(payload.sketches).map(s => ({ ...s, id: ids.get(s.id)! }))
-  const bodies = structuredClone(payload.bodies).map(b => {
+  // Fresh containers over the payload's own geometry, which nothing changes in place.
+  const sketches = payload.sketches.map(s => ({ ...s, id: ids.get(s.id)! }))
+  const bodies = payload.bodies.map(b => {
     const body = { ...b, id: ids.get(b.id)! }
     if (body.instance)
       body.instance = { ...body.instance, sourceId: ids.get(body.instance.sourceId) ?? body.instance.sourceId }
@@ -163,28 +188,30 @@ export function pasteDirectClipboardPayload(
   const created = [...ids.values()]
   const moved = [...sketches, ...bodies.filter(body => !body.instance)].map(o => o.id)
   // The commit validates the result; only a move needs the pasted objects resolved here.
-  if (!(sketches.length + bodies.length) || delta.every(v => v === 0)) return { document: joined, ids: created }
+  if (!(sketches.length + bodies.length) || delta.every(v => v === 0))
+    return { document: joined, ids: created, finish: () => joined }
   const independent = bodies.filter(body => !body.instance)
-  const resolved = parseDirectDocument(serializeDirectDocument({ version: 1, sketches, bodies: independent }))
-  const placed = moved.length ? transformSelection(resolved, moved, delta, [0, 0, 1], 0, 1) : resolved
-  const placedBodies = new Map(placed.bodies.map(body => [body.id, body]))
-  // A linked copy moves together with its source, so only the frame between them changes.
-  // Its geometry is resolved when the paste is committed.
-  const follow = (body: DirectBody): DirectBody => {
-    const { sourceId, matrix } = body.instance!
-    const follows = placedBodies.has(sourceId)
-    const moveRow = (row: number[], k: number) => {
-      const turned = follows ? row[0]! * delta[0] + row[1]! * delta[1] + row[2]! * delta[2] : 0
-      return [row[0]!, row[1]!, row[2]!, row[3]! + delta[k]! - turned]
+  const finish = (placed: DirectDocument): DirectDocument => {
+    const placedBodies = new Map(placed.bodies.map(body => [body.id, body]))
+    // A linked copy moves together with its source, so only the frame between them changes.
+    // Its geometry is resolved when the paste is committed.
+    const follow = (body: DirectBody): DirectBody => {
+      const { sourceId, matrix } = body.instance!
+      const follows = placedBodies.has(sourceId)
+      const moveRow = (row: number[], k: number) => {
+        const turned = follows ? row[0]! * delta[0] + row[1]! * delta[1] + row[2]! * delta[2] : 0
+        return [row[0]!, row[1]!, row[2]!, row[3]! + delta[k]! - turned]
+      }
+      return { ...body, instance: { sourceId, matrix: [...matrix.slice(0, 3).map(moveRow), matrix[3]!] } }
     }
-    return { ...body, instance: { sourceId, matrix: [...matrix.slice(0, 3).map(moveRow), matrix[3]!] } }
-  }
-  return {
-    document: {
+    return {
       ...joined,
       sketches: [...target.sketches, ...placed.sketches],
       bodies: [...target.bodies, ...bodies.map(body => placedBodies.get(body.id) ?? follow(body))],
-    },
-    ids: created,
+    }
   }
+  const objects: DirectDocument = { version: 1, sketches, bodies: independent }
+  // Only linked copies were pasted: there is nothing to resolve.
+  if (!moved.length) return { document: finish(objects), ids: created, finish }
+  return { document: joined, ids: created, move: { objects, ids: moved, delta }, finish }
 }

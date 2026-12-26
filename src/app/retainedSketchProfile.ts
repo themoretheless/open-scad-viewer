@@ -61,6 +61,28 @@ export function withRetainedProfile(sketch: DirectSketch, profile: BrepProfile):
   if (next.slot && (profile.loops.length !== 1 || !slotMatchesSketch(next.slot, next.points))) delete next.slot
   return next
 }
+/** Corners of a retained profile, holes included: where two curves meet at an angle. */
+export function profileCorners(profile: BrepProfile): { loop: number; preceding: number; point: Point2 }[] {
+  const direction = (points: readonly number[][]): Point2 | null => {
+    for (const p of points.slice(1)) {
+      const d: Point2 = [p[0]! - points[0]![0]!, p[1]! - points[0]![1]!],
+        length = Math.hypot(...d)
+      if (length > profile.toleranceMm) return [d[0] / length, d[1] / length]
+    }
+    return null
+  }
+  return profile.loops.flatMap((curves, loop) =>
+    curves.flatMap((curve, preceding) => {
+      const next = curves[(preceding + 1) % curves.length]!,
+        back = direction([...curve.controlPoints].reverse()),
+        ahead = direction(next.controlPoints)
+      if (!back || !ahead) return []
+      const smooth =
+        Math.abs(back[0] * ahead[1] - back[1] * ahead[0]) < 1e-6 && back[0] * ahead[0] + back[1] * ahead[1] < 0
+      return smooth ? [] : [{ loop, preceding, point: [next.controlPoints[0]![0]!, next.controlPoints[0]![1]!] }]
+    }),
+  )
+}
 /** Outline of an ellipse: a circle for equal radii, otherwise four exact rational arcs. */
 export function ellipseSketch(input: EllipseInput): Pick<DirectSketch, 'points' | 'analytic' | 'retainedProfile'> {
   const circle = ellipseSketchCurve(input)

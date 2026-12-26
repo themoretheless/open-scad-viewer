@@ -30,6 +30,7 @@ mod trimmed_cap_loft;
 mod cylinder;
 mod fibered_body;
 mod parametric_edges;
+mod profile_loft;
 mod revolve_region_angle;
 mod sphere_poles;
 pub use cylinder::*;
@@ -57,12 +58,13 @@ pub use rational_loft::{
 };
 
 pub mod g2_annular;
+pub use profile_loft::{LoftStation, profile_loft};
 pub use rational_loft::{
     AnnularCaps, AnnularProgressiveBody, ProgressiveBodyEvidence,
     progressive_profile_body_with_annular_caps, progressive_profile_body_with_automatic_caps,
     progressive_profile_body_with_evidence,
     progressive_profile_body_with_rmf_policy_and_corrections,
 };
-use revolve_region_angle::revolve_g2_annular_meridian;
+use revolve_region_angle::{revolve_g2_annular_meridian, single_spans};
 
 pub(crate) use rational_loft::affine_station_controls;
