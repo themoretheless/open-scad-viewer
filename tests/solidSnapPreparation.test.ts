@@ -7,7 +7,7 @@ const body = (id: string): DirectBody => ({
   name: id,
   mesh: { positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]) },
 })
-const geometry: SnapGeometry = { points: [{ point: [0, 0, 0], kind: 'vertex' }], segments: [] }
+const geometry: SnapGeometry = { points: [{ point: [0, 0, 0], kind: 'vertex' }], lines: [], curves: [], arcs: [] }
 it('serializes preparation, reuses immutable bodies and releases departed scene entries', async () => {
   const a = body('a'),
     b = body('b')

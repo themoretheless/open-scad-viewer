@@ -13,7 +13,7 @@ import { registerCadExportStepTool, stepTextToDirectDocumentJson } from './cadSt
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
-import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
@@ -112,7 +112,7 @@ async function buildMeshPreviewAndResource(
       },
     }
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Failed to export imported mesh.', {
+    throw refusedInput(error, 'Failed to export imported mesh.', {
       code: 'invalid_geometry',
     })
   }
@@ -300,11 +300,9 @@ function registerCadImportStepTool(server: McpServer): void {
         }
       } catch (error) {
         return errorResult(
-          error instanceof InvalidToolInputError
-            ? error
-            : new InvalidToolInputError(error instanceof Error ? error.message : 'STEP import failed.', {
-                code: 'invalid_geometry',
-              }),
+          refusedInput(error, 'STEP import failed.', {
+            code: 'invalid_geometry',
+          }),
         )
       }
     },
@@ -400,11 +398,9 @@ function registerCadImportIgesTool(server: McpServer): void {
         )
       } catch (error) {
         return errorResult(
-          error instanceof InvalidToolInputError
-            ? error
-            : new InvalidToolInputError(error instanceof Error ? error.message : 'IGES import failed.', {
-                code: 'invalid_geometry',
-              }),
+          refusedInput(error, 'IGES import failed.', {
+            code: 'invalid_geometry',
+          }),
         )
       }
     },
@@ -451,11 +447,9 @@ function registerCadExportIgesTool(server: McpServer): void {
         })
       } catch (error) {
         return errorResult(
-          error instanceof InvalidToolInputError
-            ? error
-            : new InvalidToolInputError(error instanceof Error ? error.message : 'IGES export failed.', {
-                code: 'invalid_geometry',
-              }),
+          refusedInput(error, 'IGES export failed.', {
+            code: 'invalid_geometry',
+          }),
         )
       }
     },

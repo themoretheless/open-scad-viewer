@@ -259,7 +259,8 @@ describe('retained compound sketch profiles', () => {
   })
 })
 
-import { sketchSnapGeometry, resolveModelingSnap } from '../src/app/modelingSnaps'
+import { sketchSnapGeometry, resolveModelingSnap, snapView } from '../src/app/modelingSnaps'
+import { curveOnly, curveParts, middle } from './support/snapParts'
 import { offsetSketch, bakeSketch } from '../src/app/directSketchGeometry'
 it('does not expose sampled arc chords as exact snap edges or silently bake unsupported edits', () => {
   const sketch = unionSketchProfiles([
@@ -272,24 +273,21 @@ it('does not expose sampled arc chords as exact snap edges or silently bake unsu
       analytic: { kind: 'circle', center: [3, 0], radius: 2, start: 0, sweep: 360 },
     },
   ])
-  const snaps = sketchSnapGeometry([sketch])
-  expect(snaps.segments.filter(s => !s.nurbs).length).toBe(
-    sketch.retainedProfile!.loops.flat().filter(c => c.degree === 1).length,
-  )
-  const edges = snaps.segments.filter(s => s.nurbs)
+  const snaps = sketchSnapGeometry(sketch)
+  expect(snaps.lines.length).toBe(sketch.retainedProfile!.loops.flat().filter(c => c.degree === 1).length)
+  const view = snapView(p => [p[0] * 100, p[1] * 100])
+  const edges = curveParts(snaps)
   expect(edges.length).toBeGreaterThan(0)
-  for (const edge of edges) {
-    const chord = edge.a.map((v, i) => (v + edge.b[i]) / 2) as [number, number, number]
-    const hit = resolveModelingSnap(
-      chord,
-      { points: [], segments: [edge] },
-      { project: p => [p[0] * 100, p[1] * 100], geometry: true, grid: 0 },
-    )
+  for (const { a, b, curve, start, end } of edges) {
+    const chord = middle(a, b)
+    const geometry = curveOnly(curve, [start, end])
+    const hit = resolveModelingSnap(chord, [{ geometry }], { view, geometry: true, grid: 0 })
     expect(hit.kind).toBe('edge')
     expect(Math.hypot(hit.point[0] - 3, hit.point[1])).toBeCloseTo(2, 9)
     expect(Math.hypot(chord[0] - 3, chord[1])).toBeLessThan(2 - 1e-7)
   }
-  expect(snaps.points.length).toBe(sketch.retainedProfile!.loops.flat().length * 3)
+  // The start and the middle of each curve: its end is the start of the next one.
+  expect(snaps.points.length).toBe(sketch.retainedProfile!.loops.flat().length * 2)
   expect(() => bakeSketch(sketch)).toThrow('retained curve profiles')
 })
 

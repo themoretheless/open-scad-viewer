@@ -119,6 +119,13 @@ export const rushLanguageOutputSchema = rushToolOutputSchema(
   }),
 )
 
+/** Lines of the program by the ids of the nodes and checks made from them. */
+const rushFrontendLinesSchema = {
+  customizer: z.array(z.unknown()),
+  node_lines: z.record(z.string(), z.number().int()),
+  check_lines: z.record(z.string(), z.number().int()),
+}
+
 const rushFrontendNurbsCompiledSchema = z.looseObject({
   document: z.looseObject({
     language: z.literal('rush/nurbs-1'),
@@ -129,11 +136,11 @@ const rushFrontendNurbsCompiledSchema = z.looseObject({
   resolved_document: z.unknown(),
   document_sha256: sha256Schema,
   execution_target: z.literal('own-nurbs'),
-  customizer: z.array(z.unknown()),
+  ...rushFrontendLinesSchema,
 })
 
 export const rushFrontendCompileOutputSchema = rushToolOutputSchema(
-  z.union([rushIrCompilationBaseSchema.extend({ customizer: z.array(z.unknown()) }), rushFrontendNurbsCompiledSchema]),
+  z.union([rushIrCompilationBaseSchema.extend(rushFrontendLinesSchema), rushFrontendNurbsCompiledSchema]),
 )
 
 export const rushCompileOutputSchema = rushToolOutputSchema(rushIrCompilationBaseSchema)

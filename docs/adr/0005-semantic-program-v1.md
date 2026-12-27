@@ -2333,3 +2333,32 @@ Stop G1 and return to contract review if any of the following occurs:
   number, cycle, dangling reference, or oversized allocation is accepted;
 - current `asset:v1:*` identity is reused as cryptographic `MeshAssetId`;
 - two fundamental post-freeze schema redesigns are required.
+
+## Addendum, 2026-12-27: no cutover to the plan evaluator
+
+`parseOpenSCAD` stays the only publisher of `legacy/current` results, in the
+browser Worker and in MCP, and `legacy-direct-evaluator-v1` stays the identity
+in their records. `evaluateOpenSCADViaManifoldPlanForQualification` remains a
+reference for tests and qualification that no production entry point imports.
+
+The 257-code-unit identity is no longer an obstacle: its terminal is frozen in
+`adr-0005-worker-identity-boundary-v1.json`. What decides is the result. On the
+19 `legacy/current` OpenSCAD models the repository ships (examples, gallery and
+official smoke) and one kernel, v258:
+
+| Plan path against the direct evaluator | Models |
+| --- | --- |
+| same result | 11 |
+| same triangles, last digits of coordinates differ | 2: `skadis-box`, gallery `csg` |
+| different shape | 4: `skadis-dovetail`, `skadis-hooks`, `skadis-integral`, `skadis-3x3-70x70-mount` |
+| refused | 2: `paper-bag-vase` (`E_SEMANTIC_LIMIT`), `skadis_scissors_holder` (`viewer_voronoi`) |
+
+All of them together took 7.7 s directly and 16.7 s through the plan. The four
+shapes differ in the rounding of `offset(r)`: the `offset` node carries only a
+distance, so `$fn` is lost, while the direct evaluator honours it as OpenSCAD
+does. Carrying it is a schema change under the rules above.
+
+A cutover would remove working models, change others and take twice the time.
+The single frontend is the Rust one, row P6 of the roadmap: it replaces the
+direct evaluator and this lowering together, and it has to pass the same
+comparison first.

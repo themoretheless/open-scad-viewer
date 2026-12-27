@@ -13,7 +13,7 @@ import { pinClearanceMeasurement, unpinMeasurement } from '../src/app/pinnedMeas
 import PinnedMeasurementsPanel from '../src/components/PinnedMeasurementsPanel.svt'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { transformSolidInstance } from '../src/kernel/solidInstances'
-import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 
 const M5 = readFileSync(new URL('./fixtures/m5-shared-assembly-ap214.step', import.meta.url), 'utf8')
 const EXPECTED_TOTAL_VOL = 2 * (48000 - 12 * Math.PI * 25)

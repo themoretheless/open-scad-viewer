@@ -12,6 +12,7 @@ fn body(model: &Model) -> Value {
     json!({"brep":model,"mesh":crate::brep::nurbs(model, 6).unwrap().built.mesh})
 }
 struct Drawn {
+    /// Paths that are nothing else, and the straight hidden ones: those are not told apart.
     outlines: Vec<(String, bool)>,
     approximate: bool,
     bounds: [f64; 4],
@@ -19,7 +20,8 @@ struct Drawn {
 fn draw(bodies: &[Value], view: &str, occlusion: &str) -> Drawn {
     let r = drawing(&json!({"bodies":bodies,"view":view,"hidden":"dash","occlusion":occlusion})).unwrap();
     let paths = r["paths"].as_array().unwrap();
-    let outlines = paths.iter().filter(|p| p["outline"] == true);
+    let straight = |p: &Value| p["d"].as_str().is_some_and(|d| !d.contains(['A', 'C']));
+    let outlines = paths.iter().filter(|p| p["outline"] == true || p["hidden"] == true && straight(p));
     Drawn {
         outlines: outlines.map(|p| (p["d"].as_str().unwrap().to_owned(), p["hidden"] == true)).collect(),
         approximate: r["approximate"] == true,
@@ -130,6 +132,12 @@ fn the_wall_of_a_hole_is_a_hidden_outline() {
     };
     let model = placed(&affine(&hole, turned(0.3)).unwrap(), 0., [0.; 3]);
     let drawn = draw(&[body(&model)], "right", "brep");
-    assert_eq!(drawn.outlines.len(), 2, "{:?}", drawn.outlines);
+    // The third one is the far edge of the plate.
+    assert_eq!(drawn.outlines.len(), 3, "{:?}", drawn.outlines);
     assert!(drawn.outlines.iter().all(|(d, hidden)| *hidden && (length(d) - 10.).abs() < 1e-6), "{:?}", drawn.outlines);
+    let apart = |(i, k): (usize, usize)| {
+        let [a, b] = [i, k].map(|i| numbers(&drawn.outlines[i].0));
+        ((b[0] - a[0]) * (a[3] - a[1]) - (b[1] - a[1]) * (a[2] - a[0])).abs() / 10.
+    };
+    assert!([(0, 1), (1, 2), (0, 2)].into_iter().any(|pair| (apart(pair) - 6.).abs() < 1e-6), "{:?}", drawn.outlines);
 }

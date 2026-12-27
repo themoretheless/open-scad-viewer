@@ -92,6 +92,28 @@ fn five_print_patterns_retain_one_closed_body_and_are_repeatable() {
         assert!(audit_solid(&a.model).unwrap().sew.complete);
     }
 }
+/// Cells of a web often come nearest corner to corner.
+#[test]
+fn a_web_of_any_seed_keeps_its_ribs() {
+    let m = cuboid([0.; 3], [30., 24., 6.]).unwrap();
+    for seed in 0..32 {
+        let p = LighteningPlan {
+            pattern: "web".into(),
+            cell_mm: 8.,
+            rib_mm: 1.35,
+            rim_mm: 2.,
+            bottom_mm: 0.6,
+            seed,
+            jitter: 0.7,
+            line_width_mm: 0.45,
+            perimeters: 3,
+            ..plan(2)
+        };
+        let cut = lighten(&m, &p).unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
+        assert!(cut.cut_count > 4, "seed {seed}: {}", cut.cut_count);
+        assert!(audit_solid(&cut.model).unwrap().sew.complete);
+    }
+}
 #[test]
 fn keep_the_complete_rim_around_curved_and_hole_boundaries() {
     let p = LighteningPlan {

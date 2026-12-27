@@ -57,7 +57,6 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       : { kind: job.kind, operation: r.action === 'capture' ? r.operation : r.snapshot.operation, tolerance: 0 }
   }
   if (job.kind === 'surfaceAudit') return { kind: job.kind, query: { ...job.query } }
-  if (job.kind === 'stepImportSplines') return { kind: job.kind, family: job.family }
   if (job.kind === 'stepExport')
     return { kind: job.kind, scope: job.request.scope === 'splines' ? job.request.geometry.kind : job.request.scope }
   if (job.kind === 'fullRoundExchange') return { kind: job.kind, cursor: job.history.cursor }

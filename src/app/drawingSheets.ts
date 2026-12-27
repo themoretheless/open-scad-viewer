@@ -1,10 +1,12 @@
 import { escapeDrawingText as escape } from './drawingSheets/formatting'
 import { createSpecificationSheets, type DrawingPartMetadata } from './drawingSpecification'
+import { SheetProjection, type DrawingOcclusion } from './drawingSheets/projection'
 import type { DrawingReference, DrawingSheet } from '../kernel/drawingSheetTypes'
 export type { DrawingReference, DrawingSheet }
 import type { DirectBody } from './directModeling'
 import { drawingThreads, type DrawingJournal, type DrawingThread } from '../kernel/drawingThreads'
 import { callGeometryRust } from '../kernel/geometry/kernel'
+import { kernelPart } from '../kernel/geometry/kernelWatch'
 export interface DrawingSheetOptions {
   template: 'A5' | 'A4' | 'A3' | 'A2' | 'Letter'
   scale: number
@@ -18,7 +20,7 @@ export interface DrawingSheetOptions {
   portrait?: boolean
   hidden?: 'show' | 'hide' | 'dash'
   dimensions?: boolean
-  occlusion?: 'mesh' | 'brep'
+  occlusion?: DrawingOcclusion
   frame?: 'simple' | 'detail' | 'assembly'
   drawingNumber?: string
   revision?: string
@@ -216,25 +218,22 @@ export function createDrawingSheets(bodies: DirectBody[], given: DrawingSheetOpt
     const callouts = threadCallouts(own, locale)
     let approximate = false
     let references: DrawingReference[] = []
+    const projection = new SheetProjection(options.occlusion ?? 'mesh')
     const drawings = views
       .map((view, column) => {
-        const projected = callGeometryRust<{
-          paths: { d: string; hidden: boolean; thread?: boolean }[]
-          bounds: [number, number, number, number]
-          approximate: boolean
-          occlusionToleranceMm: number
-          references: DrawingReference[]
-          dimensions: { a: [number, number]; b: [number, number]; valueMm: number; axis: 'horizontal' | 'vertical' }[]
-        }>('cad_drawing_project', {
-          bodies: group,
-          view: view.view,
-          ...(own.length && { threads: own }),
-          hidden: options.hidden ?? 'dash',
-          occlusion: options.occlusion ?? 'mesh',
-          dimensions: (options.linkedDimensions ?? []).filter(
-            d => d.view === view.view && group.some(b => b.id === d.bodyId),
-          ),
-        })
+        const step = index * views.length + column,
+          steps = groups.length * views.length
+        const projected = kernelPart(step / steps, (step + 1) / steps, () =>
+          projection.view({
+            bodies: group,
+            view: view.view,
+            ...(own.length && { threads: own }),
+            hidden: options.hidden ?? 'dash',
+            dimensions: (options.linkedDimensions ?? []).filter(
+              d => d.view === view.view && group.some(b => b.id === d.bodyId),
+            ),
+          }),
+        )
         approximate ||= projected.approximate
         if (view.view === 'top') references = projected.references
         const [minX, minY, maxX, maxY] = projected.bounds
@@ -307,9 +306,9 @@ export function createDrawingSheets(bodies: DirectBody[], given: DrawingSheetOpt
       ? `<g font-size="2.6"><path d="M${width - 188} ${height - 40}H${width - 8}V${height - 8}H${width - 188}Z M${width - 188} ${height - 24}H${width - 8} M${width - 188} ${height - 16}H${width - 8} M${width - 55} ${height - 24}V${height - 8}" fill="none" stroke="black" stroke-width=".25"/>${headingLines.map((line, i) => `<text x="${width - 184}" y="${height - 36 + i * 3}" font-size="2.4">${escape(line)}</text>`).join('')}${fieldText(width - 184, height - 21, options.frame === 'assembly' ? say(`Деталей: ${group.length}`, `${group.length} parts`) : (options.material ?? ''), 43)}${fieldText(width - 51, height - 21, `${say('Изм.', 'Rev')} ${options.revision ?? ''}`, 13)}${fieldText(width - 184, height - 13, options.author, 45, 2.4)}<text x="${width - 51}" y="${height - 13}" font-size="2.4">${scaleText(options.scale)}</text><text x="${width - 51}" y="${height - 10}" data-sheet-number="true">${index + 1}/${totalSheets}</text></g>`
       : ''
     const surfaceNote = engineering
-      ? `<text x="12" y="${height - 43}" font-size="2.4">${options.occlusion === 'brep' ? say('Видимость по поверхностям', 'B-rep surfaces') : say('Видимость по сетке', 'Mesh occlusion')} · ${say('допуск', 'band')} ${options.occlusion === 'brep' ? '0.00001' : '0.02'} ${say('мм', 'mm')}</text>`
+      ? `<text x="12" y="${height - 43}" font-size="2.4">${projection.note(say)}</text>`
       : ''
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="white"/><g font-family="sans-serif" font-size="3" fill="black"><rect x="8" y="8" width="${width - 16}" height="${height - 16}" fill="none" stroke="black" stroke-width=".25"/>${drawings}${engineering ? '' : `<path d="M8 ${height - 32} H${width - 8}" stroke="black" stroke-width=".25"/><text x="12" y="${height - 25}">${escape(title)}</text><text x="12" y="${height - 18}">${escape(options.author)}</text><text x="12" y="${height - 11}">${say('Масштаб', 'Scale')} ${scaleText(options.scale)} · ${say('мм', 'mm')} · <tspan data-sheet-number="true">${index + 1}/${totalSheets}</tspan></text><text x="${width - 95}" y="${height - 11}">${approximate ? say('Приближённые кривые', 'Mesh/approximated curves') : say('Точные кривые', 'Retained B-rep curves')}${say('', ` · ${options.occlusion ?? 'mesh'} hidden ${options.hidden ?? 'dash'}`)}</text>`}${block}${surfaceNote}</g></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="white"/><g font-family="sans-serif" font-size="3" fill="black"><rect x="8" y="8" width="${width - 16}" height="${height - 16}" fill="none" stroke="black" stroke-width=".25"/>${drawings}${engineering ? '' : `<path d="M8 ${height - 32} H${width - 8}" stroke="black" stroke-width=".25"/><text x="12" y="${height - 25}">${escape(title)}</text><text x="12" y="${height - 18}">${escape(options.author)}</text><text x="12" y="${height - 11}">${say('Масштаб', 'Scale')} ${scaleText(options.scale)} · ${say('мм', 'mm')} · <tspan data-sheet-number="true">${index + 1}/${totalSheets}</tspan></text><text x="${width - 95}" y="${height - 11}">${approximate ? say('Приближённые кривые', 'Mesh/approximated curves') : say('Точные кривые', 'Retained B-rep curves')}${say('', ` · ${projection.way} hidden ${options.hidden ?? 'dash'}`)}</text>`}${block}${surfaceNote}</g></svg>`
     return { svg, width, height, title, references, kind: 'drawing' as const }
   })
   if (!specifications.length) return drawingSheets

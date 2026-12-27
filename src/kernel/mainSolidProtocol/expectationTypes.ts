@@ -169,7 +169,6 @@ export type MainSolidExpectation =
         | 'graphSnapshot'
         | 'fullRoundExchange'
         | 'stepExport'
-        | 'stepImportSplines'
         | 'frozenGraphBodyDisplay'
         | 'frozenGraphBodyRestore'
         | 'sourceGraphG2Preview'
@@ -254,7 +253,6 @@ export type MainSolidExpectation =
   | { kind: 'graphSnapshot'; operation: GraphOperation }
   | { kind: 'fullRoundExchange'; cursor: number }
   | { kind: 'stepExport'; scope: 'body' | 'assembly' | 'curves' | 'surfaces' }
-  | { kind: 'stepImportSplines'; family: 'curves' | 'surfaces' }
   | { kind: 'frozenGraphBodyDisplay'; expected: FrozenGraphExpectation; segments: number }
   | { kind: 'frozenGraphBodyRestore'; expected: FrozenGraphExpectation }
   | { kind: 'sourceGraphG2Preview'; options: SourceGraphPreviewOptions & { maxWork: number } }

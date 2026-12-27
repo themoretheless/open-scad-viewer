@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { Worker } from 'node:worker_threads'
+import type { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it } from 'vitest'
 import { sha256Hex } from '../src/core/sha256'
 import {
@@ -20,14 +20,11 @@ import {
   type McpManifoldPlanQualificationRequest,
   type McpManifoldPlanQualificationTerminal,
 } from '../src/kernel/manifoldPlanQualificationProtocol'
+import { ready, spawnWebWorker as spawn, waitForMessage } from './support/webWorker'
 
 const liveWorkers = new Set<Worker>()
-const harnessUrl = new URL('./fixtures/web-worker-node-harness.mjs', import.meta.url)
-
 function spawnWebWorker(entryUrl: URL, announceReady = true): Worker {
-  const worker = new Worker(harnessUrl, {
-    workerData: { entryUrl: entryUrl.href, announceReady },
-  })
+  const worker = spawn(entryUrl, announceReady)
   liveWorkers.add(worker)
   worker.once('exit', () => liveWorkers.delete(worker))
   return worker
@@ -63,42 +60,6 @@ class NodeWorkerAsWebWorker implements ManifoldPlanQualificationWorkerLike {
     this.listeners.delete(listener)
     this.worker.off(type, wrapped)
   }
-}
-
-function waitForMessage<T>(worker: Worker, predicate: (value: unknown) => value is T, timeoutMs = 10_000): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      cleanup()
-      reject(new Error('Timed out waiting for real Worker boundary message'))
-    }, timeoutMs)
-    const onMessage = (value: unknown) => {
-      if (!predicate(value)) return
-      cleanup()
-      // Successes cross as a GeometryScene; assertions read the host mesh view.
-      resolve((isGeometryWorkerEvent(value) ? materializeGeometryWorkerEvent(value) : value) as T)
-    }
-    const onError = (error: Error) => {
-      cleanup()
-      reject(error)
-    }
-    const cleanup = () => {
-      clearTimeout(timeout)
-      worker.off('message', onMessage)
-      worker.off('error', onError)
-    }
-    worker.on('message', onMessage)
-    worker.on('error', onError)
-  })
-}
-
-async function ready(worker: Worker): Promise<void> {
-  await waitForMessage(
-    worker,
-    (value): value is { __webWorkerHarness: 'ready' } =>
-      value !== null &&
-      typeof value === 'object' &&
-      (value as { __webWorkerHarness?: unknown }).__webWorkerHarness === 'ready',
-  )
 }
 
 function isDirectTerminalFor(request: GeometryBuildRequest) {

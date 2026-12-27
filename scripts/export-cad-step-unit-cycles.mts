@@ -4,7 +4,8 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {emptyDirectDocument} from '../src/app/directModeling'
-import {prepareSolidStepImport,exportSolidStepCurrent} from '../src/kernel/solidStepExchange'
+import { exportSolidStepCurrent } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import {pushPullFace,solidTopology} from '../src/app/directSolidTools'
 const source=resolve('docs/qualification/cad-roadmap-2026-09-28/cap-step-exchange')
 const directory=resolve(process.argv[2]??'/tmp/cad-step-unit-cycles');mkdirSync(directory,{recursive:true})

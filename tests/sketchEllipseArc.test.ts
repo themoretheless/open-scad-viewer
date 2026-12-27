@@ -34,6 +34,7 @@ import { applySolidPointEdit } from '../src/kernel/solidPointEdit'
 import { parseDirectDocument, type DirectDocument } from '../src/app/directModeling'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
 import { evaluateNurbsCurve } from '../src/kernel/nurbsCurve'
+import { curveParts } from './support/snapParts'
 
 const arc: EllipseArcCurve = {
   kind: 'ellipse-arc',
@@ -201,10 +202,10 @@ describe('ellipse arc in a sketch', () => {
   })
 
   it('offers snaps and closes into an exact profile', () => {
-    const snaps = sketchSnapGeometry([sketchOf(arc)])
-    expect(snaps.circles).toHaveLength(0)
+    const snaps = sketchSnapGeometry(sketchOf(arc))
+    expect(snaps.arcs).toHaveLength(0)
     expect(snaps.points.map(p => p.kind)).toEqual(['center', 'vertex', 'vertex', 'midpoint'])
-    const { curve, start, end } = snaps.segments[3]!.nurbs!
+    const { curve, start, end } = curveParts(snaps)[3]!
     const p = evaluateNurbsCurve(curve, (start + end) / 2).point
     expect(gap([p[0]!, p[1]!], nearestOnCurve(arc, [p[0]!, p[1]!]))).toBeLessThan(1e-12)
     const points = sampleCurve(arc),

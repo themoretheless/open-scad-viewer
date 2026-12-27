@@ -220,8 +220,9 @@ impl BudgetGuard {
     pub fn exit_depth(&mut self) {
         self.depth = self.depth.saturating_sub(1);
     }
-    /// Check the wall-clock budget at a coarse waypoint.
+    /// Check the wall-clock budget at a coarse waypoint, and ask whoever watches the operation.
     pub fn check(&self) -> Result<()> {
+        crate::progress::poll(self.stage)?;
         if self.budget.max_wall_clock_millis == u64::MAX { return Ok(()); }
         let Some(start) = self.start else {
             return Err(resource("Wall-clock budget requires an available host monotonic clock"));

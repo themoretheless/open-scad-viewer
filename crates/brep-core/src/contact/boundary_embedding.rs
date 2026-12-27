@@ -5,9 +5,13 @@ mod retained_rectangles;
 use crate::{
     Error, Model, Result, boundary_agreement, face_contacts, face_domain, self_intersection,
 };
+use nurbs_core::numerics::progress::Stage;
 pub use retained_rectangles::{
     RectangleRestriction, RetainedRectangleReport, inspect_retained_rectangles,
 };
+
+/// What whoever watches the check is told.
+const STAGE: &str = "boundary check";
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -193,6 +197,8 @@ fn inspect_impl(
         EmbeddingMode::Plain { compatibility } => (None, &[][..], false, compatibility),
         EmbeddingMode::Sweep { caps, proposals } => (caps, proposals, true, false),
     };
+    let mut parts = Stage::new(STAGE, 10);
+    parts.step()?;
     // Includes connected shells, vertex fans, opposite edge uses and ownership.
     model.validate()?;
     if model.shells.is_empty() || model.shells.iter().any(|s| !s.closed || s.faces.is_empty()) {
@@ -202,6 +208,7 @@ fn inspect_impl(
         ));
     }
     let agreement = boundary_agreement::verify_exact(model, limits.exact_work)?;
+    parts.step()?;
     let trim = face_domain::audit_trim_regions(
         model,
         tolerance_uv,
@@ -209,6 +216,7 @@ fn inspect_impl(
         limits.trim_cells,
         limits.trim_domain_cells,
     )?;
+    parts.steps(2)?;
     let mut faces = if compatibility {
         crate::face_injectivity::inspect(model, limits.spans)?
     } else {
@@ -230,10 +238,13 @@ fn inspect_impl(
         && trim.all_valid
         && winding
         && faces.all_faces_injective;
+    parts.step()?;
     if exact_domain && !sweep_hulls {
         // Bound certificate enumeration by the same lexicographic pair prefix.
         let mut visited = 0;
+        let mut stage = Stage::new(STAGE, model.faces.len());
         'pairs: for a in 0..model.faces.len() {
+            stage.step()?;
             for b in a + 1..model.faces.len() {
                 if visited == limits.contacts.pairs {
                     break 'pairs;
@@ -269,6 +280,7 @@ fn inspect_impl(
             cap_contacts.push((cap, report));
         }
     }
+    parts.steps(5)?;
     let pairs = face_contacts::inspect_with_radial_certificates(
         model,
         tolerance_uv,
@@ -371,7 +383,10 @@ impl Inspector {
         if let Some((selected, _)) = &caps {
             validate_cap_selection(selected, model.faces.len())?;
         }
+        let mut parts = Stage::new(STAGE, 2);
+        parts.step()?;
         let agreement = boundary_agreement::verify_exact(&model, limits.exact_work)?;
+        parts.step()?;
         let trim = face_domain::audit_trim_regions(
             &model,
             tolerance_uv,
@@ -435,7 +450,9 @@ impl Inspector {
         if self.finished() {
             return Ok(0);
         }
+        let mut parts = Stage::new(STAGE, 3);
         if let Some(work) = &mut self.face_work {
+            parts.step()?;
             let used = work.advance(max_units)?;
             if work.finished() {
                 self.faces = Some(self.face_work.take().unwrap().finish()?);
@@ -466,7 +483,10 @@ impl Inspector {
             if exact_domain && !sweep_hulls {
                 // Bound certificate enumeration by the same lexicographic pair prefix.
                 let mut visited = 0;
+                parts.after(1, 1)?;
+                let mut stage = Stage::new(STAGE, model.faces.len());
                 'pairs: for a in 0..model.faces.len() {
+                    stage.step()?;
                     for b in a + 1..model.faces.len() {
                         if visited == limits.contacts.pairs {
                             break 'pairs;
@@ -554,6 +574,7 @@ impl Inspector {
             return Ok(1);
         }
         let work = self.contact_work.as_mut().unwrap();
+        parts.after(1, 2)?;
         let used = work.advance(max_units)?;
         if work.finished() {
             let pairs = self.contact_work.take().unwrap().finish()?;

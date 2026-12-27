@@ -167,7 +167,7 @@ vi.mock('../src/kernel/solidPreviewWorker', async () => {
           job.kind === 'fullRound'
             ? applySolidFullRound(job.document, job.options)
             : job.kind === 'sketchSnaps'
-              ? sketchSnapGeometry(structuredClone([job.sketch]))
+              ? sketchSnapGeometry(structuredClone(job.sketch))
               : job.kind === 'bodySnaps'
                 ? bodySnapGeometry(job.body)
                 : job.kind === 'faceSketch'
@@ -7707,14 +7707,14 @@ it('blocks drawing with incomplete sketch snaps, discards cancelled replies and 
   expect(ui.text(ui.all()[0])).toContain('Sketch snaps are not ready')
   const old = requests.at(-1)!
   await commandKey(ui, 'Escape')
-  old.resolve(sketchSnapGeometry([old.job.sketch]))
+  old.resolve(sketchSnapGeometry(old.job.sketch))
   await flushClearance()
   expect(ui.all().some(n => n.props['aria-label'] === 'sketch-snap-preparation')).toBe(false)
   expect(ui.button('Refresh sketch snaps')).toBeDefined()
   await ui.click('Refresh sketch snaps')
   const current = requests.at(-1)!
   expect(current).not.toBe(old)
-  current.resolve(sketchSnapGeometry([current.job.sketch]))
+  current.resolve(sketchSnapGeometry(current.job.sketch))
   await flushClearance()
   await ui.click('Rectangle · R')
   await ui.pointer(svg, 30, -30)
@@ -13815,8 +13815,8 @@ it('commits an imported mesh in the worker, selects it after the commit and repo
 })
 
 it('commits STEP bodies in the worker and keeps the import busy until that commit lands', async () => {
-  const step = await import('../src/kernel/solidStepExchange')
-  const prepare = vi.spyOn(step, 'prepareSolidStepImport').mockImplementation(async (_text, current) => {
+  const client = await import('../src/kernel/retainedCadClient')
+  const prepare = vi.spyOn(client, 'importStepInWorker').mockImplementation(async (_text, current) => {
     const body = {
       ...extrudeDirectSketch(
         {
@@ -13839,7 +13839,7 @@ it('commits STEP bodies in the worker and keeps the import busy until that commi
       document: { ...current, bodies: [...current.bodies, body] },
       selected: body.id,
       report: { retained: false, occurrenceIdentities: [] },
-    } as unknown as Awaited<ReturnType<typeof step.prepareSolidStepImport>>
+    } as unknown as Awaited<ReturnType<typeof client.importStepInWorker>>
   })
   try {
     const ui = await mount(),
@@ -13866,6 +13866,40 @@ it('commits STEP bodies in the worker and keeps the import busy until that commi
     expect(ui.doc()).toEqual(before)
   } finally {
     prepare.mockRestore()
+  }
+})
+
+it.each(['in its panel', 'beside the percents'])('cancels a STEP import %s while the worker reads', async place => {
+  const client = await import('../src/kernel/retainedCadClient')
+  const { cadCancel } = await import('../src/app/cadProgress')
+  const reading = vi
+    .spyOn(client, 'importStepInWorker')
+    .mockImplementation(
+      (_text, _document, { signal } = {}) =>
+        new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))),
+    )
+  try {
+    const ui = await mount(),
+      before = ui.doc()
+    const commits = holdWorkerCommits()
+    const input = ui.all().find(n => n.tag === 'input' && n.props['data-testid'] === 'solid-step-input')!
+    const target = { files: [{ size: 8, text: async () => 'ISO-10303-21;' }], value: 'a.step' }
+    const done = input.props.onChange({ target })
+    await vi.waitFor(() => expect(reading).toHaveBeenCalledOnce())
+    expect(reading.mock.calls[0]![2]!.documentDelta).toBeTypeOf('function')
+    await flushClearance()
+    if (place === 'in its panel') await ui.click('Cancel import')
+    else cadCancel.value!()
+    await done
+    await flushClearance()
+    expect(cadCancel.value).toBeNull()
+    expect(commits).toHaveLength(0)
+    expect(ui.doc()).toEqual(before)
+    expect(ui.button('Import STEP').props.disabled).toBe(false)
+    expect(ui.text(ui.all()[0])).not.toContain('abort')
+    expect(target.value).toBe('')
+  } finally {
+    reading.mockRestore()
   }
 })
 
@@ -15049,9 +15083,9 @@ describe('retained CAD bodies', () => {
     await settle()
     const initial = ui.doc()
     let signal: AbortSignal | undefined
-    const spy = vi.spyOn(client, 'importStepSplinesInWorker').mockImplementationOnce((_text, _family, s) => {
-      signal = s
-      return new Promise((_, reject) => s!.addEventListener('abort', () => reject(s!.reason), { once: true }))
+    const spy = vi.spyOn(client, 'importStepInWorker').mockImplementationOnce((_text, _document, options) => {
+      const s = (signal = options!.signal!)
+      return new Promise((_, reject) => s.addEventListener('abort', () => reject(s.reason), { once: true }))
     })
     try {
       const importing = readLooseStep(ui, freeStepFile)

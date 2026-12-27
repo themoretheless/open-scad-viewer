@@ -2,14 +2,12 @@ import { readFileSync } from 'node:fs'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { emptyDirectDocument } from '../src/app/directModeling'
-import {
-  prepareSolidStepImport,
-  exportSolidStepOriginal,
-  exportSolidStepCurrent,
-} from '../src/kernel/solidStepExchange'
+import { exportSolidStepOriginal, exportSolidStepCurrent } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import { importStepForWorkbench } from '../src/kernel/cadStepRouting'
 import * as store from '../src/kernel/cadStepIndexedDb'
 import * as kernel from '../src/kernel/geometry/kernel'
+import { watchKernel } from '../src/kernel/geometry/kernelWatch'
 import { pushPullFace, solidTopology } from '../src/app/directSolidTools'
 import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
@@ -119,7 +117,7 @@ it('refuses an absent original and preserves the previous one after a bad import
   expect(await exportSolidStepOriginal()).toBe(source)
 })
 
-it('waits for kernel readiness and snapshots the import scene before yielding', async () => {
+it('waits for kernel readiness before it reads the file', async () => {
   await kernel.warmGeometryKernel()
   let release!: () => void
   const pending = new Promise<void>(resolve => {
@@ -127,25 +125,39 @@ it('waits for kernel readiness and snapshots the import scene before yielding', 
   })
   vi.spyOn(kernel, 'warmGeometryKernel').mockReturnValue(pending)
   const save = vi.spyOn(store, 'saveProjectStepModel')
-  const before = emptyDirectDocument()
-  const importing = prepareSolidStepImport(source, before)
-  before.sketches.push({
-    id: 'later',
-    name: 'Later',
-    closed: true,
-    points: [
-      [0, 0],
-      [1, 0],
-      [0, 1],
-    ],
-  })
+  const importing = prepareSolidStepImport(source, emptyDirectDocument())
   await Promise.resolve()
   expect(save).not.toHaveBeenCalled()
   release()
-  const imported = await importing
-  expect(imported.document.sketches).toHaveLength(0)
-  expect(before.sketches).toHaveLength(1)
+  expect((await importing).document.bodies).toHaveLength(1)
   expect(save).toHaveBeenCalledOnce()
+})
+
+it('leaves the original of the project as it is when asked to', async () => {
+  await prepareSolidStepImport(source, emptyDirectDocument())
+  const other = await exportSolidStepCurrent({
+    id: 'box',
+    name: 'Box',
+    brep: createBrepBox([0, 0, 0], [1, 2, 3]),
+    mesh: { positions: [], indices: [] },
+  })
+  const imported = await prepareSolidStepImport(other, emptyDirectDocument(), { keepOriginal: false })
+  expect(imported).toMatchObject({ originalFile: false, selected: imported.document.bodies[0]!.id })
+  expect(await exportSolidStepOriginal()).toBe(source)
+})
+
+it('tells one growing percentage from reading the file to its display and its saving', async () => {
+  const told: number[] = []
+  const release = watchKernel((_stage, percent) => told.push(percent) > 0)
+  try {
+    await prepareSolidStepImport(source, emptyDirectDocument())
+  } finally {
+    release()
+  }
+  const grown = told.filter((percent, i) => told.slice(0, i).every(before => before < percent))
+  expect(grown[0]).toBe(0)
+  expect(grown.length).toBeGreaterThan(5)
+  expect(grown.at(-1)).toBeGreaterThanOrEqual(93)
 })
 
 it('does not access retained native data before warm-up and recovers after failure', async () => {

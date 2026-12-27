@@ -5,10 +5,12 @@
 use crate::{
     Result, check,
     curve::Curve,
-    curve_distance::enclosure,
+    curve_distance::{enclosure, restricted_controls},
     distance_bounds::{Interval, box_distance, midpoint as mid},
+    numerics::progress::poll,
     resource,
 };
+use std::borrow::Cow;
 mod trimmed_joins;
 pub use trimmed_joins::{exact_trimmed_loop_joins,TrimmedLoopJoins};
 pub mod curve_cover;
@@ -98,12 +100,33 @@ struct Endpoint {
     point: Point,
     bounds: [Interval; 2],
 }
+/// What all pieces of one knot span share.
+#[derive(Clone, Copy)]
+struct Frame {
+    /// The first control of the span, from which its numbers are counted.
+    origin: Point,
+    /// The box of its authored controls.
+    limits: [Interval; 2],
+    least_weight: f64,
+}
+/// A stretch of a curve within one knot span, in plain numbers with a bound of their errors.
 #[derive(Clone)]
 struct Piece {
-    span: usize,
     domain: [f64; 2],
     bounds: [Interval; 2],
     ends: [Endpoint; 2],
+    frame: Frame,
+    /// Its Bernstein controls `[w (x - x0), w (y - y0), w]`, the largest weight of the span being one.
+    controls: Vec<[f64; 3]>,
+    /// Of the first two numbers, and of the weight.
+    error: [f64; 2],
+}
+/// The rectangle asked for with the band around it.
+struct Query {
+    bounds: [Interval; 2],
+    point: Point,
+    /// How far the band goes from the point.
+    reach: Point,
 }
 fn hull(a: [Interval; 2], b: [Interval; 2]) -> [Interval; 2] {
     std::array::from_fn(|k| Interval {
@@ -146,32 +169,145 @@ fn endpoint(curve: &Curve, span: usize, t: f64) -> Result<Endpoint> {
     }
     Ok(Endpoint { point, bounds })
 }
+impl Frame {
+    /// The box of a control, whose numbers have such errors.
+    fn place(&self, control: [f64; 3], error: [f64; 2]) -> Result<[Interval; 2]> {
+        let around = |x: f64, error: f64| [(x - error).next_down(), (x + error).next_up()];
+        let [low, high] = around(control[2], error[1]);
+        let weight = Interval::new(low.max(self.least_weight), high.max(self.least_weight))?;
+        let mut place = self.limits;
+        for k in 0..2 {
+            let [low, high] = around(control[k], error[0]);
+            place[k] = Interval::new(low, high)?
+                .div(weight)?
+                .add(Interval::point(self.origin[k]))?
+                .intersect(self.limits[k].lo, self.limits[k].hi)?;
+        }
+        Ok(place)
+    }
+}
 impl Piece {
-    fn new(
-        curve: &Curve,
-        span: usize,
-        domain: [f64; 2],
-        ends: Option<[Endpoint; 2]>,
-    ) -> Result<Self> {
-        let ends = match ends {
-            Some(v) => v,
-            None => [
-                endpoint(curve, span, domain[0])?,
-                endpoint(curve, span, domain[1])?,
-            ],
-        };
-        let b = enclosure(curve, span, Interval::new(domain[0], domain[1])?)?;
-        let bounds = hull([b[0], b[1]], hull(ends[0].bounds, ends[1].bounds));
-        Ok(Self {
-            span,
+    /// The whole of a knot span.
+    fn new(curve: &Curve, span: usize) -> Result<Self> {
+        let domain = [curve.knots[span], curve.knots[span + 1]];
+        let own = span - curve.degree..=span;
+        let points = || curve.control_points[own.clone()].iter();
+        let limits = [0, 1].map(|k| {
+            Interval {
+                lo: points().map(|p| p[k]).fold(f64::INFINITY, f64::min),
+                hi: points().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max),
+            }
+        });
+        let mut error = [0f64; 2];
+        let mut controls = Vec::with_capacity(curve.degree + 1);
+        for control in restricted_controls(curve, span, Interval::new(domain[0], domain[1])?)? {
+            controls.push([0, 1, 2].map(|k| mid(control[k].lo, control[k].hi)));
+            for k in 0..3 {
+                error[k / 2] = error[k / 2].max((control[k].width() * 0.51).next_up());
+            }
+        }
+        let weights = curve.weights[own.clone()].iter().copied();
+        let least_weight = (weights.clone().fold(f64::INFINITY, f64::min) / weights.fold(0., f64::max)).next_down();
+        let first = &curve.control_points[*own.start()];
+        Self {
             domain,
-            bounds,
-            ends,
+            bounds: limits,
+            ends: [endpoint(curve, span, domain[0])?, endpoint(curve, span, domain[1])?],
+            frame: Frame { origin: [first[0], first[1]], limits, least_weight },
+            controls,
+            error,
+        }
+        .bounded()
+    }
+    fn bounded(mut self) -> Result<Self> {
+        let mut bounds = hull(self.ends[0].bounds, self.ends[1].bounds);
+        for control in &self.controls {
+            bounds = hull(bounds, self.frame.place(*control, self.error)?);
+        }
+        self.bounds = bounds;
+        Ok(self)
+    }
+    /// Both halves of a piece, or why halving it cannot tell it from the query.
+    fn halves(&self, query: [Interval; 2], tolerance_uv: f64) -> Result<std::result::Result<[Self; 2], ClassificationReason>> {
+        // If a known endpoint enclosure lies entirely in the query band,
+        // subdivision cannot establish separation for this rectangle.
+        let in_band = self.ends.iter().any(|end| {
+            (0..2).all(|k| end.bounds[k].lo >= query[k].lo && end.bounds[k].hi <= query[k].hi)
+        });
+        if in_band || self.bounds.iter().all(|i| i.hi - i.lo <= tolerance_uv) {
+            return Ok(Err(ClassificationReason::BoundaryBand));
+        }
+        let [start, end] = self.domain;
+        let middle = mid(start, end);
+        if middle <= start || middle >= end {
+            return Ok(Err(ClassificationReason::PrecisionLimit));
+        }
+        let (mut first, mut second) = (self.controls.clone(), self.controls.clone());
+        let degree = first.len() - 1;
+        for k in 1..=degree {
+            for i in 0..=degree - k {
+                for c in 0..3 {
+                    second[i][c] = 0.5 * (second[i][c] + second[i + 1][c]);
+                }
+            }
+            first[k] = second[0];
+        }
+        // Each of those means rounds once.
+        let rounding = degree as f64 * f64::EPSILON;
+        let most = self.controls.iter().map(|p| p[0].abs().max(p[1].abs())).fold(0., f64::max);
+        let error = [(self.error[0] + rounding * most).next_up(), (self.error[1] + rounding).next_up()];
+        let bounds = self.frame.place(second[0], error)?;
+        let point = [0, 1].map(|k| {
+            let place = self.frame.origin[k] + second[0][k] / second[0][2];
+            place.clamp(bounds[k].lo, bounds[k].hi)
+        });
+        let half = |domain, ends, controls| Self { domain, bounds, ends, frame: self.frame, controls, error }.bounded();
+        let [low, high] = self.ends.clone();
+        let center = Endpoint { point, bounds };
+        Ok(Ok([
+            half([start, middle], [low, center.clone()], first)?,
+            half([middle, end], [center, high], second)?,
+        ]))
+    }
+    /// How the chord turns around the point of the query if all of the piece passes beside its band: on one side of a
+    /// line along an axis, or along the chord, which tells a slanted piece from a query within its box.
+    fn passes(&self, query: &Query) -> Option<i32> {
+        let [a, b] = [self.ends[0].point, self.ends[1].point];
+        if separated(self.bounds, query.bounds) {
+            return Some(chord_winding(a, b, self.bounds, query.point));
+        }
+        let origin = self.frame.origin;
+        let from = [query.point[0] - origin[0], query.point[1] - origin[1]];
+        let across = [a[1] - b[1], b[0] - a[0]];
+        // On which side of the line through the query a place of these numbers lies, if beyond the band.
+        let side = |p: [f64; 3], error: [f64; 2]| -> Option<bool> {
+            let (mut offset, mut margin) = (0., 0.);
+            for k in 0..2 {
+                let shift = from[k] * p[2];
+                offset += across[k] * (p[k] - shift);
+                margin += across[k].abs()
+                    * (error[0]
+                        + from[k].abs() * error[1]
+                        + (p[2] + error[1]) * query.reach[k]
+                        + 4. * f64::EPSILON * (p[k].abs() + shift.abs()));
+            }
+            (offset.abs() > 1.001 * margin).then_some(offset > 0.)
+        };
+        let left = side([a[0] - origin[0], a[1] - origin[1], 1.], [0.; 2])?;
+        let same = |found: Option<bool>| found == Some(left);
+        if !same(side([b[0] - origin[0], b[1] - origin[1], 1.], [0.; 2])) || !self.controls.iter().all(|p| same(side(*p, self.error))) {
+            return None;
+        }
+        // The chord meets the level of the point on the side where the piece lies.
+        let beyond = left == (across[0] > 0.);
+        Some(match (a[1] <= query.point[1], b[1] <= query.point[1]) {
+            (true, false) if beyond => 1,
+            (false, true) if beyond => -1,
+            _ => 0,
         })
     }
 }
 struct PreparedCurve {
-    curve: Curve,
     pieces: Vec<Piece>,
     loop_index: usize,
     curve_index: usize,
@@ -223,16 +359,10 @@ impl TrimDomain {
                         if count > 4096 {
                             return Err(resource("Trim domain exceeds 4096 knot spans"));
                         }
-                        pieces.push(Piece::new(
-                            curve,
-                            span,
-                            [curve.knots[span], curve.knots[span + 1]],
-                            None,
-                        )?);
+                        pieces.push(Piece::new(curve, span)?);
                     }
                 }
                 curves.push(PreparedCurve {
-                    curve: curve.clone(),
                     pieces,
                     loop_index: li,
                     curve_index: ci,
@@ -241,7 +371,8 @@ impl TrimDomain {
             let end = curves.len();
             for i in start..end {
                 let next = if i + 1 == end { start } else { i + 1 };
-                let a = curves[i].pieces.last().unwrap().ends[1].clone();
+                let last = &curves[i].pieces[curves[i].pieces.len() - 1];
+                let a = last.ends[1].clone();
                 let b = curves[next].pieces[0].ends[0].clone();
                 let upper = box_distance(&a.bounds, &b.bounds)?.1;
                 check(
@@ -254,7 +385,7 @@ impl TrimDomain {
                 )?;
                 joins.push(Join {
                     ends: [a, b],
-                    parameter: curves[i].curve.domain()[1],
+                    parameter: last.domain[1],
                     loop_index: li,
                     curve_index: i - start,
                 });
@@ -275,10 +406,8 @@ impl TrimDomain {
         let mut best: Option<f64> = None;
         for source in &self.curves {
             for piece in &source.pieces {
-                let curve = &source.curve;
-                let first = piece.span - curve.degree;
-                let coordinate = curve.control_points[first][axis];
-                if !(first..=piece.span).all(|i| curve.control_points[i][axis] == coordinate) {
+                let Interval { lo: coordinate, hi: other } = piece.frame.limits[axis];
+                if coordinate != other {
                     continue;
                 }
                 for t in [
@@ -322,13 +451,15 @@ impl TrimDomain {
             "Trim-domain classification needs 1..100000 cells",
         )?;
         let point = rectangle.map(|[lo, hi]| mid(lo, hi));
-        let mut query = [Interval::point(0.); 2];
+        let mut band = [Interval::point(0.); 2];
         for k in 0..2 {
-            query[k] = Interval::new(
+            band[k] = Interval::new(
                 (rectangle[k][0] - self.tolerance_uv).next_down(),
                 (rectangle[k][1] + self.tolerance_uv).next_up(),
             )?;
         }
+        let reach = [0, 1].map(|k| (band[k].hi - point[k]).max(point[k] - band[k].lo).next_up());
+        let query = Query { bounds: band, point, reach };
         let mut cells = 0;
         let mut winding = 0;
         let unresolved = |reason, cells, where_at| Classification {
@@ -347,71 +478,34 @@ impl TrimDomain {
             }
             cells += 1;
             let bounds = hull(join.ends[0].bounds, join.ends[1].bounds);
-            if !separated(bounds, query) {
+            if !separated(bounds, query.bounds) {
                 return Ok(unresolved(ClassificationReason::JoinBand, cells, where_at));
             }
             winding += chord_winding(join.ends[0].point, join.ends[1].point, bounds, point);
         }
         let mut stack = Vec::new();
         for source in &self.curves {
-            stack.clear();
-            stack.extend(source.pieces.iter().rev().cloned());
-            while let Some(piece) = stack.pop() {
-                let where_at = (source.loop_index, source.curve_index, piece.domain);
-                if cells == max_cells {
-                    return Ok(unresolved(ClassificationReason::WorkLimit, cells, where_at));
+            for whole in &source.pieces {
+                // Most pieces pass as a whole and are not copied.
+                let mut piece = Cow::Borrowed(whole);
+                loop {
+                    poll("trim regions")?;
+                    let where_at = (source.loop_index, source.curve_index, piece.domain);
+                    if cells == max_cells {
+                        return Ok(unresolved(ClassificationReason::WorkLimit, cells, where_at));
+                    }
+                    cells += 1;
+                    if let Some(turns) = piece.passes(&query) {
+                        winding += turns;
+                    } else {
+                        match piece.halves(query.bounds, self.tolerance_uv)? {
+                            Ok([left, right]) => stack.extend([right, left]),
+                            Err(reason) => return Ok(unresolved(reason, cells, where_at)),
+                        }
+                    }
+                    let Some(next) = stack.pop() else { break };
+                    piece = Cow::Owned(next);
                 }
-                cells += 1;
-                if separated(piece.bounds, query) {
-                    winding += chord_winding(
-                        piece.ends[0].point,
-                        piece.ends[1].point,
-                        piece.bounds,
-                        point,
-                    );
-                    continue;
-                }
-                // If a known endpoint enclosure lies entirely in the query band,
-                // subdivision cannot establish separation for this rectangle.
-                let in_band = piece.ends.iter().any(|end| {
-                    (0..2)
-                        .all(|k| end.bounds[k].lo >= query[k].lo && end.bounds[k].hi <= query[k].hi)
-                });
-                if in_band
-                    || piece
-                        .bounds
-                        .iter()
-                        .all(|i| i.hi - i.lo <= self.tolerance_uv)
-                {
-                    return Ok(unresolved(
-                        ClassificationReason::BoundaryBand,
-                        cells,
-                        where_at,
-                    ));
-                }
-                let middle = mid(piece.domain[0], piece.domain[1]);
-                if middle <= piece.domain[0] || middle >= piece.domain[1] {
-                    return Ok(unresolved(
-                        ClassificationReason::PrecisionLimit,
-                        cells,
-                        where_at,
-                    ));
-                }
-                let center = endpoint(&source.curve, piece.span, middle)?;
-                let left = Piece::new(
-                    &source.curve,
-                    piece.span,
-                    [piece.domain[0], middle],
-                    Some([piece.ends[0].clone(), center.clone()]),
-                )?;
-                let right = Piece::new(
-                    &source.curve,
-                    piece.span,
-                    [middle, piece.domain[1]],
-                    Some([center, piece.ends[1].clone()]),
-                )?;
-                stack.push(right);
-                stack.push(left);
             }
         }
         Ok(Classification {

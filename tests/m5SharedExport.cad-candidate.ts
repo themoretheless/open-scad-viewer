@@ -4,7 +4,7 @@ import { beforeAll, expect, it, vi } from 'vitest'
 import { warmGeometryKernel, callGeometryRust } from '../src/kernel/geometry/kernel'
 import { emptyDirectDocument } from '../src/app/directModeling'
 import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
-import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import { stepAssemblyLosses, stepBodyLosses } from '../src/kernel/stepExportLosses'
 import { resolveSolidInstances } from '../src/kernel/solidInstances'
 

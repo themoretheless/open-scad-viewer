@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v259: raw 25,112,934 bytes; progress and cancelling of long exact work, hidden lines of drawings by surfaces, snapping in the kernel
+  // Raised over v258: raw +69,000, geometry chunk +27,000, index +500 (the percentage of a long calculation) and total
+  // +55,000: the build is 17,786,682 bytes.
+  '36ce65f63e6597b7bd7058386b4b13bbb3b87ce86eebc45d7a3eb323e2c32c8d': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 275,
+    geometryChunkBytes: 8_912_000,
+    totalAssetBytes: 17_788_000,
+    rawGeometryBytes: 25_114_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 374_500,
+    }),
+  }),
   // Runtime v258: raw 25,043,043 bytes; edges and control points of exact parts with their history, meshes of up to 250,000 triangles, sweeps with pauses
   // Raised over v257: raw +63,000, geometry chunk +15,000, index +7,000 (modes and commands of edges and control
   // points, Scene and Inspect side by side, one voice for screen readers) and total +65,000: the build is 17,726,328 bytes.

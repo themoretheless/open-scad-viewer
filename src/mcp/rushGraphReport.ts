@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
 import type { McpGeometryService } from './geometryService'
 import { compileRushGraph, rushGraphSchema } from '../language/rushGraph'
+import { sourceMapEntry } from '../language/rushSourceMap'
 import { renderRushGraphPreviews } from './rushGraphPreview'
 import { rushReportOutputSchema } from './rushOutputSchemas'
 
@@ -23,23 +24,6 @@ function lineNumberAtOffset(lineStarts: number[], offset: number): number {
     else hi = mid - 1
   }
   return Math.max(1, lo)
-}
-
-function findSourceMapEntry<T extends { line: number }>(sourceMap: readonly T[], line: number): T | undefined {
-  let lo = 0
-  let hi = sourceMap.length - 1
-  let best: T | undefined
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1
-    const entry = sourceMap[mid]
-    if (entry !== undefined && entry.line <= line) {
-      best = entry
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
-  }
-  return best
 }
 
 export function registerRushGraphReport(server: McpServer, geometry: McpGeometryService) {
@@ -81,7 +65,7 @@ export function registerRushGraphReport(server: McpServer, geometry: McpGeometry
               const end = Math.min(run.source.start, compiled.source.length)
               line = lineNumberAtOffset(lineStarts, end)
             }
-            const match = line !== null ? findSourceMapEntry(compiled.source_map, line) : undefined
+            const match = line !== null ? sourceMapEntry(compiled.source_map, line) : undefined
             references.push({
               mesh: meshIndex,
               triangle_start: run.triangleStart,

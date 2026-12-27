@@ -741,6 +741,9 @@ export class RecordingRenderer implements PublicRenderer {
   worldRay(_clientX: number, _clientY: number): ReturnType<WebGPURenderer['worldRay']> {
     return null
   }
+  sceneView(): ReturnType<WebGPURenderer['sceneView']> {
+    return null
+  }
 
   getFrameDiagnostics(): WebGPUFrameDiagnostics {
     return {

@@ -14,6 +14,7 @@ impl Compiler {
         if self.nodes.iter().any(|n| s(n,"id") == id) { return Err(crate::error("Node identity collision")); }
         node["id"] = json!(&id);
         self.nodes.push(node);
+        self.node_lines.push((id.clone(), self.line));
         Ok(V::Json(json!({"geometry":id})))
     }
     pub(super) fn loft_references(&mut self, value: V, depth: usize) -> R<J> {

@@ -6,6 +6,11 @@ use cad_step::{
     StepAssemblyOccurrence, StepIdentityReport, StepLengthUnit as StepUnit, StepSharedAssembly,
     step_interchange_v3::StepSemanticMetadata, iges_interchange_v2::IgesLengthUnit as IgesUnit,
 };
+use nurbs_core::numerics::progress::Stage;
+
+/// What whoever watches a file being read is told. The last part checks what the others built.
+const STAGE: &str = "STEP import";
+const IMPORT_PARTS: usize = 4;
 
 pub(super) fn step_unit(v: &Value) -> Result<StepUnit> {
     match v["units"].as_str() {
@@ -195,8 +200,12 @@ pub(super) fn import(v: &Value) -> Result<Value> {
     let source = text(v)?;
     let (model, report) = match v["format"].as_str() {
         Some("step") => {
+            let cells = field(v, "maxCells")?;
+            let mut parts = Stage::new(STAGE, IMPORT_PARTS);
+            parts.steps(IMPORT_PARTS - 1)?;
             let result = cad_step::import_step_geometry(source)?;
-            return step_geometry(&result, field(v, "maxCells")?);
+            parts.step()?;
+            return step_geometry(&result, cells);
         }
         Some("iges") => {
             let (model, _, r) = cad_step::import_iges_v2(source)?;
@@ -221,14 +230,27 @@ pub fn import_step_with_scene(
     v: &Value,
 ) -> Result<(Value, brep_core::Model, Result<StepSemanticMetadata>)> {
     let cells = field(v, "maxCells")?;
+    let mut parts = Stage::new(STAGE, IMPORT_PARTS);
+    parts.steps(IMPORT_PARTS - 1)?;
     if v["shared"].as_bool() != Some(true) {
         let (result, scene) = cad_step::import_step_geometry_with_scene(text(v)?)?;
+        parts.step()?;
         return Ok((step_geometry(&result, cells)?, result.model, scene));
     }
     let (result, scene, pmi) = cad_step::import_step_shared_scene(text(v)?)?;
+    parts.step()?;
     let mut imported = step_geometry(&result, cells)?;
     imported["pmi"] = crate::step_pmi::shared(&pmi)?;
     Ok((imported, result.model, scene))
+}
+
+fn validate_all(models: &[brep_core::Model], max_cells: usize) -> Result<Vec<brep_core::Report>> {
+    let mut stage = Stage::new("boundary check", models.len());
+    let check = |model: &brep_core::Model| {
+        stage.step()?;
+        model.validate_continuous(max_cells)
+    };
+    models.iter().map(check).collect()
 }
 
 pub(super) fn export_assembly(mut v: Value) -> Result<Value> {
@@ -244,9 +266,7 @@ pub(super) fn export_assembly(mut v: Value) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let a = StepSharedAssembly::from_placed_solids(definitions, occurrences)?;
     let max_cells = field(&v, "maxCells")?;
-    for model in a.definitions() {
-        model.validate_continuous(max_cells)?;
-    }
+    validate_all(a.definitions(), max_cells)?;
     let text = write_assembly(&a, &v, step_unit(&v)?)?;
     Ok(
         json!({"text":text,"definitionCount":a.definitions().len(),"occurrenceCount":a.occurrences().len()}),
@@ -254,13 +274,12 @@ pub(super) fn export_assembly(mut v: Value) -> Result<Value> {
 }
 
 pub(super) fn import_assembly(v: &Value) -> Result<Value> {
-    let a = cad_step::import_step_shared_assembly(text(v)?)?;
     let max_cells = field(v, "maxCells")?;
-    let checks = a
-        .definitions()
-        .iter()
-        .map(|model| model.validate_continuous(max_cells))
-        .collect::<Result<Vec<_>>>()?;
+    let mut parts = Stage::new(STAGE, IMPORT_PARTS);
+    parts.steps(IMPORT_PARTS - 1)?;
+    let a = cad_step::import_step_shared_assembly(text(v)?)?;
+    parts.step()?;
+    let checks = validate_all(a.definitions(), max_cells)?;
     let occurrences: Vec<_> = a
         .occurrences()
         .iter()

@@ -345,12 +345,14 @@ async function executeBridgeCommand(
         reply: { ok: true, status: 'opened', opened_format: 'direct', file_name: nextName },
       }
     }
-    const [{ emptyDirectDocument }, { importStepForWorkbench }] = await Promise.all([
+    const [{ emptyDirectDocument }, { importStepInWorker }] = await Promise.all([
       import('../app/directModeling'),
-      import('../kernel/cadStepRouting'),
+      import('../kernel/retainedCadClient'),
     ])
-    const imported = importStepForWorkbench(request.content)
-    await hooks.openSolidInEditor({ ...emptyDirectDocument(), bodies: imported.bodies })
+    const { document } = await importStepInWorker(request.content, emptyDirectDocument(), { keepOriginal: false })
+    // Without its original, the project has no report about it either.
+    delete document.interchange
+    await hooks.openSolidInEditor(document)
     const nextName = request.file_name ?? 'model.step'
     emitCommand(hooks, 'http', 'open_document', `step · ${nextName}`)
     return {

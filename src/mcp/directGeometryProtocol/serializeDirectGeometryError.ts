@@ -1,4 +1,5 @@
 import { AbortedError, OpenSCADParseError } from '../../language/openscadErrors'
+import { RushProgramError } from '../../language/rushErrors'
 import { DirectGeometryRemoteError, LANGUAGE_DIAGNOSTIC_CODES } from '../directGeometryProtocol'
 import type { DirectGeometryError, DirectGeometryErrorCategory } from '../directGeometryProtocol'
 import {
@@ -11,7 +12,7 @@ import {
 } from '../../kernel/geometryBuildEngine'
 import type { GeometryExecutionDescriptor } from '../../core/geometryExecution'
 import type { LanguageDiagnosticCode } from '../../core/languageContract'
-import { compactMessage } from './isDirectGeometryBuildRequest'
+import { compactMessage } from './isDirectGeometryError'
 import { truncateWellFormed, isWellFormedUnicode as wellFormed } from '../../core/unicode'
 
 export function errorEnvelope(
@@ -53,6 +54,16 @@ export function serializeDirectGeometryError(error: unknown): DirectGeometryErro
       start: error.start,
       end: error.end,
     })
+  }
+  if (error instanceof RushProgramError) {
+    return errorEnvelope(
+      `rush-${error.stage}`,
+      'RushProgramError',
+      error.message || 'The Rush program gives no model.',
+      {
+        line: error.line,
+      },
+    )
   }
   if (error instanceof AbortedError || (error instanceof Error && error.name === 'AbortError')) {
     return errorEnvelope('aborted', 'AbortedError', 'Geometry evaluation was cancelled.')
@@ -117,6 +128,14 @@ export function reconstructDirectGeometryRemoteError(
       )
       break
     }
+    case 'rush-text':
+    case 'rush-geometry':
+      reconstructed = new RushProgramError(
+        error.category === 'rush-text' ? 'text' : 'geometry',
+        error.message,
+        error.line,
+      )
+      break
     case 'aborted':
       reconstructed = new AbortedError()
       break

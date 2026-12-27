@@ -84,7 +84,7 @@ describe('threads of a drawing', () => {
     const thread = { form: 'modeled', diameterMm: 8, pitchMm: 2, left: false, depthMm: null } as const
     modeled = drill(modeled, 'a', 10, { diameterMm: 6, thread })
     const document = { ...emptyDirectDocument(), bodies: [bodyOf(modeled)] }
-    const [sheet] = createDrawingSheets(document.bodies, { ...options(document), occlusion: 'mesh' })
+    const [sheet] = createDrawingSheets(document.bodies, options(document))
     // The outline of the block, the bore and the thread, instead of thousands of edges of the turns.
     expect(sheet!.svg.match(/<path d="[^"]*A3\.8/g)).toBeNull()
     expect(sheet!.svg.match(/ data-thread="true"[^>]*>/g)!.length).toBeGreaterThanOrEqual(7)

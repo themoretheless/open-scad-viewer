@@ -161,4 +161,9 @@ pub(super) struct Compiler {
     pub(super) author_ids: Set<String>,
     pub(super) check_serial: usize,
     pub(super) expansions: usize,
+    /// Line of the statement being lowered.
+    pub(super) line: usize,
+    /// The line that made each step, and the line of each check, so that a refusal can name it.
+    pub(super) node_lines: Vec<(String, usize)>,
+    pub(super) check_lines: Vec<(String, usize)>,
 }

@@ -1,536 +1,463 @@
-//! Uniform orthographic curve/surface ray coverage. All decisions enclose the
-//! original rational charts; display triangles and point sampling are unused.
-use crate::{
-    Result, check, curve::Curve, distance_bounds::Interval as I, surface::Surface,
-    surface_measure::jets,
-};
+//! What of a rational surface stands before a place of a sheet, seen along Z.
+//!
+//! The surface passes over a place where the polynomials `w (x - x0)` and `w (y - y0)` vanish together. A cell of its
+//! parameters is left out when some line through the place has all the controls on one side, or when all of them lie
+//! behind it. Newton's method only proposes the places that remain. The signs of the controls on the sides of a small
+//! window then prove that its image covers the band around the place (the theorem of Poincaré and Miranda), and the
+//! controls of the depth prove that the whole window stands before it. The controls are plain numbers with a bound of
+//! their errors.
+use crate::{Result, check, numerics::progress::poll, surface::Surface, surface_measure::jets};
 
 pub type Rectangle = [[f64; 2]; 2];
-#[derive(Debug)]
-pub struct Report {
-    /// For every point of the complete curve span, a surface point exists in
-    /// each listed UV box with identical XY and strictly greater Z.
-    pub covers: Vec<Rectangle>,
-    /// Cells which may still occlude. A caller may exclude them using trims;
-    /// otherwise it must refine the curve or explicitly retain uncertainty.
-    pub unresolved: Vec<Rectangle>,
+type Flat = [f64; 2];
+/// The controls `[w (x - x0), w (y - y0), w (z - z0)]` of a cell, one row after another.
+type Net = Vec<[f64; 3]>;
+
+pub struct Answer {
+    /// Whether an admitted part of the surface covers the band and stands before it.
+    pub hides: bool,
+    /// How many cells it took. A search that used up all of them has proved nothing.
     pub cells: usize,
-    pub budget_exhausted: bool,
 }
-fn bounds(c: &Curve) -> [I; 3] {
-    std::array::from_fn(|k| I {
-        lo: c
-            .control_points
-            .iter()
-            .map(|p| p[k])
-            .fold(f64::INFINITY, f64::min),
-        hi: c
-            .control_points
-            .iter()
-            .map(|p| p[k])
-            .fold(f64::NEG_INFINITY, f64::max),
-    })
-}
-/// Jets of the surface in the drawing frame. The shared kernel keeps positions relative to the first control
-/// point of the span; a query is absolute, so that point has to be added back.
-fn first_jets(s: &Surface, span: [usize; 2], uv: Rectangle) -> Result<jets::FirstJets> {
-    let mut j = jets::calculate_first_stable(s, span, uv)?;
-    let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
-    for k in 0..3 {
-        j[0][k] = j[0][k].add(I::point(origin[k]))?;
-    }
-    Ok(j)
-}
-fn absolute(a: I) -> f64 {
-    a.lo.abs().max(a.hi.abs())
-}
-/// Parametric Krawczyk inclusion: the XY right-hand side ranges over the
-/// complete curve hull. Strict inclusion and contraction establish a root for
-/// EVERY right-hand side, not merely for the curve midpoint.
-fn uniform_root(
-    s: &Surface,
-    span: [usize; 2],
+/// One knot rectangle with its controls `[w x, w y, w z, w]`.
+struct Patch {
     uv: Rectangle,
-    target: [I; 3],
-    j: jets::FirstJets,
-) -> Result<Option<Rectangle>> {
-    let midpoint = uv.map(|d| d[0] * 0.5 + d[1] * 0.5);
-    let center = first_jets(s, span, midpoint.map(|t| [t, t]))?;
-    let matrix: [[f64; 2]; 2] = std::array::from_fn(|k| {
-        std::array::from_fn(|axis| {
-            let v = center[axis + 1][k];
-            v.lo * 0.5 + v.hi * 0.5
+    controls: Vec<[f64; 4]>,
+    error: [f64; 4],
+    bounds: [Flat; 3],
+}
+/// A surface in the frame of the sheet: X and Y on it, Z toward the viewer.
+pub struct Occluder {
+    /// Rows and columns of the controls of a patch.
+    size: [usize; 2],
+    /// Rows and columns of the patches.
+    counts: [usize; 2],
+    /// Whether the last patch of an axis continues in the first one.
+    closed: [bool; 2],
+    patches: Vec<Patch>,
+}
+/// A patch as seen from a place.
+struct System {
+    net: Net,
+    error: f64,
+    /// The largest control.
+    most: f64,
+    weight: f64,
+}
+struct Cell {
+    low: Flat,
+    width: Flat,
+    net: Net,
+    error: f64,
+}
+
+impl Occluder {
+    pub fn new(s: &Surface) -> Result<Self> {
+        s.validate()?;
+        check(s.control_points.iter().flatten().all(|p| p.len() == 3), "A surface over a sheet needs three coordinates")?;
+        let spans = |degree: usize, knots: &[f64], count: usize| -> Vec<usize> {
+            (degree..count).filter(|i| knots[*i] < knots[i + 1]).collect()
+        };
+        let [rows, columns] = [s.control_points.len(), s.control_points[0].len()];
+        let [across, along] = [spans(s.degree_u, &s.knots_u, rows), spans(s.degree_v, &s.knots_v, columns)];
+        check(across.len() * along.len() <= 4096, "A surface over a sheet has at most 4096 knot rectangles")?;
+        let mut patches = Vec::with_capacity(across.len() * along.len());
+        for &u in &across {
+            for &v in &along {
+                patches.push(Patch::new(s, [u, v])?);
+            }
+        }
+        // Equal clamped ends join the last patch to the first one.
+        let clamped = |knots: &[f64], degree: usize, count: usize| {
+            knots[..=degree].iter().all(|k| *k == knots[degree]) && knots[count..].iter().all(|k| *k == knots[count])
+        };
+        let same = |a: [usize; 2], b: [usize; 2]| {
+            s.control_points[a[0]][a[1]] == s.control_points[b[0]][b[1]] && s.weights[a[0]][a[1]] == s.weights[b[0]][b[1]]
+        };
+        let closed = [
+            clamped(&s.knots_u, s.degree_u, rows) && (0..columns).all(|j| same([0, j], [rows - 1, j])),
+            clamped(&s.knots_v, s.degree_v, columns) && (0..rows).all(|i| same([i, 0], [i, columns - 1])),
+        ];
+        Ok(Self { size: [s.degree_u + 1, s.degree_v + 1], counts: [across.len(), along.len()], closed, patches })
+    }
+    /// A box that holds the surface.
+    pub fn bounds(&self) -> [Flat; 3] {
+        std::array::from_fn(|k| {
+            let all = self.patches.iter().map(|patch| patch.bounds[k]);
+            all.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], [a, b]| [low.min(a), high.max(b)])
         })
-    });
-    let determinant = matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0];
-    if !determinant.is_finite() || determinant == 0. {
-        return Ok(None);
     }
-    let inverse = [
-        [matrix[1][1] / determinant, -matrix[0][1] / determinant],
-        [-matrix[1][0] / determinant, matrix[0][0] / determinant],
-    ];
-    if inverse.iter().flatten().any(|v| !v.is_finite()) {
-        return Ok(None);
-    }
-    let mut result = uv;
-    for i in 0..2 {
-        let mut value = I::point(midpoint[i]);
-        for k in 0..2 {
-            value = value.sub(I::point(inverse[i][k]).mul(center[0][k].sub(target[k])?)?)?;
-        }
-        let mut contraction = I::point(0.);
-        for axis in 0..2 {
-            let mut coefficient = I::point(if axis == i { 1. } else { 0. });
-            for k in 0..2 {
-                coefficient = coefficient.sub(I::point(inverse[i][k]).mul(j[axis + 1][k])?)?;
-            }
-            contraction = contraction.add(I::point(absolute(coefficient)))?;
-            value = value.add(
-                coefficient
-                    .mul(I::new(uv[axis][0], uv[axis][1])?.sub(I::point(midpoint[axis]))?)?,
-            )?;
-        }
-        if contraction.hi >= 1. || value.lo <= uv[i][0] || value.hi >= uv[i][1] {
-            return Ok(None);
-        }
-        result[i] = [value.lo, value.hi];
-    }
-    Ok(Some(result))
-}
-/// Full-multiplicity knot boundaries are exact retained control rows/columns.
-/// When one projected coordinate is constant on that entire row, the remaining
-/// coordinate is a one-dimensional uniform root problem. This handles chart
-/// seams without perturbing a ray off its authored drawing coordinate.
-fn boundary_cover(
-    s: &Surface,
-    span: [usize; 2],
-    uv: Rectangle,
-    target: [I; 3],
-) -> Result<Option<Rectangle>> {
-    for fixed in 0..2 {
-        let degree = if fixed == 0 { s.degree_u } else { s.degree_v };
-        let knots = if fixed == 0 { &s.knots_u } else { &s.knots_v };
-        let free = 1 - fixed;
-        for (parameter, index) in [
-            (knots[span[fixed]], span[fixed] - degree),
-            (knots[span[fixed] + 1], span[fixed]),
-        ] {
-            if parameter < uv[fixed][0]
-                || parameter > uv[fixed][1]
-                || knots.iter().filter(|t| **t == parameter).count() < degree
-            {
-                continue;
-            }
-            for coordinate in 0..2 {
-                if target[coordinate].lo != target[coordinate].hi {
-                    continue;
-                }
-                let matches_coord = if fixed == 0 {
-                    s.control_points[index]
-                        .iter()
-                        .all(|p| p[coordinate] == target[coordinate].lo)
-                } else {
-                    s.control_points
-                        .iter()
-                        .all(|r| r[index][coordinate] == target[coordinate].lo)
-                };
-                if !matches_coord {
-                    continue;
-                }
-                let remaining = 1 - coordinate;
-                let mid = uv[free][0] * 0.5 + uv[free][1] * 0.5;
-                let mut domain = uv;
-                domain[fixed] = [parameter, parameter];
-                let jet = first_jets(s, span, domain)?;
-                let mut center_domain = domain;
-                center_domain[free] = [mid, mid];
-                let center = first_jets(s, span, center_domain)?;
-                let derivative = center[free + 1][remaining];
-                let approximate = derivative.lo * 0.5 + derivative.hi * 0.5;
-                if approximate == 0. || !approximate.is_finite() {
-                    continue;
-                }
-                let inverse = 1. / approximate;
-                if !inverse.is_finite() {
-                    continue;
-                }
-                let contraction =
-                    I::point(1.).sub(I::point(inverse).mul(jet[free + 1][remaining])?)?;
-                if absolute(contraction) >= 1. {
-                    continue;
-                }
-                let root = I::point(mid)
-                    .sub(I::point(inverse).mul(center[0][remaining].sub(target[remaining])?)?)?
-                    .add(contraction.mul(I::new(uv[free][0], uv[free][1])?.sub(I::point(mid))?)?)?;
-                if root.lo <= uv[free][0] || root.hi >= uv[free][1] {
-                    continue;
-                }
-                domain[free] = [root.lo, root.hi];
-                if first_jets(s, span, domain)?[0][2]
-                    .sub(target[2])?
-                    .lo
-                    > 0.
-                {
-                    return Ok(Some(domain));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
-/// A sufficient closed-rectangle cover for rational extrusion charts. One
-/// paper coordinate depends only on the nonlinear parameter; the other is
-/// affine in the extrusion parameter. Endpoint bracketing supplies existence
-/// even on a chart seam. No absence/visibility conclusion follows from None.
-pub fn extrusion_cover(
-    s: &Surface,
-    c: &Curve,
-    tolerance: f64,
-    max_spans: usize,
-) -> Result<Option<Rectangle>> {
-    s.validate()?;
-    c.validate()?;
-    check(
-        s.control_points.iter().flatten().all(|p| p.len() == 3)
-            && c.control_points.iter().all(|p| p.len() == 3)
-            && c.control_points.len() == c.degree + 1
-            && !c.periodic
-            && c.knots[..=c.degree].iter().all(|t| *t == c.domain()[0])
-            && c.knots[c.degree + 1..].iter().all(|t| *t == c.domain()[1])
-            && tolerance.is_finite()
-            && tolerance > 0.
-            && (1..=4096).contains(&max_spans),
-        "Invalid extrusion coverage request",
-    )?;
-    let target = bounds(c);
-    for free in 0..2 {
-        let nonlinear = 1 - free;
-        let degrees = [s.degree_u, s.degree_v];
-        let counts = [s.control_points.len(), s.control_points[0].len()];
-        let knots = [&s.knots_u, &s.knots_v];
-        if degrees[free] != 1 || counts[free] != 2 {
-            continue;
-        }
-        let spans: Vec<_> = (degrees[nonlinear]..counts[nonlinear])
-            .filter(|i| knots[nonlinear][*i] < knots[nonlinear][*i + 1])
+    /// Whether the surface stands more than `band` before a place of the sheet, over all of the square that reaches
+    /// `band` beside it. `admits` tells whether a rectangle of parameters belongs to the face.
+    pub fn hides(
+        &self,
+        at: [f64; 3],
+        band: f64,
+        max_cells: usize,
+        mut admits: impl FnMut(Rectangle) -> Result<bool>,
+    ) -> Result<Answer> {
+        check(at.iter().all(|x| x.is_finite()) && band > 0. && band.is_finite(), "Invalid place of a sheet")?;
+        let at = [at[0], at[1], (at[2] + band).next_up()];
+        let mut near: Vec<usize> = (0..self.patches.len())
+            .filter(|i| {
+                let [x, y, z] = self.patches[*i].bounds;
+                z[1] > at[2] && x[0] <= at[0] && at[0] <= x[1] && y[0] <= at[1] && at[1] <= y[1]
+            })
             .collect();
-        if spans.len() > max_spans {
-            continue;
-        }
-        let point = |i: usize, j: usize| {
-            if free == 1 {
-                &s.control_points[i][j]
-            } else {
-                &s.control_points[j][i]
+        // The nearest to the viewer is asked first.
+        near.sort_by(|a, b| self.patches[*a].bounds[2][1].total_cmp(&self.patches[*b].bounds[2][1]));
+        let mut answer = Answer { hides: false, cells: 0 };
+        let mut stack = Vec::new();
+        while let Some(patch) = near.pop() {
+            let System { net, error, most, weight } = self.system(patch, at);
+            stack.push(Cell { low: [0.; 2], width: [1.; 2], net, error });
+            while let Some(cell) = stack.pop() {
+                poll("occlusion")?;
+                if answer.cells >= max_cells {
+                    return Ok(answer);
+                }
+                answer.cells += 1;
+                let behind = cell.net.iter().all(|p| p[2] <= -cell.error);
+                if behind || apart(&cell.net, cell.error + 2. * f64::EPSILON * most) {
+                    continue;
+                }
+                let Some(inverse) = straight(&cell.net, self.size) else {
+                    // Where the surface turns away from the viewer no part of it covers the band.
+                    if !narrow(&cell.net, 2. * weight * band) {
+                        stack.extend(cell.halves(self.size, most));
+                    }
+                    continue;
+                };
+                let Some(root) = newton(&cell.net, self.size, inverse) else { continue };
+                let root = [0, 1].map(|k| cell.low[k] + root[k] * cell.width[k]);
+                answer.cells += 4;
+                let Some(windows) = self.window(patch, root, at, band) else { continue };
+                answer.hides = true;
+                for window in windows {
+                    answer.hides = answer.hides && admits(window)?;
+                }
+                if answer.hides {
+                    return Ok(answer);
+                }
             }
+        }
+        Ok(answer)
+    }
+    fn system(&self, patch: usize, at: [f64; 3]) -> System {
+        let patch = &self.patches[patch];
+        let mut system = System { net: Vec::with_capacity(patch.controls.len()), error: 0., most: 0., weight: 0. };
+        for c in &patch.controls {
+            let mut value = [0.; 3];
+            for k in 0..3 {
+                value[k] = c[k] - at[k] * c[3];
+                let rounding = 2. * f64::EPSILON * (c[k].abs() + (at[k] * c[3]).abs());
+                system.error = system.error.max(1.001 * (patch.error[k] + at[k].abs() * patch.error[3] + rounding));
+                system.most = system.most.max(value[k].abs());
+            }
+            system.weight = system.weight.max(c[3] + patch.error[3]);
+            system.net.push(value);
+        }
+        system
+    }
+    /// The parameters around a proposed root whose image certainly covers the band and stands before the place.
+    fn window(&self, patch: usize, root: Flat, at: [f64; 3], band: f64) -> Option<Vec<Rectangle>> {
+        let own = self.system(patch, at);
+        let (_, slopes) = evaluate(&own.net, self.size, root);
+        let inverse = invert(slopes)?;
+        let reach = inverse.map(|row| row[0].abs() + row[1].abs());
+        let half = reach.map(|reach| 3. * reach * (own.weight * band + own.error) + 1e-12);
+        let across = self.parts(patch, 0, [root[0] - half[0], root[0] + half[0]])?;
+        let along = self.parts(patch, 1, [root[1] - half[1], root[1] + half[1]])?;
+        let mut windows = Vec::with_capacity(across.len() * along.len());
+        for (i, &(row, u)) in across.iter().enumerate() {
+            for (j, &(column, v)) in along.iter().enumerate() {
+                let index = row * self.counts[1] + column;
+                let mut system = self.system(index, at);
+                restrict(&mut system.net, self.size, 0, u);
+                restrict(&mut system.net, self.size, 1, v);
+                let error = system.error + 8. * f64::EPSILON * system.most * (self.size[0] + self.size[1]) as f64;
+                if system.net.iter().any(|p| p[2] <= error) {
+                    return None;
+                }
+                // On the outer sides of the window the image lies beyond the band.
+                let proved = (0..2).all(|k| {
+                    let margin = 1.001 * reach[k] * (error + system.weight * band + 4. * f64::EPSILON * system.most);
+                    let (lines, next, count, step) = lines(self.size, k);
+                    let beyond = |start: usize, side: f64| {
+                        (0..lines).all(|line| {
+                            let p = &system.net[line * next + start];
+                            side * (inverse[k][0] * p[0] + inverse[k][1] * p[1]) > margin
+                        })
+                    };
+                    let (part, parts) = [(i, across.len()), (j, along.len())][k];
+                    (part > 0 || beyond(0, -1.)) && (part + 1 < parts || beyond((count - 1) * step, 1.))
+                });
+                if !proved {
+                    return None;
+                }
+                windows.push(self.patches[index].parameters([u, v]));
+            }
+        }
+        Some(windows)
+    }
+    /// A stretch of one axis as parts of the patches it lies in: it may cross one knot, or the seam of a closed surface.
+    fn parts(&self, patch: usize, axis: usize, [low, high]: Flat) -> Option<Vec<(usize, Flat)>> {
+        let place = [patch / self.counts[1], patch % self.counts[1]];
+        let length = |index: usize| {
+            let mut at = place;
+            at[axis] = index;
+            let [start, end] = self.patches[at[0] * self.counts[1] + at[1]].uv[axis];
+            end - start
         };
-        let weight = |i: usize, j: usize| {
-            if free == 1 {
-                s.weights[i][j]
-            } else {
-                s.weights[j][i]
-            }
-        };
-        for span in spans {
-            let first = span - degrees[nonlinear];
-            let last = span;
-            let ends = [knots[nonlinear][span], knots[nonlinear][span + 1]];
-            if ends
-                .iter()
-                .any(|t| knots[nonlinear].iter().filter(|q| **q == *t).count() < degrees[nonlinear])
-                || !(first..=last).all(|i| weight(i, 0) == weight(i, 1))
-            {
-                continue;
-            }
-            let minimum_z = (first..=last)
-                .flat_map(|i| [point(i, 0)[2], point(i, 1)[2]])
-                .fold(f64::INFINITY, f64::min);
-            if I::point(minimum_z).sub(target[2])?.lo <= tolerance {
-                continue;
-            }
-            for coordinate in 0..2 {
-                let other = 1 - coordinate;
-                if !(first..=last).all(|i| {
-                    point(i, 0)[coordinate] == point(i, 1)[coordinate]
-                        && point(i, 0)[other] == point(first, 0)[other]
-                        && point(i, 1)[other] == point(first, 1)[other]
-                }) {
-                    continue;
-                }
-                let x = [point(first, 0)[coordinate], point(last, 0)[coordinate]];
-                let y = [point(first, 0)[other], point(first, 1)[other]];
-                if x[0] == x[1]
-                    || y[0] == y[1]
-                    || target[coordinate].lo < x[0].min(x[1])
-                    || target[coordinate].hi > x[0].max(x[1])
-                    || target[other].lo < y[0].min(y[1])
-                    || target[other].hi > y[0].max(y[1])
-                {
-                    continue;
-                }
-                let free_domain = [knots[free][1], knots[free][2]];
-                let normalized = target[other]
-                    .sub(I::point(y[0]))?
-                    .div_signed(I::point(y[1]).sub(I::point(y[0]))?)?;
-                let parameters = I::point(free_domain[0])
-                    .add(normalized.mul(I::point(free_domain[1]).sub(I::point(free_domain[0]))?)?)?
-                    .intersect(free_domain[0], free_domain[1])?;
-                let mut cover = [[0.; 2]; 2];
-                cover[nonlinear] = ends;
-                cover[free] = [parameters.lo, parameters.hi];
-                return Ok(Some(cover));
-            }
+        let (index, count) = (place[axis], self.counts[axis]);
+        if low < 0. {
+            let before = if index > 0 { index - 1 } else { self.closed[axis].then_some(count - 1)? };
+            let start = 1. + low * length(index) / length(before);
+            (start > 0. && 0. < high && high < 1.).then(|| vec![(before, [start, 1.]), (index, [0., high])])
+        } else if high > 1. {
+            let after = if index + 1 < count { index + 1 } else { self.closed[axis].then_some(0)? };
+            let end = (high - 1.) * length(index) / length(after);
+            (end < 1. && low < 1.).then(|| vec![(index, [low, 1.]), (after, [0., end])])
+        } else {
+            Some(vec![(index, [low, high])])
         }
-    }
-    Ok(None)
-}
-/// Coordinates must already be in the chosen drawing frame: XY on paper,
-/// positive Z toward the viewer. The curve must be one positive-weight,
-/// clamped Bézier span so its original controls enclose the complete image.
-pub fn inspect(s: &Surface, c: &Curve, tolerance_mm: f64, max_cells: usize) -> Result<Report> {
-    s.validate()?;
-    c.validate()?;
-    check(
-        s.control_points.iter().flatten().all(|p| p.len() == 3)
-            && c.control_points.iter().all(|p| p.len() == 3)
-            && c.control_points.len() == c.degree + 1
-            && !c.periodic
-            && c.knots[..=c.degree].iter().all(|t| *t == c.domain()[0])
-            && c.knots[c.degree + 1..].iter().all(|t| *t == c.domain()[1])
-            && tolerance_mm.is_finite()
-            && tolerance_mm > 0.
-            && (1..=100000).contains(&max_cells),
-        "Surface occlusion requires a 3D clamped curve, positive tolerance and 1..100000 cells",
-    )?;
-    let target = bounds(c);
-    let mut pending = Vec::new();
-    for u in s.degree_u..s.control_points.len() {
-        for v in s.degree_v..s.control_points[0].len() {
-            if s.knots_u[u] < s.knots_u[u + 1] && s.knots_v[v] < s.knots_v[v + 1] {
-                pending.push((
-                    [u, v],
-                    [
-                        [s.knots_u[u], s.knots_u[u + 1]],
-                        [s.knots_v[v], s.knots_v[v + 1]],
-                    ],
-                    0usize,
-                ));
-            }
-        }
-    }
-    check(
-        pending.len() <= 4096,
-        "Surface occlusion exceeds 4096 original knot rectangles",
-    )?;
-    let mut result = Report {
-        covers: Vec::new(),
-        unresolved: Vec::new(),
-        cells: 0,
-        budget_exhausted: false,
-    };
-    while let Some((span, uv, depth)) = pending.pop() {
-        if result.cells == max_cells {
-            result.budget_exhausted = true;
-            result.unresolved.push(uv);
-            result
-                .unresolved
-                .extend(pending.into_iter().map(|(_, uv, _)| uv));
-            break;
-        }
-        result.cells += 1;
-        let j = first_jets(s, span, uv)?;
-        if (0..2).any(|k| j[0][k].hi < target[k].lo || target[k].hi < j[0][k].lo)
-            || j[0][2].sub(target[2])?.hi <= tolerance_mm
-        {
-            continue;
-        }
-        if let Some(root) = boundary_cover(s, span, uv, target)? {
-            if first_jets(s, span, root)?[0][2]
-                .sub(target[2])?
-                .lo
-                > tolerance_mm
-            {
-                result.covers.push(root);
-                // The boundary root proves coverage, but does not exclude other
-                // roots of this cell or the unvisited charts. Preserve them for
-                // callers whose UV trims exclude this particular cover.
-                result.unresolved.push(uv);
-                result
-                    .unresolved
-                    .extend(pending.into_iter().map(|(_, uv, _)| uv));
-                break;
-            }
-        }
-        if let Some(root) = uniform_root(s, span, uv, target, j)? {
-            let z = first_jets(s, span, root)?[0][2];
-            let gap = z.sub(target[2])?;
-            if gap.lo > tolerance_mm {
-                result.covers.push(root);
-            } else if gap.hi > tolerance_mm {
-                result.unresolved.push(root);
-            }
-            continue;
-        }
-        // Overlapping proof boxes avoid treating artificial subdivision seams
-        // as geometric boundaries. The enlarged box remains inside the original
-        // knot rectangle, and inclusion is checked again with its own jets.
-        let knots = [&s.knots_u, &s.knots_v];
-        let expanded: Rectangle = std::array::from_fn(|axis| {
-            let margin = (uv[axis][1] - uv[axis][0]) * 0.25;
-            [
-                (uv[axis][0] - margin).max(knots[axis][span[axis]]),
-                (uv[axis][1] + margin).min(knots[axis][span[axis] + 1]),
-            ]
-        });
-        if expanded != uv && result.cells < max_cells {
-            result.cells += 1;
-            let jet = first_jets(s, span, expanded)?;
-            if let Some(root) = uniform_root(s, span, expanded, target, jet)? {
-                let gap = first_jets(s, span, root)?[0][2].sub(target[2])?;
-                if gap.lo > tolerance_mm {
-                    result.covers.push(root);
-                    continue;
-                } else if gap.hi <= tolerance_mm {
-                    continue;
-                }
-            }
-        }
-        let axis = usize::from(
-            (uv[1][1] - uv[1][0]) / (s.knots_v[span[1] + 1] - s.knots_v[span[1]])
-                > (uv[0][1] - uv[0][0]) / (s.knots_u[span[0] + 1] - s.knots_u[span[0]]),
-        );
-        let mid = uv[axis][0] * 0.5 + uv[axis][1] * 0.5;
-        if depth == 24 || mid <= uv[axis][0] || mid >= uv[axis][1] {
-            result.unresolved.push(uv);
-            continue;
-        }
-        let mut left = uv;
-        let mut right = uv;
-        left[axis][1] = mid;
-        right[axis][0] = mid;
-        pending.push((span, right, depth + 1));
-        pending.push((span, left, depth + 1));
-    }
-    Ok(result)
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn arch() -> Surface {
-        Surface {
-            degree_u: 2,
-            degree_v: 1,
-            knots_u: vec![0., 0., 0., 1., 1., 1.],
-            knots_v: vec![0., 0., 1., 1.],
-            control_points: vec![
-                vec![vec![0., 0., 0.], vec![0., 1., 0.]],
-                vec![vec![0.5, 0., 3.], vec![0.5, 1., 3.]],
-                vec![vec![1., 0., 0.], vec![1., 1., 0.]],
-            ],
-            weights: vec![vec![1.; 2]; 3],
-            periodic_u: false,
-            periodic_v: false,
-        }
-    }
-    #[test]
-    fn rational_extrusion_cover_includes_closed_chart_seams_without_a_false_absence_claim() {
-        let mut surface = arch();
-        surface.weights[1] = vec![0.7; 2];
-        let span = Curve::from_polyline(vec![vec![0., 0., -1.], vec![0.5, 1., -1.]]).unwrap();
-        let cover = extrusion_cover(&surface, &span, 1e-6, 64).unwrap().unwrap();
-        assert_eq!(cover, [[0., 1.], [0., 1.]]);
-        let outside = Curve::from_polyline(vec![vec![-1., 0., -1.], vec![2., 1., -1.]]).unwrap();
-        assert!(
-            extrusion_cover(&surface, &outside, 1e-6, 64)
-                .unwrap()
-                .is_none()
-        );
-    }
-    #[test]
-    fn exact_knot_boundary_cover_preserves_the_authored_ray_coordinate() {
-        let surface = arch();
-        let ray_span =
-            Curve::from_polyline(vec![vec![0., 0.25, -1.], vec![0., 0.75, -1.]]).unwrap();
-        let report = inspect(&surface, &ray_span, 1e-6, 128).unwrap();
-        assert!(
-            report
-                .covers
-                .iter()
-                .any(|uv| uv[0] == [0., 0.] && uv[1][0] < 0.25 && uv[1][1] > 0.75)
-        );
-        // The boundary cover does not assert all other charts were excluded.
-        assert!(!report.unresolved.is_empty());
-    }
-    #[test]
-    fn curved_chart_covers_entire_span_and_excludes_front_or_outside() {
-        let surface = arch();
-        let behind = Curve::from_polyline(vec![vec![0.4, 0.4, -1.], vec![0.6, 0.6, -1.]]).unwrap();
-        let report = inspect(&surface, &behind, 1e-6, 4096).unwrap();
-        assert!(!report.covers.is_empty());
-        for points in [
-            vec![vec![0.4, 0.4, 5.], vec![0.6, 0.6, 5.]],
-            vec![vec![2., 0.4, -1.], vec![3., 0.6, -1.]],
-        ] {
-            let report =
-                inspect(&surface, &Curve::from_polyline(points).unwrap(), 1e-6, 4096).unwrap();
-            assert!(report.covers.is_empty());
-            assert!(report.unresolved.is_empty());
-        }
-    }
-    #[test]
-    fn rational_chart_and_work_exhaustion_never_report_false_visibility() {
-        let mut surface = arch();
-        surface.weights[1] = vec![0.7; 2];
-        let behind =
-            Curve::from_polyline(vec![vec![0.45, 0.45, -1.], vec![0.46, 0.46, -1.]]).unwrap();
-        assert!(
-            !inspect(&surface, &behind, 1e-6, 4096)
-                .unwrap()
-                .covers
-                .is_empty()
-        );
-        let wide = Curve::from_polyline(vec![vec![-1., 0.5, -1.], vec![2., 0.5, -1.]]).unwrap();
-        let limited = inspect(&surface, &wide, 1e-6, 1).unwrap();
-        assert!(limited.budget_exhausted);
-        assert!(!limited.unresolved.is_empty());
-        assert!(limited.covers.is_empty());
-    }
-    /// A quarter of a cylinder of radius 5 that leans on the sheet, away from the origin of its space.
-    fn leaning() -> Surface {
-        let half = std::f64::consts::FRAC_1_SQRT_2;
-        let row = |a: [f64; 3], b: [f64; 3]| vec![a.to_vec(), b.to_vec()];
-        Surface {
-            degree_u: 2,
-            degree_v: 1,
-            knots_u: vec![0., 0., 0., 1., 1., 1.],
-            knots_v: vec![0., 0., 1., 1.],
-            control_points: vec![
-                row([-4.191933217971018, 2.29006355423646, 1.4776010333066978], [-18.574699376097108, -24.03741330247472, 1.4776010333066978]),
-                row([-2.8952163177098638, 1.5816638830012693, 6.2542834789347275], [-17.277982475835955, -24.745812973709914, 6.2542834789347275]),
-                row([1.2967169002611538, -0.7083996712351905, 4.77668244562803], [-13.086049257864936, -27.035876527946375, 4.77668244562803]),
-            ],
-            weights: vec![vec![1.; 2], vec![half; 2], vec![1.; 2]],
-            periodic_u: false,
-            periodic_v: false,
-        }
-    }
-    #[test]
-    fn coverage_is_asked_at_absolute_places() {
-        let surface = leaning();
-        let ray = |at: [f64; 3]| Curve::from_polyline(vec![at.to_vec(), vec![at[0] + 1e-6, at[1], at[2]]]).unwrap();
-        // Beside the wall nothing is above.
-        let beside = inspect(&surface, &ray([-2.6999464514011366, -15.371575626202622, 0.]), 1e-5, 512).unwrap();
-        assert!(beside.covers.is_empty() && beside.unresolved.is_empty(), "{beside:?}");
-        // Below a point of the wall there is, and the proof names the place.
-        let at = surface.evaluate(0.3, 0.6).unwrap().point;
-        let below = inspect(&surface, &ray([at[0], at[1], at[2] - 1.]), 1e-5, 512).unwrap();
-        assert!(below.covers.iter().any(|uv| uv[0][0] <= 0.3 && 0.3 <= uv[0][1] && uv[1][0] <= 0.6 && 0.6 <= uv[1][1]), "{below:?}");
-        let above = inspect(&surface, &ray([at[0], at[1], at[2] + 1.]), 1e-5, 512).unwrap();
-        assert!(above.covers.is_empty(), "{above:?}");
     }
 }
 
-#[path = "surface_occlusion_ball.rs"]
-mod ball;
-pub use ball::ball_silhouette_excludes;
+impl Patch {
+    fn new(s: &Surface, [u, v]: [usize; 2]) -> Result<Self> {
+        let uv = [[s.knots_u[u], s.knots_u[u + 1]], [s.knots_v[v], s.knots_v[v + 1]]];
+        let mut error = [0f64; 4];
+        let mut controls = Vec::with_capacity((s.degree_u + 1) * (s.degree_v + 1));
+        for control in jets::original_span_net(s, [u, v], uv)?.iter().flatten() {
+            controls.push(control.map(|x| x.lo * 0.5 + x.hi * 0.5));
+            for k in 0..4 {
+                error[k] = error[k].max(((control[k].hi - control[k].lo) * 0.51).next_up());
+            }
+        }
+        let bounds = [0, 1, 2].map(|k| {
+            let points = s.control_points[u - s.degree_u..=u].iter().flat_map(|row| &row[v - s.degree_v..=v]);
+            points.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], p| [low.min(p[k]), high.max(p[k])])
+        });
+        Ok(Self { uv, controls, error, bounds })
+    }
+    /// The parameters of a part of the patch, rounded outward.
+    fn parameters(&self, part: Rectangle) -> Rectangle {
+        [0, 1].map(|k| {
+            let [low, high] = self.uv[k];
+            let slack = 8. * f64::EPSILON * low.abs().max(high.abs());
+            let [start, end] = part[k].map(|t| low + (high - low) * t);
+            [(start - slack).max(low), (end + slack).min(high)]
+        })
+    }
+}
+impl Cell {
+    /// The nearer half comes last. Every halving rounds a control as often as its axis has degrees.
+    fn halves(self, size: [usize; 2], most: f64) -> [Self; 2] {
+        let [across, along] = bends(&self.net, size);
+        let axis = usize::from(along > across);
+        let [first, second] = halve(&self.net, size, axis);
+        let mut width = self.width;
+        width[axis] *= 0.5;
+        let mut low = self.low;
+        low[axis] += width[axis];
+        let error = self.error + f64::EPSILON * most * size[0].max(size[1]) as f64;
+        [Self { low, width, net: second, error }, Self { low: self.low, width, net: first, error }]
+    }
+}
+
+fn cross(a: &[f64], b: &[f64]) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+fn invert([u, v]: [Flat; 2]) -> Option<[Flat; 2]> {
+    let turn = cross(&u, &v);
+    let inverse = [[v[1] / turn, -v[0] / turn], [-u[1] / turn, u[0] / turn]];
+    inverse.iter().flatten().all(|x| x.is_finite()).then_some(inverse)
+}
+/// Whether some line through the place has all the controls on one side.
+fn apart(net: &[[f64; 3]], error: f64) -> bool {
+    // The wedge of the directions to the controls, from its clockwise end to the other one.
+    let (mut from, mut to) = (&net[0], &net[0]);
+    for p in &net[1..] {
+        match (cross(from, p) < 0., cross(to, p) > 0.) {
+            (true, true) => return false,
+            (true, false) => from = p,
+            (false, true) => to = p,
+            (false, false) => {}
+        }
+    }
+    let unit = |p: &[f64; 3]| {
+        let size = p[0].hypot(p[1]);
+        [p[0] / size, p[1] / size]
+    };
+    let (a, b) = (unit(from), unit(to));
+    let way = if a[0] * b[0] + a[1] * b[1] >= 0. { [a[0] + b[0], a[1] + b[1]] } else { [b[1] - a[1], a[0] - b[0]] };
+    let margin = (way[0].abs() + way[1].abs()) * error;
+    net.iter().all(|p| way[0] * p[0] + way[1] * p[1] > margin)
+}
+/// Whether a net fits between two parallel lines so close to one another.
+fn narrow(net: &[[f64; 3]], width: f64) -> bool {
+    let from = |p: &[f64; 3]| [p[0] - net[0][0], p[1] - net[0][1]];
+    let (mut along, mut size) = ([0.; 2], 0.);
+    for p in net {
+        let way = from(p);
+        let length = way[0].hypot(way[1]);
+        if length > size {
+            (along, size) = (way, length);
+        }
+    }
+    let sides = net.iter().map(|p| cross(&along, &from(p)));
+    let [low, high] = sides.fold([0f64; 2], |[low, high], x| [low.min(x), high.max(x)]);
+    high - low <= width * size
+}
+/// The inverse of the mean slopes of a net, if they tell every two places of the cell apart.
+fn straight(net: &[[f64; 3]], [rows, columns]: [usize; 2]) -> Option<[Flat; 2]> {
+    let mut mean = [[0.; 2]; 2];
+    for k in 0..2 {
+        for j in 0..columns {
+            mean[0][k] += (net[(rows - 1) * columns + j][k] - net[j][k]) / columns as f64;
+        }
+        for i in 0..rows {
+            mean[1][k] += (net[i * columns + columns - 1][k] - net[i * columns][k]) / rows as f64;
+        }
+    }
+    let inverse = invert(mean)?;
+    // Slopes in the frame where the mean ones are the unit matrix.
+    let mut least = [f64::INFINITY; 2];
+    let mut most = [0f64; 2];
+    let mut slope = |a: &[f64; 3], b: &[f64; 3], axis: usize| {
+        let step = [b[0] - a[0], b[1] - a[1]];
+        let degree = ([rows, columns][axis] - 1) as f64;
+        for k in 0..2 {
+            let value = degree * (inverse[k][0] * step[0] + inverse[k][1] * step[1]);
+            if k == axis { least[k] = least[k].min(value) } else { most[k] = most[k].max(value.abs()) }
+        }
+    };
+    for i in 0..rows {
+        for j in 0..columns {
+            let p = &net[i * columns + j];
+            if i + 1 < rows {
+                slope(p, &net[(i + 1) * columns + j], 0);
+            }
+            if j + 1 < columns {
+                slope(p, &net[i * columns + j + 1], 1);
+            }
+        }
+    }
+    (least[0] > most[0] && least[1] > most[1]).then_some(inverse)
+}
+/// The place on the sheet and both slopes there.
+fn evaluate(net: &[[f64; 3]], [rows, columns]: [usize; 2], [s, t]: Flat) -> (Flat, [Flat; 2]) {
+    let mut work: Vec<Flat> = net.iter().map(|p| [p[0], p[1]]).collect();
+    let blend = |a: Flat, b: Flat, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    // Along both axes down to two controls, which hold the slope.
+    for i in 0..rows {
+        for k in 1..columns - 1 {
+            for j in 0..columns - k {
+                work[i * columns + j] = blend(work[i * columns + j], work[i * columns + j + 1], t);
+            }
+        }
+    }
+    for j in 0..2 {
+        for k in 1..rows - 1 {
+            for i in 0..rows - k {
+                work[i * columns + j] = blend(work[i * columns + j], work[(i + 1) * columns + j], s);
+            }
+        }
+    }
+    let [a, b, c, d] = [work[0], work[1], work[columns], work[columns + 1]];
+    let (low, high) = (blend(a, b, t), blend(c, d, t));
+    let slope = |a: Flat, b: Flat, degree: usize| [(b[0] - a[0]) * degree as f64, (b[1] - a[1]) * degree as f64];
+    (blend(low, high, s), [slope(low, high, rows - 1), slope(blend(a, c, s), blend(b, d, s), columns - 1)])
+}
+/// Where a cell with nearly even slopes passes over the place, if it does.
+fn newton(net: &[[f64; 3]], size: [usize; 2], mut inverse: [Flat; 2]) -> Option<Flat> {
+    let mut place = [0.5; 2];
+    for _ in 0..12 {
+        let (value, slopes) = evaluate(net, size, place);
+        let step = inverse.map(|row| row[0] * value[0] + row[1] * value[1]);
+        for k in 0..2 {
+            place[k] = (place[k] - step[k]).clamp(-0.25, 1.25);
+        }
+        if step.iter().all(|x| x.abs() < 1e-9) {
+            break;
+        }
+        inverse = invert(slopes)?;
+    }
+    place.iter().all(|x| (-1e-6..=1. + 1e-6).contains(x)).then_some(place)
+}
+/// How much a halving along each axis straightens a net on the sheet: by its second slopes, or else by its extent.
+fn bends(net: &[[f64; 3]], [rows, columns]: [usize; 2]) -> [(f64, f64); 2] {
+    let mut bends = [(0f64, 0f64); 2];
+    let [across, along] = [(rows - 1) as f64, (columns - 1) as f64];
+    for i in 0..rows {
+        for j in 0..columns {
+            let at = i * columns + j;
+            for k in 0..2 {
+                let p = net[at][k];
+                let axes = [(columns, rows - 1 - i, across), (1, columns - 1 - j, along)];
+                for (axis, (step, room, degree)) in axes.into_iter().enumerate() {
+                    if room > 0 {
+                        bends[axis].1 = bends[axis].1.max((net[at + step][k] - p).abs());
+                    }
+                    if room > 1 {
+                        let second = net[at + 2 * step][k] - 2. * net[at + step][k] + p;
+                        bends[axis].0 = bends[axis].0.max(second.abs() * degree * (degree - 1.));
+                    }
+                }
+                if i + 1 < rows && j + 1 < columns {
+                    let twist = net[at + columns + 1][k] - net[at + columns][k] - net[at + 1][k] + p;
+                    bends = bends.map(|(second, reach)| (second.max(twist.abs() * across * along), reach));
+                }
+            }
+        }
+    }
+    bends
+}
+/// The lines of a net along an axis: how many, how far apart, and the controls of each with their step.
+fn lines([rows, columns]: [usize; 2], axis: usize) -> (usize, usize, usize, usize) {
+    if axis == 0 { (columns, 1, rows, columns) } else { (rows, columns, columns, 1) }
+}
+/// Both halves of a net along an axis.
+fn halve(net: &[[f64; 3]], size: [usize; 2], axis: usize) -> [Net; 2] {
+    let (mut low, mut high) = (net.to_vec(), net.to_vec());
+    let (lines, next, count, step) = lines(size, axis);
+    for line in 0..lines {
+        let at = |i: usize| line * next + i * step;
+        for k in 1..count {
+            for i in 0..count - k {
+                for c in 0..3 {
+                    high[at(i)][c] = 0.5 * (high[at(i)][c] + high[at(i + 1)][c]);
+                }
+            }
+            low[at(k)] = high[at(0)];
+        }
+    }
+    [low, high]
+}
+/// Leaves of a net the part between two places of an axis.
+fn restrict(net: &mut Net, size: [usize; 2], axis: usize, [from, to]: Flat) {
+    let (lines, next, count, step) = lines(size, axis);
+    let start = from / to;
+    for line in 0..lines {
+        let at = |i: usize| line * next + i * step;
+        // The part before the end, and of it the part after the start.
+        for k in 1..count {
+            for i in (k..count).rev() {
+                for c in 0..3 {
+                    net[at(i)][c] = net[at(i - 1)][c] * (1. - to) + net[at(i)][c] * to;
+                }
+            }
+        }
+        for k in 1..count {
+            for i in 0..count - k {
+                for c in 0..3 {
+                    net[at(i)][c] = net[at(i)][c] * (1. - start) + net[at(i + 1)][c] * start;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

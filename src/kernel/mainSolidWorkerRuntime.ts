@@ -87,6 +87,8 @@ import {
   isNominalLatticeGraph,
 } from '../fabrication/latticeGraphProtocol'
 import { callGeometryRust, warmGeometryKernel } from './geometry/kernel'
+import { watchKernel } from './geometry/kernelWatch'
+import { kernelProgress } from './kernelProgress'
 import { prepareMainSolidTransfer } from './mainSolidWorkerTransport'
 import { createWorkerHandler } from '../core/workerHandlerRuntime'
 import { directDocumentDelta, directSnapshotDelta, snapshotReusableInstances } from './directDocumentDelta'
@@ -214,7 +216,7 @@ async function execute(
     case 'sourceBodyRestore':
       return restoreSourceBody(job.options)
     case 'sketchSnaps':
-      return sketchSnapGeometry([job.sketch])
+      return sketchSnapGeometry(job.sketch)
     case 'bodySnaps':
       return bodySnapGeometry(job.body)
     case 'faceSketch':
@@ -475,15 +477,24 @@ export function createMainSolidWorkerHandler(
       }
     },
     execute: async request => {
-      const onProgress = (progress: MainSolidProgress) =>
+      // A job that tells of its own steps is not interrupted by the percents of its kernel requests.
+      let tells = false
+      const onProgress = (progress: MainSolidProgress) => {
+        tells = true
         postProgress({ version: 1, id: request.id, kind: request.job.kind, progress })
-      const entry = timing.get(request.id)
-      if (!entry) return executeRequest(request, onProgress)
-      const start = performance.now()
+      }
+      const release = watchKernel(
+        kernelProgress(progress => {
+          if (!tells) postProgress({ version: 1, id: request.id, kind: request.job.kind, progress })
+        }),
+      )
+      const entry = timing.get(request.id),
+        start = entry ? performance.now() : 0
       try {
         return await executeRequest(request, onProgress)
       } finally {
-        entry.executeMs = performance.now() - start
+        release()
+        if (entry) entry.executeMs = performance.now() - start
       }
     },
     success: (request, result) => {

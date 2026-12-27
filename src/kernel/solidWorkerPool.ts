@@ -1,3 +1,4 @@
+import type { MainSolidProgress } from './mainSolidProtocol'
 import { MainSolidWorkerClient, type MainSolidPort } from './mainSolidWorkerClient'
 
 const MAX_IDLE_WORKERS = 3
@@ -44,6 +45,8 @@ export function releaseIdleSolidWorkers(): void {
   }
 }
 
-export function createPooledSolidWorkerClient(): MainSolidWorkerClient {
-  return new MainSolidWorkerClient(acquireMainSolidPort, { release: releaseMainSolidPort })
+export function createPooledSolidWorkerClient(
+  onProgress?: (progress: MainSolidProgress | null) => void,
+): MainSolidWorkerClient {
+  return new MainSolidWorkerClient(acquireMainSolidPort, { release: releaseMainSolidPort, onProgress })
 }

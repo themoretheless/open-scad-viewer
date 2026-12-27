@@ -2,6 +2,7 @@
 //! Axis bounds and exact oblique supporting planes provide sufficient proofs.
 //! Only used after exact edge/lift agreement, simple trims and chart injectivity.
 use crate::Model;
+use nurbs_core::numerics::progress::poll;
 use std::collections::BTreeSet;
 #[derive(Clone, Debug)]
 pub struct Certificate {
@@ -431,6 +432,7 @@ fn certify_edge_plane(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
             }
         }
         for candidate in &candidates {
+            poll("boundary check").ok()?;
             let mut signs = [None, None];
             let mut segment_only = [true, true];
             let mut valid = true;
@@ -634,6 +636,7 @@ fn certify_vertex_plane(model: &Model, faces: [usize; 2]) -> Option<Certificate>
         }
         for a in 0..candidates.len() {
             for b in a + 1..candidates.len() {
+                poll("boundary check").ok()?;
                 let mut signs = [None, None];
                 let mut vertex_only = [true, true];
                 let mut valid = true;

@@ -3,6 +3,7 @@
 use crate::{Error, Model, Result, face_domain::FaceDomain};
 use std::{cmp::{Ordering, Reverse}, collections::BinaryHeap};
 use nurbs_core::{
+    numerics::progress::Stage,
     surface_distance::{enclosure_distance, hull_gap, rectangle_bounds},
     trimmed_surface_distance::{self, TrimmedDistance},
 };
@@ -274,7 +275,9 @@ pub fn distance_between_face_sets(
         .map(|(&i, (_, bounds, ..))| hull(b, &b.faces[i], bounds, tolerance_uv))
         .collect::<Result<Vec<_>>>()?;
     let mut lower = f64::INFINITY;
+    let mut stage = Stage::new("distance", max_cells);
     while let Some(Reverse(rank)) = open.pop() {
+        stage.after(cells, 1)?;
         let pair = &mut queue[rank.index];
         let mut starts = vec![];
         if !(pair.lower >= upper || upper - pair.lower <= tolerance_mm) {

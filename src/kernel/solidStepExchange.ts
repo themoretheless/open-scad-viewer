@@ -1,76 +1,11 @@
 import type { DrawingJournal } from './drawingThreads'
 import { stepExport } from './retainedCadClient'
 import type { DocumentLengthUnit } from '../app/documentUnits'
-import {
-  importStepForWorkbench,
-  importLargeStepAssembly,
-  exportRetainedStepForWorkbench,
-  type StepCapabilityReport,
-} from './cadStepRouting'
-import { GROUPS_DROPPED, stepAssemblyParts } from './solidStepAssemblyImport'
-import { stringifyMeshJson } from '../exchange/meshJson'
-import { loadProjectStepModel, saveProjectStepFile, saveProjectStepModel } from './cadStepIndexedDb'
-import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
-import { importedThreads } from './importedThreads'
+import { exportRetainedStepForWorkbench, type StepCapabilityReport } from './cadStepRouting'
+import { GROUPS_DROPPED } from './solidStepAssemblyImport'
+import { loadProjectStepModel } from './cadStepIndexedDb'
+import type { DirectBody, DirectDocument } from '../app/directModeling'
 import { warmGeometryKernel } from './geometry/kernel'
-
-/** An assembly beyond the size of one model opens by its parts; its original is the file itself. */
-function importParts(text: string, document: DirectDocument) {
-  try {
-    const imported = importStepForWorkbench(text)
-    return { imported, parts: stepAssemblyParts(imported, document) }
-  } catch (refusal) {
-    if ((refusal as { code?: string }).code !== 'BREP_RESOURCE_LIMIT') throw refusal
-    const imported = importLargeStepAssembly(text)
-    const parts = imported && stepAssemblyParts(imported, document)
-    if (!parts) throw refusal
-    delete imported.retainedModel
-    return { imported, parts }
-  }
-}
-
-/** Validate the complete addition before replacing the independently retained original. */
-export async function prepareSolidStepImport(
-  text: string,
-  current: DirectDocument,
-  signal?: AbortSignal,
-  onSpline?: () => void,
-) {
-  signal?.throwIfAborted()
-  const snapshot = structuredClone(current)
-  await warmGeometryKernel()
-  signal?.throwIfAborted()
-  const { splineFamily, appendStepSplines } = await import('./solidStepSplines')
-  const family = splineFamily(text)
-  signal?.throwIfAborted()
-  if (family) {
-    onSpline?.()
-    return { ...(await appendStepSplines(snapshot, text, family, signal)), originalFile: false }
-  }
-  const { imported, parts } = importParts(text, snapshot)
-  if (parts) {
-    imported.bodies = parts.bodies
-    imported.report.metadataLoss.push(...parts.notes)
-  }
-  for (const body of imported.bodies) {
-    const threads = body.brep && !body.instance ? importedThreads(imported.pmi, body.brep) : undefined
-    if (threads) body.importedThreads = threads
-  }
-  const document = parseDirectDocument(
-    stringifyMeshJson({
-      ...snapshot,
-      bodies: [...snapshot.bodies, ...imported.bodies],
-      ...(parts?.groups.length ? { groups: [...(snapshot.groups ?? []), ...parts.groups] } : {}),
-      interchange: { ...snapshot.interchange, step: imported.report },
-    }),
-  )
-  if (imported.retainedModel) {
-    await saveProjectStepModel(imported.retainedModel, imported.report, imported.retainedDocument)
-  }
-  const large = !imported.retainedModel && !imported.report.retained && parts !== undefined
-  const originalFile = large && (await saveProjectStepFile(text))
-  return { document, report: imported.report, originalFile, selected: imported.bodies[0]?.id ?? '' }
-}
 
 /** Prefix of the kernel note about open shells beside the bodies; the number of faces follows. */
 const SHEETS_LEFT_OUT = 'geometry.sheet_faces_left_out:'

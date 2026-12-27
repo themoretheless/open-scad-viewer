@@ -11,6 +11,7 @@ pub type Point = V3;
 mod codec;
 pub mod sculpt;
 pub mod keypoints;
+pub mod snapping;
 pub mod transparency;
 pub mod solid_program;
 pub mod cad_quantity;

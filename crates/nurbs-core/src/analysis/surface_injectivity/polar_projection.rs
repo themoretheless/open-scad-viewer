@@ -1,4 +1,5 @@
 use super::*;
+use crate::numerics::progress::poll;
 
 /// A nonlinear projection F=(atan2(y,x), sqrt(x*x+y*y)-z), with x,y,z
 /// supplied as affine functions of the original position. A strictly positive
@@ -140,6 +141,7 @@ pub(super) fn polar_projection_jacobian(
             if ranges.iter().any(|r| r[0] >= r[1]) { continue; }
             for i in 0..subdivisions { for j in 0..subdivisions {
                 if cells == max_cells { return Ok(None); }
+                poll("boundary check")?;
                 let domain = std::array::from_fn(|k| {
                     let n = [i,j][k]; let [lo,hi] = ranges[k];
                     [if n == 0 { lo } else { lo+(hi-lo)*(n as f64/subdivisions as f64) },

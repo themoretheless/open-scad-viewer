@@ -1855,7 +1855,8 @@ it('prepares a planar face workplane and rejects a stale face index', async () =
 it('prepares cloneable exact snap geometry in a worker and validates curve intervals', async () => {
   const { createBrepCylinder, tessellateNurbsBrep } = await import('../src/kernel/geometry/brep')
   const { bodySnapGeometry } = await import('../src/kernel/solidSnapGeometry')
-  const { resolveModelingSnap } = await import('../src/app/modelingSnaps')
+  const { resolveModelingSnap, snapView } = await import('../src/app/modelingSnaps')
+  const { curveOnly, curveParts, middle } = await import('./support/snapParts')
   const { mainSolidExpectation, mainSolidResult } = await import('../src/kernel/mainSolidProtocol')
   const brep = createBrepCylinder(5, 10),
     body = { id: 'snap-body', name: 'Snaps', brep, mesh: tessellateNurbsBrep(brep, 2) },
@@ -1870,27 +1871,31 @@ it('prepares cloneable exact snap geometry in a worker and validates curve inter
   expect(result).toEqual(bodySnapGeometry(body))
   expect(body).toEqual(before)
   expect(mainSolidResult(expectation, result)).toBe(true)
-  const segment = result.segments.find(s => s.nurbs)!,
-    point = segment.a.map((v, i) => (v + segment.b[i]) / 2) as [number, number, number]
-  const snap = resolveModelingSnap(
-    point,
-    { points: [], segments: [segment] },
-    { project: p => [p[0] * 100, p[1] * 100], grid: 0, geometry: true },
-  )
+  const { a, b, curve, start, end } = curveParts(result)[0]!
+  const snap = resolveModelingSnap(middle(a, b), [{ geometry: curveOnly(curve, [start, end]) }], {
+    view: snapView(p => [p[0] * 100, p[1] * 100]),
+    grid: 0,
+    geometry: true,
+  })
   expect(snap.kind).toBe('edge')
   expect(Math.hypot(snap.point[0], snap.point[1])).toBeCloseTo(5, 10)
-  const bad = structuredClone(result)
-  bad.segments.find(s => s.nurbs)!.nurbs!.end = Infinity
-  expect(mainSolidResult(expectation, bad)).toBe(false)
-  const weights = structuredClone(result)
-  weights.segments.find(s => s.nurbs)!.nurbs!.curve.weights[0] = 0
-  expect(mainSolidResult(expectation, weights)).toBe(false)
+  const spoilt = (change: (geometry: typeof result) => void) => {
+    const bad = structuredClone(result)
+    change(bad)
+    return mainSolidResult(expectation, bad)
+  }
+  expect(spoilt(() => {})).toBe(true)
+  expect(spoilt(bad => (bad.curves[0]!.breaks[16] = Infinity))).toBe(false)
+  expect(spoilt(bad => bad.curves[0]!.breaks.reverse())).toBe(false)
+  expect(spoilt(bad => (bad.curves[0]!.breaks[0] = -1))).toBe(false)
+  expect(spoilt(bad => (bad.curves[0]!.curve.weights[0] = 0))).toBe(false)
+  expect(spoilt(bad => bad.arcs.push({ center: [0, 0, 0], radius: 5, start: 0, sweep: 360 }))).toBe(false)
   expect(mainSolidResult(expectation, { ...result, points: [{ point: [NaN, 0, 0], kind: 'vertex' }] })).toBe(false)
 })
 
 it('prepares planar sketch snap targets in the worker and rejects malformed results', async () => {
   const { mainSolidExpectation, mainSolidResult } = await import('../src/kernel/mainSolidProtocol')
-  const { sketchSnapGeometry, resolveModelingSnap } = await import('../src/app/modelingSnaps')
+  const { sketchSnapGeometry, resolveModelingSnap, snapView } = await import('../src/app/modelingSnaps')
   const sketches: import('../src/app/directModeling').DirectSketch[] = [
     {
       id: 'polygon',
@@ -1965,20 +1970,20 @@ it('prepares planar sketch snap targets in the worker and rejects malformed resu
     if (!response.ok) throw Error('Sketch snaps failed')
     const result = response.result as import('../src/app/modelingSnaps').SnapGeometry,
       expected = mainSolidExpectation(job)
-    expect(result).toEqual(sketchSnapGeometry([sketch]))
+    expect(result).toEqual(sketchSnapGeometry(sketch))
     expect(sketch).toEqual(before)
     if (sketch.id === 'rational') {
       const bad = structuredClone(result)
-      bad.segments[0].nurbs!.curve.controlPoints[1][2] = 1
+      bad.curves[0]!.curve.controlPoints[1]![2] = 1
       expect(mainSolidResult(expected, bad)).toBe(false)
     }
     expect(mainSolidResult(expected, result)).toBe(true)
     expect(mainSolidResult(expected, { ...result, points: [{ point: [0, 0, 1], kind: 'vertex' }] })).toBe(false)
     expect(
-      mainSolidResult(expected, { ...result, segments: [{ a: [0, 0, 0], b: [1, 0, 0], evaluate: () => [0, 0, 0] }] }),
+      mainSolidResult(expected, { ...result, curves: [{ curve: { evaluate: () => [0, 0, 0] }, breaks: [0, 1] }] }),
     ).toBe(false)
     expect(
-      mainSolidResult(expected, { ...result, circles: [{ center: [0, 0, 0], radius: -1, start: 0, sweep: 360 }] }),
+      mainSolidResult(expected, { ...result, arcs: [{ center: [0, 0, 0], radius: -1, start: 0, sweep: 360 }] }),
     ).toBe(false)
     expect(
       mainSolidResult(expected, {
@@ -1987,8 +1992,8 @@ it('prepares planar sketch snap targets in the worker and rejects malformed resu
       }),
     ).toBe(false)
     if (sketch.analytic) {
-      const snap = resolveModelingSnap([5, 7.01, 0], result, {
-        project: p => [p[0] * 100, p[1] * 100],
+      const snap = resolveModelingSnap([5, 7.01, 0], [{ geometry: result }], {
+        view: snapView(p => [p[0] * 100, p[1] * 100]),
         grid: 0,
         geometry: true,
       })

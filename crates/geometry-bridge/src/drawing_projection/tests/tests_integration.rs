@@ -4,6 +4,23 @@
         let mesh = crate::brep::nurbs(&model, 1).unwrap().built.mesh;
         json!({"brep":model,"mesh":mesh})
     }
+    /// Ends of a straight path, in order.
+    fn ends(d: &str) -> Vec<[f64; 2]> {
+        let numbers: Vec<f64> = d.split(['M', 'L', ' ']).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap()).collect();
+        let mut ends = numbers.as_chunks::<2>().0.to_vec();
+        ends.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        ends
+    }
+    /// A hidden line runs along the whole of a straight path.
+    fn hides(result: &Value, path: &str) -> bool {
+        let same = |d: &str| {
+            let (a, b) = (ends(d), ends(path));
+            a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-9)
+        };
+        let straight = |d: &str| !d.contains(['A', 'C']);
+        let mut paths = result["paths"].as_array().unwrap().iter().filter(|p| p["hidden"] == true);
+        paths.any(|p| p["d"].as_str().is_some_and(|d| straight(d) && same(d)))
+    }
     #[test]
     fn curved_cylinder_hides_a_body_behind_its_retained_wall() {
         let model = brep_core::cylinder(2., 4.).unwrap();
@@ -29,13 +46,7 @@
         )
         .unwrap();
         for path in vertical_paths {
-            assert!(
-                result["paths"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|p| p["d"].as_str() == Some(&path) && p["hidden"] == true)
-            );
+            assert!(hides(&result, &path), "missing hidden path: {path}");
         }
         assert!(
             result["paths"]
@@ -61,101 +72,22 @@
             &json!({"bodies":[front,behind],"view":"top","hidden":"dash","occlusion":"brep"}),
         )
         .unwrap();
-        for path in alone["paths"].as_array().unwrap() {
-            assert!(
-                result["paths"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|p| p["d"] == path["d"] && p["hidden"] == true),
-                "missing hidden path: {}",
-                path["d"]
-            );
+        let paths = alone["paths"].as_array().unwrap();
+        assert_eq!(paths.len(), 4);
+        for path in paths {
+            assert!(hides(&result, path["d"].as_str().unwrap()), "missing hidden path: {}", path["d"]);
         }
-    }
-    #[test]
-    fn curved_retained_face_uses_uniform_surface_proof() {
-        let model = brep_core::cuboid([0., 0., 0.], [1., 1., 1.]).unwrap();
-        let surface = nurbs_core::surface::Surface {
-            degree_u: 2,
-            degree_v: 1,
-            knots_u: vec![0., 0., 0., 1., 1., 1.],
-            knots_v: vec![0., 0., 1., 1.],
-            control_points: vec![
-                vec![vec![0., 0., 0.], vec![0., 1., 0.]],
-                vec![vec![0.5, 0., 3.], vec![0.5, 1., 3.]],
-                vec![vec![1., 0., 0.], vec![1., 1., 0.]],
-            ],
-            weights: vec![vec![1.; 2]; 3],
-            periodic_u: false,
-            periodic_v: false,
-        };
-        // The cuboid contributes only its authored unit-square UV trim; the
-        // surface under test is the independent curved chart with that domain.
-        let face = RetainedFace::Curved {
-            surface,
-            domain: brep_core::face_domain::FaceDomain::new(&model, 0, 1e-9).unwrap(),
-        };
-        let behind = Curve::from_polyline(vec![vec![0.4, 0.4, -1.], vec![0.6, 0.6, -1.]]).unwrap();
-        let mut work = 0;
-        assert_eq!(face.state(&behind, 1e-5, &mut work).unwrap(), 1);
-        assert!(work > 0);
-        let front = Curve::from_polyline(vec![vec![0.4, 0.4, 5.], vec![0.6, 0.6, 5.]]).unwrap();
-        assert_eq!(face.state(&front, 1e-5, &mut work).unwrap(), 0);
-    }
-    #[test]
-    fn curved_chart_uv_hole_keeps_the_body_behind_it_visible() {
-        let outer =
-            brep_core::sketch::polygon_wire(vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.]]).unwrap();
-        let hole = brep_core::sketch::polygon_wire(vec![
-            [0.35, 0.35],
-            [0.65, 0.35],
-            [0.65, 0.65],
-            [0.35, 0.65],
-        ])
-        .unwrap();
-        let loops = brep_core::planar_trim::orient_even_odd(&[outer, hole], 1e-7).unwrap();
-        let model = brep_core::prism::extrude(&loops, 0., 1.).unwrap();
-        let index = model
-            .faces
-            .iter()
-            .position(|face| !face.holes.is_empty())
-            .unwrap();
-        let surface = nurbs_core::surface::Surface {
-            degree_u: 2,
-            degree_v: 1,
-            knots_u: vec![0., 0., 0., 1., 1., 1.],
-            knots_v: vec![0., 0., 1., 1.],
-            control_points: vec![
-                vec![vec![0., 0., 0.], vec![0., 1., 0.]],
-                vec![vec![0.5, 0., 3.], vec![0.5, 1., 3.]],
-                vec![vec![1., 0., 0.], vec![1., 1., 0.]],
-            ],
-            weights: vec![vec![1.; 2]; 3],
-            periodic_u: false,
-            periodic_v: false,
-        };
-        let face = RetainedFace::Curved {
-            surface,
-            domain: brep_core::face_domain::FaceDomain::new(&model, index, 1e-9).unwrap(),
-        };
-        let through_hole =
-            Curve::from_polyline(vec![vec![0.45, 0.5, -1.], vec![0.55, 0.5, -1.]]).unwrap();
-        let behind_material =
-            Curve::from_polyline(vec![vec![0.1, 0.1, -1.], vec![0.2, 0.1, -1.]]).unwrap();
-        let mut work = 0;
-        assert_eq!(face.state(&through_hole, 1e-5, &mut work).unwrap(), 0);
-        assert_eq!(face.state(&behind_material, 1e-5, &mut work).unwrap(), 1);
     }
     #[test]
     fn retained_box_edges_and_hidden_lines_have_native_proof() {
         let b = body([0., 0., 0.], [10., 8., 6.]);
         let all = drawing(&json!({"bodies":[b.clone()],"view":"top","hidden":"show"})).unwrap();
-        assert_eq!(all["paths"].as_array().unwrap().len(), 12);
+        // Its lower rim lies under the upper one, and its upright edges are points.
+        assert_eq!(all["paths"].as_array().unwrap().len(), 4);
         assert_eq!(all["approximate"].as_bool(), Some(false));
         let dashed_box =
             drawing(&json!({"bodies":[b.clone()],"view":"top","hidden":"dash"})).unwrap();
-        assert_eq!(dashed_box["paths"].as_array().unwrap().len(), 12);
+        assert_eq!(dashed_box["paths"].as_array().unwrap().len(), 4);
         let behind = body([2., 2., -4.], [8., 6., -2.]);
         let dashed =
             drawing(&json!({"bodies":[b.clone(),behind.clone()],"view":"top","hidden":"dash"}))
@@ -492,7 +424,7 @@
         assert_eq!(lines("right"), [-2, 2]);
         // Every edge of a block is one of the shape.
         let block = drawing(&json!({"bodies":[body([0.; 3], [1.; 3])],"view":"front","hidden":"show"})).unwrap();
-        assert_eq!(block["paths"].as_array().unwrap().len(), 12);
+        assert_eq!(block["paths"].as_array().unwrap().len(), 4);
         // The far edges of the block fall on the near ones, so no hidden line is left.
         let clipped = drawing(&json!({"bodies":[body([0.; 3], [1.; 3])],"view":"front","hidden":"dash"})).unwrap();
         assert!(clipped["paths"].as_array().unwrap().iter().all(|p| p["hidden"] == false), "{clipped:?}");

@@ -5,7 +5,7 @@ use crate::{
     curve_surface_agreement::{self, Report as Agreement, Status},
     distance_bounds::{Interval as I, box_distance},
     foundation::guards::require_finite_f64,
-    numerics::progress::Control,
+    numerics::progress::Stage,
     surface::{Axis, Surface},
     surface_distance,
 };
@@ -205,36 +205,6 @@ fn taylor_cell(
     }
     (curvature.is_finite() && displacement.iter().all(|d| d.is_finite())).then_some((curvature, displacement))
 }
-/// Uniform common normalized strips guarantee no T-junction on declared seams.
-/// Seams use explicit affine/reversed chart correspondence. Full original
-/// edge/lift agreement precedes any welding. Every output triangle gets a
-/// continuous outward deviation bound against its original source cell,
-/// including the displacement from canonical shared vertices. Bounds cover
-/// corresponding positions and symmetric Hausdorff distance; not injectivity,
-/// triangle orientation or trimmed faces. Source surfaces remain unchanged.
-pub fn tessellate(
-    surfaces: &[Surface],
-    seams: &[Seam],
-    segments: usize,
-    tolerance: f64,
-    max_cells: usize,
-    max_agreement_cells: usize,
-) -> Result<Report> {
-    tessellate_with(
-        surfaces,
-        seams,
-        segments,
-        tolerance,
-        max_cells,
-        max_agreement_cells,
-        &mut Control::none(),
-    )
-}
-
-/// [`tessellate`] with cooperative cancellation, progress and a byte budget.
-/// Work units are seam proofs, grid evaluations and triangulated cells
-/// (`2 * seams + patches * ((n + 1)^2 + n^2)`). A cancelled call returns
-/// `Cancelled` and no report; seam refusals return early without `finish`.
 /// Validate the bounded request before any grid or mesh allocation.
 fn validate_request(
     surfaces: &[Surface],
@@ -264,24 +234,27 @@ fn validate_request(
     )
 }
 
-pub fn tessellate_with(
+/// Uniform common normalized strips guarantee no T-junction on declared seams.
+/// Seams use explicit affine/reversed chart correspondence. Full original
+/// edge/lift agreement precedes any welding. Every output triangle gets a
+/// continuous outward deviation bound against its original source cell,
+/// including the displacement from canonical shared vertices. Bounds cover
+/// corresponding positions and symmetric Hausdorff distance; not injectivity,
+/// triangle orientation or trimmed faces. Source surfaces remain unchanged.
+pub fn tessellate(
     surfaces: &[Surface],
     seams: &[Seam],
     segments: usize,
     tolerance: f64,
     max_cells: usize,
     max_agreement_cells: usize,
-    ctl: &mut Control<'_>,
 ) -> Result<Report> {
     validate_request(surfaces, seams, segments, tolerance, max_cells, max_agreement_cells)?;
     let n = segments;
     let points_total = surfaces.len() * (n + 1) * (n + 1);
     let cells_total = surfaces.len() * n * n;
-    ctl.memory.admit::<[f64; 3]>(points_total, "shared-tessellation.points")?;
-    ctl.memory.admit::<Triangle>(cells_total * 2, "shared-tessellation.triangles")?;
-    let total = (2 * seams.len() + points_total + cells_total) as u64;
-    let mut done = 0_u64;
-    ctl.begin("shared-tessellation", total)?;
+    // Seam proofs, rows of points and rows of cells.
+    let mut way = Stage::new("shared-tessellation", 2 * seams.len() + surfaces.len() * (2 * n + 1));
     let mut report = Report {
         mesh: None,
         agreements: Vec::with_capacity(seams.len() * 2),
@@ -304,8 +277,7 @@ pub fn tessellate_with(
             if report.agreement_cells == max_agreement_cells {
                 return Ok(report);
             }
-            done += 1;
-            ctl.step(done, total)?;
+            way.step()?;
             let proof = curve_surface_agreement::verify(
                 &c,
                 p,
@@ -322,8 +294,7 @@ pub fn tessellate_with(
             }
         }
     }
-    done = 2 * seams.len() as u64;
-    let mut points: Vec<[f64; 3]> = ctl.memory.vec(points_total, "shared-tessellation.points")?;
+    let mut points: Vec<[f64; 3]> = Vec::with_capacity(points_total);
     let mut grids = Vec::new();
     for s in surfaces {
         let d = domain(s);
@@ -349,9 +320,8 @@ pub fn tessellate_with(
         // recurrences this shader-facing grid never reads.
         let sampler = crate::surface::SurfaceRefSampler::new(s)?;
         for &u in &grid[0] {
+            way.step()?;
             for &v in &grid[1] {
-                done += 1;
-                ctl.step(done, total)?;
                 points.push(sampler.point(u, v)?.try_into().unwrap());
             }
         }
@@ -371,16 +341,15 @@ pub fn tessellate_with(
             charts.push((patch, [g[0][local / (n + 1)], g[1][local % (n + 1)]]));
         }
     }
-    let mut triangles = ctl.memory.vec(cells_total * 2, "shared-tessellation.triangles")?;
+    let mut triangles = Vec::with_capacity(cells_total * 2);
     for (patch, s) in surfaces.iter().enumerate() {
         let mut caches = CellCaches {
             enclosures: surface_distance::SpanEnclosureCache::new(s),
             span_cache: crate::analysis::surface_measure::jets::SpanNetCache::new(),
         };
         for i in 0..n {
+            way.step()?;
             for j in 0..n {
-                done += 1;
-                ctl.step(done, total)?;
                 let base = patch * (n + 1) * (n + 1) + i * (n + 1) + j;
                 let ids = [base, base + n + 1, base + n + 2, base + 1].map(|v| remap[map[v]]);
                 let domain = [
@@ -395,7 +364,6 @@ pub fn tessellate_with(
         }
     }
     report.within_tolerance = report.error_upper <= tolerance;
-    ctl.finish(total, None)?;
     report.mesh = Some(Mesh {
         points: compact,
         triangles,

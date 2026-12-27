@@ -6,6 +6,7 @@ import { compileRushFrontend } from '../language/rushFrontend'
 import { compileRushGraphNurbs } from '../language/rushGraphNurbs'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 export const brepSourceInputSchema = z.union([
   z
@@ -55,7 +56,7 @@ async function resolveNurbsDocumentToBrep(document: unknown): Promise<NurbsBrep>
   try {
     compiled = compileRushGraphNurbs(document)
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Invalid rush/nurbs-1 document.')
+    throw refusedInput(error, 'Invalid rush/nurbs-1 document.')
   }
   ensureRawSourceLoader()
   const { createOwnNurbsResolver } = await import('../language/rushGraphNurbsKernel/createOwnNurbsResolver')
@@ -65,7 +66,7 @@ async function resolveNurbsDocumentToBrep(document: unknown): Promise<NurbsBrep>
   try {
     root = resolver.get(compiled.document.root)
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Failed to build NURBS graph.', {
+    throw refusedInput(error, 'Failed to build NURBS graph.', {
       code: 'invalid_geometry',
     })
   }
@@ -88,7 +89,7 @@ export async function resolveBrepFromInput(input: BrepSourceInput): Promise<Nurb
     try {
       compiled = compileRushFrontend(input.nurbs_source)
     } catch (error) {
-      throw new InvalidToolInputError(error instanceof Error ? error.message : 'Failed to compile Rush source.', {
+      throw refusedInput(error, 'Failed to compile Rush source.', {
         code: 'source_syntax_error',
       })
     }
@@ -104,7 +105,7 @@ export async function resolveBrepFromInput(input: BrepSourceInput): Promise<Nurb
     try {
       return importDirectStepV9(input.step_text).model
     } catch (error) {
-      throw new InvalidToolInputError(error instanceof Error ? error.message : 'STEP import failed.', {
+      throw refusedInput(error, 'STEP import failed.', {
         code: 'invalid_geometry',
       })
     }
@@ -113,7 +114,7 @@ export async function resolveBrepFromInput(input: BrepSourceInput): Promise<Nurb
   try {
     return importDirectIgesV2(input.iges_text).model
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'IGES import failed.', {
+    throw refusedInput(error, 'IGES import failed.', {
       code: 'invalid_geometry',
     })
   }

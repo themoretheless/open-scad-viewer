@@ -1,4 +1,5 @@
 import { AbortedError, OpenSCADParseError } from '../../language/openscadErrors'
+import { RushProgramError } from '../../language/rushErrors'
 import {
   ArtifactSizeError,
   CustomizerValueError,
@@ -44,6 +45,12 @@ export function buildDiagnostic(error: unknown): BuildDiagnostic {
       message: 'OpenSCAD source failed to compile. Re-run the check to obtain current diagnostics.',
       line: error.line,
       column: error.column,
+    }
+  } else if (error instanceof RushProgramError) {
+    diagnostic = {
+      name: 'RushProgramError',
+      message: 'The Rush program gives no model. Re-run the check to obtain current diagnostics.',
+      ...(error.line === null ? {} : { line: error.line }),
     }
   } else if (isAbortError(error)) {
     diagnostic = { name: 'AbortError', message: 'OpenSCAD evaluation was cancelled.' }

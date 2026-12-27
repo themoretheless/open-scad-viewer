@@ -1,4 +1,5 @@
 use super::*;
+use nurbs_core::numerics::progress::Stage;
 
 mod trim_sheet;
 pub use trim_sheet::*;
@@ -147,8 +148,10 @@ fn emit(
     let mut face_ids = Vec::new();
     let mut closed_triangles = Vec::new();
     let owners = BoundaryOwners::new(model);
+    let mut stage = Stage::new("display mesh", model.shells.iter().map(|shell| shell.faces.len()).sum());
     for shell in &model.shells {
         for use_ in &shell.faces {
+            stage.step()?;
             let boundary = FaceBoundary::sample(model, use_.face, &registry)?;
             let built = face_mesh(model, use_.face, segments, &registry, &owners, &boundary, bounded_edges)?;
             registry.append(model, use_, built, &mut face_ids, reduce_linear_rulings)?;

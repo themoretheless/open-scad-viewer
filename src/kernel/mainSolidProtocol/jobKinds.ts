@@ -254,7 +254,7 @@ const retainedJobs: Readonly<Record<RetainedCadJob['kind'], true>> = {
   surfaceAudit: true,
   graphSnapshot: true,
   stepExport: true,
-  stepImportSplines: true,
+  stepImport: true,
   fullRoundExchange: true,
 }
 export const isRetainedCadJob = (job: MainSolidJob): job is RetainedCadJob => Object.hasOwn(retainedJobs, job.kind)

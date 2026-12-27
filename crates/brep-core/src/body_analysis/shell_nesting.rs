@@ -1,6 +1,7 @@
 //! Model-wide shell nesting evidence. Role consistency is conditional on each
 //! shell being an embedded geometric boundary; this is not a solid certificate.
 use crate::{Error, Model, Result, shell_relation, solid_audit};
+use nurbs_core::numerics::progress::Stage;
 
 pub struct Pair {
     pub shells: [usize; 2],
@@ -118,8 +119,10 @@ pub(crate) fn inspect_with_boundary(
             (individual, groups)
         });
     let mut inside = vec![vec![false; n]; n];
+    let mut stage = Stage::new("shell nesting", total_pairs);
     for a in 0..n {
         for b in a + 1..n {
+            stage.step()?;
             if out.pairs.len() == max_pairs
                 || max_cells - out.cells < 2
                 || max_domain_cells - out.domain_cells < 2

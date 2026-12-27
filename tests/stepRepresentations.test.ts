@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { emptyDirectDocument } from '../src/app/directModeling'
 import { condenseStepNotes, importStepForWorkbench, inspectStepRoute } from '../src/kernel/cadStepRouting'
-import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import { splineFamily } from '../src/language/stepSplineFamily'
 
 const read = (path: string) => readFileSync(path, 'utf8')

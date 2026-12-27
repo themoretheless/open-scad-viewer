@@ -2,15 +2,15 @@ import type { DirectSketch } from '../app/directModeling'
 import type { MainSolidJob } from './mainSolidProtocol'
 import type { SnapGeometry } from '../app/modelingSnaps'
 import { SolidGeometryDisplayQueue } from './solidGeometryDisplayQueue'
-const geometryWeight = (g: SnapGeometry) => {
-  const curves = new Set(g.segments.flatMap(s => (s.nurbs ? [s.nurbs.curve] : [])))
-  return (
-    g.points.length * 80 +
-    g.segments.length * 176 +
-    (g.circles?.length ?? 0) * 96 +
-    [...curves].reduce((n, c) => n + 128 + c.controlPoints.length * 80 + c.knots.length * 8 + c.weights.length * 8, 0)
+const geometryWeight = (g: SnapGeometry) =>
+  g.points.length * 80 +
+  g.lines.length * 96 +
+  g.arcs.length * 96 +
+  g.curves.reduce(
+    (sum, { curve, breaks }) =>
+      sum + 128 + curve.controlPoints.length * 80 + (curve.knots.length + curve.weights.length + breaks.length) * 8,
+    0,
   )
-}
 type Job = Extract<MainSolidJob, { kind: 'sketchSnaps' }>
 /** Local targets depend on geometry, not the sketch name, placement or selection. */
 export const sketchSnapKey = (sketch: DirectSketch) =>

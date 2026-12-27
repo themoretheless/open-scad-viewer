@@ -3,6 +3,9 @@
 //! the `extern "C"` surface the TypeScript host (`services/geometry`) uses.
 //! Responses are returned as packed u64 (len << 32 | ptr), which is sound
 //! because wasm32 linear memory pointers fit 32 bits.
+#![cfg_attr(target_arch = "wasm32", feature(asm_experimental_arch))]
+
+mod host;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn abi_alloc(len: usize) -> usize {

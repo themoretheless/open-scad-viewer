@@ -585,7 +585,9 @@ impl DirectImportRoute<'_> {
         let mut aggregate_map = Vec::new();
         let mut repairs = Vec::new();
         let has_coincident_occurrences = occurrences.iter().any(|occurrence| occurrence.coincident);
+        let mut stage = Stage::new(STAGE, occurrences.len());
         for occurrence in occurrences {
+            stage.step()?;
             let scale = length_scale(self.entities, &occurrence.linked, false)?;
             let tolerance_mm = self.tolerance(&occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
             aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));

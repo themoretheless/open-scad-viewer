@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto'
 import {emptyDirectDocument} from '../src/app/directModeling'
 import {createBrepBox,tessellateNurbsBrep} from '../src/kernel/geometry/brep'
 import {exportSolidStepAssembly} from '../src/kernel/solidStepAssembly'
-import {prepareSolidStepImport,exportSolidStepCurrent,exportSolidStepOriginal} from '../src/kernel/solidStepExchange'
+import { exportSolidStepCurrent, exportSolidStepOriginal } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import {pushPullFace,solidTopology} from '../src/app/directSolidTools'
 const directory=resolve(process.argv[2]??'/tmp/cad-mixed-assembly');mkdirSync(directory,{recursive:true})
 const document=emptyDirectDocument()

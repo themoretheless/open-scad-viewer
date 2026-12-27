@@ -3,6 +3,7 @@ use crate::Model;
 use nurbs_core::{
     Error, Result,
     curve_surface_agreement::{self, Status},
+    numerics::progress::Stage,
 };
 
 pub(crate) mod complete;
@@ -90,7 +91,9 @@ pub(crate) fn verify_for_defects(model: &Model, max_cells: usize) -> Result<Repo
         cells: 0,
         uses: Vec::with_capacity(total_coedges),
     };
+    let mut stage = Stage::new("boundary check", model.faces.len());
     for (face_id, face) in model.faces.iter().enumerate() {
+        stage.step()?;
         for &wire in std::iter::once(&face.outer).chain(&face.holes) {
             for (coedge_id, coedge) in model.loops[wire].coedges.iter().enumerate() {
                 let mut entry = BoundaryUse {
@@ -295,7 +298,9 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
             s.degree_u + s.degree_v + c.pcurve.degree + model.edges[c.edge].curve.degree,
         )
     });
+    let mut stage = Stage::new("boundary check", jobs.len());
     for (index, face, coedge) in jobs {
+        stage.step()?;
         let decision = if report.work < max_work {
             if let Some(trim) = coedge.trim() {
                 trim_nodes(model, &model.faces[face], coedge)?;

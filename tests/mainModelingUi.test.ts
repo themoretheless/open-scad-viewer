@@ -94,6 +94,11 @@ const renderer = createRenderer<Node, Node>({
   },
 })
 type DirectBody = NonNullable<ReturnType<typeof extrudeDirectSketch>>
+/** One pixel to a millimetre, seen from above in a viewport of a thousand pixels. */
+const fromAbove = () => ({
+  matrix: [0.002, 0, 0, -1, 0, -0.002, 0, 1, 0, 0, -0.001, 0.5, 0, 0, 0, 1],
+  size: [1000, 1000],
+})
 const mounts: Array<() => void> = []
 afterEach(() => {
   mounts.splice(0).forEach(f => f())
@@ -271,7 +276,7 @@ it('draws and extrudes a sketch directly on the main workplane', async () => {
     ui = await mount(MainSketchTools, {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
       onBody: (b: DirectBody) => emitted.push(b),
@@ -314,7 +319,7 @@ it('re-solves a constrained circle when its own handles are dragged in the main 
     {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
     },
@@ -347,7 +352,7 @@ it('refuses a main sketch handle drag with a notice when the circle constraints 
     {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
     },
@@ -379,7 +384,7 @@ it('authors Bézier nodes, edits handles, cancels a drag and extrudes from the v
     ui = await mount(MainSketchTools, {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
       onBody: (b: DirectBody) => bodies.push(b),
@@ -422,7 +427,7 @@ it('outlines a closed sketch as a region with a hole before viewport extrusion',
     ui = await mount(MainSketchTools, {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
       onBody: (b: DirectBody) => bodies.push(b),
@@ -460,7 +465,7 @@ const coincidentSketches = (): string => {
 const sketchProps = {
   plane: null,
   project: (p: number[]) => [p[0], p[1]],
-  ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+  view: fromAbove,
   revision: 0,
   locale: 'en',
 }
@@ -557,7 +562,7 @@ it('C7 trim notice: the main sketch tool names dimensions the trim dropped', asy
     {
       plane: null,
       project: (p: number[]) => [p[0], p[1]],
-      ray: (x: number, y: number) => ({ origin: [x, y, 100], direction: [0, 0, -1] }),
+      view: fromAbove,
       revision: 0,
       locale: 'en',
     },

@@ -135,12 +135,16 @@ pub fn compile_with_ids(statements: Vec<Statement>, stable_ids: bool) -> R<J> {
         author_ids: Set::new(),
         check_serial: 0,
         expansions: 0,
+        line: 0,
+        node_lines: vec![],
+        check_lines: vec![],
     };
     let mut e = Env::new();
     let mut root = String::new();
     let mut segments = None;
     for statement in statements {
         let a = statement.node;
+        c.line = statement.line;
         c.owner.clear();
         c.owner_serial = 0;
         let result: R<()> = (|| {
@@ -250,6 +254,9 @@ pub fn compile_with_ids(statements: Vec<Statement>, stable_ids: bool) -> R<J> {
         return Err(crate::error("No geometry to show"));
     }
     let mut result = json!({"nodes":c.nodes,"parameters":c.parameters,"customizer":c.controls,"root":root,"constraints":c.constraints,"checks":c.checks});
+    for (key, lines) in [("node_lines", c.node_lines), ("check_lines", c.check_lines)] {
+        result[key] = J::Object(lines.into_iter().map(|(id, line)| (id, json!(line))).collect());
+    }
     if let Some(s) = segments {
         result["segments"] = s
     }

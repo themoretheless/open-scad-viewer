@@ -7,6 +7,7 @@ import { createRushGraphMcpServer as createOpenScadMcpServer } from './createRus
 import { DirectGeometrySupervisor } from './directGeometrySupervisor'
 import { DuckDbModelStore } from './duckdbModelStore'
 import { HeadlessGeometryService, type McpGeometryBuildRuntime } from './geometryService'
+import { limitKernelRequests } from './kernelDeadline'
 import type { ModelStore } from './modelStore'
 import {
   OfficialOpenScadRuntimeSupervisor,
@@ -192,6 +193,7 @@ export async function main() {
     return
   }
 
+  limitKernelRequests()
   try {
     const running = await runMcpServer(options)
     let stopping = false

@@ -131,7 +131,11 @@ export function scadEvalRust(
 
 export type GraphRustResult<T> =
   | { ok: true; value: T }
-  | { ok: false; error: { code: string; path: string; message: string; details?: unknown }; customizer?: unknown }
+  | {
+      ok: false
+      error: { code: string; path: string; message: string; details?: unknown; line?: number }
+      customizer?: unknown
+    }
 export function prepareGraphRust<T>(
   kind: 'graph' | 'nurbs' | 'text' | 'textNurbs',
   value: unknown,

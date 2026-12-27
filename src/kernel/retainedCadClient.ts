@@ -3,14 +3,21 @@ import type { NurbsSurface } from './nurbsSurface'
 import type { ExactFullRoundHistoryDocument } from './exactFullRoundHistory'
 import type { GraphRequest, StepExportRequest, RetainedCadJob } from './retainedCad'
 import type { MainSolidResults } from './mainSolidProtocol'
+import type { MainSolidRunOptions } from './mainSolidWorkerClient'
+import type { DirectDocument } from '../app/directModeling'
 
-/** Take ownership before the first await. Aborting a browser request terminates its WASM worker. */
-async function run<K extends RetainedCadJob['kind']>(
+type RunOptions = Pick<MainSolidRunOptions, 'signal' | 'documentDelta'>
+export interface StepImportOptions extends RunOptions {
+  /** `false` leaves the original that the project keeps as it is. */
+  keepOriginal?: boolean
+}
+
+/** Aborting a browser request terminates its WASM worker. */
+async function runOwned<K extends RetainedCadJob['kind']>(
   job: Extract<RetainedCadJob, { kind: K }>,
-  signal?: AbortSignal,
+  options: RunOptions,
 ): Promise<MainSolidResults[K]> {
-  signal?.throwIfAborted()
-  const snapshot = structuredClone(job)
+  const { signal } = options
   if (typeof Worker === 'undefined') {
     const [{ warmGeometryKernel }, { executeRetainedCad }] = await Promise.all([
       import('./geometry/kernel'),
@@ -18,18 +25,24 @@ async function run<K extends RetainedCadJob['kind']>(
     ])
     await warmGeometryKernel()
     signal?.throwIfAborted()
-    const result = await executeRetainedCad(snapshot)
+    const result = await executeRetainedCad(job)
     signal?.throwIfAborted()
     return result as MainSolidResults[K]
   }
-  const { createPooledSolidWorkerClient } = await import('./solidWorkerPool')
+  const { createSolidPreviewWorker } = await import('./solidPreviewWorker')
   signal?.throwIfAborted()
-  const client = createPooledSolidWorkerClient()
+  const client = createSolidPreviewWorker()
   try {
-    return await client.run<K>(snapshot, { signal })
+    return await client.run<K>(job, options)
   } finally {
     client.dispose()
   }
+}
+
+/** Take ownership before the first await. */
+async function run<K extends RetainedCadJob['kind']>(job: Extract<RetainedCadJob, { kind: K }>, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  return runOwned<K>(structuredClone(job), { signal })
 }
 
 export const directEditInWorker = (request: import('./directEditPreview').DirectEditRequest, signal?: AbortSignal) =>
@@ -56,5 +69,13 @@ export const stepExport = async (request: StepExportRequest, signal?: AbortSigna
 export const surfaceAudit = (surface: NurbsSurface, query: SurfaceInspection, signal?: AbortSignal) =>
   run<'surfaceAudit'>({ kind: 'surfaceAudit', surface, query }, signal)
 
-export const importStepSplinesInWorker = (text: string, family: 'curves' | 'surfaces', signal?: AbortSignal) =>
-  run<'stepImportSplines'>({ kind: 'stepImportSplines', text, family }, signal)
+/** `document` is not copied, and so must not be changed meanwhile, which published documents never are. */
+export const importStepInWorker = (
+  text: string,
+  document: DirectDocument,
+  { keepOriginal, ...options }: StepImportOptions = {},
+) =>
+  runOwned<'stepImport'>(
+    { kind: 'stepImport', text, document, ...(keepOriginal !== undefined && { keepOriginal }) },
+    options,
+  )

@@ -1,4 +1,5 @@
 use super::*;
+use crate::numerics::progress::poll;
 
 #[derive(Clone, Debug)]
 pub struct Report {
@@ -347,6 +348,7 @@ fn certify_ruled_join_inner(
     let mut c = 0_f64;
     for i in 0..subdivisions {
         for j in 0..subdivisions {
+            poll("boundary check")?;
             let domain = [
                 [
                     i as f64 / subdivisions as f64,

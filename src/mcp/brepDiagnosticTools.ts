@@ -6,7 +6,7 @@ import { brepSourceInputSchema, resolveBrepFromInput } from './brepInputHelper'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
-import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 function registerBrepInspectContactsTool(server: McpServer): void {
   server.registerTool(
@@ -70,7 +70,7 @@ function registerBrepInspectContactsTool(server: McpServer): void {
           contacts = inspectFaceContacts(brep, toleranceUv, limits)
           selfIntersection = inspectSelfIntersection(brep, toleranceUv, limits, 1_000)
         } catch (error) {
-          throw new InvalidToolInputError(error instanceof Error ? error.message : 'B-rep inspection failed.', {
+          throw refusedInput(error, 'B-rep inspection failed.', {
             code: 'invalid_geometry',
           })
         }
@@ -159,12 +159,9 @@ function registerBrepSolidDistanceTool(server: McpServer): void {
             validityLimits: DEFAULT_VOLUME_VALIDITY_LIMITS,
           })
         } catch (error) {
-          throw new InvalidToolInputError(
-            error instanceof Error ? error.message : 'Solid distance measurement failed.',
-            {
-              code: 'invalid_geometry',
-            },
-          )
+          throw refusedInput(error, 'Solid distance measurement failed.', {
+            code: 'invalid_geometry',
+          })
         }
         const lower = result.distanceIntervalMm?.[0] ?? null
         const upper = result.distanceIntervalMm?.[1] ?? null

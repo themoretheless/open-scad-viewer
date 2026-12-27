@@ -63,6 +63,11 @@ impl SketchPlane {
             })
             .collect()
     }
+    /// Moves a mesh authored over the plane to its place in space.
+    pub fn place_mesh(&self, mesh: &mut Mesh) -> Result<()> {
+        mesh.positions = self.place(mesh.positions.as_chunks().0)?.into_flattened();
+        Ok(())
+    }
 }
 pub fn revolve(points: &[[f64; 2]], options: RevolveOptions, plane: SketchPlane) -> Result<Mesh> {
     sampled_corner::validate(points)?;
@@ -101,20 +106,15 @@ pub fn revolve(points: &[[f64; 2]], options: RevolveOptions, plane: SketchPlane)
         .map(|(p, r)| [(side * r).max(0.), p[usize::from(axis == Axis::Y)]])
         .collect();
     let mut mesh = crate::solid::modeling::revolve(&profile, angle, segments, true)?.mesh;
-    let local: Vec<[f64; 3]> = mesh
-        .positions
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|[r, t, h]| {
-            if axis == Axis::Y {
-                [offset + side * r, *h, -side * t]
-            } else {
-                [*h, offset + side * r, side * t]
-            }
-        })
-        .collect();
-    mesh.positions = plane.place(&local)?.into_iter().flatten().collect();
+    for p in mesh.positions.as_chunks_mut().0 {
+        let [r, t, h] = *p;
+        *p = if axis == Axis::Y {
+            [offset + side * r, h, -side * t]
+        } else {
+            [h, offset + side * r, side * t]
+        };
+    }
+    plane.place_mesh(&mut mesh)?;
     Ok(mesh)
 }
 

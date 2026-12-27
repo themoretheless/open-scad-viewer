@@ -34,7 +34,7 @@ import { SolidInstanceBatchCache } from '../src/kernel/solidInstanceBatchCache'
 import { setLiveBodyPattern } from '../src/app/liveBodyPattern'
 import { applySolidSceneEdit } from '../src/kernel/solidSceneEdit'
 import { applySolidBoolean } from '../src/kernel/solidBoolean'
-import { resolveModelingSnap, type SnapGeometry } from '../src/app/modelingSnaps'
+import { resolveModelingSnap, snapView, type SnapGeometry } from '../src/app/modelingSnaps'
 import { createDirectProjector, defaultDirectCamera } from '../src/app/directModelingTools'
 import { pickDirectMesh } from '../src/app/directPicking'
 import { cadRoadmapParts } from './cad-roadmap-fixtures'
@@ -660,15 +660,12 @@ for (const scene of scenes.filter(scene => !sceneFilter || scene.name.includes(s
 
   // Manipulators: per pointer move the main thread structured-clones the document into the
   // gizmo worker request and resolves snapping; the kernel edit runs in the worker.
-  const snapGeometry: SnapGeometry = { points: [{ point: [0, 0, 0], kind: 'origin' }], segments: [] }
+  const snapGeometry: SnapGeometry = { points: [{ point: [0, 0, 0], kind: 'origin' }], lines: [], curves: [], arcs: [] }
   for (const body of document.bodies)
     for (const edge of body.brep?.edges ?? []) {
       const points = edge.curve.controlPoints
       for (let i = 1; i < points.length; i++)
-        snapGeometry.segments.push({
-          a: points[i - 1] as [number, number, number],
-          b: points[i] as [number, number, number],
-        })
+        snapGeometry.lines.push([points[i - 1] as [number, number, number], points[i] as [number, number, number]])
     }
   const projector = createDirectProjector(defaultDirectCamera())
   await measure(
@@ -677,8 +674,8 @@ for (const scene of scenes.filter(scene => !sceneFilter || scene.name.includes(s
     'DirectModeler snapped3 -> resolveModelingSnap',
     'visual',
     () =>
-      resolveModelingSnap([123.4, 56.7, 8.9], snapGeometry, {
-        project: p => projector(p).slice(0, 2) as [number, number],
+      resolveModelingSnap([123.4, 56.7, 8.9], [{ geometry: snapGeometry }], {
+        view: snapView(projector),
         radius: 12,
         grid: 1,
         geometry: true,

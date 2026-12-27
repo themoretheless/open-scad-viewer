@@ -22,21 +22,12 @@ pub fn dispatch(v: Value) -> Result<Value> {
             kind,
         )?);
     }
-    use polygon_core::profile_tools::{Axis, RevolveOptions, SketchPlane};
+    use polygon_core::profile_tools::{Axis, RevolveOptions};
     let options = &v["options"];
     let axis = match options["axis"].as_str() {
         Some("x") => Axis::X,
         Some("y") => Axis::Y,
         _ => return Err(input("Use a nonzero angle up to 360° and 8–128 segments.")),
-    };
-    let plane = if let Some(p) = sketch.get("plane") {
-        SketchPlane {
-            origin: field(p, "origin")?,
-            u: field(p, "u")?,
-            v: field(p, "v")?,
-        }
-    } else {
-        SketchPlane::default()
     };
     encode(polygon_core::profile_tools::revolve(
         &points,
@@ -46,6 +37,6 @@ pub fn dispatch(v: Value) -> Result<Value> {
             angle: field(options, "angle")?,
             segments: field(options, "segments")?,
         },
-        plane,
+        crate::cad_sketch::plane(sketch)?.unwrap_or_default(),
     )?)
 }

@@ -4,7 +4,7 @@ import {resolve} from 'node:path'
 import {emptyDirectDocument} from '../src/app/directModeling'
 import {createBrepBox,tessellateNurbsBrep} from '../src/kernel/geometry/brep'
 import {exportSolidStepAssembly} from '../src/kernel/solidStepAssembly'
-import {prepareSolidStepImport} from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import {stringifyMeshJson} from '../src/exchange/meshJson'
 const directory=resolve(process.argv[2]??'/tmp/cad-component-fixture');mkdirSync(directory,{recursive:true})
 const document=emptyDirectDocument()

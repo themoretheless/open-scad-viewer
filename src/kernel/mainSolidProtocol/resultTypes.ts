@@ -76,7 +76,7 @@ export interface MainSolidResults {
   graphSnapshot: GraphSnapshot
   fullRoundExchange: FullRoundExchange
   stepExport: { text: string }
-  stepImportSplines: import('../cadStepSplines').StepSplineImport
+  stepImport: import('../solidStepImport').SolidStepImport
   closedSsNetworkBoolean: ClosedSsNetworkBooleanReport
   isolatedSsContact: IsolatedSsContactReport
   periodicBand: PeriodicBandReport

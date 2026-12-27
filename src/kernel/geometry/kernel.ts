@@ -18,6 +18,7 @@ import {
   type GeometryLease,
   type LastKnownGoodSnapshot,
 } from './kernelLeases'
+import { attachKernelWatch, kernelWatchRefusal, type WatchedKernel } from './kernelWatch'
 
 export {
   assertGeometryLeaseCurrent,
@@ -57,7 +58,7 @@ export class NurbsCurveError extends GeometryKernelError {
     this.name = 'NurbsCurveError'
   }
 }
-interface KernelExports extends WebAssembly.Exports {
+interface KernelExports extends WatchedKernel, WebAssembly.Exports {
   memory: WebAssembly.Memory
   abi_mesh_decode(format: number, ptr: number, len: number): bigint
   abi_mesh_soup_render(ptr: number, len: number): bigint
@@ -264,14 +265,21 @@ function takeResponse(packed: bigint): unknown {
 }
 function request(op: number, value: unknown): unknown {
   initialize()
+  attachKernelWatch(wasm)
   const bytes = encodeBinary(value, { denseArrays: true }),
     ptr = writeLinear(wasmMemory, len => wasm.abi_alloc(len), bytes)
   if (!ptr) throw new Error('WASM request allocation failed')
+  let response: unknown
   try {
-    return takeResponse(wasm.abi_request(op, ptr, bytes.length))
+    response = takeResponse(wasm.abi_request(op, ptr, bytes.length))
+  } catch (error) {
+    throw kernelWatchRefusal() ?? error
   } finally {
     wasm.abi_free(ptr, bytes.length)
   }
+  const refusal = kernelWatchRefusal()
+  if (refusal) throw refusal
+  return response
 }
 export function decodeNurbsResult<T>(result: unknown): T {
   const envelope = result as { ok: boolean; value: T; error: { code: string; message: string; edges?: number[] } }

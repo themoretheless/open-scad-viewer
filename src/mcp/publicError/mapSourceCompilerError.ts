@@ -1,5 +1,6 @@
 import type { PublicToolError } from '../publicError'
 import { OpenSCADParseError } from '../../language/openscadErrors'
+import { RushProgramError } from '../../language/rushErrors'
 import { OpenScadImportPositionedError } from '../../exchange/openScadImport'
 import { OpenScadProjectCompileError } from '../../language/openScadProjectCompiler'
 import { OpenScadProjectError } from '../../language/openScadProject'
@@ -110,6 +111,21 @@ export function mapSourceCompilerError(error: unknown): { error: PublicToolError
           ...(error.details.limit === undefined ? {} : { limit: error.details.limit }),
           ...(error.details.actual === undefined ? {} : { actual: error.details.actual }),
         },
+      },
+      internal: false,
+    }
+  }
+  if (error instanceof RushProgramError) {
+    const text = error.stage === 'text'
+    return {
+      error: {
+        code: text ? 'source_syntax_error' : 'invalid_geometry',
+        message: error.message,
+        retryable: false,
+        next_action: text
+          ? 'Correct the Rush program where the message says, with rush_language as the reference, then retry.'
+          : 'Change the size, the operation or the check that the message names, then retry.',
+        ...(error.line === null ? {} : { line: error.line }),
       },
       internal: false,
     }

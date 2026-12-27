@@ -8,6 +8,7 @@ import {
   GeometryLanguageContractError,
 } from '../kernel/geometryBuildEngine'
 import { AbortedError, OpenSCADParseError } from '../language/openscadParser'
+import { RushProgramError } from '../language/rushErrors'
 import { isExactSolidRequest } from '../kernel/solid/exactSolidProtocol'
 import { geometrySceneFromMeshes, geometrySceneTransferables } from '../core/scene'
 import type { GeometryEvaluationResult } from '../core/build'
@@ -75,6 +76,7 @@ function serializedBuildError(error: unknown): GeometryBuildError {
       ...(error.path === undefined ? {} : { path: error.path }),
     }
   }
+  if (error instanceof RushProgramError) return { ...base, ...(error.line === null ? {} : { line: error.line }) }
   if (error instanceof GeometryEngineUnavailableError) return { ...base, code: 'ENGINE_UNAVAILABLE' }
   if (error instanceof GeometryCapabilityUnavailableError) return { ...base, code: 'CAPABILITY_UNAVAILABLE' }
   if (error instanceof GeometryLanguageContractError) {

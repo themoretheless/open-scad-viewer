@@ -10,6 +10,7 @@ import {
 import { facePlane, solidTopology } from '../src/app/directSolidTools'
 import { unprojectDirectPlane, projectDirectPoint, defaultDirectCamera } from '../src/app/directModelingTools'
 import { worldPoint } from '../src/app/directSketchGeometry'
+import { curveOnly, curveParts, middle } from './support/snapParts'
 const body = (brep: NurbsBrep, segments = 4) => {
   const mesh = tessellateNurbsBrep(brep, segments)
   return { id: 'b', name: 'b', brep, mesh: { positions: mesh.positions, indices: mesh.indices } }
@@ -49,29 +50,21 @@ it('maps viewport pointer positions onto rotated and vertical sketch planes', ()
 })
 
 it('roundtrips rational snap targets through structured cloning without snapping to chords', async () => {
-  const { resolveModelingSnap } = await import('../src/app/modelingSnaps')
+  const { resolveModelingSnap, snapView } = await import('../src/app/modelingSnaps')
   const geometry = bodySnapGeometry(body(createBrepCylinder(5, 10)))
   const copied = structuredClone(geometry)
   expect(copied).toEqual(geometry)
-  const curved = copied.segments.find(segment => segment.nurbs && segment.a[2] === 0 && segment.b[2] === 0)!
+  const curved = curveParts(copied).find(part => part.a[2] === 0 && part.b[2] === 0)!
   expect(curved).toBeDefined()
-  const chord = curved.a.map((v, i) => (v + curved.b[i]) / 2) as [number, number, number]
-  const result = resolveModelingSnap(
-    chord,
-    { points: [], segments: [curved] },
-    { project: p => [p[0] * 100, p[1] * 100], grid: 0, geometry: true, radius: 10, anchor: [0, 0, 0] },
-  )
+  const chord = middle(curved.a, curved.b)
+  const shapes = [{ geometry: curveOnly(curved.curve, [curved.start, curved.end]) }]
+  const options = { view: snapView(p => [p[0] * 100, p[1] * 100]), grid: 0, geometry: true }
+  const result = resolveModelingSnap(chord, shapes, { ...options, radius: 10, anchor: [0, 0, 0] })
   expect(result.kind).toBe('edge')
   expect(Math.hypot(result.point[0], result.point[1])).toBeCloseTo(5, 10)
   expect(Math.hypot(chord[0], chord[1])).toBeLessThan(5 - 1e-5)
   expect(result.point).not.toEqual(chord)
-  expect(
-    resolveModelingSnap(
-      chord,
-      { points: [], segments: [curved] },
-      { project: p => [p[0] * 100, p[1] * 100], grid: 0, geometry: false },
-    ).kind,
-  ).toBeNull()
+  expect(resolveModelingSnap(chord, shapes, { ...options, geometry: false }).kind).toBeNull()
 })
 
 it('matches the frozen geometry oracle and retains cache and exact curve references', async () => {
@@ -87,19 +80,22 @@ it('matches the frozen geometry oracle and retains cache and exact curve referen
       actual = bodySnapGeometry(fixture),
       expected = referenceBodySnapGeometry(fixture)
     expect(actual.points.map(p => p.kind)).toEqual(expected.points.map(p => p.kind))
-    expect(actual.segments).toHaveLength(expected.segments.length)
+    const parts = curveParts(actual)
+    const [curved, straight] = [true, false].map(exact => expected.segments.filter(s => Boolean(s.nurbs) === exact))
+    expect(actual.lines).toHaveLength(straight!.length)
+    expect(parts).toHaveLength(curved!.length)
     const close = (a: readonly number[], b: readonly number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 9))
     actual.points.forEach((p, i) => close(p.point, expected.points[i].point))
-    actual.segments.forEach((s, i) => {
-      const e = expected.segments[i]
-      close(s.a, e.a)
-      close(s.b, e.b)
-      expect(Boolean(s.nurbs)).toBe(Boolean(e.nurbs))
-      if (s.nurbs && e.nurbs) {
-        expect(s.nurbs.curve).toBe(e.nurbs.curve)
-        expect(s.nurbs.start).toBe(e.nurbs.start)
-        expect(s.nurbs.end).toBe(e.nurbs.end)
-      }
+    actual.lines.forEach(([a, b], i) => {
+      close(a, straight![i]!.a)
+      close(b, straight![i]!.b)
+    })
+    parts.forEach(({ a, b, curve, start, end }, i) => {
+      const { nurbs, ...expected } = curved![i]!
+      close(a, expected.a)
+      close(b, expected.b)
+      expect(curve).toBe(nurbs!.curve)
+      expect([start, end]).toEqual([nurbs!.start, nurbs!.end])
     })
     expect(bodySnapGeometry(fixture)).toBe(actual)
     expect(fixture).toEqual(before)
@@ -116,8 +112,9 @@ it('preserves suppression of coplanar internal edges and rejects ellipse center 
   expect(native.points.filter(p => p.kind === 'vertex' || p.kind === 'midpoint')).toEqual(
     reference.points.filter(p => p.kind === 'vertex' || p.kind === 'midpoint'),
   )
-  expect(native.segments.length).toBe(reference.segments.length)
-  expect(native.segments.length).toBeLessThan(bodySnapGeometry(box).segments.length)
+  expect(native.curves).toEqual([])
+  expect(native.lines.length).toBe(reference.segments.length)
+  expect(native.lines.length).toBeLessThan(bodySnapGeometry(box).lines.length)
   const ellipse = body(createBrepCylinder(5, 10))
   for (const edge of ellipse.brep.edges) for (const p of edge.curve.controlPoints) p[1] *= 2
   ellipse.brep.faces = []

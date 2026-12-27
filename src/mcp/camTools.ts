@@ -17,6 +17,7 @@ import { meshSourceOrUploadInputSchema, resolveMeshFromSourceOrUpload } from './
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
@@ -220,7 +221,7 @@ function registerCamSliceGcodeTool(server: McpServer, geometry: McpGeometryServi
             result = emitPolygonMeshGcode(mesh, zMin, zMax, toolSettings)
           }
         } catch (sliceError) {
-          throw new InvalidToolInputError(sliceError instanceof Error ? sliceError.message : 'Slicing failed.', {
+          throw refusedInput(sliceError, 'Slicing failed.', {
             code: 'invalid_geometry',
           })
         }
@@ -325,11 +326,7 @@ function registerCamInspectGcodeTool(server: McpServer): void {
           firmware_error: inspected.firmware?.error ?? null,
         })
       } catch (error) {
-        return errorResult(
-          error instanceof InvalidToolInputError
-            ? error
-            : new InvalidToolInputError(error instanceof Error ? error.message : 'G-code parsing failed.'),
-        )
+        return errorResult(refusedInput(error, 'G-code parsing failed.'))
       }
     },
   )

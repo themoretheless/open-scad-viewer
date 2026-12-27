@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AbortedError, OpenSCADParseError } from '../src/language/openscadParser'
+import { RushProgramError } from '../src/language/rushErrors'
 import {
   GeometryBuildEngine,
   GeometryCapabilityUnavailableError,
@@ -47,6 +48,23 @@ describe('MCP public errors', () => {
     })
     log.mockRestore()
     expect(mapped).toEqual(PUBLIC_ERROR_CODES)
+  })
+
+  it('tells an assistant why its Rush program gives no model', () => {
+    const text = new RushProgramError('text', 'Rush line 2: Unknown name missing', 2)
+    expect(publicToolError(text)).toMatchObject({
+      internal: false,
+      error: { code: 'source_syntax_error', message: text.message, retryable: false, line: 2 },
+    })
+    const geometry = publicToolError(new RushProgramError('geometry', 'Edge size consumes an adjacent face'))
+    expect(geometry).toMatchObject({
+      internal: false,
+      error: { code: 'invalid_geometry', message: 'Edge size consumes an adjacent face', retryable: false },
+    })
+    expect(geometry.error).not.toHaveProperty('line')
+    // A stored diagnostic outlives the program, so it does not repeat the names in it.
+    expect(buildDiagnostic(text)).toMatchObject({ name: 'RushProgramError', code: 'source_syntax_error', line: 2 })
+    expect(buildDiagnostic(text).message).not.toContain('missing')
   })
 
   it('maps expected failures to stable machine-readable recovery contracts', () => {

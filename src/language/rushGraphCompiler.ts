@@ -8,6 +8,8 @@ export class RushGraphError extends Error {
     readonly path: string,
     message: string,
     readonly details?: unknown,
+    /** Line of the statement at fault, for a graph made from a program. */
+    readonly line: number | null = null,
   ) {
     super(message)
   }

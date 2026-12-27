@@ -1,4 +1,4 @@
-//! Atomic single and multi-body workbench cuts. An exact body must either
+//! Atomic workbench cuts of a selection of bodies. An exact body must either
 //! return a new retained solid, display and matching journal or fail.
 use super::*;
 use crate::take_field;
@@ -66,13 +66,6 @@ fn one(v: &Value, body: Value) -> Result<Value> {
     polygon(v, body)
 }
 pub fn lightening(mut v: Value) -> Result<Value> {
-    if v.get("bodies").is_none() {
-        let body = take_field(&mut v, "body")?;
-        return one(&v, body);
-    }
-    if v.get("body").is_some() {
-        return Err(input("Provide either one body or a selection"));
-    }
     let bodies: Vec<Value> = take_field(&mut v, "bodies")?;
     if !(1..=128).contains(&bodies.len()) {
         return Err(input("Select 1..128 bodies for lightening"));

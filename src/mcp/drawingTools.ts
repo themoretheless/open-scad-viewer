@@ -14,6 +14,7 @@ import { meshSourceOrUploadInputSchema, resolveMeshFromSourceOrUpload } from './
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 const VIEW_VALUES = ['front', 'top', 'right', 'iso'] as const
@@ -125,7 +126,7 @@ function registerCadDrawingSheetTool(server: McpServer, geometry: McpGeometrySer
             pdfBytes = vectorDrawingPdf([sheet])
           }
         } catch (error) {
-          throw new InvalidToolInputError(error instanceof Error ? error.message : 'Drawing generation failed.', {
+          throw refusedInput(error, 'Drawing generation failed.', {
             code: 'invalid_geometry',
           })
         }

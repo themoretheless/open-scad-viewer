@@ -1,11 +1,12 @@
 //! Five-point Gaussian integration with independent derivative enclosures
 //! in each direction. No comparisons of successive estimates certify cells.
 use super::{
-    I, Result, check,
+    I, Result, STAGE, check,
     integrand::{Chart, Strip, Values, evaluate},
     jet::ZERO,
     resource,
 };
+use crate::numerics::progress::Stage;
 use std::{cmp::Ordering, collections::BinaryHeap};
 
 #[derive(Clone, Copy)]
@@ -200,13 +201,28 @@ impl Job<'_> {
         let mut heap = BinaryHeap::new();
         let mut sum = [ZERO; 11];
         let mut cells = 0;
+        let mut parts = Stage::new(STAGE, 2);
+        parts.step()?;
+        let mut stage = Stage::new(STAGE, self.strips.len());
         for i in 0..self.strips.len() {
+            stage.step()?;
             let cell = self.bound(i, [I { lo: 0., hi: 1. }; 2])?;
             add(&mut sum, cell.values)?;
             heap.push(cell);
             cells += 1;
         }
-        while cells + 2 <= self.limit && score(sum, &self.tolerances) > 1. {
+        drop(stage);
+        parts.step()?;
+        // The enclosures narrow down to the tolerances, or the cells run out.
+        let first = score(sum, &self.tolerances);
+        let mut stage = Stage::new(STAGE, 100);
+        while cells + 2 <= self.limit {
+            let left = score(sum, &self.tolerances);
+            if left <= 1. {
+                break;
+            }
+            let part = (1. - left.ln() / first.ln()).max(cells as f64 / self.limit as f64);
+            stage.after((part * 100.) as usize, 1)?;
             let Some(cell) = heap.pop() else { break };
             let axis = cell.split;
             let interval = cell.domain[axis];

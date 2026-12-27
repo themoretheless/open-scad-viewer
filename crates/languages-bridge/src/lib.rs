@@ -74,6 +74,8 @@ pub(crate) fn execute_text_value(source: &str) -> Value {
         }
     };
     let controls = graph["customizer"].take();
+    let node_lines = graph["node_lines"].take();
+    let check_lines = graph["check_lines"].take();
     let result = (|| -> rush_runtime::Result<Value> {
         let nodes = graph["nodes"].take();
         let node_list = nodes.as_array().ok_or_else(|| {
@@ -141,11 +143,13 @@ pub(crate) fn execute_text_value(source: &str) -> Value {
                 .as_array()
                 .is_some_and(|items| !items.is_empty());
             if has_constraints || has_checks {
+                let first = graph[if has_constraints { "constraints" } else { "checks" }][0]["id"].clone();
                 return Err(rush_runtime::Error::new(
                     "text_error",
                     "",
                     "NURBS text checks are not supported; use the build topology report",
-                ));
+                )
+                .with_details(json!([{"id":first,"passed":false}])));
             }
             if graph.get("segments").is_some() {
                 return Err(rush_runtime::Error::new(
@@ -203,9 +207,57 @@ pub(crate) fn execute_text_value(source: &str) -> Value {
             rush_runtime::compile(Value::Object(document))?
         };
         compiled["customizer"] = controls.clone();
+        compiled["node_lines"] = node_lines.clone();
+        compiled["check_lines"] = check_lines.clone();
         Ok(compiled)
     })();
-    runtime_value(result, Some(controls))
+    let error = match result {
+        Ok(compiled) => return runtime_value(Ok(compiled), Some(controls)),
+        Err(error) => error,
+    };
+    let (error, line) = on_its_line(error, &node_lines, &check_lines);
+    let mut answer = runtime_value(Err(error), Some(controls));
+    if let Some(line) = line {
+        answer["error"]["line"] = json!(line);
+    }
+    answer
+}
+
+/// Finds the statement an error is about: the one with the first check that did not hold, or the
+/// one that made the innermost step the path names. Words about a statement start with its line.
+fn on_its_line(
+    mut error: rush_runtime::Error,
+    node_lines: &Value,
+    check_lines: &Value,
+) -> (rush_runtime::Error, Option<u64>) {
+    let failed = error
+        .details
+        .as_ref()
+        .and_then(Value::as_array)
+        .and_then(|checks| {
+            let check = checks
+                .iter()
+                .find(|check| check["passed"].as_bool() == Some(false))?;
+            check_lines[check["id"].as_str()?].as_u64()
+        });
+    let step = error
+        .path
+        .rsplit('/')
+        .find_map(|part| Some((part, node_lines[part].as_u64()?)));
+    let Some(line) = failed.or(step.map(|(_, line)| line)) else {
+        return (error, None);
+    };
+    if error.code == "text_error" {
+        // The name of a field stays, the name made for the step goes.
+        let made = step.map(|(name, _)| format!("Rush {name}: "));
+        let reason = made.and_then(|made| error.message.strip_prefix(&made));
+        error.message = match (reason, error.message.strip_prefix("Rush ")) {
+            (Some(reason), _) => format!("Rush line {line}: {reason}"),
+            (None, Some(text)) => format!("Rush line {line}, {text}"),
+            (None, None) => format!("Rush line {line}: {}", error.message),
+        };
+    }
+    (error, Some(line))
 }
 
 pub fn compile_rush_frontend_nurbs(input: &str) -> String {

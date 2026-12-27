@@ -2,7 +2,6 @@ import { OperationRecorder } from '../core/operationTree'
 import type { OpenScadProjectLayout } from './openScadProjectLayout'
 import { isRushFrontend } from './rushFrontendDetect'
 import { brepGearFaceCount, gearDisplaySegments } from '../kernel/geometry/brep'
-import { evaluateRushGraphGeometry, requireRushGraphChecks } from './rushGraphChecks'
 /**
  * Strict, intentionally documented OpenSCAD subset backed by the official geometry kernel.
  *
@@ -1298,35 +1297,10 @@ async function parseSceneWithTraces(
   collectTraces?: ExportScenePartTrace[],
 ): Promise<ParseResult> {
   if (isRushFrontend(source)) {
-    const { compileRushFrontend } = await import('./rushFrontend')
-    const compiled = compileRushFrontend(source)
-    if (compiled.execution_target === 'own-nurbs') {
-      const { buildTextNurbsScene } = await import('./rushFrontendScene')
-      if (options.shouldAbort?.()) throw new AbortedError()
-      try {
-        const result = await buildTextNurbsScene(compiled.document, options.quality, {
-          shouldAbort: options.shouldAbort,
-          onYield: options.onYield,
-          onSweepPreview: options.onSweepPreview,
-          exportQuality: options.exportQuality,
-        })
-        if (options.shouldAbort?.()) throw new AbortedError()
-        return result
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') throw new AbortedError()
-        throw error
-      }
-    }
-    const result = await parseInternal(compiled.source, options, undefined, undefined, undefined, collectTraces)
-    requireRushGraphChecks(
-      await evaluateRushGraphGeometry(
-        compiled.geometry_assertions,
-        result.meshes,
-        async checkSource => (await parseInternal(checkSource, options)).meshes,
-      ),
+    const { buildRushProgram } = await import('./rushProgram')
+    return buildRushProgram(source, options, (openscad, shown) =>
+      parseInternal(openscad, options, undefined, undefined, undefined, shown ? collectTraces : undefined),
     )
-    for (const mesh of result.meshes) for (const run of mesh.provenance) run.source = null
-    return result
   }
   return parseInternal(source, options, undefined, undefined, undefined, collectTraces)
 }

@@ -258,6 +258,11 @@ export function getThemePreset(id: string): RenderTheme | undefined {
   return THEME_PRESETS.find(theme => theme.id === id)
 }
 
+/** How a scene is seen: its matrix, row by row, and the CSS size of the viewport. */
+export interface SceneView {
+  matrix: number[]
+  size: [number, number]
+}
 export interface PickHit {
   meshIndex: number
   triangleIndex: number

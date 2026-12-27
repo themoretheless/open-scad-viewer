@@ -18,6 +18,7 @@ import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 import { RUSH_GRAPH_PREVIEW_TRIANGLE_LIMIT, renderRushGraphPreviews } from './rushGraphPreview'
 
 const DIRECT_EXPORT_FORMATS = ['step', ...MESH_EXPORT_FORMATS] as const
@@ -31,7 +32,7 @@ async function parseValidatedDirectDocument(raw: string): Promise<DirectDocument
   try {
     return parseDirectDocument(raw)
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Invalid DirectDocument JSON.')
+    throw refusedInput(error, 'Invalid DirectDocument JSON.')
   }
 }
 
@@ -183,7 +184,7 @@ function registerDirectExportTool(server: McpServer): void {
           try {
             stepText = await exportSolidStepAssembly(doc)
           } catch (error) {
-            throw new InvalidToolInputError(error instanceof Error ? error.message : 'Direct STEP export failed.', {
+            throw refusedInput(error, 'Direct STEP export failed.', {
               code: 'invalid_geometry',
             })
           }

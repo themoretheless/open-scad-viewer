@@ -1,6 +1,23 @@
 use super::*;
 
-pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result<J> {
+/// Compiles the steps of a program. An error about a field carries the step the field belongs to.
+pub fn compile_text(nodes: Vec<J>, parameters: &[J], root: String) -> Result<J> {
+    let mut step = String::new();
+    lower_text(nodes, parameters, root, &mut step).map_err(|mut error| {
+        if !step.is_empty() && !error.path.split('/').any(|part| part == step) {
+            error.path = format!("/{step}/{}", error.path.trim_start_matches('/'));
+        }
+        error
+    })
+}
+
+/// `step` is the step at work, for the errors met in it.
+fn lower_text(
+    nodes: Vec<J>,
+    parameters: &[J],
+    mut root: String,
+    step: &mut String,
+) -> Result<J> {
     let params = parameters
         .iter()
         .map(|p| {
@@ -165,6 +182,7 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
     ];
     let mut lowered = Vec::new();
     for mut node in nodes {
+        s(&node, "id").clone_into(step);
         if s(&node, "op") == "nurbs_surface" {
             node["op"] = json!("surface")
         }
@@ -580,6 +598,7 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
         }
         lowered.push(node)
     }
+    step.clear();
     compile(
         json!({"language":"rush/nurbs-1","units":"mm","parameters":[],"nodes":lowered,"root":root}),
     )

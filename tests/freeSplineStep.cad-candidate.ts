@@ -5,8 +5,10 @@ import { splineSelection } from '../src/app/directSplineSelection'
 import { mainSolidExpectation, mainSolidResult } from '../src/kernel/mainSolidProtocol'
 import { runCadWorker } from './helpers/retainedCadWorker'
 import { importStepSplines, exportStepSplines, type StepSplineSet } from '../src/kernel/cadStepSplines'
-import { exportSolidSplines, splineFamily } from '../src/kernel/solidStepSplines'
-import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
+import { exportSolidSplines } from '../src/kernel/solidStepSplines'
+import { splineFamily } from '../src/language/stepSplineFamily'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
+import { importStepInWorker } from '../src/kernel/retainedCadClient'
 import { compileRushFrontend } from '../src/language/rushFrontend'
 import { buildOwnNurbs } from '../src/language/rushGraphNurbsKernel'
 import type { DirectDocument } from '../src/app/directModeling'
@@ -53,26 +55,30 @@ it('uses representation entities to identify loose splines and ignores labels, s
     ),
   ).toBeNull()
 })
-it('ties imported poles, units and directed domains to the worker family', async () => {
+it('adds imported patches to the document of the worker job and reports their units and domains', async () => {
   const exported = await runCadWorker<'stepExport'>({
     kind: 'stepExport',
     request: { scope: 'splines', geometry: surfaceDoc, units: 'cm' },
   })
   expect(splineFamily(exported.text)).toBe('surfaces')
-  const job = { kind: 'stepImportSplines', family: 'surfaces', text: exported.text } as const
-  const received = await runCadWorker<'stepImportSplines'>(job)
-  expect(received.report).toMatchObject({ solid: false, kind: 'surfaces', count: 1, controlPoints: 4, mmPerUnit: 10 })
-  expect(received.basisWindows).toEqual([[-2, 4, 2, 7]])
+  const job = { kind: 'stepImport', text: exported.text, document: part() } as const
+  const received = await runCadWorker<'stepImport'>(job)
+  expect(received.report).toMatchObject({
+    solid: false,
+    kind: 'surfaces',
+    count: 1,
+    controlPoints: 4,
+    mmPerUnit: 10,
+    basisWindows: [[-2, 4, 2, 7]],
+  })
+  expect(received.document.surfaces!.map(x => x.id)).toEqual([received.selected])
+  expect(received.document.surfaces![0]!.surface.controlPoints).toEqual(plane.controlPoints)
   const expected = mainSolidExpectation(job)
   const valid = (x: unknown) => mainSolidResult(expected, x)
-  expect(valid({ ...received, basisWindows: [[-2, 5, 2, 7]] })).toBe(false)
-  expect(valid({ ...received, report: { ...received.report, controlPoints: 5 } })).toBe(false)
-  expect(valid({ ...received, report: { ...received.report, solid: true } })).toBe(false)
-  expect(valid(importStepSplines(fixture))).toBe(false)
-  if (received.geometry.kind !== 'surfaces') throw Error('Missing patch')
-  received.geometry.surfaces[0]!.weights[1]![0] = 0
-  expect(valid(received)).toBe(false)
-  await expect(runCadWorker<'stepImportSplines'>({ ...job, text: fixture })).rejects.toThrow(/geometry kind/i)
+  expect(valid({ ...received, document: { ...received.document, version: 2 } })).toBe(false)
+  expect(valid({ ...received, selected: 1 })).toBe(false)
+  expect(valid({ ...received, report: {} })).toBe(false)
+  await expect(runCadWorker<'stepImport'>({ ...job, text: 'not STEP' })).rejects.toThrow()
 })
 it('appends editable curves with noncolliding IDs, preserving original, source order, patches and document units', async () => {
   const save = vi.spyOn(store, 'saveProjectStepModel')
@@ -107,9 +113,9 @@ it('appends editable curves with noncolliding IDs, preserving original, source o
 it('refuses a late cancellation, a 129th item and a mixed-manifold file without partially amending a scene', async () => {
   const current = part()
   const revoke = new AbortController()
-  await expect(prepareSolidStepImport(fixture, current, revoke.signal, () => revoke.abort())).rejects.toMatchObject({
-    name: 'AbortError',
-  })
+  const running = importStepInWorker(fixture, current, { signal: revoke.signal })
+  revoke.abort()
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' })
   await expect(
     prepareSolidStepImport(fixture.replace('DATA;', "DATA; #999=MANIFOLD_SOLID_BREP('',#1);"), current),
   ).rejects.toThrow()

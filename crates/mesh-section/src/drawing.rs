@@ -127,6 +127,53 @@ fn normal(p: &[[f64; 3]], t: [usize; 3]) -> Option<[f64; 3]> {
     (l > 1e-300).then(|| n.map(|x| x / l))
 }
 
+/// Edges worth drawing, by their welded points, and whether one is only a silhouette.
+fn drawn(w: &Welded, d: [f64; 3], feature_angle_deg: f64) -> Vec<(usize, usize, bool)> {
+    let normals: Vec<Option<[f64; 3]>> =
+        w.triangles.iter().map(|&t| normal(&w.points, t)).collect();
+    let mut edges: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    for (i, t) in w.triangles.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            edges.entry((a.min(b), a.max(b))).or_default().push(i);
+        }
+    }
+    let cos_feature = feature_angle_deg.to_radians().cos();
+    let facing_eps = 1e-9;
+    let mut candidates = Vec::new();
+    for (&(a, b), tris) in &edges {
+        let ns: Vec<_> = tris.iter().filter_map(|&t| normals[t]).collect();
+        let (feature, silhouette) = if ns.len() != 2 || tris.len() != 2 {
+            (true, false)
+        } else {
+            let front = |n: [f64; 3]| dot(n, d) > facing_eps;
+            (
+                dot(ns[0], ns[1]) < cos_feature,
+                front(ns[0]) != front(ns[1]),
+            )
+        };
+        if feature || silhouette {
+            candidates.push((a, b, silhouette && !feature));
+        }
+    }
+    candidates
+}
+
+/// Open, branching and sharp edges of a mesh and those where it turns away from the viewer, who stands in the
+/// direction `toward`.
+pub fn drawn_edges(
+    mesh: &MeshView<'_>,
+    toward: [f64; 3],
+    feature_angle_deg: f64,
+) -> Result<Vec<[[f64; 3]; 2]>> {
+    let w = weld(mesh)?;
+    let edges = drawn(&w, toward, feature_angle_deg);
+    Ok(edges
+        .into_iter()
+        .map(|(a, b, _)| [w.points[a], w.points[b]])
+        .collect())
+}
+
 /// Visible and hidden edges of `mesh` in the given orthographic view.
 pub fn view_edges(
     mesh: &MeshView<'_>,
@@ -155,33 +202,7 @@ fn edges_in(
         .iter()
         .map(|&p| [dot(p, u), dot(p, v), dot(p, d)])
         .collect();
-    let normals: Vec<Option<[f64; 3]>> =
-        w.triangles.iter().map(|&t| normal(&w.points, t)).collect();
-    let mut edges: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
-    for (i, t) in w.triangles.iter().enumerate() {
-        for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            edges.entry((a.min(b), a.max(b))).or_default().push(i);
-        }
-    }
-    let cos_feature = options.feature_angle_deg.to_radians().cos();
-    let facing_eps = 1e-9;
-    let mut candidates = Vec::new();
-    for (&(a, b), tris) in &edges {
-        let ns: Vec<_> = tris.iter().filter_map(|&t| normals[t]).collect();
-        let (feature, silhouette) = if ns.len() != 2 || tris.len() != 2 {
-            (true, false)
-        } else {
-            let front = |n: [f64; 3]| dot(n, d) > facing_eps;
-            (
-                dot(ns[0], ns[1]) < cos_feature,
-                front(ns[0]) != front(ns[1]),
-            )
-        };
-        if feature || silhouette {
-            candidates.push((a, b, silhouette && !feature));
-        }
-    }
+    let candidates = drawn(&w, d, options.feature_angle_deg);
     let tris2: Vec<[[f64; 3]; 3]> = w.triangles.iter().map(|t| t.map(|i| screen[i])).collect();
     let boxes: Vec<[f64; 4]> = tris2
         .iter()

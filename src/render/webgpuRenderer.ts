@@ -26,6 +26,7 @@ import type {
   PickHit,
   RendererLifecycleEvent,
   RendererStatusChangeHandler,
+  SceneView,
   SelectionChangeHandler,
   SelectionMode,
   SetMeshesOptions,
@@ -1922,6 +1923,14 @@ export class WebGPURenderer {
   }
   worldRay(clientX: number, clientY: number) {
     return this.rayForClientPoint(clientX, clientY)
+  }
+  /** Scene matrix and CSS size of the viewport, for tools whose pointer math runs in the kernel. */
+  sceneView(): SceneView | null {
+    if (!this.canvas) return null
+    return {
+      matrix: Array.from(this.cameraState().viewProjection),
+      size: [this.canvas.clientWidth, this.canvas.clientHeight],
+    }
   }
 
   private rayForClientPoint(clientX: number, clientY: number) {

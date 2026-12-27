@@ -9,6 +9,7 @@ import { meshSourceOrUploadInputSchema, resolveMeshFromSourceOrUpload } from './
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
@@ -130,7 +131,7 @@ export function registerCamLaserSectionPlanTool(server: McpServer, geometry: Mcp
           summary = preflightLaserPlan(plan)
           if (machine.laserModeConfirmed) program = emitLaserGrbl(plan)
         } catch (laserError) {
-          throw new InvalidToolInputError(laserError instanceof Error ? laserError.message : 'Laser planning failed.', {
+          throw refusedInput(laserError, 'Laser planning failed.', {
             code: 'invalid_geometry',
           })
         }

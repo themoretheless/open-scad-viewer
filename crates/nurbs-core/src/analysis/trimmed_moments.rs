@@ -13,8 +13,11 @@ mod quadrature;
 
 use crate::{
     Result, check, core::bounded_rational::Work, curve::Curve, distance_bounds::Interval as I,
-    numeric_err, resource, surface::Surface,
+    numeric_err, numerics::progress::Stage, resource, surface::Surface,
 };
+
+/// What whoever watches the integration is told.
+const STAGE: &str = "mass bounds";
 
 /// Exact arithmetic of one call, in the units of [`cad_predicates::MAX_WORK`].
 const MAX_FACE_WORK: u64 = 8 * cad_predicates::MAX_WORK;
@@ -92,10 +95,16 @@ pub fn integrate_joined(
     };
     // Each face has its own exact-arithmetic allowance, so a body is not refused for having many
     // simple faces; the total stays bounded.
+    let mut stages = Stage::new(STAGE, 5);
+    stages.step()?;
+    let mut stage = Stage::new(STAGE, patches.len());
     for patch in patches {
+        stage.step()?;
         parts.work.limit = (parts.work.used + MAX_FACE_WORK).min(MAX_BODY_WORK);
         parts.add(patch, origin)?;
     }
+    drop(stage);
+    stages.steps(4)?;
     let tolerances = [0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3].map(|i| I::point(widths[i]));
     let integral = quadrature::Job {
         charts: &parts.charts,

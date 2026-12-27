@@ -1,17 +1,15 @@
-//! Roadmap N19: cooperative cancellation, monotonic progress and bounded
-//! allocation in the tessellation and approximation loops.
+//! Roadmap N19: long loops tell how far they have come and stop when asked to.
 use nurbs_core::{
+    Result,
     curve::Curve,
     curve_tessellation,
-    foundation::{fit_curve_cloud_certified_report, fit_curve_cloud_certified_report_with},
-    numerics::progress::{
-        AllocationBudget, CANCELLED, CancellationToken, Control, RecordedProgress, is_cancelled,
-    },
+    numerics::progress::{Watcher, is_cancelled, watched},
     shared_tessellation::{self, Seam, Side},
     surface::Surface,
     surface_tessellation,
     tessellation::{shading::Orientation, watertight},
 };
+use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 fn curve() -> Curve {
     Curve {
@@ -23,17 +21,21 @@ fn curve() -> Curve {
     }
 }
 
-fn panel() -> Surface {
+fn panel(degree: usize) -> Surface {
+    let side = degree + 1;
+    let at = |i: usize, j: usize| vec![i as f64, j as f64, (i * j) as f64 / degree as f64];
+    let knots = |low: f64, high: f64| [vec![low; side], vec![high; side]].concat();
     Surface {
-        degree_u: 1,
-        degree_v: 1,
-        knots_u: vec![2., 2., 7., 7.],
-        knots_v: vec![-3., -3., 1., 1.],
-        control_points: vec![
-            vec![vec![0., 0., 0.], vec![0., 4., 0.]],
-            vec![vec![4., 0., 0.], vec![4., 4., 2.]],
-        ],
-        weights: vec![vec![1., 2.], vec![3., 6.]],
+        degree_u: degree,
+        degree_v: degree,
+        knots_u: knots(2., 7.),
+        knots_v: knots(-3., 1.),
+        control_points: (0..side)
+            .map(|i| (0..side).map(|j| at(i, j)).collect())
+            .collect(),
+        weights: (0..side)
+            .map(|i| (0..side).map(|j| (1 + i + 2 * j) as f64).collect())
+            .collect(),
         periodic_u: false,
         periodic_v: false,
     }
@@ -61,183 +63,58 @@ const SEAM: Seam = Seam {
     reversed: false,
 };
 
-fn cloud() -> Vec<Vec<f64>> {
-    (0..200)
-        .map(|i| {
-            let t = i as f64 / 199.;
-            vec![t, (3. * t).sin(), t * t]
+/// Runs `work` watched and unwatched with one result, then stops it at several of the questions
+/// it asked. Returns the percents it told.
+fn assert_watched<T: Debug>(work: impl Fn() -> Result<T>) -> Vec<u32> {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let watcher = |answers: usize| -> Watcher {
+        let told = told.clone();
+        told.borrow_mut().clear();
+        Box::new(move |_, percent| {
+            told.borrow_mut().push(percent);
+            told.borrow().len() < answers
         })
-        .collect()
-}
-
-/// Within a phase `done` never decreases and never exceeds `total`; the last
-/// sample of a completed call is `done == total`.
-fn assert_progress(rec: &RecordedProgress) {
-    assert!(!rec.0.is_empty());
-    let mut previous: Option<(&str, u64)> = None;
-    for (phase, done, total, _) in &rec.0 {
-        assert!(done <= total, "{phase}: {done} > {total}");
-        if let Some((p, d)) = previous
-            && p == *phase
-            && *done != 0
-        {
-            assert!(*done >= d, "{phase} went back from {d} to {done}");
-        }
-        previous = Some((phase, *done));
-    }
-    let last = rec.0.last().unwrap();
-    assert_eq!(last.1, last.2, "final sample must reach total: {last:?}");
-}
-
-/// Runs `f` with a token that cancels on poll `k + 1` (interval 1) and checks
-/// the typed error and that the loop stopped at that poll.
-fn assert_cancels<T>(k: usize, f: impl FnOnce(&mut Control<'_>) -> nurbs_core::Result<T>) {
-    let mut rec = RecordedProgress::default();
-    let result = {
-        let mut ctl = Control::new(CancellationToken::cancel_after(k), &mut rec);
-        f(&mut ctl)
     };
-    let Err(error) = result else {
-        panic!("expected cancellation after {k} polls")
-    };
-    assert!(is_cancelled(&error) && error.code == CANCELLED, "{error:?}");
-    // Every sample follows a successful poll, so at most k samples exist.
-    assert!(rec.0.len() <= k, "loop kept reporting after cancellation: {}", rec.0.len());
+    // Unwatched first: what it leaves in the caches of the thread, every later run finds there.
+    let alone = format!("{:?}", work().unwrap());
+    let free = watched(watcher(usize::MAX), &work).unwrap();
+    assert_eq!(format!("{free:?}"), alone);
+    let percents = told.borrow().clone();
+    assert!(!percents.is_empty() && percents.is_sorted() && percents.iter().all(|&p| p <= 100));
+    // The last question may come from a bound whose refusal only means that there is none: whoever stops an
+    // operation throws away what it answers.
+    for stop in [1, percents.len().div_ceil(2), percents.len() - 1] {
+        let error = watched(watcher(stop), &work).unwrap_err();
+        assert!(is_cancelled(&error), "{error:?}");
+        assert_eq!(told.borrow().len(), stop, "went on after it was stopped");
+    }
+    percents
 }
 
 #[test]
-fn curve_tessellation_cancels_promptly_and_matches_plain_call() {
-    let c = curve();
-    let plain = curve_tessellation::tessellate(&c, 1e-4, 10000).unwrap();
-    let mut rec = RecordedProgress::default();
-    let with = curve_tessellation::tessellate_with(
-        &c,
-        1e-4,
-        10000,
-        &mut Control::new(CancellationToken::new(), &mut rec),
-    )
-    .unwrap();
-    assert_eq!(format!("{plain:?}"), format!("{with:?}"));
-    assert_progress(&rec);
-    for k in [0, 1, 5, 20] {
-        assert_cancels(k, |ctl| curve_tessellation::tessellate_with(&c, 1e-4, 10000, ctl));
-    }
-    // A token cancelled before the call refuses at once.
-    let t = CancellationToken::new();
-    t.cancel();
-    let mut none = RecordedProgress::default();
-    let e = curve_tessellation::tessellate_with(&c, 1e-4, 10000, &mut Control::new(t, &mut none))
-        .unwrap_err();
-    assert!(is_cancelled(&e) && none.0.is_empty());
+fn refinement_to_a_tolerance_can_be_stopped() {
+    assert_watched(|| curve_tessellation::tessellate(&curve(), 1e-7, 100_000));
+    assert_watched(|| surface_tessellation::tessellate(&panel(1), 1e-3, 2000));
 }
 
 #[test]
-fn surface_tessellation_cancels_promptly_and_matches_plain_call() {
-    let s = panel();
-    let before = s.clone();
-    let plain = surface_tessellation::tessellate(&s, 1e-3, 2000).unwrap();
-    let mut rec = RecordedProgress::default();
-    let with = surface_tessellation::tessellate_with(
-        &s,
-        1e-3,
-        2000,
-        &mut Control::new(CancellationToken::new(), &mut rec).with_interval(7),
-    )
-    .unwrap();
-    assert_eq!(format!("{plain:?}"), format!("{with:?}"));
-    assert_progress(&rec);
-    for k in [0, 3, 50] {
-        assert_cancels(k, |ctl| surface_tessellation::tessellate_with(&s, 1e-3, 2000, ctl));
-    }
-    assert_eq!(format!("{s:?}"), format!("{before:?}"), "input must stay untouched");
+fn shared_and_watertight_tessellation_tell_how_far_they_are() {
+    let input = [patch(0.), patch(1.)];
+    let percents =
+        assert_watched(|| shared_tessellation::tessellate(&input, &[SEAM], 8, 0.3, 10_000, 10_000));
+    // Two seam proofs, nine rows of points and eight rows of cells of every patch.
+    assert!(percents.len() >= 2 + 2 * (9 + 8));
+    assert!(percents.windows(2).all(|p| p[1] - p[0] <= 3));
+    let sides = [Orientation::Natural; 2];
+    let levels = [0.5, 0.1];
+    let level =
+        || watertight::tessellate_lods(&input, &[SEAM], &sides, &levels[..1], 100_000, 1_000_000);
+    assert_watched(level);
 }
 
 #[test]
-fn shared_and_watertight_tessellation_cancel_promptly_and_match_plain_calls() {
-    let input = vec![patch(0.), patch(1.)];
-    let plain = shared_tessellation::tessellate(&input, &[SEAM], 8, 0.3, 10000, 10000).unwrap();
-    let mut rec = RecordedProgress::default();
-    let with = shared_tessellation::tessellate_with(
-        &input,
-        &[SEAM],
-        8,
-        0.3,
-        10000,
-        10000,
-        &mut Control::new(CancellationToken::new(), &mut rec),
-    )
-    .unwrap();
-    assert_eq!(format!("{plain:?}"), format!("{with:?}"));
-    assert_progress(&rec);
-    for k in [0, 1, 2, 40, 150] {
-        assert_cancels(k, |ctl| {
-            shared_tessellation::tessellate_with(&input, &[SEAM], 8, 0.3, 10000, 10000, ctl)
-        });
-    }
-
-    let o = [Orientation::Natural; 2];
-    let plain =
-        watertight::tessellate_lods(&input, &[SEAM], &o, &[0.5, 0.1], 100000, 1000000).unwrap();
-    let mut rec = RecordedProgress::default();
-    let with = watertight::tessellate_lods_with(
-        &input,
-        &[SEAM],
-        &o,
-        &[0.5, 0.1],
-        100000,
-        1000000,
-        &mut Control::new(CancellationToken::never(), &mut rec),
-    )
-    .unwrap();
-    assert_eq!(format!("{plain:?}"), format!("{with:?}"));
-    assert_progress(&rec);
-    for k in [0, 10, 30] {
-        assert_cancels(k, |ctl| {
-            watertight::tessellate_lods_with(&input, &[SEAM], &o, &[0.5, 0.1], 100000, 1000000, ctl)
-        });
-    }
-}
-
-#[test]
-fn cloud_fit_cancels_promptly_and_matches_plain_call() {
-    let plain = fit_curve_cloud_certified_report(cloud(), 8, None).unwrap();
-    let mut rec = RecordedProgress::default();
-    let with = fit_curve_cloud_certified_report_with(
-        cloud(),
-        8,
-        None,
-        &mut Control::new(CancellationToken::new(), &mut rec),
-    )
-    .unwrap();
-    assert_eq!(format!("{:?}", plain.curve), format!("{:?}", with.curve));
-    assert_eq!(
-        plain.certificate.evidence.hausdorff_error_upper.to_bits(),
-        with.certificate.evidence.hausdorff_error_upper.to_bits()
-    );
-    assert_progress(&rec);
-    for k in [0, 1, 100] {
-        assert_cancels(k, |ctl| fit_curve_cloud_certified_report_with(cloud(), 8, None, ctl));
-    }
-}
-
-#[test]
-fn loops_refuse_oversized_buffers_with_typed_resource_errors() {
-    let resource = |e: nurbs_core::Error| assert_eq!(e.code, "NURBS_RESOURCE_LIMIT", "{e:?}");
-    let tiny = AllocationBudget { max_bytes: 4096 };
-    let mut ctl = Control::none().with_memory(tiny);
-    resource(curve_tessellation::tessellate_with(&curve(), 1e-4, 100000, &mut ctl).unwrap_err());
-    let mut ctl = Control::none().with_memory(tiny);
-    resource(surface_tessellation::tessellate_with(&panel(), 1e-3, 100000, &mut ctl).unwrap_err());
-    let input = vec![patch(0.), patch(1.)];
-    let mut ctl = Control::none().with_memory(tiny);
-    resource(
-        shared_tessellation::tessellate_with(&input, &[SEAM], 64, 0.3, 100000, 10000, &mut ctl)
-            .unwrap_err(),
-    );
-    let mut ctl = Control::none().with_memory(AllocationBudget { max_bytes: 1024 });
-    resource(fit_curve_cloud_certified_report_with(cloud(), 8, None, &mut ctl).err().unwrap());
-    // The default budget admits the same workloads.
-    assert!(
-        curve_tessellation::tessellate_with(&curve(), 1e-4, 100000, &mut Control::none()).is_ok()
-    );
+fn nets_of_a_high_degree_are_refused_before_they_are_allocated() {
+    let error = surface_tessellation::tessellate(&panel(20), 1e-3, 100_000).unwrap_err();
+    assert_eq!(error.code, "NURBS_RESOURCE_LIMIT", "{error:?}");
+    assert!(surface_tessellation::tessellate(&panel(20), 1., 100).is_ok());
 }

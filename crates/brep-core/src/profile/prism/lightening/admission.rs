@@ -96,16 +96,26 @@ impl Cell {
             perimeter,
         })
     }
+    /// Convex cells stay `width` apart when a line across the way between them proves it for every
+    /// point: a side of one of them, or the way itself when it runs from corner to corner.
     fn separated(&self, other: &Cell, width: f64) -> bool {
-        // A separating support line of either part proves the required
-        // thickness everywhere. A mere distance between sites is insufficient.
-        let outside = |a: &Cell, b: &Cell| {
+        let beside = |a: &Cell, b: &Cell| {
             sides(&a.points).any(|(p, q)| {
                 let offset = width * length(p, q);
                 b.points.iter().all(|&r| signed(p, q, r) <= -offset)
             })
         };
-        outside(self, other) || outside(other, self)
+        let across = |p: Point, q: Point| {
+            let along = |from: Point, r: Point| {
+                (r[0] - from[0]) * (q[0] - p[0]) + (r[1] - from[1]) * (q[1] - p[1])
+            };
+            length(p, q) >= width
+                && self.points.iter().all(|&r| along(p, r) <= 0.)
+                && other.points.iter().all(|&r| along(q, r) >= 0.)
+        };
+        beside(self, other)
+            || beside(other, self)
+            || (self.points.iter()).any(|&p| other.points.iter().any(|&q| across(p, q)))
     }
 }
 
@@ -159,4 +169,55 @@ pub(super) fn retain(
         ));
     }
     Ok(cells)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn regular(center: Point, radius: f64, corners: usize, turn: f64) -> Cell {
+        let step = std::f64::consts::TAU / corners as f64;
+        let points = (0..corners).map(|i| {
+            let (y, x) = (turn + i as f64 * step).sin_cos();
+            [center[0] + radius * x, center[1] + radius * y]
+        });
+        Cell::new(points.collect(), 1e-7).unwrap()
+    }
+
+    /// Shortest way between two disjoint cells, found among corners and sides.
+    fn distance(a: &Cell, b: &Cell) -> f64 {
+        let to_sides = |a: &Cell, b: &Cell| {
+            let gaps = a.points.iter().flat_map(|&p| {
+                sides(&b.points).map(move |(s, e)| {
+                    let way = [e[0] - s[0], e[1] - s[1]];
+                    let t = ((p[0] - s[0]) * way[0] + (p[1] - s[1]) * way[1])
+                        / (way[0] * way[0] + way[1] * way[1]);
+                    let t = t.clamp(0., 1.);
+                    length(p, [s[0] + t * way[0], s[1] + t * way[1]])
+                })
+            });
+            gaps.fold(f64::INFINITY, f64::min)
+        };
+        to_sides(a, b).min(to_sides(b, a))
+    }
+
+    #[test]
+    fn the_rib_between_cells_is_their_shortest_distance() {
+        let a = regular([0.; 2], 3., 5, 0.2);
+        let mut corners = 0;
+        for i in 0..720 {
+            let turn = f64::from(i) * 0.0261;
+            let far = [9. * turn.cos(), 9. * turn.sin()];
+            let b = regular(far, 2.5, 3 + i as usize % 5, 0.37 * f64::from(i));
+            let gap = distance(&a, &b);
+            assert!(a.separated(&b, gap * (1. - 1e-9)) && b.separated(&a, gap * (1. - 1e-9)));
+            assert!(!a.separated(&b, gap * (1. + 1e-9)));
+            let nearest = |a: &Cell, b: &Cell| {
+                (a.points.iter())
+                    .any(|&p| b.points.iter().any(|&q| length(p, q) <= gap * (1. + 1e-12)))
+            };
+            corners += usize::from(nearest(&a, &b));
+        }
+        assert!(corners > 50 && corners < 670, "{corners}");
+    }
 }

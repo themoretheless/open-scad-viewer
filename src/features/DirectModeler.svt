@@ -113,7 +113,7 @@ import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
 import { extrudeHeightUpToBody, extrudeHeightUpToPlane, planarFaceTargetAtTriangle, planarFaceTargets, type ExtrudeUpToPlane, previewTargetBodies, sameSketchPlane, type DirectExtrusionOperation as ExtrusionMode } from '../app/directExtrusion'
 import type { SweepResultMode } from '../kernel/solidSweepBody'
 import { useModelingGrid } from '../app/modelingGrid'
-import { resolveModelingSnap, type SnapKind, type SnapGeometry } from '../app/modelingSnaps'
+import { resolveModelingSnap, snapView, type SnapKind, type SnapOptions, type SnapPoint, type SnapResult, type SnapShape } from '../app/modelingSnaps'
 import CommandPalette from '../components/CommandPalette.svt'
 import type {NurbsCurve,NurbsScreenProjection} from '../kernel/nurbsCurve'
 import { bodyPoints, DirectHistory, directBodiesScad, parseDirectDocument, serializeDirectDocument, type DirectBody, type DirectDocument, type DirectSketch, type Point2 } from '../app/directModeling'
@@ -2363,64 +2363,57 @@ function pickNurbsCurve(e:PointerEvent,id:string){
  if(e.button!==0)return
  for(const key of ['pointTrimx','pointTrimy','pointTrimz','pointTrimDistance'])quantityValidity(key,true)
  const svg=canvasOf(e);svg.focus()
- const toScreen=snapProjection(svg,'3d'),origin=toScreen([0,0,0]),x=toScreen([1,0,0]),y=toScreen([0,1,0]),z=toScreen([0,0,1])
- pointTrimPick.value={point:[e.clientX,e.clientY],matrix:[0,1].map(i=>[x[i]-origin[i],y[i]-origin[i],z[i]-origin[i],origin[i]]) as NurbsScreenProjection,radius:snapRadius.value}
+ const view=snapView(snapProjection(svg,'3d'))
+ pointTrimPick.value={point:[e.clientX,e.clientY],matrix:[view.slice(0,4),view.slice(4,8)] as NurbsScreenProjection,radius:snapRadius.value}
 }
 function pointTrimNumeric(){
  const p=pointTrimCut.value
  if(p)advanced.value={...advanced.value,x:p[0],y:p[1],z:p[2]??0}
  pointTrimPick.value=null
 }
-function showSnap(result: ReturnType<typeof resolveModelingSnap>, pane: Pane) {
+function showSnap(result: SnapResult, pane: Pane) {
   snapPane.value = pane; snapKind.value = result.kind
   snapMarker.value = result.kind ? (pane === '2d' ? [result.point[0], result.point[1]] : project(result.point, '3d')) : null
   snapGuide.value = result.guide ? result.guide.map(p => pane === '2d' ? [p[0], -p[1]] : project(p, '3d')) as [Point2,Point2] : null
 }
+const originSnap: SnapPoint = {point:[0,0,0],kind:'origin'}
+/** What the user lets a move catch, and how the pane is seen. */
+function snapOptions(e: PointerEvent, pane: Pane, place = (p: Vec3) => p): SnapOptions {
+  const project = snapProjection(canvasOf(e),pane)
+  return { view: snapView(p => project(place(p))), radius: snapRadius.value, grid: gridSnap.value ? grid.value : 0,
+    geometry: geometrySnap.value, keypoints: keypointSnap.value, relations: relationSnap.value, guides: guideSnap.value }
+}
 function snapped(p: Point2, e: PointerEvent, anchor?: Point2, pane: Pane='2d'): Point2 {
   if (!snap.value || e.altKey) { snapMarker.value = null; snapGuide.value = null; return p }
   const excluded = curveDrag ? [curveDrag.id] : gesture?.id ? selectedIds.value : []
-  const geometry:SnapGeometry={points:[],segments:[],circles:[]}
-  for(const sketch of localSnapSketches().filter(s=>!excluded.includes(s.id))){
-    const targets=sketchSnapPreparation.get(sketch);if(!targets)continue
-    geometry.points.push(...targets.points);geometry.segments.push(...targets.segments);geometry.circles!.push(...targets.circles??[])
-  }
-  geometry.points.push({point:[0,0,0],kind:'origin'})
-  const screenProjection=snapProjection(canvasOf(e),pane)
-  const localProjection=(p:Vec3)=>screenProjection(pane==='3d'?worldPoint(p,activePlane.value):p)
-  for (const point of draft.value) if (tool.value === 'polyline') geometry.points.push({point:[...point,0],kind:'vertex'})
-  const result = resolveModelingSnap([...p,0], geometry, {
-    project: localProjection, grid: gridSnap.value ? grid.value : 0,
-    geometry: geometrySnap.value, keypoints:keypointSnap.value, relations:relationSnap.value,radius:snapRadius.value, guides: guideSnap.value, anchor: anchor ? [...anchor,0] : undefined, gridAxes:[0,1],
+  const shapes = localSnapSketches().filter(s => !excluded.includes(s.id)).flatMap(s => {
+    const geometry = sketchSnapPreparation.get(s)
+    return geometry ? [{ geometry }] : []
   })
-  if(pane==='3d')showSnap({...result,point:worldPoint(result.point,activePlane.value),guide:result.guide?.map(p=>worldPoint(p,activePlane.value)) as [Vec3,Vec3]|undefined},pane)
+  const drawn = tool.value === 'polyline' ? draft.value : [], inScene = pane === '3d'
+  const result = resolveModelingSnap([...p,0], shapes, {
+    ...snapOptions(e, pane, inScene ? p => worldPoint(p,activePlane.value) : undefined),
+    points: [originSnap, ...drawn.map((p): SnapPoint => ({point:[...p,0],kind:'vertex'}))],
+    anchor: anchor && [...anchor,0], gridAxes: [0,1],
+  })
+  if(inScene)showSnap({...result,point:worldPoint(result.point,activePlane.value),guide:result.guide?.map(p=>worldPoint(p,activePlane.value)) as [Vec3,Vec3]??null},pane)
   else showSnap(result,pane)
   return [result.point[0],result.point[1]]
 }
-let snapSceneCache: { document: DirectDocument; excluded: string; geometry: SnapGeometry } | undefined
-function solidSnapGeometry(source: DirectDocument, excluded: string[]): SnapGeometry {
+let snapSceneCache: { document: DirectDocument; excluded: string; shapes: SnapShape[] } | undefined
+function solidSnapShapes(source: DirectDocument, excluded: string[]): SnapShape[] {
   const key = excluded.join('|')
-  if (snapSceneCache?.document === source && snapSceneCache.excluded === key) return snapSceneCache.geometry
-  const geometry: SnapGeometry = {points:[],segments:[]}
+  if (snapSceneCache?.document === source && snapSceneCache.excluded === key) return snapSceneCache.shapes
+  const shapes: SnapShape[] = []
   for (const body of source.bodies) if (objectVisible(body.id) && !excluded.includes(body.id) && (!isolatedBodyIds.value.length || isolatedBodyIds.value.includes(body.id))) {
-    const bodyGeometry=snapPreparation.get(body)
-    if(!bodyGeometry)continue
-    geometry.points.push(...bodyGeometry.points);geometry.segments.push(...bodyGeometry.segments)
+    const geometry = snapPreparation.get(body)
+    if (geometry) shapes.push({ geometry })
   }
-  for(const sketch of source.sketches)if(objectInView(sketch.id) && !excluded.includes(sketch.id)){
-    const targets=sketchSnapPreparation.get(sketch),plane=sketch.plane??xyPlane()
-    if(!targets)continue
-    const place=(p:Vec3)=>plane.origin.map((v,i)=>v+p[0]*plane.u[i]+p[1]*plane.v[i]) as Vec3
-    geometry.points.push(...targets.points.map(p=>({...p,point:place(p.point)})))
-    const curves=new Map<NurbsCurve,NurbsCurve>()
-    geometry.segments.push(...targets.segments.map(edge=>{
-      const curve=edge.nurbs?.curve
-      if(curve&&!curves.has(curve))curves.set(curve,{...curve,controlPoints:curve.controlPoints.map(p=>place(p as Vec3))})
-      return {a:place(edge.a),b:place(edge.b),...(edge.nurbs?{nurbs:{...edge.nurbs,curve:curves.get(curve!)!}}:{})}
-    }))
-    if(sketch.analytic&&isRound(sketch.analytic)){const a=sketch.analytic,count=64,evaluate=(t:number)=>place([a.center[0]+a.radius*Math.cos((a.start+a.sweep*t)*Math.PI/180),a.center[1]+a.radius*Math.sin((a.start+a.sweep*t)*Math.PI/180),0]);for(let i=0;i<count;i++)geometry.segments.push({a:evaluate(i/count),b:evaluate((i+1)/count),arc:{plane,center:a.center,radius:a.radius,start:a.start+a.sweep*i/count,sweep:a.sweep/count}})}
+  for (const sketch of source.sketches) if (objectInView(sketch.id) && !excluded.includes(sketch.id)) {
+    const geometry = sketchSnapPreparation.get(sketch)
+    if (geometry) shapes.push({ geometry, plane: sketch.plane })
   }
-  geometry.points.push({point:[0,0,0],kind:'origin'})
-  snapSceneCache = {document:source,excluded:key,geometry}; return geometry
+  snapSceneCache = {document:source,excluded:key,shapes}; return shapes
 }
 const visibleKeypoints = computed(() => {
   void snapPreparationVersion.value;void sketchSnapVersion.value
@@ -2452,11 +2445,10 @@ function requireLocalGestureSnaps(e:PointerEvent){return !(curveDrag||gesture&&!
 function gestureSnapSource(){return vertexDrag?.before??cvDrag?.before??(manipulatorDrag?.kind==='move'?manipulatorDrag.before:undefined)??(gesture?.pane==='3d'&&!gesture.pan?gesture.document:undefined)}
 function snapped3(p: Vec3, e: PointerEvent, source: DirectDocument, excluded: string[], anchor?: Vec3, axis?: number | Vec3, xyOnly=false): Vec3 {
   if (!snap.value || e.altKey) { snapMarker.value=null; snapGuide.value=null; return p }
-  const result=resolveModelingSnap(p,solidSnapGeometry(source,excluded),{
-    project:snapProjection(canvasOf(e),'3d'), grid:gridSnap.value?grid.value:0, geometry:geometrySnap.value,keypoints:keypointSnap.value,relations:relationSnap.value,radius:snapRadius.value,
-    guides:guideSnap.value, anchor, line:typeof axis==='object'?axis:undefined, gridAxes:typeof axis==='number'?[axis]:xyOnly?[0,1]:[0,1,2],
-    constrain:typeof axis==='number'&&anchor?target=>anchor.map((v,i)=>i===axis?target[i]:v) as Vec3:xyOnly?target=>[target[0],target[1],p[2]]:undefined,
-  });showSnap(result,'3d');return result.point
+  const result = resolveModelingSnap(p, solidSnapShapes(source,excluded), {
+    ...snapOptions(e,'3d'), points: [originSnap], anchor, along: axis, level: xyOnly,
+    gridAxes: typeof axis === 'number' ? [axis] : xyOnly ? [0,1] : [0,1,2],
+  }); showSnap(result,'3d'); return result.point
 }
 watch([isolatedBodyIds,hiddenIds], () => { snapSceneCache = undefined })
 function snapDistance(value: number, e: PointerEvent) { return snap.value && gridSnap.value && !e.altKey ? Math.round(value/grid.value)*grid.value : value }

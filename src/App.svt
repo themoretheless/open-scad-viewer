@@ -70,6 +70,7 @@ const SceneOutliner = defineAsyncComponent(() => import('./components/SceneOutli
 const KeyboardShortcuts = defineAsyncComponent(() => import('./components/KeyboardShortcuts.svt'))
 const PerformancePanel = defineAsyncComponent(() => import('./components/PerformancePanel.svt'))
 import ViewCube from './components/ViewCube.svt'
+import CadProgress from './components/CadProgress.svt'
 import LiveAnnouncements from './components/LiveAnnouncements.svt'
 import type { GeometryQuality } from './core/build'
 import { type MeshData } from './core/mesh'
@@ -230,6 +231,7 @@ const mainSelectedIndices=ref<number[]>([])
 const mainShiftSelection=ref(false)
 const mainProject=(point:readonly number[])=>getRenderer()?.projectWorldPoint(point)??null
 const mainRay=(x:number,y:number)=>getRenderer()?.worldRay(x,y)??null
+const mainView=()=>getRenderer()?.sceneView()??null
 const sweepViewportProgress=ref<SweepViewportProgressSnapshot|null>(null)
 const { mainEditPast, mainEditFuture, commitMainSource, appendMainPrimitive, undoMainGeometry } = useMainSourceHistory({
   code, fileName, lang, error, notice, selectedIndex: () => selectedMesh.value, previewMainGeometry: meshes => previewMainGeometry(meshes),

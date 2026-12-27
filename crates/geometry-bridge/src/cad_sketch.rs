@@ -2,6 +2,7 @@
 use super::{Result, Value, encode, field, input};
 use planar_geometry::sketch_ellipse::EllipseArc;
 pub(crate) use planar_geometry::sketch_shapes::arc_direction;
+use polygon_core::profile_tools::SketchPlane;
 fn curve(v: &Value) -> Result<planar_geometry::sketch_transform::AnalyticCurve> {
     use planar_geometry::{sketch_shapes::CurveKind, sketch_transform::AnalyticCurve};
     let kind = match v["kind"].as_str() {
@@ -104,28 +105,16 @@ pub fn transform(v: Value) -> Result<Value> {
     Ok(sketch)
 }
 
-/// Place local 2D/3D points in an authored basis, retaining basis scale.
-pub fn world_points(v: Value) -> Result<Value> {
-    let points: Vec<Vec<f64>> = field(&v, "points")?;
-    if points.len() > polygon_core::MAX_VERTICES {
-        return Err(input("Sketch placement point budget exceeded."));
-    }
-    let plane: Value = field(&v, "plane")?;
-    let origin: [f64; 3] = field(&plane, "origin")?;
-    let u: [f64; 3] = field(&plane, "u")?;
-    let w: [f64; 3] = field(&plane, "v")?;
-    let plane = polygon_core::profile_tools::SketchPlane { origin, u, v: w };
-    let local = points
-        .into_iter()
-        .map(|p| {
-            if !(2..=3).contains(&p.len()) {
-                return Err(input("Sketch placement requires 2D or 3D points."));
-            }
-            Ok([p[0], p[1], p.get(2).copied().unwrap_or(0.)])
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let result = plane.place(&local).map_err(|e| input(e.message))?;
-    encode(result)
+/// The plane a record names, if any.
+pub(crate) fn plane(v: &Value) -> Result<Option<SketchPlane>> {
+    let Some(plane) = v.get("plane").filter(|p| !p.is_null()) else {
+        return Ok(None);
+    };
+    Ok(Some(SketchPlane {
+        origin: field(plane, "origin")?,
+        u: field(plane, "u")?,
+        v: field(plane, "v")?,
+    }))
 }
 
 /// Legacy direct point transform around the arithmetic centroid, in native code.

@@ -1,5 +1,6 @@
 import type { MeshData } from '../core/mesh'
 import { flattenExportMeshes } from '../exchange/meshExportAdapter'
+import { OpenSCADParseError } from './openscadErrors'
 
 export interface GeometryCheck {
   id: string
@@ -119,7 +120,12 @@ export async function evaluateRushGraphGeometry(
           ...check,
           actual: null,
           status: 'unknown',
-          reason: error instanceof Error ? error.message : 'Assertion target could not be built',
+          reason:
+            error instanceof OpenSCADParseError
+              ? error.detail
+              : error instanceof Error
+                ? error.message
+                : 'Assertion target could not be built',
         }))
       }
       group.forEach(({ index }, offset) => {
@@ -130,9 +136,20 @@ export async function evaluateRushGraphGeometry(
   return report
 }
 
+/** A check that did not pass, in words: the author's text, what was asked and what was found. */
+function checkText({ message, check, expected, tolerance, actual, reason }: GeometryCheckResult): string {
+  const asked = `${check} expected ${expected}${tolerance > 0 ? ` ± ${tolerance}` : ''}`
+  return `${message}: ${asked}, ${actual === null ? `not measured${reason ? ` (${reason})` : ''}` : `got ${actual}`}`
+}
+
 export class RushGraphCheckError extends Error {
   constructor(readonly checks: readonly GeometryCheckResult[]) {
-    super('Geometry assertions: ' + JSON.stringify(checks))
+    super(
+      `Geometry assertions: ${checks
+        .filter(check => check.status !== 'passed')
+        .map(checkText)
+        .join('; ')}`,
+    )
   }
 }
 export function requireRushGraphChecks(report: readonly GeometryCheckResult[]) {

@@ -1,0 +1,18 @@
+<script setup lang="ts">
+import { cadCancel, cadPercent } from '../app/cadProgress'
+
+/** How far the long CAD calculation has come, wherever it was started. */
+defineProps<{ locale: 'en' | 'ru' }>()
+</script>
+
+<template>
+  <span v-if="cadPercent !== null" class="cad-progress">
+    <span role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="cadPercent" :aria-label="locale === 'ru' ? 'Ход расчёта' : 'Calculation progress'">
+      {{ locale === 'ru' ? 'Расчёт' : 'Calculating' }}: {{ cadPercent }}%
+      <span class="cad-progress-line"><span :style="{ width: cadPercent + '%' }" /></span>
+    </span>
+    <button v-if="cadCancel" type="button" @click="cadCancel()">{{ locale === 'ru' ? 'Отменить' : 'Cancel' }}</button>
+  </span>
+</template>
+
+<style scoped src="./CadProgress.css"></style>

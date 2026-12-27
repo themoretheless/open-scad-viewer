@@ -290,6 +290,8 @@ impl Compiler {
     }
     pub(super) fn check_id(&mut self, prefix: &str) -> String {
         self.check_serial += 1;
-        format!("{prefix}{}", self.check_serial)
+        let id = format!("{prefix}{}", self.check_serial);
+        self.check_lines.push((id.clone(), self.line));
+        id
     }
 }

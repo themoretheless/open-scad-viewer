@@ -327,8 +327,11 @@ pub(crate) fn invalid(message: impl Into<String>) -> Error {
         message: message.into(),
     }
 }
+/// Also stops long work, as [`nurbs_core::numerics::check`] does.
+#[inline(never)]
 pub(crate) fn require(ok: bool, message: &str) -> Result<()> {
-    ok.ok_or_else(|| invalid(message))
+    ok.ok_or_else(|| invalid(message))?;
+    nurbs_core::numerics::progress::checked()
 }
 pub(crate) fn distance(a: &[f64], b: &[f64]) -> f64 {
     a.iter()

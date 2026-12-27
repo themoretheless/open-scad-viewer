@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onUnmounted, ref, shallowRef, watch } from 'svet'
+import { cadPercent } from '../../app/cadProgress'
 import Modal from '../../components/Modal.svt'
 import type { DirectBody, DirectDocument } from '../../app/directModeling'
 import type { DrawingSheet, DrawingSheetOptions } from '../../app/drawingSheets'
-import { drawingJournals, modeledThread, undecidedDrawingThreads } from '../../kernel/drawingThreads'
+import { drawingJournals, undecidedDrawingThreads } from '../../kernel/drawingThreads'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { presentKernelError } from '../../i18n/kernelErrors'
 import { download } from './helpers'
@@ -92,8 +93,8 @@ async function build() {
       hidden: hidden.value,
       perBody: perBody.value,
       dimensions: true,
-      // Surfaces of modeled turns are too many for the exact test.
-      occlusion: bodies.every(body => body.brep) && !journals.some(modeledThread) ? 'brep' : 'mesh',
+      // Bodies without exact surfaces are asked by their meshes.
+      occlusion: 'brep',
       journals,
       locale: props.ru ? 'ru' : 'en',
     }
@@ -191,10 +192,10 @@ async function savePdf() {
       <div class="solid-drawing-preview" :aria-busy="pending">
         <img v-if="preview" :src="preview" :alt="label('Лист чертежа', 'Drawing sheet')" />
         <p v-if="error" role="alert">{{ error }}</p>
-        <p v-else-if="pending && !preview" role="status">{{ label('Строю чертёж…', 'Building the drawing…') }}</p>
       </div>
     </div>
     <div class="solid-drawing-actions">
+      <span v-if="pending" class="solid-drawing-pending"><span role="status">{{ label('Строю чертёж…', 'Building the drawing…') }}</span><span v-if="cadPercent !== null" aria-hidden="true">{{ cadPercent }}%</span></span>
       <template v-if="sheets.length > 1">
         <button type="button" :disabled="page === 0" :aria-label="label('Предыдущий лист', 'Previous sheet')" @click="show(page - 1)">‹</button>
         <span>{{ page + 1 }} / {{ sheets.length }}</span>
@@ -218,5 +219,6 @@ async function savePdf() {
 :global(.solid-drawing-preview img) { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
 :global(.solid-drawing-preview[aria-busy='true'] img) { opacity: .5; }
 :global(.solid-drawing-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:global(.solid-drawing-pending) { display: flex; gap: .4em; margin-right: auto; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { :global(.solid-drawing-body) { grid-template-columns: 1fr; } }
 </style>

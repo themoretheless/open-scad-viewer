@@ -48,7 +48,7 @@ export type RetainedCadJob =
   | { kind: 'graphSnapshot'; request: GraphRequest }
   | { kind: 'fullRoundExchange'; history: ExactFullRoundHistoryDocument }
   | { kind: 'stepExport'; request: StepExportRequest }
-  | { kind: 'stepImportSplines'; text: string; family: 'curves' | 'surfaces' }
+  | { kind: 'stepImport'; text: string; document: DirectDocument; keepOriginal?: boolean }
 
 function operand(input: GraphOperand): GraphOperand {
   if (!('roof' in input)) return input
@@ -118,12 +118,10 @@ export function executeRetainedCad(job: RetainedCadJob) {
       return graph(job.request)
     case 'fullRoundExchange':
       return exchange(job.history)
-    case 'stepImportSplines':
-      return import('./cadStepSplines').then(({ importStepSplines }) => {
-        const result = importStepSplines(job.text)
-        if (result.geometry.kind !== job.family) throw Error('STEP geometry kind changed during import')
-        return result
-      })
+    case 'stepImport':
+      return import('./solidStepImport').then(({ prepareSolidStepImport }) =>
+        prepareSolidStepImport(job.text, job.document, job),
+      )
     case 'stepExport':
       return step(job.request)
   }

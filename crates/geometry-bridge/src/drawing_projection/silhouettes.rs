@@ -2,18 +2,20 @@
 //! itself, not on its display mesh. Straight ones and arcs are drawn exactly, the rest by cubic spans whose middle
 //! was checked. An outline changes its visibility only where it crosses another drawn curve, so one ray per
 //! piece between the crossings decides.
-use super::{Result, RetainedFace, input, project};
+use super::{Result, STAGE, grid::Grid, project, resource};
 use brep_core::{Model, face_domain::FaceDomain};
-use nurbs_core::{curve::Curve, surface::Surface, trim_domain::Location};
+use nurbs_core::{curve::Curve, numerics::progress::Stage, surface::Surface, trim_domain::Location};
 use std::{cell::Cell, collections::BTreeMap};
 
 type Flat = [f64; 2];
 /// Largest distance of a drawn curve from the outline.
 const FIT: f64 = 1e-3;
 /// Largest sagitta of the traced polyline, used only to find crossings.
-const SAGITTA: f64 = 0.01;
+pub(super) const SAGITTA: f64 = 0.01;
 /// Part of the parameter range next to a boundary where the edge itself stands for the outline.
 const MARGIN: f64 = 1e-4;
+/// Where a piece between two crossings is asked: not in its middle, where symmetric shapes have their seams.
+const PROBE: f64 = 0.4637;
 const MAX_SPOTS: usize = 40_000;
 const MAX_PAIRS: usize = 40_000_000;
 
@@ -219,7 +221,9 @@ impl Tracer {
     /// Adds the outlines of a body. `skipped` are the edges of modeled turns, whose faces have no outline of their own.
     pub(super) fn add(&mut self, model: &Model, view: &str, skipped: &[bool]) -> Result<()> {
         let mut total: usize = self.outlines.iter().map(|o| o.spots.len()).sum();
+        let mut stage = Stage::new(STAGE, model.faces.len());
         for (index, face) in model.faces.iter().enumerate() {
+            stage.step()?;
             let source = &face.surface;
             let coedges = |wire: &usize| model.loops[*wire].coedges.iter();
             if source.degree_u == 1 && source.degree_v == 1 && source.control_points.len() == 2 && source.control_points[0].len() == 2
@@ -246,7 +250,7 @@ impl Tracer {
             }
             total += found.iter().map(Vec::len).sum::<usize>();
             if total > MAX_SPOTS {
-                return Err(input("Drawing outline budget exceeded"));
+                return Err(resource("Drawing outline budget exceeded"));
             }
             let own = self.faces.len();
             self.faces.push((surface, domain));
@@ -257,7 +261,9 @@ impl Tracer {
     /// Projected curves of every outline with their visibility, and whether all of them are exact.
     pub(super) fn draw(&self, lines: &Lines, hits: impl Fn([f64; 3], Flat) -> Result<bool>, show: bool) -> Result<(Vec<(Curve, bool)>, bool)> {
         let (mut drawn, mut exact) = (vec![], true);
+        let mut stage = Stage::new(STAGE, self.outlines.len());
         for (index, outline) in self.outlines.iter().enumerate() {
+            stage.step()?;
             let on = self.sheet(outline.face);
             let at = |t: f64| on.at(&outline.spots, t);
             let points: Vec<Flat> = outline.spots.iter().map(|s| flat(s.point)).collect();
@@ -281,44 +287,6 @@ impl Tracer {
             }
         }
         Ok((drawn, exact))
-    }
-}
-
-/// Which segments pass near a place: the sheet in square-ish cells, each with the segments whose box meets it.
-struct Grid {
-    low: Flat,
-    size: Flat,
-    side: usize,
-    cells: Vec<Vec<usize>>,
-}
-impl Grid {
-    fn new<'a>(lines: impl Iterator<Item = &'a [Flat; 2]> + Clone) -> Self {
-        let side = (lines.clone().count() as f64).sqrt().ceil().clamp(1., 128.) as usize;
-        let ends = || lines.clone().flatten();
-        let low: Flat = std::array::from_fn(|k| ends().map(|p| p[k]).fold(f64::INFINITY, f64::min));
-        let high: Flat = std::array::from_fn(|k| ends().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
-        let size = std::array::from_fn(|k| ((high[k] - low[k]) / side as f64).max(SAGITTA));
-        let mut grid = Self { low, size, side, cells: vec![vec![]; side * side] };
-        for (index, line) in lines.enumerate() {
-            for cell in grid.under(line) {
-                grid.cells[cell].push(index);
-            }
-        }
-        grid
-    }
-    /// Cells under the box of a segment, widened by the distance at which lines still touch.
-    fn under(&self, line: &[Flat; 2]) -> Vec<usize> {
-        let [columns, rows] = std::array::from_fn(|k| {
-            let cell = |x: f64| ((x - self.low[k]) / self.size[k]).clamp(0., (self.side - 1) as f64) as usize;
-            cell(line[0][k].min(line[1][k]) - SAGITTA)..=cell(line[0][k].max(line[1][k]) + SAGITTA)
-        });
-        columns.flat_map(|i| rows.clone().map(move |j| i * self.side + j)).collect()
-    }
-    fn near(&self, line: &[Flat; 2]) -> Vec<usize> {
-        let mut found: Vec<usize> = self.under(line).into_iter().flat_map(|cell| self.cells[cell].iter().copied()).collect();
-        found.sort_unstable();
-        found.dedup();
-        found
     }
 }
 
@@ -351,7 +319,7 @@ impl Lines {
         // Refused before the work and not in the middle of it.
         let grid = Grid::new(segments.iter().map(|(_, line, _)| line));
         if all && grid.cells.iter().map(|cell| cell.len().pow(2)).sum::<usize>() > MAX_PAIRS {
-            return Err(input("Drawing outline budget exceeded"));
+            return Err(resource("Drawing outline budget exceeded"));
         }
         Ok(Self { segments, grid, first, aside, pairs: Cell::new(0) })
     }
@@ -402,8 +370,10 @@ impl Lines {
             cuts.push(last);
         }
         let mut states: Vec<(f64, f64, bool)> = vec![];
+        let mut stage = Stage::new(STAGE, 2 * cuts.len());
         for pair in cuts.windows(2) {
-            let state = hidden((pair[0] + pair[1]) / 2.)?;
+            stage.step()?;
+            let state = hidden(pair[0] + (pair[1] - pair[0]) * PROBE)?;
             match states.last_mut() {
                 Some((_, end, before)) if *before == state => *end = pair[1],
                 _ => states.push((pair[0], pair[1], state)),
@@ -411,6 +381,7 @@ impl Lines {
         }
         // The polylines put a crossing only near its place.
         for i in 1..states.len() {
+            stage.step()?;
             let edge = states[i].0;
             let near = |other: f64| edge + (other - edge).clamp(-0.5, 0.5);
             let (mut low, mut high) = (near((states[i - 1].0 + edge) / 2.), near((states[i].1 + edge) / 2.));
@@ -425,7 +396,17 @@ impl Lines {
             states[i - 1].1 = high;
             states[i].0 = high;
         }
-        Ok(states)
+        // What is too short to be seen goes to its neighbour.
+        let crumb = |&(from, to, _): &(f64, f64, bool)| -> Result<bool> { Ok(to - from < 1. && length(minus(at(from)?, at(to)?)) < SAGITTA) };
+        let mut kept: Vec<(f64, f64, bool)> = vec![];
+        for state in states {
+            match kept.last_mut() {
+                Some(before) if before.2 == state.2 || crumb(&state)? => before.1 = state.1,
+                Some(before) if crumb(before)? => (before.1, before.2) = (state.1, state.2),
+                _ => kept.push(state),
+            }
+        }
+        Ok(kept)
     }
     /// Places where the polyline meets the other lines.
     fn crossings(&self, owner: usize, points: &[Flat]) -> Result<Vec<f64>> {
@@ -441,7 +422,7 @@ impl Lines {
             let near = self.grid.near(&[a, b]);
             self.pairs.set(self.pairs.get() + near.len());
             if self.pairs.get() > MAX_PAIRS {
-                return Err(input("Drawing outline budget exceeded"));
+                return Err(resource("Drawing outline budget exceeded"));
             }
             for (_, line, ends) in near.iter().map(|i| &self.segments[*i]).filter(|(own, line, _)| *own != owner && !far(0, line) && !far(1, line)) {
                 let other = minus(line[1], line[0]);
@@ -765,98 +746,4 @@ fn polyline(curve: &Curve) -> Result<Vec<Flat>> {
             Ok([p[0], p[1]])
         })
         .collect()
-}
-
-/// A face, or one boundary edge, with the box of its hull: most of them are far from a place or behind it.
-pub(super) struct Shade {
-    face: RetainedFace,
-    low: Flat,
-    high: Flat,
-    /// The nearest it comes to the viewer.
-    top: f64,
-}
-impl Shade {
-    pub(super) fn all(faces: Vec<RetainedFace>) -> Vec<Self> {
-        let single = faces.into_iter().flat_map(|face| match face {
-            RetainedFace::Boundary(edges) => edges.into_iter().map(|edge| RetainedFace::Boundary(vec![edge])).collect(),
-            face => vec![face],
-        });
-        single
-            .map(|face| {
-                let hull: Vec<[f64; 3]> = match &face {
-                    RetainedFace::Boundary(edges) => edges.iter().flat_map(|e| &e.control_points).map(|p| [p[0], p[1], p[2]]).collect(),
-                    RetainedFace::Curved { surface, .. } => surface.control_points.iter().flatten().map(|p| [p[0], p[1], p[2]]).collect(),
-                    RetainedFace::Planar(face) => face.corners().to_vec(),
-                };
-                let edge = |k: usize, start: f64, pick: fn(f64, f64) -> f64| hull.iter().map(|p| p[k]).fold(start, pick);
-                Self {
-                    low: [0, 1].map(|k| edge(k, f64::INFINITY, f64::min)),
-                    high: [0, 1].map(|k| edge(k, f64::NEG_INFINITY, f64::max)),
-                    top: edge(2, f64::NEG_INFINITY, f64::max),
-                    face,
-                }
-            })
-            .collect()
-    }
-    fn may_cover(&self, at: [f64; 3], tolerance: f64) -> bool {
-        self.top > at[2] + tolerance && (0..2).all(|k| self.low[k] - 1e-6 <= at[k] && at[k] <= self.high[k] + 1e-6)
-    }
-}
-
-/// Whether something stands before a place.
-pub(super) fn covered(at: [f64; 3], along: Flat, triangles: &[[[f64; 3]; 3]], faces: &[Shade], tolerance: f64, work: &mut usize) -> Result<bool> {
-    for t in triangles {
-        let sides: [f64; 3] = std::array::from_fn(|k| turn(minus(flat(t[(k + 1) % 3]), flat(t[k])), minus(flat(at), flat(t[k]))));
-        let area = sides.iter().sum::<f64>();
-        if area.abs() > 1e-16 && sides.iter().all(|s| s * area > 0.) {
-            let depth: f64 = (0..3).map(|k| t[k][2] * sides[(k + 1) % 3] / area).sum();
-            if depth > at[2] + tolerance {
-                return Ok(true);
-            }
-        }
-    }
-    let end = [at[0] + along[0] * 1e-6, at[1] + along[1] * 1e-6, at[2]];
-    let mark = Curve::from_polyline(vec![at.to_vec(), end.to_vec()])?;
-    // Lines right above one another differ by the closeness of their curves, so a flat face hides only what is
-    // inside it by more than the band.
-    let square = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[x, y]| vec![at[0] + x * tolerance, at[1] + y * tolerance, at[2]]);
-    let square = Curve::from_polyline(square.to_vec())?;
-    *work += faces.len() / 64;
-    for Shade { face, .. } in faces.iter().filter(|shade| shade.may_cover(at, tolerance)) {
-        let mark = if matches!(face, RetainedFace::Planar(_)) { &square } else { &mark };
-        if face.state(mark, tolerance, work)? == 1 {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-#[cfg(test)]
-mod grid_tests {
-    use super::*;
-
-    #[test]
-    fn the_grid_misses_no_segment_whose_box_is_near() {
-        let mut seed = 7u64;
-        let mut next = || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (seed >> 40) as f64 / (1u64 << 24) as f64
-        };
-        let mut lines: Vec<[Flat; 2]> = (0..400)
-            .map(|i| {
-                let a = [next() * 50., next() * 3.];
-                let reach = if i % 20 == 0 { 50. } else { 1. };
-                [a, [a[0] + (next() - 0.5) * reach, a[1] + (next() - 0.5) * reach]]
-            })
-            .collect();
-        lines.push([[10., 1.], [10., 1.]]);
-        let grid = Grid::new(lines.iter());
-        for a in &lines {
-            let near = grid.near(a);
-            for (i, b) in lines.iter().enumerate() {
-                let apart = (0..2).any(|k| b[0][k].max(b[1][k]) < a[0][k].min(a[1][k]) - SAGITTA || b[0][k].min(b[1][k]) > a[0][k].max(a[1][k]) + SAGITTA);
-                assert!(apart || near.contains(&i));
-            }
-        }
-    }
 }

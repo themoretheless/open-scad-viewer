@@ -1,6 +1,6 @@
 //! Display-only planar grouping; this does not construct authored B-rep topology.
 use crate::{MeshView, Result, error as input};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 #[derive(Clone, Debug)]
 pub struct Face {
     pub triangles: Vec<usize>,
@@ -67,20 +67,16 @@ pub fn topology(mesh: MeshView<'_>) -> Result<Topology> {
     let mut triangle_faces = vec![None; mesh.indices.len() / 3];
     let mut comparisons = 0usize;
     // Planes are looked up through a grid on (normal, offset) so a curved
-    // body, where nearly every triangle is its own plane, stays linear: two
-    // planes within the match tolerance (1e-8 on the normal dot, 1e-6 on the
-    // offset) always land in the same or an adjacent cell, so the candidate
-    // scan over the 3^4 neighbouring cells is exhaustive.
+    // body, where nearly every triangle is its own plane, stays linear. The
+    // match tolerance (1e-8 on the normal dot, so 1.42e-4 on its coordinates,
+    // and 1e-6 on the offset) is far below a cell: only a plane that near the
+    // border of its cell is looked for beyond it.
     const NORMAL_CELL: f64 = 1e-3;
+    const NORMAL_REACH: f64 = 1.5e-4;
     const OFFSET_CELL: f64 = 1e-4;
-    let cell = |normal: [f64; 3], offset: f64| -> [i64; 4] {
-        [
-            (normal[0] / NORMAL_CELL).floor() as i64,
-            (normal[1] / NORMAL_CELL).floor() as i64,
-            (normal[2] / NORMAL_CELL).floor() as i64,
-            (offset / OFFSET_CELL).floor() as i64,
-        ]
-    };
+    const OFFSET_REACH: f64 = 2e-6;
+    let place = |x: f64, cell: f64| (x / cell).floor() as i64;
+    let around = |x: f64, reach: f64, cell: f64| place(x - reach, cell)..=place(x + reach, cell);
     let mut grid: HashMap<[i64; 4], Vec<usize>> = HashMap::new();
     for (i, ids) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let a = points[ids[0]];
@@ -105,14 +101,13 @@ pub fn topology(mesh: MeshView<'_>) -> Result<Topology> {
         if !offset.is_finite() {
             return Err(input("Nonfinite display plane."));
         }
-        let home = cell(normal, offset);
+        let [x, y, z] = normal.map(|n| around(n, NORMAL_REACH, NORMAL_CELL));
         let mut found = None;
-        'search: for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    for dw in -1..=1 {
-                        let key = [home[0] + dx, home[1] + dy, home[2] + dz, home[3] + dw];
-                        for &j in grid.get(&key).map(Vec::as_slice).unwrap_or(&[]) {
+        'search: for dx in x {
+            for dy in y.clone() {
+                for dz in z.clone() {
+                    for dw in around(offset, OFFSET_REACH, OFFSET_CELL) {
+                        for &j in grid.get(&[dx, dy, dz, dw]).map_or(&[][..], Vec::as_slice) {
                             comparisons += 1;
                             if comparisons > 20_000_000 {
                                 return Err(input(
@@ -138,7 +133,10 @@ pub fn topology(mesh: MeshView<'_>) -> Result<Topology> {
                 vertices: Vec::new(),
                 center: [0.; 3],
             });
-            grid.entry(home).or_default().push(faces.len() - 1);
+            let [x, y, z] = normal.map(|n| place(n, NORMAL_CELL));
+            grid.entry([x, y, z, place(offset, OFFSET_CELL)])
+                .or_default()
+                .push(faces.len() - 1);
             faces.len() - 1
         });
         faces[index].triangles.push(i);
@@ -165,7 +163,14 @@ pub fn topology(mesh: MeshView<'_>) -> Result<Topology> {
                 .join(",")
         })
         .collect::<Vec<_>>();
-    let mut lookup = BTreeMap::new();
+    // Points of one key share its place in the order of the keys.
+    let mut order = (0..points.len()).collect::<Vec<_>>();
+    order.sort_unstable_by(|&a, &b| keys[a].cmp(&keys[b]));
+    let mut ranks = vec![0usize; points.len()];
+    for pair in order.windows(2) {
+        ranks[pair[1]] = ranks[pair[0]] + usize::from(keys[pair[0]] != keys[pair[1]]);
+    }
+    let mut lookup = HashMap::with_capacity(mesh.indices.len() / 2);
     let mut edges: Vec<Edge> = Vec::new();
     for (i, ids) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let Some(face) = triangle_faces[i] else {
@@ -173,11 +178,10 @@ pub fn topology(mesh: MeshView<'_>) -> Result<Topology> {
         };
         for k in 0..3 {
             let (mut a, mut b) = (ids[k], ids[(k + 1) % 3]);
-            if keys[a] > keys[b] {
+            if ranks[a] > ranks[b] {
                 std::mem::swap(&mut a, &mut b);
             }
-            let key = (keys[a].clone(), keys[b].clone());
-            let index = *lookup.entry(key).or_insert_with(|| {
+            let index = *lookup.entry([ranks[a], ranks[b]]).or_insert_with(|| {
                 edges.push(Edge {
                     a,
                     b,
@@ -301,6 +305,28 @@ mod tests {
             }
         );
         assert!(face_plane(mesh, &[0, 1, 6], [0., 0., 1.]).is_err());
+    }
+    #[test]
+    fn planes_beside_a_cell_border_are_found_beyond_it() {
+        let mut positions = vec![];
+        let mut plane = |slope: f64, height: f64| {
+            let at = |x: f64, y: f64| [x, y, slope * x + height];
+            positions.extend([at(0., 0.), at(3., 0.), at(0., 3.)].concat());
+        };
+        // A plane, one that is the same by a little less than the tolerance, one that is not by a
+        // little more. The first of them walks through all places of a cell.
+        for i in 0..400 {
+            let (slope, height) = (f64::from(i) * 1.07e-3, f64::from(i) * 1.3e-5);
+            let side = if i % 2 == 0 { 1. } else { -1. };
+            plane(slope, height);
+            plane(slope + side * 1.3e-4, height - side * 5e-7);
+            plane(slope - side * 2.2e-4, height);
+        }
+        let indices = (0..3 * 1200).collect::<Vec<_>>();
+        let faces = topology(MeshView::new(&positions, &indices)).unwrap().faces;
+        let groups = faces.iter().map(|f| f.triangles.clone());
+        let expected = (0..400).flat_map(|i| [vec![3 * i, 3 * i + 1], vec![3 * i + 2]]);
+        assert!(groups.eq(expected));
     }
     #[test]
     fn face_workplane_follows_a_boundary_edge_not_a_triangulation_diagonal() {

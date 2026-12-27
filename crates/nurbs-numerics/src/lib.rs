@@ -24,13 +24,19 @@ pub fn numeric_err(message: impl Into<String>) -> Error {
 pub fn resource(message: impl Into<String>) -> Error {
     Error::new(RESOURCE_LIMIT, message)
 }
+/// Called from thousands of places, and so it is one function and not a copy in each of them.
+/// Those places are also where long work is stopped, see [`progress`].
 #[doc(hidden)]
+#[inline(never)]
 pub fn check(condition: bool, message: &str) -> Result<()> {
-    math_core::ensure(condition, INVALID_INPUT, message)
+    math_core::ensure(condition, INVALID_INPUT, message)?;
+    progress::checked()
 }
 #[doc(hidden)]
+#[inline(never)]
 pub fn numeric(condition: bool, message: &str) -> Result<()> {
-    math_core::ensure(condition, NUMERIC_ERROR, message)
+    math_core::ensure(condition, NUMERIC_ERROR, message)?;
+    progress::checked()
 }
 
 /// Formerly the flat `crate::bernstein_interpolation` module; `lib.rs` keeps that path as a re-export.

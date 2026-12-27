@@ -97,6 +97,8 @@ export interface DirectGeometryStarted extends DirectGeometryEventEnvelope {
 
 export type DirectGeometryErrorCategory =
   | 'openscad-parse'
+  | 'rush-text'
+  | 'rush-geometry'
   | 'aborted'
   | 'language-contract'
   | 'engine-unavailable'

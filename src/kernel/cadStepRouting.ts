@@ -12,6 +12,7 @@ import {
   type StepRgba,
 } from './cadNurbsStep'
 import { uncheckedStepConformance, type StepSemanticConformance } from './cadStepConformance'
+import { kernelPart } from './geometry/kernelWatch'
 import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import { inspectNurbsBrep } from './geometry/brep'
 import type { DirectBody } from '../app/directModeling'
@@ -23,6 +24,7 @@ import {
   importSharedStepAssembly,
   retainedName,
   retainedRoute,
+  STEP_READ,
   type RetainedRoute,
 } from './stepProtocolGeometry'
 import { scanStepPart21 } from '../language/parserInputBudgets'
@@ -376,7 +378,7 @@ function importStepRoute(text: string): RoutedStepImport {
     const imported = withScene(geometry, scene)
     return { ...imported, report: { ...imported.report, representations } }
   }
-  const imported = importDirectStepV10WithScene(text)
+  const imported = kernelPart(0, STEP_READ, () => importDirectStepV10WithScene(text))
   const metadataLoss = [...imported.document.metadataLoss]
   const ignoredEntities = [...(imported.document.ignoredEntities ?? [])]
   metadataLoss.push(...pmiMetadataLoss(imported.pmi))
@@ -403,10 +405,10 @@ function importStepRoute(text: string): RoutedStepImport {
       metadataLoss.push(`AP242 LOD-0 display unavailable; exact B-rep was tessellated instead: ${errorText(error)}`)
     }
   }
-  mesh ??= (() => {
+  mesh ??= kernelPart(STEP_READ, 1, () => {
     const { positions, indices, topologyFaceIds } = displayImportedBrep(imported.model)
     return { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) }
-  })()
+  })
   const body: DirectBody = { id: crypto.randomUUID(), name: 'Retained AP242 STEP', brep: imported.model, mesh }
   if (sceneTree && display) applySceneToBody(body, sceneTree, display, lod0)
   return {

@@ -1,0 +1,29 @@
+.cad-progress {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cad-progress > button {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* Between the top bar and the workspace, where it is seen from any panel. */
+.cad-progress-line {
+  position: fixed;
+  z-index: 60;
+  inset: var(--workspace-top, var(--topbar-h)) 0 auto;
+  height: 2px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
+}
+.cad-progress-line > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.1s linear;
+}

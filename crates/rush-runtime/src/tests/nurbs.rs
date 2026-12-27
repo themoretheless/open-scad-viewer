@@ -262,6 +262,6 @@ fn text_matrix_translation_uses_lengths_and_linear_part_uses_scalars() {
         compile_text(vec![sphere(), bad], &[], "Moved".into())
             .unwrap_err()
             .path,
-        "matrix/0/0"
+        "/Moved/matrix/0/0"
     );
 }

@@ -6,7 +6,7 @@ import { solveRushGraphSketch, type SketchConstraint } from '../language/rushGra
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
-import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const UNIT_VALUES = ['mm', 'cm', 'm', 'in'] as const
 
@@ -147,7 +147,7 @@ function registerDirectInspectTool(server: McpServer): void {
         try {
           parsed = parseDirectDocument(input.document)
         } catch (error) {
-          throw new InvalidToolInputError(error instanceof Error ? error.message : 'Invalid DirectDocument JSON.')
+          throw refusedInput(error, 'Invalid DirectDocument JSON.')
         }
         const bodies = parsed.bodies.map(body => ({
           id: body.id,
@@ -259,7 +259,7 @@ function registerSketchSolveTool(server: McpServer): void {
             input.circles ?? [],
           )
         } catch (error) {
-          throw new InvalidToolInputError(error instanceof Error ? error.message : 'Sketch constraint solve failed.')
+          throw refusedInput(error, 'Sketch constraint solve failed.')
         }
         const markdown_report = [
           `# Sketch Solve: \`${solved.status}\``,

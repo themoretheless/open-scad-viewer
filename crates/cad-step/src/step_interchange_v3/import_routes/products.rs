@@ -447,7 +447,9 @@ fn read_shared_products(text: &str, named: bool, paths: Option<&mut Vec<Vec<Stri
     let mut definitions = Vec::new();
     let mut trim_repairs = Vec::new();
     let mut occurrences = Vec::with_capacity(placements.len());
+    let mut stage = Stage::new(STAGE, placements.len());
     for placement in placements {
+        stage.step()?;
         let scale = length_scale(&entities, &placement.linked, false)?;
         let tolerance = coarse_uncertainty_mm(&entities, &placement.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
         let angle = chart_units::angle(&entities, &placement.linked)?;

@@ -7,7 +7,8 @@ import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { createSolidInstance, resolveSolidInstances } from '../src/kernel/solidInstances'
 import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
-import { exportSolidStepOriginal, prepareSolidStepImport, stepImportNotice } from '../src/kernel/solidStepExchange'
+import { exportSolidStepOriginal, stepImportNotice } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import { stepAssemblyLosses } from '../src/kernel/stepExportLosses'
 
 const OUTER = [

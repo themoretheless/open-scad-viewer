@@ -1,13 +1,14 @@
 import { it, expect } from 'vitest'
 import {
-  lightenSolid,
+  lightenSolids,
   spatialGraph,
   latticeComponents,
   isSpatialPattern,
   type LighteningOptions,
 } from '../src/kernel/solidLightening'
-import { extrudeDirectSketch, directBodiesScad } from '../src/app/directModeling'
+import { extrudeDirectSketch, directBodiesScad, type DirectBody } from '../src/app/directModeling'
 import { inspectPolygonMesh } from '../src/kernel/geometry/polygon'
+const lighten = (body: DirectBody, options: LighteningOptions) => lightenSolids([body], options)[0]!
 const box = () =>
   extrudeDirectSketch(
     {
@@ -64,7 +65,7 @@ it.each(['bcc', 'octet'] as const)(
       }
     expect(reached.size).toBe(g.nodes.length)
     for (const cell of [0, -1, Infinity, 1e-300, 2]) expect(() => spatialGraph(b, { ...options, cell })).toThrow()
-    const result = lightenSolid(b, options),
+    const result = lighten(b, options),
       report = inspectPolygonMesh(result.mesh)
     expect(report.closed).toBe(true)
     expect(report.degenerateTriangles).toBe(0)
@@ -91,8 +92,8 @@ it.each(['bcc', 'octet'] as const)(
   pattern => {
     const b = box(),
       options = { ...o, pattern, skin: 2.4, wallDepth: 3.6, keepCore: true }
-    const closed = lightenSolid(b, { ...options, openTop: false }),
-      open = lightenSolid(b, { ...options, openTop: true })
+    const closed = lighten(b, { ...options, openTop: false }),
+      open = lighten(b, { ...options, openTop: true })
     for (const result of [closed, open]) {
       const report = inspectPolygonMesh(result.mesh)
       expect(report.closed).toBe(true)
@@ -115,7 +116,7 @@ it.each(['spatial', 'bone'] as const)(
   'generates a closed lighter %s volume',
   pattern => {
     const b = box(),
-      r = lightenSolid(b, { ...o, pattern }),
+      r = lighten(b, { ...o, pattern }),
       report = inspectPolygonMesh(r.mesh)
     expect(report.closed).toBe(true)
     expect(report.signedVolumeMm3).toBeLessThan(1920)
@@ -127,7 +128,7 @@ it.each(['spatial', 'bone'] as const)(
 )
 it('rebuilds dense generated geometry from compact OpenSCAD source', async () => {
   const { parseOpenSCAD } = await import('../src/language/openscadParser')
-  const r = lightenSolid(box(), o),
+  const r = lighten(box(), o),
     source = directBodiesScad({ version: 1, sketches: [], bodies: [r] })
   expect(source).toContain('polyhedron')
   let built
@@ -145,20 +146,20 @@ it('rebuilds dense generated geometry from compact OpenSCAD source', async () =>
 }, 20000)
 it('retains an outer skin and supports opening its top', () => {
   const b = box(),
-    closed = lightenSolid(b, { ...o, pattern: 'bone', skin: 2.4, openTop: false }),
-    open = lightenSolid(b, { ...o, pattern: 'bone', skin: 2.4, openTop: true })
+    closed = lighten(b, { ...o, pattern: 'bone', skin: 2.4, openTop: false }),
+    open = lighten(b, { ...o, pattern: 'bone', skin: 2.4, openTop: true })
   expect(inspectPolygonMesh(closed.mesh).closed).toBe(true)
   expect(inspectPolygonMesh(open.mesh).closed).toBe(true)
   expect(inspectPolygonMesh(open.mesh).signedVolumeMm3).toBeLessThan(inspectPolygonMesh(closed.mesh).signedVolumeMm3)
 }, 20000)
 it('rejects unresolved ribs and excessive 3D node counts', () => {
-  expect(() => lightenSolid(box(), { ...o, step: 3 })).toThrow('step')
+  expect(() => lighten(box(), { ...o, step: 3 })).toThrow('step')
   expect(() => spatialGraph(box(), { ...o, cell: 1 })).toThrow('125')
 })
 it('restricts lattice to walls with optional solid core', () => {
-  const walls = lightenSolid(box(), { ...o, wallDepth: 2.4, keepCore: false }),
-    core = lightenSolid(box(), { ...o, wallDepth: 2.4, keepCore: true }),
-    full = lightenSolid(box(), o)
+  const walls = lighten(box(), { ...o, wallDepth: 2.4, keepCore: false }),
+    core = lighten(box(), { ...o, wallDepth: 2.4, keepCore: true }),
+    full = lighten(box(), o)
   const v = (b: ReturnType<typeof box>) => inspectPolygonMesh(b.mesh).signedVolumeMm3
   expect(inspectPolygonMesh(walls.mesh).closed).toBe(true)
   expect(inspectPolygonMesh(core.mesh).closed).toBe(true)
@@ -167,7 +168,7 @@ it('restricts lattice to walls with optional solid core', () => {
   expect(v(core)).toBeLessThan(1920)
 }, 20000)
 it('rejects wall layers below sampling resolution', () => {
-  expect(() => lightenSolid(box(), { ...o, wallDepth: 1 })).toThrow('Wall depth')
+  expect(() => lighten(box(), { ...o, wallDepth: 1 })).toThrow('Wall depth')
 })
 
 it('preserves legacy graph fixtures, unsigned seeds and the exact node budget', () => {
@@ -226,7 +227,7 @@ it.each(['spatial', 'bone', 'bcc', 'octet'] as const)(
   'keeps an array of %s cells inside the body, joined to its faces and stable under a finer step',
   pattern => {
     const measured = [1, 0.5].map(step => {
-      const { mesh } = lightenSolid(box(), { ...o, pattern, step })
+      const { mesh } = lighten(box(), { ...o, pattern, step })
       const extent = [0, 1, 2].map(axis => {
         const values = mesh.positions.filter((_, i) => i % 3 === axis)
         return [Math.min(...values), Math.max(...values)]

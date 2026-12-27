@@ -9,12 +9,9 @@ fn placed(sketch: &Value, close: bool) -> Result<Vec<[f64; 3]>> {
     if close {
         points.push(points[0]);
     }
-    let plane = sketch
-        .get("plane")
-        .cloned()
-        .unwrap_or_else(|| value_codec::json!({"origin":[0.,0.,0.],"u":[1.,0.,0.],"v":[0.,1.,0.]}));
-    let value = cad_sketch::world_points(value_codec::json!({"points":points,"plane":plane}))?;
-    value_codec::from_value(value).map_err(|e| input(e.to_string()))
+    let local: Vec<_> = points.into_iter().map(|[x, y]| [x, y, 0.]).collect();
+    let plane = cad_sketch::plane(sketch)?.unwrap_or_default();
+    Ok(plane.place(&local)?)
 }
 pub fn build(v: Value) -> Result<Value> {
     let sketches: Vec<Value> = field(&v, "sketches")?;

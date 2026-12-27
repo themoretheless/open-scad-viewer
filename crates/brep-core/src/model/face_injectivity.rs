@@ -3,6 +3,7 @@
 use crate::Model;
 use nurbs_core::{
     Error, Result,
+    numerics::progress::Stage,
     surface_injectivity::{self, Report as FaceReport},
     surface_quotient_injectivity,
 };
@@ -76,7 +77,9 @@ fn inspect_impl(
         linear_cells: 0,
         faces: Vec::new(),
     };
+    let mut stage = Stage::new("face self-intersections", model.faces.len());
     for (face, f) in model.faces.iter().enumerate() {
+        stage.step()?;
         let result = if report.spans < max_spans {
             Some(if legacy {
                 surface_injectivity::certify(&f.surface, max_spans - report.spans)?
@@ -576,8 +579,10 @@ impl Inspector {
         }
         let start = self.completed_faces();
         let stop = start.saturating_add(max_faces).min(self.model.faces.len());
+        let mut stage = Stage::new("face self-intersections", self.model.faces.len());
         while self.completed_faces() < stop {
             let face = self.completed_faces();
+            stage.after(face, 1)?;
             let f = &self.model.faces[face];
             let result = if self.report.spans < self.max_spans {
                 Some(if false {

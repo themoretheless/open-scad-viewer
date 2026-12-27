@@ -76,14 +76,6 @@ function admission(b: DirectBody, o: LighteningOptions) {
   if (b.brep && isSpatialPattern(o.pattern)) throw Error('Select a planar pattern for an exact B-rep.')
 }
 
-export function lightenSolid(body: DirectBody, o: LighteningOptions): DirectBody {
-  validate(o)
-  admission(body, o)
-  const next = callGeometryRust<DirectBody>('cad_lightening', { ...o, body })
-  normalizePolygonMesh(next.mesh)
-  return next
-}
-
 /** One kernel transaction for the complete ordered selection. */
 export function lightenSolids(bodies: DirectBody[], o: LighteningOptions): DirectBody[] {
   validate(o)

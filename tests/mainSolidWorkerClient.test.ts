@@ -307,6 +307,39 @@ it('times out, clears timers and does not time out a later successful job', asyn
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('waits for a job as long as it tells how far it has come', async () => {
+  vi.useFakeTimers()
+  const { client, ports } = setup()
+  const task = client.run({ kind: 'truss', model: model() }, { timeoutMs: 25 }),
+    rejected = expect(task).rejects.toMatchObject({ code: 'CAD_TIMEOUT' })
+  for (const completed of [10, 20, 30]) {
+    await vi.advanceTimersByTimeAsync(24)
+    ports[0].reply({ progress: { phase: 'solve', completed, total: 100 } })
+  }
+  await vi.advanceTimersByTimeAsync(24)
+  expect(ports[0].terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  await rejected
+  expect(ports[0].terminate).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('tells the observer of the client how each request goes and that it has settled', async () => {
+  const seen: unknown[] = []
+  const port = new Port()
+  const client = new MainSolidWorkerClient(() => port, { onProgress: progress => seen.push(progress) })
+  clients.push(client)
+  const task = client.run({ kind: 'truss', model: model() })
+  port.reply({ progress: { phase: 'solve', completed: 1, total: 4 } })
+  port.reply({ ok: true, result: response() })
+  await task
+  expect(seen).toEqual([{ phase: 'solve', completed: 1, total: 4 }, null])
+  const stopped = expect(client.run({ kind: 'truss', model: model() })).rejects.toMatchObject({ code: 'CAD_CANCELLED' })
+  client.cancel()
+  await stopped
+  expect(seen.slice(2)).toEqual([null])
+})
+
 const manifoldCancellationJobs = (): MainSolidJob[] => {
   const mesh = {
     positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]),

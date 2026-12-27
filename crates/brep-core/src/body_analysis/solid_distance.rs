@@ -1,6 +1,10 @@
 //! Distance of filled volumes after independent geometry validation. Shell
 //! distance alone is insufficient: a boundary may lie inside the other solid.
 use crate::{Error, Model, Result, shell_relation, solid_audit, volume_validity};
+use nurbs_core::numerics::progress::Stage;
+
+/// What whoever watches the measurement is told.
+const STAGE: &str = "distance";
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Applied independently to each input model.
@@ -84,10 +88,12 @@ pub fn distance(
             "Solid distance requires positive tolerance and bounded pair/work budgets",
         ));
     }
-    let validity = [
-        volume_validity::inspect(a, tolerance_uv, limits.validity)?,
-        volume_validity::inspect(b, tolerance_uv, limits.validity)?,
-    ];
+    let mut parts = Stage::new(STAGE, 4);
+    let mut validity = |model| {
+        parts.step()?;
+        volume_validity::inspect(model, tolerance_uv, limits.validity)
+    };
+    let validity = [validity(a)?, validity(b)?];
     let total_pairs = a
         .shells
         .len()
@@ -126,6 +132,8 @@ pub fn distance(
     let mut lower = f64::INFINITY;
     let mut upper = f64::INFINITY;
     out.reason = "shell-pairs-incomplete";
+    parts.step()?;
+    let mut stage = Stage::new(STAGE, total_pairs);
     'pairs: for (i, a) in sa.iter().enumerate() {
         for (j, b) in sb.iter().enumerate() {
             if out.pairs.len() == limits.pairs
@@ -134,6 +142,7 @@ pub fn distance(
             {
                 break 'pairs;
             }
+            stage.step()?;
             let remaining = total_pairs - out.pairs.len();
             let relation = shell_relation::inspect(
                 a,
@@ -167,6 +176,7 @@ pub fn distance(
             });
         }
     }
+    drop(stage);
     // Points on either certified closed boundary belong to its closed solid,
     // including cavity boundaries. Any such pair is a valid distance upper bound.
     if upper.is_finite() {
@@ -185,6 +195,8 @@ pub fn distance(
         let da = da?;
         let db = db?;
         let face_pairs = a.faces.len().saturating_mul(b.faces.len());
+        parts.step()?;
+        let mut stage = Stage::new(STAGE, face_pairs.min(limits.contact_pairs));
         'contacts: for (i, fa) in a.faces.iter().enumerate() {
             for (j, fb) in b.faces.iter().enumerate() {
                 if out.contact_pairs_visited == limits.contact_pairs
@@ -193,6 +205,7 @@ pub fn distance(
                 {
                     break 'contacts;
                 }
+                stage.step()?;
                 let remaining = (face_pairs - out.contact_pairs_visited)
                     .min(limits.contact_pairs - out.contact_pairs_visited);
                 out.contact_pairs_visited += 1;

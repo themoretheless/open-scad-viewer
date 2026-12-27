@@ -7,7 +7,7 @@ import {
   validGraphSnapshot,
   validFullRoundExchange,
   validStepExport,
-  validSplineImport,
+  validStepImport,
 } from './results/retainedCad'
 import { validMeshToolResult } from './results/meshTool'
 import { validSceneSection } from '../sceneSection'
@@ -130,7 +130,7 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   surfaceAudit: (job, value) => validSurfaceEvidence(value, job.query),
   graphSnapshot: (job, value) => validGraphSnapshot(value, job.operation),
   fullRoundExchange: (job, value) => validFullRoundExchange(value, job.cursor),
-  stepImportSplines: (job, value) => validSplineImport(value, job.family),
+  stepImport: (_job, value) => validStepImport(value),
   stepExport: (job, value) => validStepExport(value, job.scope),
   frozenGraphBodyDisplay: (job, value) => validFrozenGraphDisplay(value, job.expected, job.segments),
   frozenGraphBodyRestore: (job, value) => validFrozenGraphBody(value, job.expected),

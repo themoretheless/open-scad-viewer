@@ -13,7 +13,7 @@ const sketch = (id: string): DirectSketch => ({
 })
 it('reuses local targets across placement changes but invalidates edited geometry', async () => {
   const a = sketch('a'),
-    run = vi.fn(async (job: { sketch: DirectSketch }) => sketchSnapGeometry([job.sketch]))
+    run = vi.fn(async (job: { sketch: DirectSketch }) => sketchSnapGeometry(job.sketch))
   const queue = new SolidSketchSnapPreparation({ run, cancel: vi.fn() })
   await queue.prepare([a])
   expect(run).toHaveBeenCalledTimes(1)
@@ -42,10 +42,10 @@ it('discards late responses and reports targets that exceed the cache budget', a
     })
   const pending = queue.prepare([a])
   queue.cancel()
-  resolve(sketchSnapGeometry([a]))
+  resolve(sketchSnapGeometry(a))
   await pending
   expect(queue.get(a)).toBeUndefined()
-  const limited = new SolidSketchSnapPreparation({ run: async () => sketchSnapGeometry([a]), cancel: vi.fn() }, 1, 1)
+  const limited = new SolidSketchSnapPreparation({ run: async () => sketchSnapGeometry(a), cancel: vi.fn() }, 1, 1)
   expect((await limited.prepare([a])).errors.map(e => e.id)).toEqual(['a'])
   expect(limited.size).toBe(0)
 })

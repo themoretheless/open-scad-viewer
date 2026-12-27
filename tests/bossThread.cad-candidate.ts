@@ -9,7 +9,7 @@ import {
   setRunOut,
 } from '../src/features/directModeler/directEditForm'
 import { importDirectStepV9 } from '../src/kernel/cadNurbsStep'
-import { drawingJournals, drawingThreads, modeledThread } from '../src/kernel/drawingThreads'
+import { drawingJournals, drawingThreads } from '../src/kernel/drawingThreads'
 import { tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { directHistory, type BossThreadEdit, type DirectState } from '../src/kernel/geometry/brep/directEdit'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
@@ -130,7 +130,6 @@ describe('external thread on a boss', () => {
     const plain = bodyOf(named)
     const journals = drawingJournals({ ...document, bodies: [plain] }, [plain])
     const journal = journals[0]!
-    expect(modeledThread(journal)).toBe(false)
     expect(drawingThreads(journals)).toMatchObject([{ external: true, modeled: false, lengthMm: 20 }])
     const answer = await executeRetainedCad({ kind: 'stepExport', request: { scope: 'body', body: plain, journal } })
     const { text } = answer as { text: string }

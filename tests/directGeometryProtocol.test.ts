@@ -11,6 +11,7 @@ import { sha256Hex } from '../src/core/sha256'
 import { geometryExecutionForError } from '../src/kernel/geometryBuildEngine'
 import { GEOMETRY_WORKER_PAYLOAD_LIMITS } from '../src/kernel/geometryWorkerProtocol'
 import { OpenSCADParseError } from '../src/language/openscadErrors'
+import { RushProgramError } from '../src/language/rushErrors'
 import {
   DIRECT_GEOMETRY_IDENTITY,
   DIRECT_GEOMETRY_PROTOCOL_VERSION,
@@ -307,6 +308,50 @@ describe('direct production geometry protocol', () => {
     ).toBe(false)
     const reconstructed = reconstructDirectGeometryRemoteError(serialized, request.source, execution)
     expect(reconstructed).toBeInstanceOf(OpenSCADParseError)
+    expect(geometryExecutionForError(reconstructed)).toEqual(execution)
+  })
+
+  it.each([
+    ['text', 'Rush line 2: Unknown name missing', 2],
+    ['geometry', 'Edge size consumes an adjacent face', null],
+  ] as const)('carries the refusal of a Rush program at its %s', (stage, message, line) => {
+    const request = buildRequest()
+    const execution = runtimeExecution(request)
+    const error = serializeDirectGeometryError(new RushProgramError(stage, `${message}\nsecond row`, line))
+    expect(error).toMatchObject({
+      category: `rush-${stage}`,
+      name: 'RushProgramError',
+      line,
+      column: null,
+      start: null,
+    })
+    expect(error.message).toBe(`${message} second row`)
+    const failure = {
+      protocolVersion: DIRECT_GEOMETRY_PROTOCOL_VERSION,
+      workerEpoch: request.workerEpoch,
+      jobId: request.jobId,
+      sourceSha256: request.sourceSha256,
+      quality: request.quality,
+      purpose: request.purpose,
+      identity: DIRECT_GEOMETRY_IDENTITY,
+      status: 'failed',
+      kind: 'build',
+      execution,
+      error,
+    }
+    expect(isDirectGeometryNodeTerminal(failure, request)).toBe(true)
+    for (const broken of [
+      { ...error, name: 'Error' },
+      { ...error, message: '' },
+      { ...error, column: 1 },
+      { ...error, start: 0, end: 1 },
+      { ...error, code: 'anything' },
+    ])
+      expect(isDirectGeometryNodeTerminal({ ...failure, error: broken }, request)).toBe(false)
+    expect(isDirectGeometryNodeTerminal({ ...failure, execution: null }, request)).toBe(false)
+    const reconstructed = reconstructDirectGeometryRemoteError(error, request.source, execution)
+    expect(reconstructed).toBeInstanceOf(RushProgramError)
+    expect(reconstructed).toMatchObject({ stage, line, message: `${message} second row` })
     expect(geometryExecutionForError(reconstructed)).toEqual(execution)
   })
 })

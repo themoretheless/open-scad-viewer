@@ -1,6 +1,6 @@
 //! Display mesh feature targets with area-weighted planar group centers.
 use crate::{MeshView, Result, planar::Topology};
-use geometry_ops::keypoints::{Geometry, Kind, Segment, length};
+use geometry_ops::keypoints::{Geometry, Kind, length};
 use math_core::{cross, sub};
 pub fn geometry(mesh: MeshView<'_>, topology: &Topology) -> Result<Geometry> {
     mesh.validate()?;
@@ -16,35 +16,18 @@ pub fn geometry(mesh: MeshView<'_>, topology: &Topology) -> Result<Geometry> {
         out.add(a, Kind::Vertex);
         out.add(b, Kind::Vertex);
         out.add(std::array::from_fn(|i| (a[i] + b[i]) / 2.), Kind::Midpoint);
-        out.segments.push(Segment {
-            a,
-            b,
-            interval: None,
-        });
+        out.lines.push([a, b]);
     }
-    append_centers(&mut out, mesh, topology, &vec![true; topology.faces.len()])?;
+    append_centers(&mut out, mesh, topology)?;
     out.bounds_center(&points);
     Ok(out)
 }
 pub fn points(mesh: MeshView<'_>) -> Vec<[f64; 3]> {
     mesh.positions.as_chunks::<3>().0.to_vec()
 }
-pub fn append_centers(
-    out: &mut Geometry,
-    mesh: MeshView<'_>,
-    topology: &Topology,
-    accepted: &[bool],
-) -> Result<()> {
-    mesh.validate()?;
-    crate::check(
-        accepted.len() == topology.faces.len(),
-        "Invalid keypoint face mask",
-    )?;
+fn append_centers(out: &mut Geometry, mesh: MeshView<'_>, topology: &Topology) -> Result<()> {
     let points = points(mesh);
-    for (face, accepted) in topology.faces.iter().zip(accepted) {
-        if !accepted {
-            continue;
-        }
+    for face in &topology.faces {
         let mut center = [0.; 3];
         let mut area = 0.;
         for &index in &face.triangles {

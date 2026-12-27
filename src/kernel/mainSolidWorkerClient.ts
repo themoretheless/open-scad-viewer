@@ -32,6 +32,7 @@ export interface MainSolidTiming {
 }
 export interface MainSolidRunOptions {
   signal?: AbortSignal | undefined
+  /** The longest silence: a job that tells how far it has come goes on. */
   timeoutMs?: number | undefined
   onTiming?: (timing: MainSolidTiming) => void
   onProgress?: (progress: MainSolidProgress) => void
@@ -79,6 +80,8 @@ const cancelled = () => new MainSolidWorkerError('CAD_CANCELLED', 'Operation can
 export interface MainSolidClientOptions {
   /** Optional pool recycler invoked when an unpinned idle worker is returned after settling. */
   release?: (worker: MainSolidPort) => void
+  /** Is told how far each request has come, and `null` once it has settled. */
+  onProgress?: ((progress: MainSolidProgress | null) => void) | undefined
 }
 
 let nextGlobalRequestId = 1
@@ -107,11 +110,13 @@ export class MainSolidWorkerClient {
   private readonly residentPrefix = crypto.randomUUID()
   private residentSerial = 0
   private readonly release: ((worker: MainSolidPort) => void) | undefined
+  private readonly observe: (progress: MainSolidProgress | null) => void
   constructor(
     private readonly factory: () => MainSolidPort,
     options: MainSolidClientOptions = {},
   ) {
     this.release = options.release
+    this.observe = options.onProgress ?? (() => {})
   }
 
   run<K extends MainSolidJob['kind']>(
@@ -192,6 +197,13 @@ export class MainSolidWorkerClient {
       let loaded = false
       let reloaded = 0
       let timer: ReturnType<typeof setTimeout> | undefined = undefined
+      const wait = () => {
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => fail(new MainSolidWorkerError('CAD_TIMEOUT', 'CAD operation exceeded its time limit'), true),
+          timeoutMs,
+        )
+      }
       const finish = (
         error?: Error,
         result?: MainSolidResults[K],
@@ -200,6 +212,7 @@ export class MainSolidWorkerClient {
       ) => {
         if (settled) return
         settled = true
+        this.observe(null)
         endReload(reload)
         clearTimeout(timer)
         signal?.removeEventListener('abort', abort)
@@ -267,12 +280,13 @@ export class MainSolidWorkerClient {
             fail(new MainSolidWorkerError('CAD_PROTOCOL', 'Invalid CAD worker progress'), true)
             return
           }
-          if (onProgress)
-            try {
-              onProgress(progress)
-            } catch {
-              /* Observation cannot change command settlement. */
-            }
+          wait()
+          try {
+            this.observe(progress)
+            onProgress?.(progress)
+          } catch {
+            /* Observation cannot change command settlement. */
+          }
           return
         }
         if ('ok' in data && data.ok === true && 'result' in data) {
@@ -369,10 +383,7 @@ export class MainSolidWorkerClient {
       }
       this.active = { fail }
       signal?.addEventListener('abort', abort, { once: true })
-      timer = setTimeout(
-        () => fail(new MainSolidWorkerError('CAD_TIMEOUT', 'CAD operation exceeded its time limit'), true),
-        timeoutMs,
-      )
+      wait()
       countOperation('solidWorkerRequests')
       send()
     })

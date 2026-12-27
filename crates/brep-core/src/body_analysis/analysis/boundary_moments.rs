@@ -5,6 +5,7 @@ use super::{CertifiedInterval, SolidAuditCertificate};
 use crate::{Error, Model, Result, body_edit, solid_audit::audit_measured_solid};
 use nurbs_core::{
     interval_eval::Interval as I,
+    numerics::progress::Stage,
     trimmed_moments::{Patch, integrate_joined},
 };
 
@@ -107,6 +108,8 @@ pub fn boundary_mass_bounds(
             "Use relative width 1e-12 to 1e-2 and 1 to 400000 cells",
         ));
     }
+    let mut stage = Stage::new("mass bounds", 10);
+    stage.step()?;
     model.validate_continuous(100_000)?;
     // Open sheets beside the bodies bound no volume.
     let owned: usize = model
@@ -119,6 +122,7 @@ pub fn boundary_mass_bounds(
     if model.bodies.is_empty() || model.shells.iter().any(|s| !s.closed) {
         return Err(uncertain("Volume moments require closed body shells"));
     }
+    stage.step()?;
     let audit = audit_measured_solid(model)?;
     if !audit.ok {
         return Err(uncertain("Solid ownership or incidence is unresolved"));
@@ -132,6 +136,7 @@ pub fn boundary_mass_bounds(
     let widths = [target(2), target(3) / 16., target(4) / 16., target(5) / 16.];
     let spans = patches(model)?;
     let joint = model.tolerance_mm;
+    stage.steps(4)?;
     let mut m = integrate_joined(&spans, origin, widths, max_cells, joint)?;
     // A thin lens can occupy a tiny fraction of the control box. Division
     // by its volume magnifies the absolute flux errors. Use the first
@@ -146,6 +151,7 @@ pub fn boundary_mass_bounds(
     {
         let refined = [widths[0], budget, budget * scale_mm, widths[3]];
         if refined.iter().all(|x| *x > 0. && x.is_finite()) {
+            stage.steps(4)?;
             let next = integrate_joined(&spans, origin, refined, remaining, joint)?;
             let narrow = |a: &mut [f64; 2], b: [f64; 2]| {
                 a[0] = a[0].max(b[0]);

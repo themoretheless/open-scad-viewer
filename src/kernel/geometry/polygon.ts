@@ -1,4 +1,5 @@
 /** Public polygon API. No spline representation or Manifold dependency. */
+import type { SketchPlane } from '../../app/directSketchGeometry'
 import { callGeometryRust } from './kernel'
 /** Mesh buffers are typed arrays end to end: halved memory, O(1) structuredClone
  * across worker postMessage, and no per-element boxing at the WASM binary codec
@@ -320,8 +321,9 @@ export interface PolygonProfile {
   outer: number[][]
   holes?: number[][][]
 }
-export const extrudePolygonProfile = (profile: PolygonProfile, vector: number[]): PolygonBuild =>
-  typedBuild(callGeometryRust<PolygonBuild>('polygon_extrude', { profile, vector }))
+/** The vector and the profile are given over the plane, when there is one. */
+export const extrudePolygonProfile = (profile: PolygonProfile, vector: number[], plane?: SketchPlane): PolygonBuild =>
+  typedBuild(callGeometryRust<PolygonBuild>('polygon_extrude', { profile, vector, plane }))
 export const revolvePolygonProfile = (profile: number[][], angle = 360, segments = 32, caps = true): PolygonBuild =>
   typedBuild(callGeometryRust<PolygonBuild>('polygon_revolve', { profile, angle, segments, caps }))
 export const loftPolygonSections = (sections: number[][][], caps = true): PolygonBuild =>

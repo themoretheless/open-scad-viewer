@@ -4,7 +4,7 @@ use crate::{
     distance::surface_distance::SpanNetArena,
     distance_bounds::{Interval as I, box_distance},
     foundation::guards::{Budget, require_finite_f64},
-    numerics::progress::Control,
+    numerics::progress::{admit, poll},
     resource,
     surface::Surface,
 };
@@ -171,14 +171,12 @@ fn build_initial_grid(
     arena: &mut SpanNetArena<'_>,
     sampler: &crate::surface::SurfaceRefSampler<'_>,
     corners_cache: &mut CornerCache,
-    ctl: &mut Control<'_>,
     max_cells: usize,
 ) -> Result<Vec<Cell>> {
-    let total = max_cells as u64;
-    let mut grid = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.grid")?;
+    let mut grid = Vec::with_capacity(max_cells);
     for &u in &spans[0] {
         for &v in &spans[1] {
-            ctl.step(grid.len() as u64 + 1, total)?;
+            poll("surface-tessellation")?;
             let span = [u, v];
             let domain = [
                 [surface.knots_u[u], surface.knots_u[u + 1]],
@@ -199,29 +197,12 @@ fn build_initial_grid(
 /// Bounds certify corresponding positions and symmetric Hausdorff deviation;
 /// they do not certify mesh topology or regularity. Periodic seams stay cut.
 pub fn tessellate(surface: &Surface, tolerance: f64, max_cells: usize) -> Result<Report> {
-    tessellate_with(surface, tolerance, max_cells, &mut Control::none())
-}
-
-/// [`tessellate`] with cooperative cancellation, progress (`done` counts
-/// evaluated rectangles against `max_cells`) and a byte budget for the grid
-/// and output buffers. A cancelled call returns `Cancelled` and no report.
-pub fn tessellate_with(
-    surface: &Surface,
-    tolerance: f64,
-    max_cells: usize,
-    ctl: &mut Control<'_>,
-) -> Result<Report> {
     let spans = validate_request(surface, tolerance, max_cells)?;
-    ctl.memory.admit::<u8>(
-        SpanNetArena::required_bytes(surface.degree_u, surface.degree_v, max_cells),
-        "surface-tessellation.nets",
-    )?;
+    // The nets of a high degree outweigh everything else here.
+    let nets = SpanNetArena::required_bytes(surface.degree_u, surface.degree_v, max_cells);
+    admit(nets, "surface-tessellation")?;
     let mut arena = SpanNetArena::new(surface);
     let sampler = crate::surface::SurfaceRefSampler::new(surface)?;
-    ctl.memory.admit::<([u64; 2], [f64; 3])>(
-        max_cells.saturating_mul(2),
-        "surface-tessellation.corner-cache",
-    )?;
     let mut corners_cache: CornerCache =
         CornerCache::with_capacity_and_hasher(max_cells.saturating_mul(2), BuildHasherDefault::default());
     if spans[0].len() * spans[1].len() > max_cells {
@@ -229,19 +210,12 @@ pub fn tessellate_with(
             "Initial surface knot rectangles exceed the cell budget",
         ));
     }
-    let total = max_cells as u64;
-    ctl.begin("surface-tessellation", total)?;
-    // Worst case: max_cells live rectangles and their output triangles.
-    ctl.memory.admit::<Cell>(max_cells, "surface-tessellation.grid")?;
-    ctl.memory.admit::<Triangle>(max_cells * 2, "surface-tessellation.triangles")?;
     let mut grid =
-        build_initial_grid(surface, &spans, &mut arena, &sampler, &mut corners_cache, ctl, max_cells)?;
+        build_initial_grid(surface, &spans, &mut arena, &sampler, &mut corners_cache, max_cells)?;
     // The worst-cell scan runs once per refinement round. A dense error array
     // lets the scan reduce with `f64::max`, which lowers to a vectorized
     // maximum, instead of the comparator-driven scan over 160-byte cells.
-    let mut errors: Vec<f64> = ctl
-        .memory
-        .vec::<f64>(max_cells, "surface-tessellation.errors")?;
+    let mut errors: Vec<f64> = Vec::with_capacity(max_cells);
     errors.extend(grid.iter().map(|cell| cell.error));
     // Explicit strip membership: one refinement touches only the cells of one
     // strip, so neither its size nor its members need an O(grid) scan. Indices
@@ -260,7 +234,6 @@ pub fn tessellate_with(
     let reason = loop {
         guard.tick()?;
         guard.check()?;
-        ctl.step(work as u64, total)?;
         // The index is the LAST cell holding the maximum, exactly like
         // `Iterator::max_by` over the grid (indices follow grid order).
         let worst_error = errors.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -314,7 +287,6 @@ pub fn tessellate_with(
         };
         let other = 1 - axis;
         let mut right_members = Vec::with_capacity(members.len());
-        let mut measured = work as u64;
         for &index in &members {
             let (span, parent_domain, net) = {
                 let cell = &grid[index];
@@ -326,11 +298,8 @@ pub fn tessellate_with(
             first[axis][1] = midpoint;
             let mut second = parent_domain;
             second[axis][0] = midpoint;
-            measured += 1;
-            ctl.step(measured, total)?;
+            poll("surface-tessellation")?;
             let left_cell = measure_net(&sampler, &arena, &mut corners_cache, span, first, left)?;
-            measured += 1;
-            ctl.step(measured, total)?;
             let right_cell =
                 measure_net(&sampler, &arena, &mut corners_cache, span, second, right)?;
             // The grid reserve already covers `max_cells` live cells, and the
@@ -361,9 +330,9 @@ pub fn tessellate_with(
         "error array mirrors the live grid"
     );
     let mut out = Report {
-        points: ctl.memory.vec(grid.len() + 1, "surface-tessellation.points")?,
-        parameters: ctl.memory.vec(grid.len() + 1, "surface-tessellation.parameters")?,
-        triangles: ctl.memory.vec(grid.len() * 2, "surface-tessellation.triangles")?,
+        points: Vec::with_capacity(grid.len() + 1),
+        parameters: Vec::with_capacity(grid.len() + 1),
+        triangles: Vec::with_capacity(grid.len() * 2),
         error_upper: 0.,
         within_tolerance: reason == StopReason::Tolerance,
         cells: work,
@@ -413,7 +382,6 @@ pub fn tessellate_with(
     }
     // Метрика отчёта обязана быть конечной: NaN в отчёте — баг, не данные.
     require_finite_f64(out.error_upper, "tessellation error_upper")?;
-    ctl.finish(total, None)?;
     Ok(out)
 }
 

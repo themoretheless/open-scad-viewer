@@ -1,4 +1,5 @@
 import { callGeometryRust } from './geometry/kernel'
+import { kernelPart } from './geometry/kernelWatch'
 import { displayImportedBrep, type NurbsBrep } from './geometry/brep'
 import type { CadTrimRepair, StepIdentityReport } from './cadAnalyticStep'
 import type { RoutedStepImport, StepCapabilityReport, StepRoute } from './cadStepRouting'
@@ -8,6 +9,9 @@ import { splitSharedStepBodies } from './stepSharedOccurrences'
 
 export type RetainedRoute = 'retained-ap203-brep' | 'retained-ap214-brep' | 'retained-ap242-brep'
 type GeometryRoute = Exclude<RetainedRoute, 'retained-ap242-brep'>
+
+/** Reading the exact model takes this part of the way of an import; the rest goes to its display. */
+export const STEP_READ = 0.85
 
 export function retainedRoute(schemas: string[]): RetainedRoute {
   if (schemas.some(s => s.startsWith('AP242'))) return 'retained-ap242-brep'
@@ -80,29 +84,30 @@ export function importProtocolGeometry(
   text: string,
   route: GeometryRoute,
 ): RoutedStepImport & { scene: AttachedStepScene | null } {
-  const { model, report, scene } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
-    format: 'step',
-    text,
-    maxCells: 1_000_000,
-    scene: true,
-  })
+  const { model, report, scene } = kernelPart(0, STEP_READ, () =>
+    callGeometryRust<ImportedGeometry>('brep_exchange_import', {
+      format: 'step',
+      text,
+      maxCells: 1_000_000,
+      scene: true,
+    }),
+  )
   if (report.protocol !== protocol(route)) throw Error('STEP geometry protocol differs from the header.')
   if (report.externalReferences.length) throw Error('STEP geometry contains unresolved external references.')
   const name = retainedName(route)
-  const shared = splitSharedStepBodies(model, report, name)
-  const bodies =
-    shared ??
-    (() => {
-      const { positions, indices, topologyFaceIds } = displayImportedBrep(model)
-      return [
-        {
-          id: crypto.randomUUID(),
-          name,
-          brep: model,
-          mesh: { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) },
-        },
-      ]
-    })()
+  const bodies = kernelPart(STEP_READ, 1, () => {
+    const shared = splitSharedStepBodies(model, report, name)
+    if (shared) return shared
+    const { positions, indices, topologyFaceIds } = displayImportedBrep(model)
+    return [
+      {
+        id: crypto.randomUUID(),
+        name,
+        brep: model,
+        mesh: { positions, indices, ...(topologyFaceIds?.length ? { topologyFaceIds } : {}) },
+      },
+    ]
+  })
   return {
     scene: scene ?? null,
     retainedModel: model,

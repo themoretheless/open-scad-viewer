@@ -20,7 +20,7 @@ pub use crate::step_v3_export::{
 };
 use brep_core::{Body, Coedge, Edge, Face, FaceUse, Loop, Model, Shell, TopoId, TopoKind, TopologyIds};
 use brep_topology::{CoedgeTrim, Vertex};
-use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
+use nurbs_core::{Error, Result, curve::Curve, numerics::progress::Stage, surface::Surface};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 mod correspondence;
@@ -95,6 +95,8 @@ pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 // A missing uncertainty context retains the historical kernel default. Present
 // contexts instead use their tightest valid measure, converted to millimetres.
 const DEFAULT_STEP_TOLERANCE_MM: f64 = 1e-7;
+/// What whoever watches the building of the bodies is told.
+const STAGE: &str = "STEP import";
 
 type TopologyMapping = Vec<(TopoKind, usize, usize)>;
 
@@ -1928,7 +1930,10 @@ impl<'a> DirectBuilder<'a> {
             return Err(refuse("Shell argument count mismatch"));
         }
         let mut faces = Vec::new();
-        for f in list(&a[1], "shell faces")? {
+        let uses = list(&a[1], "shell faces")?;
+        let mut stage = Stage::new(STAGE, uses.len());
+        for f in uses {
+            stage.step()?;
             let fid = one_ref(f, "shell face")?;
             let face = self.face(fid)?;
             let reversed = self.face_use_reversed[face];
@@ -2121,7 +2126,9 @@ fn build_direct_roots(
     };
     let mut sheets = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut stage = Stage::new(STAGE, roots.len());
     for &root in roots {
+        stage.step()?;
         if allow_open_shells && bounded::item(call(entities, root)?.0) {
             for id in bounded::surfaces(entities, root)? {
                 if sheets.len() >= 256 || !seen.insert(id) {

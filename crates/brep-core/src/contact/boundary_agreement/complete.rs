@@ -4,6 +4,7 @@
 use super::{Report, Status, check_use, periodic_lifts};
 use crate::{Model, Result};
 use brep_topology::CoedgeTrim;
+use nurbs_core::numerics::progress::Stage;
 
 pub(crate) fn has_windows(model: &Model) -> bool {
     model.loops.iter().flat_map(|wire| &wire.coedges).any(|c| {
@@ -15,7 +16,9 @@ pub(crate) fn has_windows(model: &Model) -> bool {
 /// The caller admitted the topology and inspected the declared clocks first.
 /// Inspect only missing whole-edge relations, sharing the caller's budget.
 pub(crate) fn cover_windows(model: &Model, mut report: Report, max_cells: usize) -> Result<Report> {
+    let mut stage = Stage::new("boundary check", report.uses.len());
     for entry in &mut report.uses {
+        stage.step()?;
         let c = &model.loops[entry.wire].coedges[entry.coedge];
         if entry.status != Status::WithinTolerance
             || !c

@@ -4,7 +4,8 @@ import type { NurbsCurve } from '../../nurbsCurve'
 import type { NurbsSurface } from '../../nurbsSurface'
 import type { NurbsBrep } from '../../geometry/brep/core'
 import type { GraphOperation, FullRoundExchange } from '../../retainedCad'
-import { isObjectRecord, isNonnegativeFinite } from './predicates'
+import type { SolidStepImport } from '../../solidStepImport'
+import { isObjectRecord, isNonnegativeFinite, validDirectDocument } from './predicates'
 
 const index = (i: number, array: unknown[]) => Number.isSafeInteger(i) && i >= 0 && i < array.length
 const vector = (a: number[], dim: number) => Array.isArray(a) && a.length === dim && a.every(Number.isFinite)
@@ -211,59 +212,14 @@ export function validSurfaceBody(value: unknown, operation: GraphOperation | 1 |
   )
 }
 
-/** Native knot and periodicity validation runs again in parseDirectDocument.
- * Cross-check the family, aggregate counts and active parameter intervals
- * before accepting the worker payload as editable NURBS. */
-export function validSplineImport(value: unknown, family: 'curves' | 'surfaces'): boolean {
-  if (!isObjectRecord(value)) return false
-  const { geometry, report, basisWindows } = value as unknown as import('../../cadStepSplines').StepSplineImport
-  if (
-    geometry?.kind !== family ||
-    (report?.protocol !== 'AP242' && report?.protocol !== 'AP214' && report?.protocol !== 'AP203') ||
-    report.kind !== family ||
-    report.solid !== false ||
-    !Number.isFinite(report.mmPerUnit) ||
-    report.mmPerUnit <= 0 ||
-    (report.uncertaintyMm !== null && (!Number.isFinite(report.uncertaintyMm) || report.uncertaintyMm <= 0)) ||
-    !Number.isInteger(report.count) ||
-    report.count < 1 ||
-    report.count > 256 ||
-    !Number.isInteger(report.controlPoints) ||
-    report.controlPoints < 2 ||
-    report.controlPoints > 60000 ||
-    !Array.isArray(basisWindows)
+/** The document itself was parsed and validated in the worker. */
+export function validStepImport(value: unknown): value is SolidStepImport {
+  return (
+    isObjectRecord(value) &&
+    validDirectDocument(value.document) &&
+    typeof value.selected === 'string' &&
+    typeof value.originalFile === 'boolean' &&
+    isObjectRecord(value.report) &&
+    typeof value.report.route === 'string'
   )
-    return false
-  let total = 0
-  if (geometry.kind === 'curves') {
-    if (!Array.isArray(geometry.curves) || geometry.curves.length !== report.count || basisWindows.length) return false
-    for (const c of geometry.curves) {
-      if (!curve(c, 3) || typeof c.periodic !== 'boolean') return false
-      total += c.controlPoints.length
-    }
-  } else {
-    if (
-      !Array.isArray(geometry.surfaces) ||
-      geometry.surfaces.length !== report.count ||
-      basisWindows.length !== report.count
-    )
-      return false
-    for (const [i, s] of geometry.surfaces.entries()) {
-      const b = basisWindows[i]
-      if (!surface(s) || typeof s.periodicU !== 'boolean' || typeof s.periodicV !== 'boolean' || !b || !vector(b, 4))
-        return false
-      const m = s.controlPoints.length,
-        n = s.controlPoints[0]!.length
-      if (
-        s.knotsU[s.degreeU] !== Math.min(b[0], b[1]) ||
-        s.knotsU[m] !== Math.max(b[0], b[1]) ||
-        s.knotsV[s.degreeV] !== Math.min(b[2], b[3]) ||
-        s.knotsV[n] !== Math.max(b[2], b[3])
-      )
-        return false
-      total += m * n
-      if (total > report.controlPoints) return false
-    }
-  }
-  return total === report.controlPoints
 }

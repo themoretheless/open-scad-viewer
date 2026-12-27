@@ -3,6 +3,13 @@
 use crate::{
     Error, Model, Result, boundary_embedding, shell_nesting, shell_orientation, solid_audit,
 };
+use nurbs_core::numerics::progress::Stage;
+
+/// What whoever watches the check is told. The rest of its parts belongs to the filled volume.
+const STAGE: &str = "solid check";
+const PARTS: usize = 10;
+const PREPARATION: usize = 2;
+const BOUNDARY: usize = 7;
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub boundary: boundary_embedding::Limits,
@@ -206,6 +213,8 @@ impl Inspector {
         let sweep = caps.is_some();
         let caps = caps.filter(|(c, _)| !c.is_empty());
         let chart_proposals = if sweep { proposals.clone() } else { proposals };
+        let mut parts = Stage::new(STAGE, PARTS);
+        parts.steps(PREPARATION)?;
         let boundary_work = boundary_embedding::Inspector::new(
             model.clone(),
             tolerance_uv,
@@ -264,13 +273,16 @@ impl Inspector {
         if self.finished() {
             return Ok(0);
         }
+        let mut parts = Stage::new(STAGE, PARTS);
         if let Some(work) = &mut self.boundary_work {
+            parts.after(PREPARATION, BOUNDARY)?;
             let used = work.advance(max_units)?;
             if work.finished() {
                 self.boundary = Some(self.boundary_work.take().unwrap().finish()?);
             }
             return Ok(used);
         }
+        parts.after(PREPARATION + BOUNDARY, 1)?;
         self.result = Some(complete_after_boundary(
             &self.model,
             self.tolerance_uv,
@@ -333,6 +345,8 @@ fn complete_after_boundary(
     if !out.boundary.proven {
         return Ok(out);
     }
+    let mut parts = Stage::new(STAGE, 2);
+    parts.step()?;
     let nesting = shell_nesting::inspect_with_boundary(
         model,
         model.tolerance_mm,
@@ -347,7 +361,10 @@ fn complete_after_boundary(
     if !roles {
         return Ok(out);
     }
+    parts.step()?;
+    let mut stage = Stage::new(STAGE, model.shells.len());
     for i in 0..model.shells.len() {
+        stage.step()?;
         // Keep the actual cavity orientation. The extraction helper may invert
         // it for recognition, but that would erase the fact under inspection.
         let shell = solid_audit::isolated_outward_shell(model, i, false)?;

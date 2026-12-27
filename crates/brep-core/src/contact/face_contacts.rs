@@ -12,6 +12,7 @@ mod projected_trim_contact;
 mod projected_trim_network;
 use crate::face_contact_groups::Certificate as DisjointGroup;
 use crate::{Error, Model, Result, face_domain::FaceDomain};
+use nurbs_core::numerics::progress::Stage;
 use nurbs_core::surface_contact_search::{self, Report as Search};
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -442,8 +443,10 @@ impl Inspector {
             .then(|| source_volume_contact::Prepared::new(&model));
         let n = model.faces.len();
         let mut used = 0;
+        let mut stage = Stage::new("face contacts", SHARES);
         while self.cursor < n && used < max_units {
             used += 1;
+            stage.after(self.share(), 1)?;
             let a = self.cursor;
             let b = match self.next_partner(a, n)? {
                 Visit::Skip => continue,
@@ -492,6 +495,23 @@ impl Inspector {
             self.done = true;
         }
         Ok(used)
+    }
+    /// How much is behind, of [`SHARES`]: the pairs, or the budget that will end the walk before them.
+    fn share(&self) -> usize {
+        let Report {
+            pairs,
+            grouped_pairs,
+            total_pairs,
+            cells,
+            domain_cells,
+            ..
+        } = &self.report;
+        let part = |done: usize, all: usize| done as f64 / all.max(1) as f64;
+        let behind = part(pairs.len() + grouped_pairs, *total_pairs)
+            .max(part(pairs.len(), self.limits.pairs))
+            .max(part(*cells, self.limits.cells))
+            .max(part(*domain_cells, self.limits.domain_cells));
+        (behind * SHARES as f64) as usize
     }
     /// Records the first pending pair; the whole lexicographic suffix stays unclassified.
     fn stop_at(&mut self, pair: [usize; 2]) {
@@ -577,6 +597,8 @@ impl Inspector {
     }
 }
 
+/// Steps of the walk as whoever watches it sees them.
+const SHARES: usize = 1000;
 /// Bilinear graph boundary work admitted per pair by the joint embedding audit.
 const BILINEAR_GRAPH_CELLS: u64 = 131_072;
 /// Upper bound on one opposite-sides, projected-trim or same-support attempt.

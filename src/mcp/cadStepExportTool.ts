@@ -10,6 +10,7 @@ import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { InvalidToolInputError } from './publicError'
+import { refusedInput } from './publicError/refusedInput'
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
@@ -80,7 +81,7 @@ async function exportDirectDocumentStep(
   try {
     parsed = parseDirectDocument(documentJson)
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Invalid DirectDocument JSON.')
+    throw refusedInput(error, 'Invalid DirectDocument JSON.')
   }
   let stepText: string
   const notes: string[] = []
@@ -101,7 +102,7 @@ async function exportDirectDocumentStep(
     }
     stepText = await exportSolidStepAssembly(units ? { ...parsed, units } : parsed, signal)
   } catch (error) {
-    throw new InvalidToolInputError(error instanceof Error ? error.message : 'Solid STEP assembly export failed.', {
+    throw refusedInput(error, 'Solid STEP assembly export failed.', {
       code: 'invalid_geometry',
     })
   }
@@ -210,11 +211,9 @@ export function registerCadExportStepTool(server: McpServer): void {
         return await exportBrepModelStep(input.model!, includeResource, input.units)
       } catch (error) {
         return errorResult(
-          error instanceof InvalidToolInputError
-            ? error
-            : new InvalidToolInputError(error instanceof Error ? error.message : 'STEP export failed.', {
-                code: 'invalid_geometry',
-              }),
+          refusedInput(error, 'STEP export failed.', {
+            code: 'invalid_geometry',
+          }),
         )
       }
     },

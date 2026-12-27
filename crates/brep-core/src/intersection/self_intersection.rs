@@ -1,6 +1,7 @@
 //! Combined sufficient proof of absence of self-intersections of boundary charts.
 //! This is not a certificate of shell orientation, nesting or filled-volume validity.
 use crate::{Model, Result, face_contacts, face_injectivity};
+use nurbs_core::numerics::progress::Stage;
 #[path = "self_intersection/qualified.rs"]
 mod qualified;
 pub use qualified::{LocalizedPair, QualifiedReport, inspect_qualified};
@@ -20,7 +21,10 @@ pub fn inspect(
     max_spans: usize,
     limits: face_contacts::Limits,
 ) -> Result<Report> {
+    let mut stage = Stage::new("self-intersection check", 5);
+    stage.step()?;
     let faces = face_injectivity::inspect(model, max_spans)?;
+    stage.steps(4)?;
     let pairs = face_contacts::inspect(model, tolerance_uv, limits)?;
     let absence_proven = faces.all_faces_injective && pairs.all_pairs_classified;
     Ok(Report {

@@ -11,6 +11,7 @@ import { createRushGraphMcpServer } from './createRushGraphServer'
 import { DirectGeometrySupervisor } from './directGeometrySupervisor'
 import { DuckDbModelStore } from './duckdbModelStore'
 import { HeadlessGeometryService } from './geometryService'
+import { limitKernelRequests } from './kernelDeadline'
 import { OfficialOpenScadRuntimeSupervisor } from './officialOpenScadRuntimeService'
 import { publicToolError } from './publicError'
 import { MCP_TOOLSET_PROFILES, parseMcpToolsetProfiles, type McpToolsetProfile } from './toolsetProfiles'
@@ -281,6 +282,7 @@ export async function main(): Promise<void> {
     process.stdout.write(helpText())
     return
   }
+  limitKernelRequests()
   if (command.kind === 'serve') {
     try {
       const running = await runCodeModeStdioServer(command)

@@ -171,10 +171,16 @@ fn handle(v: Value) -> Result<Value> {
             field(&v, "radius")?,
             field(&v, "remove")?,
         )?),
-        "polygon_extrude" => encode(polygon_core::solid::modeling::extrude(
-            &field(&v, "profile")?,
-            field(&v, "vector")?,
-        )?),
+        "polygon_extrude" => {
+            let mut built = polygon_core::solid::modeling::extrude(
+                &field(&v, "profile")?,
+                field(&v, "vector")?,
+            )?;
+            if let Some(plane) = cad_sketch::plane(&v)? {
+                plane.place_mesh(&mut built.mesh)?;
+            }
+            encode(built)
+        }
         "polygon_revolve" => encode(polygon_core::solid::modeling::revolve(
             &field::<Vec<[f64; 2]>>(&v, "profile")?,
             field(&v, "angle")?,

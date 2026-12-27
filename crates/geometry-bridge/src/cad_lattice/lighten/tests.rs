@@ -77,7 +77,7 @@ fn stale_histories_duplicate_ids_or_spatial_edits_cannot_publish_partial_results
         assert!(dispatch(v.clone()).is_err());
     }
     let mut v = options();
-    v["body"] = a;
+    v["bodies"] = json!([a]);
     v["pattern"] = json!("spatial");
     assert!(dispatch(v).is_err());
 }
@@ -96,11 +96,11 @@ fn one_authoritative_transaction_appends_to_a_placed_journal_and_seals_voids() {
     .unwrap();
     b["brep"] = placed["model"].clone();
     b["directJournal"] = placed["document"].clone();
-    v["body"] = b;
+    v["bodies"] = json!([b]);
     v["top"] = json!(3.);
     v["bottom"] = json!(2.);
-    let out = dispatch(v).unwrap();
-    assert!((mesh_volume(&out) - (3200. - 4. * 7.8 * 5.8 * 5.)).abs() < 1e-5);
+    let out = &dispatch(v).unwrap()[0];
+    assert!((mesh_volume(out) - (3200. - 4. * 7.8 * 5.8 * 5.)).abs() < 1e-5);
     let replay=bridge_cad::request(json!({"op":"brep_direct_history","action":"replay","document":out["directJournal"],"current":out["brep"]})).unwrap();
     assert_eq!(replay["steps"].as_array().unwrap().len(), 1);
     assert_eq!(

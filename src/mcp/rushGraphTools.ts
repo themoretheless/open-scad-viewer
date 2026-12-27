@@ -29,6 +29,9 @@ import {
   RUSH_GRAPH_LOFT_EXAMPLE,
 } from '../language/rushGraph'
 import type { McpGeometryService } from './geometryService'
+import { OpenSCADParseError } from '../language/openscadErrors'
+import { RushProgramError } from '../language/rushErrors'
+import { publicToolError } from './publicError'
 import {
   rushCheckOutputSchema,
   rushCompileOutputSchema,
@@ -47,6 +50,16 @@ const rushResult = (data: Record<string, unknown>, isError = false) => ({
   structuredContent: data,
 })
 
+/** The reason in words when it is known, so a refused model does not need a second call to learn it. */
+function geometryFailureText(error: unknown): string {
+  if (error instanceof OpenSCADParseError)
+    return `Geometry execution failed at line ${error.line} of the generated source: ${error.detail}`
+  const { error: known, internal } = publicToolError(error)
+  return internal
+    ? 'Geometry execution failed; check generated source with openscad_check for engine diagnostics.'
+    : `Geometry execution failed: ${known.message}`
+}
+
 const rushFailure = (error: unknown) =>
   error instanceof RushGraphError
     ? rushResult(
@@ -55,6 +68,7 @@ const rushFailure = (error: unknown) =>
             code: error.code,
             path: error.path,
             message: error.message,
+            ...(error.line === null ? {} : { line: error.line }),
             ...(error.details === undefined ? {} : { details: error.details }),
           },
         },
@@ -65,7 +79,7 @@ const rushFailure = (error: unknown) =>
           error: {
             code: 'geometry_check_failed',
             path: '/',
-            message: 'Geometry execution failed; check generated source with openscad_check for engine diagnostics.',
+            message: geometryFailureText(error),
           },
         },
         true,
@@ -107,7 +121,7 @@ function registerRushLanguageAndFrontendTools(server: McpServer): void {
     'rush_frontend_compile',
     {
       description:
-        'Compile compact Rush/1 to canonical RushGraph JSON and SCAD. Read rush_language text_guide. Route by execution_target: own-nurbs documents go to rush_nurbs_build/evaluate/export; legacy documents go to rush_check/report/export. Compile alone does not build geometry.',
+        'Compile compact Rush/1 to canonical RushGraph JSON and SCAD. Read rush_language text_guide. Route by execution_target: own-nurbs documents go to rush_nurbs_build/evaluate/export; legacy documents go to rush_check/report/export. Compile alone does not build geometry. node_lines and check_lines give the source line of every node and check, for errors that name a node.',
       inputSchema: z.object({ source: z.string().max(262144) }).strict(),
       outputSchema: rushFrontendCompileOutputSchema,
       annotations: rushAnnotations,
@@ -122,6 +136,7 @@ function registerRushLanguageAndFrontendTools(server: McpServer): void {
             error: {
               code: 'text_compile_failed',
               message: error instanceof Error ? error.message : 'Text compilation failed',
+              ...(error instanceof RushProgramError && error.line !== null ? { line: error.line } : {}),
             },
           },
           true,

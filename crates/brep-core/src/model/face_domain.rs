@@ -3,6 +3,7 @@
 use crate::{Error, Loop, Model, Result, Surface};
 use crate::profile::pcurve_trim::active_pcurves;
 use nurbs_core::curve::Curve;
+use nurbs_core::numerics::progress::Stage;
 use nurbs_core::trim_domain::{Classification, TrimDomain};
 
 mod rectangle_closure;
@@ -581,7 +582,9 @@ fn audit_trim_regions_impl(
         cells: 0,
         domain_cells: 0,
     };
+    let mut stage = Stage::new("trim regions", model.faces.len());
     for face in &model.faces {
+        stage.step()?;
         let (mut loops, periodic) = face_pcurves(model, face, edge_refinement)?;
         if periodic {
             // Prove one-copy coverage before auditing the original outer/hole

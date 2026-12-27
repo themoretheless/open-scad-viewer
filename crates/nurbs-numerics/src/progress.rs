@@ -1,26 +1,18 @@
-//! Progress reporting, cooperative cancellation and bounded allocation
-//! (roadmap N19, checklist items 920 and 921).
+//! Watching long operations: how far they have come, stopping them, and the memory they hold.
 //!
-//! The contract sits next to the unified [`Budget`](crate::guards::Budget)
-//! guard and reuses the same error taxonomy:
-//! - [`CancellationToken`] is a cheap-to-clone handle over one atomic flag.
-//!   It needs no threads, clock or allocator beyond one `Arc`, so it works on
-//!   `wasm32-unknown-unknown`; a host (worker message, UI button) sets it and
-//!   long loops poll it through [`Control::step`]. A cancelled loop returns a
-//!   typed [`Cancelled`] error (code [`CANCELLED`]) and never a partial result.
-//! - [`Progress`] receives [`ProgressUpdate`]s: a static phase name,
-//!   `done/total` units of work and an optional message. [`Control`] keeps
-//!   `done` monotonic within a phase and reports the final `done == total`.
-//! - [`AllocationBudget`] pre-checks element counts against a byte budget
-//!   and uses `try_reserve`, so an oversized request becomes a typed
-//!   `resource()` error instead of an abort on allocation failure.
-//!
-//! Existing entry points keep their signatures and run with
-//! [`Control::none`]: never cancelled, no reporter, default allocation budget.
+//! An operation marks its parts with [`Stage`]s. The stages inside one step of another share
+//! its part of the way, so one percentage grows however deep the parts lie. Whoever watches
+//! this thread ([`watch`], [`watched`]) is told, and stops the operation by answering `false`.
+//! Between the stages the question is asked by the loops that call [`poll`] or run under a
+//! [`BudgetGuard`](crate::guards::BudgetGuard), and by every [`check`](crate::check) that
+//! holds, so that searches without a stage of their own can be stopped as well. A stopped
+//! operation returns a typed [`Cancelled`] error (code [`CANCELLED`]) and never a partial
+//! result. Nobody watching costs a counter.
 
 use crate::{Error, Result, resource};
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Error code of a cooperative cancellation.
 pub const CANCELLED: &str = "NURBS_CANCELLED";
@@ -48,59 +40,24 @@ pub fn is_cancelled(error: &Error) -> bool {
     error.code == CANCELLED
 }
 
-#[derive(Debug)]
-struct Flag {
-    cancelled: AtomicBool,
-    /// Checks left before the token cancels itself; `usize::MAX` disables it.
-    countdown: AtomicUsize,
-}
-
-/// Cooperative cancellation handle. Clones share one flag; the default token
-/// holds no flag at all and is never cancelled.
+/// Cooperative cancellation handle for work that pauses. Clones share one flag.
 #[derive(Clone, Debug, Default)]
-pub struct CancellationToken(Option<Arc<Flag>>);
+pub struct CancellationToken(Arc<AtomicBool>);
 
 impl CancellationToken {
-    /// A live token that a holder of any clone may cancel.
     pub fn new() -> Self {
-        Self::with_countdown(usize::MAX)
+        Self::default()
     }
-    /// A token that can never be cancelled (no allocation).
-    pub fn never() -> Self {
-        Self(None)
-    }
-    /// A token that cancels itself on its `checks + 1`-th poll. Deterministic
-    /// stand-in for "the user pressed cancel mid-loop" in tests and drills.
-    pub fn cancel_after(checks: usize) -> Self {
-        Self::with_countdown(checks)
-    }
-    fn with_countdown(countdown: usize) -> Self {
-        Self(Some(Arc::new(Flag {
-            cancelled: AtomicBool::new(false),
-            countdown: AtomicUsize::new(countdown),
-        })))
-    }
-    /// Request cancellation; idempotent. No effect on a [`never`](Self::never) token.
+    /// Request cancellation; idempotent.
     pub fn cancel(&self) {
-        if let Some(flag) = &self.0 {
-            flag.cancelled.store(true, Ordering::Release);
-        }
+        self.0.store(true, Ordering::Release);
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.as_ref().is_some_and(|f| f.cancelled.load(Ordering::Acquire))
+        self.0.load(Ordering::Acquire)
     }
-    /// Poll the token: `Err(Cancelled)` once cancellation was requested.
+    /// `Err(Cancelled)` once cancellation was requested.
     pub fn check(&self, stage: &'static str) -> std::result::Result<(), Cancelled> {
-        let Some(flag) = &self.0 else { return Ok(()) };
-        let left = flag.countdown.load(Ordering::Relaxed);
-        if left != usize::MAX {
-            if left == 0 {
-                flag.cancelled.store(true, Ordering::Release);
-            } else {
-                flag.countdown.store(left - 1, Ordering::Relaxed);
-            }
-        }
-        if flag.cancelled.load(Ordering::Acquire) {
+        if self.is_cancelled() {
             Err(Cancelled { stage })
         } else {
             Ok(())
@@ -108,200 +65,328 @@ impl CancellationToken {
     }
 }
 
-/// One progress sample.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgressUpdate<'a> {
-    pub phase: &'static str,
-    pub done: u64,
-    pub total: u64,
-    pub message: Option<&'a str>,
+/// Is told the outermost stage of the operation and the whole percents behind it.
+/// The answer `false` stops the operation.
+pub type Watcher = Box<dyn FnMut(&'static str, u32) -> bool>;
+
+/// A long operation holding more memory than this is refused, while the 4 GiB of a WebAssembly
+/// module still have room for the buffers that grow between two looks.
+const MAX_LIVE_BYTES: usize = 2 << 30;
+/// Conditions that hold between two questions.
+const PATIENCE: u32 = 4096;
+/// A turn of a search takes about as long as so many of them.
+const TURN: u32 = 16;
+
+/// The part of the way, from 0 to 1, that the current step covers.
+#[derive(Clone, Copy)]
+struct Place {
+    /// The outermost stage; empty outside of all stages.
+    stage: &'static str,
+    start: f64,
+    width: f64,
 }
 
-/// Receiver of progress samples. Implementations must be cheap; they run
-/// inside the hot loops at the [`Control`] check interval.
-pub trait Progress {
-    fn report(&mut self, update: ProgressUpdate<'_>);
+thread_local! {
+    static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
+    static PLACE: Cell<Place> = const { Cell::new(Place { stage: "", start: 0., width: 1. }) };
+    static UNASKED: Cell<u32> = const { Cell::new(0) };
+    static LIVE_BYTES: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Reporter that drops every sample.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoProgress;
-
-impl Progress for NoProgress {
-    fn report(&mut self, _: ProgressUpdate<'_>) {}
+/// Sets who watches the operations of this thread. Returns who did before.
+pub fn watch(watcher: Option<Watcher>) -> Option<Watcher> {
+    UNASKED.set(0);
+    WATCHED.set(watcher.is_some());
+    WATCHER.replace(watcher)
 }
 
-/// Reporter that records owned samples (tests, logs).
-#[derive(Clone, Debug, Default)]
-pub struct RecordedProgress(pub Vec<(&'static str, u64, u64, Option<String>)>);
-
-impl Progress for RecordedProgress {
-    fn report(&mut self, u: ProgressUpdate<'_>) {
-        self.0.push((u.phase, u.done, u.total, u.message.map(str::to_owned)));
-    }
-}
-
-/// Byte budget for the buffers a loop grows. Requests are checked before any
-/// allocation is attempted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AllocationBudget {
-    pub max_bytes: usize,
-}
-
-impl Default for AllocationBudget {
-    /// 1 GiB: far above every bounded kernel workload, below the point where
-    /// a WASM linear memory (4 GiB) or a desktop process would fail hard.
-    fn default() -> Self {
-        Self { max_bytes: 1 << 30 }
-    }
-}
-
-impl AllocationBudget {
-    /// Reject `count` elements of `T` above the byte budget (or overflowing).
-    pub fn admit<T>(&self, count: usize, stage: &'static str) -> Result<()> {
-        match count.checked_mul(std::mem::size_of::<T>().max(1)) {
-            Some(bytes) if bytes <= self.max_bytes => Ok(()),
-            _ => Err(resource(format!(
-                "{stage} would allocate {count} elements of {} bytes, above the {} byte budget",
-                std::mem::size_of::<T>(),
-                self.max_bytes
-            ))),
+/// Runs `work` under `watcher`.
+pub fn watched<T>(watcher: Watcher, work: impl FnOnce() -> T) -> T {
+    struct Before(Option<Watcher>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            watch(self.0.take());
         }
     }
-    /// Budget-checked `Vec::with_capacity` that reports allocator failure as
-    /// a typed `resource()` error.
-    pub fn vec<T>(&self, count: usize, stage: &'static str) -> Result<Vec<T>> {
-        self.admit::<T>(count, stage)?;
-        let mut v = Vec::new();
-        v.try_reserve_exact(count)
-            .map_err(|_| resource(format!("{stage} could not reserve {count} elements")))?;
-        Ok(v)
-    }
+    let _before = Before(watch(Some(watcher)));
+    work()
 }
 
-/// Per-call control block: token, reporter, check interval, byte budget.
-pub struct Control<'a> {
-    pub token: CancellationToken,
-    pub progress: &'a mut dyn Progress,
-    /// Poll the token and report at most every `interval` steps (>= 1).
-    pub interval: u64,
-    pub memory: AllocationBudget,
-    phase: &'static str,
-    last_done: u64,
-    since_check: u64,
+/// The allocator of a module reports its blocks here; without reports there is no limit.
+pub fn allocated(bytes: usize) {
+    LIVE_BYTES.set(LIVE_BYTES.get().wrapping_add(bytes));
+}
+pub fn freed(bytes: usize) {
+    LIVE_BYTES.set(LIVE_BYTES.get().wrapping_sub(bytes));
 }
 
-impl<'a> Control<'a> {
-    pub fn new(token: CancellationToken, progress: &'a mut dyn Progress) -> Self {
-        Self {
-            token,
-            progress,
-            interval: 1,
-            memory: AllocationBudget::default(),
-            phase: "",
-            last_done: 0,
-            since_check: 0,
-        }
+/// Refuses buffers of so many bytes before anything of them is allocated.
+pub fn admit(bytes: usize, stage: &'static str) -> Result<()> {
+    if LIVE_BYTES.get().saturating_add(bytes) <= MAX_LIVE_BYTES {
+        return Ok(());
     }
-    /// Never cancelled, no reporter, default byte budget.
-    pub fn none() -> Control<'static> {
-        // Leaking a zero-sized value allocates nothing.
-        let progress: &'static mut NoProgress = Box::leak(Box::new(NoProgress));
-        Control::new(CancellationToken::never(), progress)
-    }
-    pub fn with_interval(mut self, interval: u64) -> Self {
-        self.interval = interval.max(1);
-        self
-    }
-    pub fn with_memory(mut self, memory: AllocationBudget) -> Self {
-        self.memory = memory;
-        self
-    }
-    /// Start a phase: polls the token and reports `0/total`.
-    pub fn begin(&mut self, phase: &'static str, total: u64) -> Result<()> {
-        self.phase = phase;
-        self.last_done = 0;
-        self.since_check = 0;
-        self.token.check(phase)?;
-        self.progress.report(ProgressUpdate { phase, done: 0, total, message: None });
+    Err(resource(format!(
+        "{stage} needs more than {} GiB of memory",
+        MAX_LIVE_BYTES >> 30
+    )))
+}
+
+fn ask(stage: &'static str) -> Result<()> {
+    let place = PLACE.get();
+    let stage = if place.stage.is_empty() {
+        stage
+    } else {
+        place.stage
+    };
+    // Out of its slot while it is told, so that it may use the kernel itself.
+    let Some(mut watcher) = WATCHER.take() else {
+        return Ok(());
+    };
+    let goes_on = watcher(stage, (place.start * 100.) as u32);
+    WATCHER.with_borrow_mut(|slot| {
+        slot.get_or_insert(watcher);
+    });
+    if goes_on {
         Ok(())
+    } else {
+        Err(Cancelled { stage }.into())
     }
-    /// One unit of loop work. Every `interval` steps: poll the token and
-    /// report `done/total` (clamped so `done` never decreases or exceeds `total`).
-    pub fn step(&mut self, done: u64, total: u64) -> Result<()> {
-        self.since_check += 1;
-        if self.since_check < self.interval {
-            return Ok(());
-        }
-        self.since_check = 0;
-        self.token.check(self.phase)?;
-        let done = done.min(total).max(self.last_done);
-        if done != self.last_done {
-            self.last_done = done;
-            self.progress.report(ProgressUpdate { phase: self.phase, done, total, message: None });
-        }
-        Ok(())
+}
+
+/// Counts the work since the last look at the memory and at the watcher.
+fn work(amount: u32, stage: &'static str) -> Result<()> {
+    let unasked = UNASKED.get() + amount;
+    if unasked < PATIENCE {
+        UNASKED.set(unasked);
+        return Ok(());
     }
-    /// Close the phase: polls the token and reports `total/total`.
-    pub fn finish(&mut self, total: u64, message: Option<&str>) -> Result<()> {
-        self.token.check(self.phase)?;
-        self.last_done = total;
-        self.progress.report(ProgressUpdate { phase: self.phase, done: total, total, message });
-        Ok(())
+    UNASKED.set(0);
+    admit(0, stage)?;
+    if WATCHED.get() { ask(stage) } else { Ok(()) }
+}
+
+/// One turn of a loop whose length nobody knows, so that it has no share in the percentage.
+pub fn poll(stage: &'static str) -> Result<()> {
+    work(TURN, stage)
+}
+
+/// A condition that holds: the kernel checks them wherever it works for long.
+pub fn checked() -> Result<()> {
+    work(1, "kernel operation")
+}
+
+/// A part of an operation made of steps of about the same length. It ends when dropped, and
+/// so must not live across a pause of the operation.
+#[must_use]
+pub struct Stage {
+    name: &'static str,
+    outer: Place,
+    steps: usize,
+    begun: usize,
+}
+
+impl Stage {
+    pub fn new(name: &'static str, steps: usize) -> Self {
+        let outer = PLACE.get();
+        let stage = Self {
+            name,
+            outer,
+            steps: steps.max(1),
+            begun: 0,
+        };
+        stage.enter(0, 1);
+        stage
+    }
+    fn enter(&self, done: usize, count: usize) {
+        let Place {
+            stage,
+            start,
+            width,
+        } = self.outer;
+        let step = width / self.steps as f64;
+        // A step beyond the promised ones stays at the end.
+        let done = done.min(self.steps);
+        PLACE.set(Place {
+            stage: if stage.is_empty() { self.name } else { stage },
+            start: start + step * done as f64,
+            width: step * count.min(self.steps - done) as f64,
+        });
+    }
+    /// Begins the next step.
+    pub fn step(&mut self) -> Result<()> {
+        self.steps(1)
+    }
+    /// Begins a step as long as `count` usual ones.
+    pub fn steps(&mut self, count: usize) -> Result<()> {
+        self.after(self.begun, count)
+    }
+    /// Begins the `count` steps that follow `done` others, for work that counts what is behind it.
+    pub fn after(&mut self, done: usize, count: usize) -> Result<()> {
+        self.enter(done, count);
+        self.begun = done.saturating_add(count);
+        admit(0, self.name)?;
+        if WATCHED.get() {
+            ask(self.name)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        PLACE.set(self.outer);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::rc::Rc;
 
-    #[test]
-    fn token_clones_share_the_flag_and_never_is_inert() {
-        let t = CancellationToken::new();
-        let c = t.clone();
-        assert!(t.check("s").is_ok());
-        c.cancel();
-        assert_eq!(t.check("s"), Err(Cancelled { stage: "s" }));
-        let n = CancellationToken::never();
-        n.cancel();
-        assert!(n.check("s").is_ok() && !n.is_cancelled());
-        let e: Error = Cancelled { stage: "loop" }.into();
-        assert!(is_cancelled(&e) && e.message.contains("loop"));
+    type Told = Rc<RefCell<Vec<(&'static str, u32)>>>;
+    fn recorder(told: &Told) -> Watcher {
+        let told = told.clone();
+        Box::new(move |stage, percent| {
+            told.borrow_mut().push((stage, percent));
+            true
+        })
     }
 
     #[test]
-    fn cancel_after_fires_on_the_requested_poll() {
-        let t = CancellationToken::cancel_after(2);
-        assert!(t.check("a").is_ok());
-        assert!(t.check("a").is_ok());
-        assert!(t.check("a").is_err());
-        assert!(t.is_cancelled());
+    fn token_clones_share_the_flag() {
+        let token = CancellationToken::new();
+        let other = token.clone();
+        assert!(token.check("s").is_ok());
+        other.cancel();
+        assert_eq!(token.check("s"), Err(Cancelled { stage: "s" }));
+        let error: Error = Cancelled { stage: "loop" }.into();
+        assert!(is_cancelled(&error) && error.message.contains("loop"));
     }
 
     #[test]
-    fn control_reports_monotonic_progress_to_total() {
-        let mut rec = RecordedProgress::default();
-        {
-            let mut c = Control::new(CancellationToken::new(), &mut rec).with_interval(2);
-            c.begin("p", 10).unwrap();
-            for d in [1, 3, 2, 5, 4, 20] {
-                c.step(d, 10).unwrap();
+    fn stages_inside_a_step_share_its_part_of_the_way() {
+        let told = Told::default();
+        watched(recorder(&told), || -> Result<()> {
+            let mut outer = Stage::new("outer", 4);
+            for _ in 0..2 {
+                outer.step()?;
+                let mut inner = Stage::new("inner", 5);
+                for _ in 0..5 {
+                    inner.step()?;
+                }
             }
-            c.finish(10, Some("ok")).unwrap();
-        }
-        let done: Vec<u64> = rec.0.iter().map(|r| r.1).collect();
-        assert!(done.windows(2).all(|w| w[0] <= w[1]), "{done:?}");
-        assert_eq!(rec.0.last().unwrap().1, 10);
-        assert_eq!(rec.0.last().unwrap().3.as_deref(), Some("ok"));
+            // One step as long as two usual ones, and then one more than was promised.
+            outer.steps(2)?;
+            Stage::new("inner", 2).step()?;
+            outer.step()
+        })
+        .unwrap();
+        let percents: Vec<u32> = told.borrow().iter().map(|&(_, percent)| percent).collect();
+        assert_eq!(
+            percents,
+            [0, 0, 5, 10, 15, 20, 25, 25, 30, 35, 40, 45, 50, 50, 100]
+        );
+        assert!(told.borrow().iter().all(|&(stage, _)| stage == "outer"));
+        // Work that knows how much of it is behind.
+        told.borrow_mut().clear();
+        watched(recorder(&told), || {
+            let mut stage = Stage::new("search", 8);
+            [0, 3, 7, 9]
+                .into_iter()
+                .try_for_each(|done| stage.after(done, 1))
+        })
+        .unwrap();
+        assert_eq!(
+            *told.borrow(),
+            [
+                ("search", 0),
+                ("search", 37),
+                ("search", 87),
+                ("search", 100)
+            ]
+        );
+        // The next operation begins its own way.
+        watched(recorder(&told), || Stage::new("next", 3).step()).unwrap();
+        assert_eq!(told.borrow().last(), Some(&("next", 0)));
     }
 
     #[test]
-    fn allocation_budget_refuses_before_allocating() {
-        let b = AllocationBudget { max_bytes: 64 };
-        assert!(b.vec::<u64>(8, "s").is_ok());
-        let e = b.vec::<u64>(9, "stage-x").unwrap_err();
-        assert_eq!(e.code, crate::RESOURCE_LIMIT);
-        assert!(e.message.contains("stage-x"));
-        assert!(AllocationBudget::default().admit::<u64>(usize::MAX, "s").is_err());
+    fn an_answer_stops_the_operation_at_that_step() {
+        for allowed in [0, 1, 7] {
+            let mut left = allowed;
+            let mut done = 0;
+            let watcher = Box::new(move |_: &'static str, _| {
+                left -= 1;
+                left >= 0
+            });
+            let result = watched(watcher, || {
+                let mut stage = Stage::new("work", 100);
+                for _ in 0..100 {
+                    stage.step()?;
+                    done += 1;
+                }
+                Ok(())
+            });
+            let error: Error = result.unwrap_err();
+            assert!(
+                is_cancelled(&error) && error.message.contains("work"),
+                "{error:?}"
+            );
+            assert_eq!(done, allowed);
+        }
+        // Nobody watches any more, and the place is given back.
+        assert!(!WATCHED.get() && PLACE.get().stage.is_empty());
+        Stage::new("work", 1).step().unwrap();
+    }
+
+    #[test]
+    fn work_without_a_known_length_asks_now_and_then() {
+        let told = Told::default();
+        let turns = PATIENCE / TURN;
+        let search = |turns| (0..turns).try_for_each(|_| poll("search"));
+        watched(recorder(&told), || search(10 * turns)).unwrap();
+        assert_eq!(*told.borrow(), [("search", 0); 10]);
+        told.borrow_mut().clear();
+        let conditions = || (0..PATIENCE).try_for_each(|_| crate::check(true, "holds"));
+        watched(recorder(&told), conditions).unwrap();
+        assert_eq!(*told.borrow(), [("kernel operation", 0)]);
+        for work in [
+            || (0..PATIENCE / TURN).try_for_each(|_| poll("search")),
+            conditions,
+        ] {
+            let stopped = watched(Box::new(|_, _| false), work);
+            assert!(is_cancelled(&stopped.unwrap_err()));
+            assert!(work().is_ok());
+        }
+        // A condition that does not hold is told as before.
+        let refused = watched(Box::new(|_, _| false), || crate::check(false, "holds"));
+        assert_eq!(refused.unwrap_err().code, crate::INVALID_INPUT);
+    }
+
+    #[test]
+    fn a_watcher_may_use_what_it_watches() {
+        let watcher = Box::new(|_: &'static str, _| Stage::new("nested", 2).step().is_ok());
+        watched(watcher, || Stage::new("work", 2).step()).unwrap();
+        assert!(WATCHER.with_borrow(Option::is_none));
+    }
+
+    #[test]
+    fn an_operation_that_takes_all_the_memory_is_refused() {
+        allocated(MAX_LIVE_BYTES);
+        assert!(poll("fit").is_ok());
+        allocated(1);
+        let search = (0..PATIENCE / TURN).try_for_each(|_| poll("fit"));
+        for refused in [search, Stage::new("fit", 1).step(), admit(0, "fit")] {
+            let error = refused.unwrap_err();
+            assert_eq!(error.code, crate::RESOURCE_LIMIT);
+            assert_eq!(error.message, "fit needs more than 2 GiB of memory");
+        }
+        freed(MAX_LIVE_BYTES + 1);
+        assert!(poll("fit").is_ok() && admit(MAX_LIVE_BYTES, "fit").is_ok());
+        for bytes in [MAX_LIVE_BYTES + 1, usize::MAX] {
+            assert_eq!(admit(bytes, "fit").unwrap_err().code, crate::RESOURCE_LIMIT);
+        }
     }
 }

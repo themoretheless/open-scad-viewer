@@ -1,11 +1,14 @@
 import { onUnmounted, ref, watch } from 'svet'
+import { cadCancel } from '../../app/cadProgress'
 import type { UseFileExchangeOptions } from './useFileExchange'
 
 /** Publish a single undoable addition after validating the complete STEP
- * result. Only a cancellable worker import advertises a cancel action. */
+ * result. The worker prepares it, so the window answers and the import can be cancelled until the
+ * project takes the result. */
 export function useStepImport(options: UseFileExchangeOptions) {
   const {
     document,
+    history,
     props,
     label,
     isRestoreDisposed,
@@ -36,6 +39,7 @@ export function useStepImport(options: UseFileExchangeOptions) {
     { flush: 'sync' },
   )
   onUnmounted(cancelStepImport)
+  watch(stepCancellable, can => (cadCancel.value = can ? cancelStepImport : null), { flush: 'sync' })
   async function importStep(event: Event) {
     const input = event.target as HTMLInputElement,
       file = input.files?.[0]
@@ -53,13 +57,18 @@ export function useStepImport(options: UseFileExchangeOptions) {
       if (!file) return
       if (file.size > 16 * 1024 * 1024) throw Error('STEP file exceeds 16 MiB.')
       const text = await file.text()
-      const { prepareSolidStepImport, stepImportNotice } = await import('../../kernel/solidStepExchange')
+      const [{ importStepInWorker }, { stepImportNotice }] = await Promise.all([
+        import('../../kernel/retainedCadClient'),
+        import('../../kernel/solidStepExchange'),
+      ])
       if (isRestoreDisposed() || !props.open || document.value !== before)
         throw Error('The scene changed during STEP import. Import again to add its bodies.')
       signal.throwIfAborted()
       cancelCommand()
-      const imported = await prepareSolidStepImport(text, before, signal, () => {
-        stepCancellable.value = true
+      stepCancellable.value = true
+      const imported = await importStepInWorker(text, before, {
+        signal,
+        documentDelta: () => history.canonicalText(before),
       })
       stepCancellable.value = false
       signal.throwIfAborted()

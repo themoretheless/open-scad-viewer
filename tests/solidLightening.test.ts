@@ -1,7 +1,8 @@
 import { it, expect } from 'vitest'
-import { lightenSolid, lighteningCells, type LighteningOptions } from '../src/kernel/solidLightening'
-import { extrudeDirectSketch } from '../src/app/directModeling'
+import { lightenSolids, lighteningCells, type LighteningOptions } from '../src/kernel/solidLightening'
+import { extrudeDirectSketch, extrudeSketchBrep, type DirectBody, type DirectSketch } from '../src/app/directModeling'
 import { inspectPolygonMesh } from '../src/kernel/geometry/polygon'
+const lighten = (body: DirectBody, options: LighteningOptions) => lightenSolids([body], options)[0]!
 const box = () =>
   extrudeDirectSketch(
     {
@@ -69,7 +70,7 @@ it('returns no openings for consumed cells without trapping the shared kernel', 
 it.each(['x', 'y', 'z'] as const)(
   'cuts isogrid channels along %s with a bottom skin',
   axis => {
-    const result = lightenSolid(box(), { ...o, pattern: 'isogrid', axis, rim: 0.5, bottom: 0.6, cell: 6 })
+    const result = lighten(box(), { ...o, pattern: 'isogrid', axis, rim: 0.5, bottom: 0.6, cell: 6 })
     const report = inspectPolygonMesh(result.mesh)
     expect(report.closed).toBe(true)
     expect(report.degenerateTriangles).toBe(0)
@@ -83,7 +84,7 @@ it.each(['grid', 'triangles', 'isogrid', 'honeycomb', 'web'] as const)(
   pattern => {
     const b = box(),
       before = structuredClone(b),
-      r = lightenSolid(b, { ...o, pattern }),
+      r = lighten(b, { ...o, pattern }),
       report = inspectPolygonMesh(r.mesh)
     expect(report.closed).toBe(true)
     expect(report.signedVolumeMm3).toBeGreaterThan(0)
@@ -99,14 +100,14 @@ it('has repeatable random cells and distinct seeds', () => {
 it('preserves bottom skin and accepts different channel axes', () => {
   for (const axis of ['x', 'y', 'z'] as const) {
     const b = box(),
-      r = lightenSolid(b, { ...o, pattern: 'grid', axis, rim: 0.5, bottom: 0.6, cell: 6 })
+      r = lighten(b, { ...o, pattern: 'grid', axis, rim: 0.5, bottom: 0.6, cell: 6 })
     expect(inspectPolygonMesh(r.mesh).closed).toBe(true)
   }
 }, 20000)
 it('rejects sub-line ribs and oversized generation before expensive geometry', () => {
-  expect(() => lightenSolid(box(), { ...o, rib: 0.3 })).toThrow('extrusion lines')
-  expect(() => lightenSolid(box(), { ...o, cell: 1, rib: 0.2, lineWidth: 0.1, perimeters: 1 })).toThrow('144')
-  expect(() => lightenSolid(box(), { ...o, bottom: 5 })).toThrow('consume')
+  expect(() => lighten(box(), { ...o, rib: 0.3 })).toThrow('extrusion lines')
+  expect(() => lighten(box(), { ...o, cell: 1, rib: 0.2, lineWidth: 0.1, perimeters: 1 })).toThrow('144')
+  expect(() => lighten(box(), { ...o, bottom: 5 })).toThrow('consume')
 })
 it('retains a complete bottom face and survives source/parser round-trip', async () => {
   const { patchMainSource } = await import('../src/app/mainSourceEditing'),
@@ -116,7 +117,7 @@ it('retains a complete bottom face and survives source/parser round-trip', async
   const source = 'cube([20,16,4]); translate([25,0,0]) cube(2);',
     meshes = (await parseOpenSCAD(source)).meshes,
     bodies = meshes.map(sceneBody),
-    b = lightenSolid(bodies[0], o)
+    b = lighten(bodies[0], o)
   let bottomArea = 0
   for (let t = 0; t < b.mesh.indices.length; t += 3) {
     const p = Array.from(b.mesh.indices.slice(t, t + 3)).map(i => Array.from(b.mesh.positions.slice(i * 3, i * 3 + 3)))
@@ -132,3 +133,39 @@ it('retains a complete bottom face and survives source/parser round-trip', async
   expect(rebuilt.meshes).toHaveLength(2)
   expect(inspectPolygonMesh(sceneBody(rebuilt.meshes[0], 0).mesh).closed).toBe(true)
 })
+it.each(['grid', 'triangles', 'isogrid', 'honeycomb', 'web'] as const)(
+  'gives every part of a selection the %s cuts it gets alone',
+  pattern => {
+    const options = { ...o, pattern }
+    const parts = [
+      [20, 16, 4],
+      [30, 24, 6],
+      [24, 40, 5],
+    ].map(([width, depth, height], i): DirectBody => {
+      const sketch: DirectSketch = {
+        id: `s${i}`,
+        name: 'plate',
+        closed: true,
+        points: [
+          [0, 0],
+          [width!, 0],
+          [width!, depth!],
+          [0, depth!],
+        ],
+      }
+      const body = extrudeDirectSketch(sketch, height!, `part ${i}`)
+      return i === 1 ? { ...body, brep: extrudeSketchBrep(sketch, height!) } : body
+    })
+    const together = lightenSolids(parts, options)
+    expect(together).toEqual(parts.map(part => lighten(part, options)))
+    expect(together.map(part => part.id)).toEqual(parts.map(part => part.id))
+    expect(together.map(part => !!part.brep && !!part.directJournal)).toEqual([false, true, false])
+    for (const [i, part] of together.entries()) {
+      const before = inspectPolygonMesh(parts[i]!.mesh),
+        after = inspectPolygonMesh(part.mesh)
+      expect(after.closed).toBe(true)
+      expect(after.signedVolumeMm3).toBeLessThan(before.signedVolumeMm3 * 0.9)
+    }
+  },
+  20000,
+)

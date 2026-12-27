@@ -6,7 +6,7 @@ import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { applySolidSceneEdit, type SolidSceneEditOptions } from '../src/kernel/solidSceneEdit'
 import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
-import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
+import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 
 const edit = (options: Partial<SolidSceneEditOptions>): SolidSceneEditOptions => ({
   operation: 'transform',
