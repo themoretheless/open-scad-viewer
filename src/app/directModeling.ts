@@ -641,6 +641,15 @@ const sameSnapshotText = (a: DirectSnapshot, b: DirectSnapshot): boolean => {
   }
   return unpackHistoryText(a) === unpackHistoryText(b)
 }
+/** A copy for the history to own. The geometry of a linked body follows from its source and is not a
+ * part of any snapshot, so it stays the geometry of the published document: a large assembly holds
+ * a thousand of these, and copying them blocks the page. */
+function ownedItem(item: object): object {
+  const { instance, mesh, brep } = item as Partial<DirectBody>
+  if (!instance || !mesh) return cloneDocumentTree(item)
+  const own = cloneDocumentTree({ ...item, mesh: null, ...(brep && { brep: null }) })
+  return Object.assign(own, { mesh, ...(brep && { brep }) })
+}
 export class DirectHistory {
   private restoreGeneration = 0
   /** Synchronous commit/undo/redo re-validate on this thread; unchanged linked instances
@@ -755,7 +764,7 @@ export class DirectHistory {
             for (const old of items as { id: string }[]) if (old && typeof old.id === 'string') known.set(old.id, old)
         }
         const previous = known.get((item as { id: string }).id)
-        own = previous && sameMeshJson(previous, item) ? previous : cloneDocumentTree(item)
+        own = previous && sameMeshJson(previous, item) ? previous : ownedItem(item)
         this.twins.set(item, own)
         return own
       })
@@ -843,13 +852,16 @@ export class DirectHistory {
     this.publish(copy)
     return copy
   }
+  /** The published copy of the current state, to read and to send to a worker, never to change. */
+  get view(): DirectDocument {
+    const published = this.published
+    return published && this.canonical.get(published) === this.current ? published : this.syncedDocument
+  }
   /** The current state to build an edit from: its lists are new, its objects are the published
    * ones, so replace an object instead of changing it. Objects an edit leaves alone need no copy,
    * comparison or serialization when it is committed. */
   get draft(): DirectDocument {
-    const published = this.published
-    const state = published && this.canonical.get(published) === this.current ? published : this.syncedDocument
-    const out = { ...state } as Record<string, unknown>
+    const out = { ...this.view } as Record<string, unknown>
     for (const key of Object.keys(out)) if (Array.isArray(out[key])) out[key] = [...(out[key] as unknown[])]
     return out as unknown as DirectDocument
   }

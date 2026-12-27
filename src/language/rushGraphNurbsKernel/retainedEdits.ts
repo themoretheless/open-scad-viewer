@@ -4,6 +4,9 @@ import { selectBrepEdges } from './selectBrepEdges'
 import type { NurbsCurve } from '../../kernel/nurbsCurve'
 import type { NurbsSurface } from '../../kernel/nurbsSurface'
 import { callGeometryRust, GeometryKernelError } from '../../kernel/geometry/kernel'
+import { measureSolidDistance } from '../../kernel/solidDistance'
+import { measureShellDistance } from '../../kernel/solidMeasurements'
+import { DEFAULT_VOLUME_VALIDITY_LIMITS } from '../../kernel/solidDistanceLimits'
 import {
   type NurbsBrep,
   type BoreEnd,
@@ -13,6 +16,7 @@ import {
   checkSolidClearance,
   assembleSolids,
   moveWithClearance,
+  turnWithClearance,
   chamferNurbsBrepEdges,
   filletNurbsBrepEdges,
   thickenSurface,
@@ -27,8 +31,10 @@ type Edit = Extract<
   {
     op:
       | 'brep_require_clearance'
+      | 'brep_measure_distance'
       | 'brep_assemble_solids'
       | 'brep_move_with_clearance'
+      | 'brep_turn_with_clearance'
       | 'brep_boolean'
       | 'brep_chamfer'
       | 'brep_fillet'
@@ -52,6 +58,98 @@ function boreProfile(kind: BoreEnd['kind'], dims: number[]): BoreEnd {
   if (kind === 'counterbore' && dims.length === 2) return { kind, radiusMm: dims[0]!, depthMm: dims[1]! }
   if (kind === 'chamfer' && dims.length === 2) return { kind, widthMm: dims[0]!, depthMm: dims[1]! }
   throw Error('Wrong number of dimensions for bore end ' + kind)
+}
+
+type ClearanceEdit = Extract<
+  Edit,
+  {
+    op:
+      | 'brep_move_with_clearance'
+      | 'brep_turn_with_clearance'
+      | 'brep_assemble_solids'
+      | 'brep_require_clearance'
+      | 'brep_measure_distance'
+  }
+>
+
+/** Keeps the body only when the requested gap is proved; a measurement always keeps it. */
+function clearanceEdit(
+  n: ClearanceEdit,
+  body: (id: string) => NurbsBrep,
+  curve: (id: string) => NurbsCurve,
+): { model: NurbsBrep; report: object } {
+  switch (n.op) {
+    case 'brep_move_with_clearance': {
+      const { model, report } = moveWithClearance(
+        body(n.inputs[0]),
+        body(n.inputs[1]),
+        curve(n.inputs[2]),
+        n.minimum_mm,
+        n.max_work,
+      )
+      if (!model) {
+        const interval = report.intervals.at(-1)
+        throw Error(`Path clearance unproved on [${interval?.parameter.join(', ')}] (${report.status})`)
+      }
+      return { model, report }
+    }
+    case 'brep_turn_with_clearance': {
+      const { model, report } = turnWithClearance(body(n.inputs[0]), body(n.inputs[1]), {
+        originMm: n.origin_mm,
+        axis: n.axis,
+        angleDeg: n.angle_deg,
+        shiftMm: n.shift_mm,
+        minimumMm: n.minimum_mm,
+        maxWork: n.max_work,
+      })
+      if (!model) {
+        const interval = report.intervals.at(-1)
+        throw Error(`Turn clearance unproved on [${interval?.degrees.join(', ')}] degrees (${report.status})`)
+      }
+      return { model, report }
+    }
+    case 'brep_assemble_solids': {
+      const { model, report } = assembleSolids(
+        n.inputs.map(id => body(id)),
+        n.minimum_mm,
+        n.max_work,
+      )
+      if (!model) {
+        const pair = report.blockingPair?.map(index => index + 1).join(' and ')
+        throw Error(`Assembly clearance ${n.minimum_mm} mm unproved for parts ${pair} (${report.status})`)
+      }
+      return { model, report }
+    }
+    case 'brep_require_clearance': {
+      const model = body(n.inputs[0])
+      const report = checkSolidClearance(model, body(n.inputs[1]), n.minimum_mm, n.max_work)
+      if (report.status !== 'clear')
+        throw Error(
+          `Required clearance ${n.minimum_mm} mm is unproved (${report.status}, lower bound ${report.lowerMm} mm)`,
+        )
+      return { model, report }
+    }
+    case 'brep_measure_distance': {
+      const model = body(n.inputs[0])
+      const common = {
+        a: model,
+        b: body(n.inputs[1]),
+        toleranceMm: n.tolerance_mm,
+        toleranceUv: 1e-8,
+        maxCells: n.max_cells,
+        maxDomainCells: 1_000_000,
+      }
+      const solid = measureSolidDistance({
+        ...common,
+        maxPairs: 100,
+        maxContactPairs: 1_000,
+        validityLimits: DEFAULT_VOLUME_VALIDITY_LIMITS,
+      })
+      // Rounded edges leave a volume unproved. Its boundary can still be measured; the report says so.
+      const report = solid.reason === 'volume-validity-unproven' ? measureShellDistance(common) : solid
+      return { model, report }
+    }
+  }
 }
 
 export function retainedEdit(
@@ -84,41 +182,12 @@ export function retainedEdit(
         },
       })
     }
-    case 'brep_move_with_clearance': {
-      const { model, report } = moveWithClearance(
-        body(n.inputs[0]),
-        body(n.inputs[1]),
-        curve(n.inputs[2]),
-        n.minimum_mm,
-        n.max_work,
-      )
-      if (!model) {
-        const interval = report.intervals.at(-1)
-        throw Error(`Path clearance unproved on [${interval?.parameter.join(', ')}] (${report.status})`)
-      }
-      return { model, report }
-    }
-    case 'brep_assemble_solids': {
-      const { model, report } = assembleSolids(
-        n.inputs.map(id => body(id)),
-        n.minimum_mm,
-        n.max_work,
-      )
-      if (!model) {
-        const pair = report.blockingPair?.map(index => index + 1).join(' and ')
-        throw Error(`Assembly clearance ${n.minimum_mm} mm unproved for parts ${pair} (${report.status})`)
-      }
-      return { model, report }
-    }
-    case 'brep_require_clearance': {
-      const model = body(n.inputs[0])
-      const report = checkSolidClearance(model, body(n.inputs[1]), n.minimum_mm, n.max_work)
-      if (report.status !== 'clear')
-        throw Error(
-          `Required clearance ${n.minimum_mm} mm is unproved (${report.status}, lower bound ${report.lowerMm} mm)`,
-        )
-      return { model, report }
-    }
+    case 'brep_move_with_clearance':
+    case 'brep_turn_with_clearance':
+    case 'brep_assemble_solids':
+    case 'brep_require_clearance':
+    case 'brep_measure_distance':
+      return clearanceEdit(n, body, curve)
     case 'brep_boolean':
       return { model: booleanNurbsBrep(body(n.inputs[0]), body(n.inputs[1]), n.operation) }
     case 'brep_chamfer': {

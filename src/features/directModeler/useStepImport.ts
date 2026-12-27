@@ -64,8 +64,8 @@ export function useStepImport(options: UseFileExchangeOptions) {
       stepCancellable.value = false
       signal.throwIfAborted()
       const changed = Error(
-        imported.report.retained
-          ? 'AP242 original saved, but the scene changed during import. Import again to add its bodies.'
+        imported.report.retained || imported.originalFile
+          ? 'STEP original saved, but the scene changed during import. Import again to add its bodies.'
           : 'The scene changed during STEP import. Import again to add its bodies.',
       )
       if (isRestoreDisposed() || !props.open || document.value !== before) throw changed

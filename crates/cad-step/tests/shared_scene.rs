@@ -28,7 +28,7 @@ fn grid(count: usize) -> String {
 fn repeated_parts_are_built_once_and_named_by_every_occurrence() {
     let text = grid(6);
     let (expanded, tree) = import_step_geometry_with_scene(&text).unwrap();
-    let (shared, shared_tree) = import_step_shared_scene(&text).unwrap();
+    let (shared, shared_tree, _) = import_step_shared_scene(&text).unwrap();
     let (tree, shared_tree) = (tree.unwrap().assembly, shared_tree.unwrap().assembly);
     assert_eq!((expanded.model.bodies.len(), shared.model.bodies.len()), (6, 2));
     assert_eq!(shared.model.faces.len(), 12);
@@ -53,7 +53,7 @@ fn repeated_parts_are_built_once_and_named_by_every_occurrence() {
 fn an_assembly_beyond_the_model_limit_opens_by_its_parts() {
     let text = grid(700);
     assert_eq!(import_step_geometry(&text).err().unwrap().code, "BREP_RESOURCE_LIMIT");
-    let (shared, tree) = import_step_shared_scene(&text).unwrap();
+    let (shared, tree, _) = import_step_shared_scene(&text).unwrap();
     assert_eq!(shared.model.bodies.len(), 2);
     assert_eq!(tree.unwrap().assembly.iter().map(|node| node.bodies.len()).sum::<usize>(), 700);
 }
@@ -65,7 +65,7 @@ fn a_colour_of_one_occurrence_stays_with_it() {
     let red = |on: bool| on.then_some(StepOccurrenceColour { name: "", rgb: [1., 0., 0.] });
     let text = export_named_styled_step_assembly(&assembly, &[], &[None; 4], &[red(false), red(false), red(true), red(false)])
         .unwrap();
-    let (shared, tree) = import_step_shared_scene(&text).unwrap();
+    let (shared, tree, _) = import_step_shared_scene(&text).unwrap();
     assert_eq!(shared.model.bodies.len(), 2);
     let tree = tree.unwrap();
     assert!((0..2).all(|body| tree.presentation.body_style(body).is_none()));

@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { createMainSolidWorkerHandler } from '../src/kernel/mainSolidWorkerRuntime'
-import type { MainSolidResponse } from '../src/kernel/mainSolidProtocol'
+import type { MainSolidJob, MainSolidResponse } from '../src/kernel/mainSolidProtocol'
 import { applyDirectDocumentDelta } from '../src/kernel/directDocumentDelta'
 import {
   DirectHistory,
   extrudeDirectSketch,
+  parseDirectDocument,
   serializeDirectDocument,
   type DirectDocument,
 } from '../src/app/directModeling'
@@ -86,6 +87,99 @@ it('a resident drag base gives the same documents as sending the whole document 
   // The unmoved sketch travels as its id and is the base's own object.
   expect(viaDelta(3).sketches[0]).toBe(document.sketches[0])
   expect(messages[4]).toMatchObject({ ok: false, error: { code: 'CAD_RESIDENT_MISSING' } })
+})
+
+it('commands on a snapshot text answer like commands on the document, again and again', async () => {
+  const line = { degree: 1, knots: [0, 0, 1, 1], weights: [1, 1] }
+  const controlPoints = [
+    [0, 0, 0],
+    [10, 0, 0],
+  ]
+  const curve = { id: 'c', name: 'c', curve: { ...line, controlPoints } }
+  const document = new DirectHistory({ ...scene(), curves: [curve] } as DirectDocument).syncedDocument
+  const text = serializeDirectDocument(document)
+  const messages: MainSolidResponse[] = [],
+    handle = createMainSolidWorkerHandler(message => messages.push(message))
+  let id = 0
+  const answer = async (job: MainSolidJob, snapshot: boolean) => {
+    const request = snapshot
+      ? { job: { ...job, document: null } as unknown as MainSolidJob, documentText: text, documentDelta: true as const }
+      : { job: structuredClone(job) }
+    await handle({ version: 1, id: ++id, ...request })
+    const message = messages.at(-1)!
+    if (!message.ok) throw Error(message.error.message)
+    return message.result as unknown as Record<string, unknown>
+  }
+  const target = document.bodies.at(-1)!.id
+  const primitive = { size: 5, topRadius: 1, innerRadius: 1, round: 'exact', segments: 24 } as const
+  const jobs: MainSolidJob[] = [
+    { kind: 'primitive', document, options: { ...primitive, kind: 'box', id: 'new', name: 'new' } },
+    { kind: 'sceneEdit', document, options: move(4) },
+    {
+      kind: 'sketchEdit',
+      document,
+      options: {
+        operation: 'fillet',
+        id: 's',
+        vertex: 0,
+        radius: 2,
+        count: 2,
+        center: [0, 0],
+        sweep: 360,
+        copyIds: [],
+      },
+    },
+    { kind: 'nurbsEdit', document, options: { kind: 'elevate', id: 'c', axis: 'curve' } },
+    { kind: 'boolean', document, options: { operation: 'union', a: ['source'], b: [target], segments: 24, ru: false } },
+  ]
+  for (const job of [...jobs, ...jobs]) {
+    const whole = await answer(job, false),
+      short = await answer(job, true)
+    const [expected, delta] = 'document' in whole ? [whole.document, short.document] : [whole, short]
+    const rebuilt = applyDirectDocumentDelta(document, delta)!
+    expect(stringifyMeshJson(rebuilt), job.kind).toBe(stringifyMeshJson(expected))
+    // The sketch or the curve that the command leaves alone is the published object itself.
+    expect(rebuilt.sketches[0] === document.sketches[0] || rebuilt.curves![0] === document.curves![0]).toBe(true)
+  }
+})
+
+it('Undo and Redo after a command on a snapshot text restore the same documents', async () => {
+  const history = new DirectHistory(scene())
+  const messages: MainSolidResponse[] = []
+  // Buffers leave the worker for good, as they do in a browser.
+  const handle = createMainSolidWorkerHandler((message, transfer) =>
+    messages.push(structuredClone(message, { transfer: transfer ?? [] })),
+  )
+  let id = 0
+  const answer = async (request: object) => {
+    await handle({ version: 1, id: ++id, ...request } as never)
+    const base = history.view
+    return applyDirectDocumentDelta(base, (messages.at(-1) as { result: unknown }).result)!
+  }
+  const states = [history.snapshotKey]
+  for (const x of [3, 5]) {
+    const job = { kind: 'sceneEdit', document: null, options: move(x) }
+    const next = await answer({ job, documentText: history.canonicalText(history.view), documentDelta: true })
+    expect(await history.commitAsync(async () => next)).toBe(true)
+    states.push(history.snapshotKey)
+  }
+  const step = (direction: 'undo' | 'redo') =>
+    history.restoreAsync(direction, text =>
+      answer({ job: { kind: 'restoreDocument', text, base: history.canonicalText(history.view) } }),
+    )
+  for (const [direction, index] of [
+    ['undo', 1],
+    ['redo', 2],
+    ['undo', 1],
+    ['undo', 0],
+    ['redo', 1],
+  ] as const) {
+    expect(await step(direction)).toBe(true)
+    expect(history.snapshotKey).toBe(states[index])
+    // The geometry of the linked bodies is whole, not only the snapshot, which leaves it out.
+    const cold = parseDirectDocument(states[index]!)
+    expect(stringifyMeshJson(history.view)).toBe(stringifyMeshJson(cold))
+  }
 })
 
 it('history commits of worker results reuse unchanged objects and keep the same snapshots', async () => {

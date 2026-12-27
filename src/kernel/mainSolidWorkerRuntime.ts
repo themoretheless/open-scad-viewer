@@ -46,6 +46,7 @@ import {
 } from './solidMeasurements'
 import { booleanMeshObjectsDetailed, repairMeshObject } from './meshEditing'
 import { runMeshTool } from './meshTools'
+import { sectionScene } from './sceneSection'
 import { inspectMeshManifoldObjects } from './meshManifoldDefects'
 import { addSolidPrimitive } from './solidPrimitive'
 import { prepareSolidDisplay } from './solidDisplayPreparation'
@@ -89,6 +90,7 @@ import { callGeometryRust, warmGeometryKernel } from './geometry/kernel'
 import { prepareMainSolidTransfer } from './mainSolidWorkerTransport'
 import { createWorkerHandler } from '../core/workerHandlerRuntime'
 import { directDocumentDelta, directSnapshotDelta, snapshotReusableInstances } from './directDocumentDelta'
+import { documentAnswer, jobDocument, withJobDocument } from './mainSolidDocumentWire'
 import { resolvedInstanceGeometry } from './solidInstances'
 import {
   MAIN_SOLID_JOB_KINDS,
@@ -118,15 +120,24 @@ const validatedDocumentResult = <T extends { document: DirectDocument }>(result:
   ...result,
   document: parseDirectDocument(serializeDirectDocument(result.document), instanceCache),
 })
-/** Delta replies keep the original objects for unchanged IDs in Boolean and Minkowski results. */
-const documentResult = <T extends { document: DirectDocument }>(
-  job: { document: DirectDocument; delta?: true },
-  result: T,
-): T => {
-  const validated = validatedDocumentResult(result)
-  return job.delta === true
-    ? { ...validated, document: directDocumentDelta(job.document, validated.document) as unknown as DirectDocument }
-    : validated
+/** The document of the last request that came as snapshot text. Commands of one preview name the same
+ * state again and again, so its text is parsed once. Operations never change it and answer with
+ * buffers of their own. */
+let heldDocument: { text: string; document: DirectDocument } | null = null
+async function executeRequest(
+  { job, documentText, documentDelta }: MainSolidRequest,
+  onProgress: (progress: MainSolidProgress) => void,
+): Promise<MainSolidResults[keyof MainSolidResults]> {
+  if (documentText !== undefined) {
+    if (heldDocument?.text !== documentText) {
+      heldDocument = null
+      heldDocument = { text: documentText, document: parseDirectDocument(documentText, instanceCache) }
+    }
+    job = withJobDocument(job, heldDocument.document)
+  }
+  const base = documentDelta ? jobDocument(job) : undefined
+  const result = await execute(job, onProgress)
+  return base ? documentAnswer(base, result) : result
 }
 /** The last restored document stays resident with its snapshot text: Undo/Redo steps that start
  * from it (the client's base is that text) reuse its resolved linked instances instead of
@@ -134,7 +145,11 @@ const documentResult = <T extends { document: DirectDocument }>(
 let residentRestore: { text: string; document: DirectDocument } | null = null
 const restoreDocumentResult = (job: { text: string; base?: string; verifyNative?: true }): DirectDocument => {
   let reuse: Map<string, Pick<DirectDocument['bodies'][number], 'mesh' | 'brep'>> | undefined
-  if (typeof job.base === 'string' && residentRestore?.text === job.base && job.text.includes('"instance"')) {
+  // The state before the last command is still here when Undo comes to this worker. The answer
+  // takes its buffers along, so it is no longer held.
+  const before = !job.verifyNative && heldDocument?.text === job.text ? heldDocument.document : undefined
+  if (before) heldDocument = null
+  else if (typeof job.base === 'string' && residentRestore?.text === job.base && job.text.includes('"instance"')) {
     const ids = snapshotReusableInstances(job.base, job.text)
     if (ids.size) {
       reuse = new Map()
@@ -143,7 +158,7 @@ const restoreDocumentResult = (job: { text: string; base?: string; verifyNative?
     }
   }
   residentRestore = null
-  const parsed = parseDirectDocument(job.text, instanceCache, reuse),
+  const parsed = before ?? parseDirectDocument(job.text, instanceCache, reuse),
     next = job.verifyNative ? restoreSolidFullRoundBodies(parsed) : parsed
   // A commit payload (`DirectHistory.commitPayload`) is not always the canonical snapshot text
   // the client later names as `base`; keep the canonical form so the next commit or Undo/Redo
@@ -175,7 +190,7 @@ async function execute(
     case 'g2RunoutSurface':
       return createG2RunoutSurface(job.source, job.plane, job.targetPcurve, job.options)
     case 'minkowski3d':
-      return documentResult(job, (await import('./solidMinkowski')).applySolidMinkowski(job.document, job.options))
+      return validatedDocumentResult((await import('./solidMinkowski')).applySolidMinkowski(job.document, job.options))
     case 'animationFrames':
       return (await import('../exchange/assemblyFrameExport')).exportAssemblyFrames(
         job.document,
@@ -266,6 +281,8 @@ async function execute(
       return repairMeshObject(job.mesh, onProgress)
     case 'meshTool':
       return runMeshTool(job.mesh, job.request, job.other)
+    case 'sceneSection':
+      return sectionScene(job.meshes, job.axis, job.at)
     case 'meshBoolean':
       return booleanMeshObjectsDetailed(job.a, job.b, job.operation, onProgress, job.options)
     case 'meshImport':
@@ -311,7 +328,7 @@ async function execute(
     case 'sketchEdit':
       return applySolidSketchEdit(job.document, job.options)
     case 'boolean':
-      return documentResult(job, applySolidBoolean(job.document, job.options))
+      return validatedDocumentResult(applySolidBoolean(job.document, job.options))
     case 'sceneEdit': {
       const base = residentBase(job)
       return residentResult(
@@ -461,10 +478,10 @@ export function createMainSolidWorkerHandler(
       const onProgress = (progress: MainSolidProgress) =>
         postProgress({ version: 1, id: request.id, kind: request.job.kind, progress })
       const entry = timing.get(request.id)
-      if (!entry) return execute(request.job, onProgress)
+      if (!entry) return executeRequest(request, onProgress)
       const start = performance.now()
       try {
-        return await execute(request.job, onProgress)
+        return await executeRequest(request, onProgress)
       } finally {
         entry.executeMs = performance.now() - start
       }

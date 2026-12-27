@@ -89,8 +89,8 @@ describe('sketch contour projection', () => {
     expect(circle.analytic).toEqual({ kind: 'circle', center: [1, 1], radius: 2, start: 0, sweep: 360 })
   })
 
-  it('turns an open arc on a tilted plane into its exact elliptic curve', () => {
-    const tilt = 0.7
+  it('keeps an arc too flat for a sketch as its exact elliptic curve', () => {
+    const tilt = Math.PI / 2 - 1e-3
     const oblique: SketchPlane = { origin: [1, 2, 3], u: [0, 1, 0], v: [-Math.cos(tilt), 0, Math.sin(tilt)] }
     const arc = {
       closed: false,
@@ -102,14 +102,14 @@ describe('sketch contour projection', () => {
     const n = cross3(oblique.u, oblique.v)
     const samples = sampleSolidNurbsCurve(curve!, 60) as Vec3[]
     const angles = samples.map(p => {
-      expect(dot3(sub(p, oblique.origin), n)).toBeCloseTo(0, 11)
+      expect(dot3(sub(p, oblique.origin), n)).toBeCloseTo(0, 9)
       // Back along the projection direction every point lies on the source circle.
       const back = p.map((x, k) => x - (p[2]! / n[2]) * n[k]!)
-      expect(Math.hypot(back[0]! - 4, back[1]! + 2)).toBeCloseTo(5, 11)
+      expect(Math.hypot(back[0]! - 4, back[1]! + 2)).toBeCloseTo(5, 9)
       return Math.atan2(back[1]! + 2, back[0]! - 4)
     })
-    expect(angles[0]).toBeCloseTo(Math.PI / 6, 11)
-    expect(angles.at(-1)).toBeCloseTo((-170 * Math.PI) / 180, 11)
+    expect(angles[0]).toBeCloseTo(Math.PI / 6, 9)
+    expect(angles.at(-1)).toBeCloseTo((-170 * Math.PI) / 180, 9)
   })
 
   it('refuses inexact and degenerate projections with registered codes', () => {

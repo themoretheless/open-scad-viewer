@@ -1,9 +1,10 @@
 import type { DirectDocument } from '../app/directModeling'
-import type { MainSolidWorkerClient } from './mainSolidWorkerClient'
+import type { MainSolidRunOptions, MainSolidWorkerClient } from './mainSolidWorkerClient'
 export async function previewSolidCurveOffset(
   client: MainSolidWorkerClient,
   document: DirectDocument,
   p: { id: string; createdId: string; offsetJoin: string; distance: number; maxError: number; locale?: string },
+  run: MainSolidRunOptions = {},
 ) {
   try {
     const options = {
@@ -15,23 +16,29 @@ export async function previewSolidCurveOffset(
       maxPairs: 1000000,
     }
     if (p.offsetJoin.startsWith('trim-')) {
-      const result = await client.run({
-        kind: 'trimmedCurveOffset',
-        document,
-        options: {
-          ...options,
-          maxWitnessChecks: 1000000,
-          intersectionToleranceMm: p.maxError,
-          fillRule: p.offsetJoin === 'trim-evenodd' ? 'evenodd' : 'nonzero',
+      const result = await client.run(
+        {
+          kind: 'trimmedCurveOffset',
+          document,
+          options: {
+            ...options,
+            maxWitnessChecks: 1000000,
+            intersectionToleranceMm: p.maxError,
+            fillRule: p.offsetJoin === 'trim-evenodd' ? 'evenodd' : 'nonzero',
+          },
         },
-      })
+        run,
+      )
       return { document: result.document, report: null, trimmedReport: result.report }
     }
-    const result = await client.run({
-      kind: 'curveOffset',
-      document,
-      options: { ...options, ...(p.offsetJoin === 'bevel' ? { join: 'bevel' as const } : {}) },
-    })
+    const result = await client.run(
+      {
+        kind: 'curveOffset',
+        document,
+        options: { ...options, ...(p.offsetJoin === 'bevel' ? { join: 'bevel' as const } : {}) },
+      },
+      run,
+    )
     return { document: result.document, report: result.report, trimmedReport: null }
   } catch (error) {
     if (

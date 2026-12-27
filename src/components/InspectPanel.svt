@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { inspectPanelStrings } from '../i18n/inspectPanel'
 import { computed, useId } from 'svet'
+import type { MeshData } from '../core/mesh'
+import SectionOutline from './SectionOutline.svt'
 import type {
   DistanceMeasurement,
   InspectSelection,
@@ -21,6 +23,7 @@ const props = withDefaults(defineProps<{
   sectionMax?: number
   sectionStep?: number
   sectionFlip?: boolean
+  sectionMeshes?: readonly MeshData[]
   sourceRevealEnabled?: boolean
   locale?: PanelLocale
 }>(), {
@@ -34,6 +37,7 @@ const props = withDefaults(defineProps<{
   sectionMax: 100,
   sectionStep: 0.1,
   sectionFlip: false,
+  sectionMeshes: () => [],
   sourceRevealEnabled: true,
   locale: 'en',
 })
@@ -381,6 +385,7 @@ function sourceLocation(source: SourceProvenanceRow) {
             <span>{{ text.clippedSide }}</span>
             <strong>{{ sectionFlip ? text.negative : text.positive }} {{ sectionAxis.toUpperCase() }}</strong>
           </div>
+          <SectionOutline v-if="sectionEnabled && sectionMeshes.length" :meshes="sectionMeshes" :axis="sectionAxis" :offset="sectionOffset" :locale="locale" />
         </div>
       </details>
     </div>

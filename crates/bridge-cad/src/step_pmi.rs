@@ -5,7 +5,7 @@ use bridge_codec::{
     Result, Value, array_field, field, input, json, require_exact_fields, take_field,
 };
 use cad_step::{
-    StepDatumInput, StepImportWithPmi, StepToleranceInput, append_step_presentation,
+    BoundPmi, StepDatumInput, StepImportWithPmi, StepToleranceInput, append_step_presentation,
     append_step_tolerances, import_step_v10_with_pmi,
     step_pmi::{GeometricToleranceKind, PmiPresentationLayout},
 };
@@ -63,9 +63,9 @@ fn layouts(v: &Value) -> Result<BTreeMap<usize, PmiPresentationLayout>> {
     Ok(out)
 }
 
-pub fn report(doc: &StepImportWithPmi) -> Result<Value> {
-    let ids: Vec<_> = doc.model.1.faces.iter().map(ToString::to_string).collect();
-    let (status, data, err) = match &doc.pmi {
+/// Status, annotations and the refusal that stands in their place.
+fn content(pmi: &BoundPmi) -> Result<(&'static str, Value, Value)> {
+    Ok(match pmi {
         Ok(model) => {
             let status = if model.is_presentation_only() {
                 "presentation-only"
@@ -86,7 +86,18 @@ pub fn report(doc: &StepImportWithPmi) -> Result<Value> {
             Value::Null,
             json!({"kind":format!("{:?}",e.kind),"entity":e.entity,"message":e.message}),
         ),
-    };
+    })
+}
+
+/// The annotations of an assembly that is too large for one document.
+pub(super) fn shared(pmi: &BoundPmi) -> Result<Value> {
+    let (_, data, err) = content(pmi)?;
+    Ok(json!({"pmi":data,"error":err}))
+}
+
+pub fn report(doc: &StepImportWithPmi) -> Result<Value> {
+    let ids: Vec<_> = doc.model.1.faces.iter().map(ToString::to_string).collect();
+    let (status, data, err) = content(&doc.pmi)?;
     Ok(
         json!({"schema":"step-bound-pmi/1","graphIdentity":doc.document.graph_identity,
         "status":status,"units":"mm","faceIds":ids,"pmi":data,"error":err,"permitsTopologyChange":false}),

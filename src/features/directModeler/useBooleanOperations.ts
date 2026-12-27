@@ -4,6 +4,7 @@ import { ref, shallowRef, watch, onUnmounted, type Ref } from 'svet'
 import type { DirectDocument } from '../../app/directModeling'
 import type { SolidBooleanOptions } from '../../kernel/solidBoolean'
 import type { BrepBooleanOperation } from '../../kernel/geometry/brep'
+import type { MainSolidRunOptions } from '../../kernel/mainSolidWorkerClient'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 interface BooleanOptions<T> {
   document: Ref<DirectDocument>
@@ -18,6 +19,7 @@ interface BooleanOptions<T> {
   props: Readonly<{ open: boolean }>
   label: (ru: string, en: string) => string
   commit: (document: DirectDocument) => Promise<boolean>
+  asSnapshot: (document: DirectDocument) => MainSolidRunOptions
   fit: (pane: '3d') => void
   cancelCommand: () => void
   run: (action: () => void) => void
@@ -82,7 +84,7 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
     try {
       const result = await booleanWorker.run(
         { kind: 'boolean', document: document.value, options },
-        { documentDelta: true },
+        state.asSnapshot(document.value),
       )
       if (generation !== booleanGeneration) return
       // Commit triggers the document watcher, so clear pending before publishing the transaction.
@@ -129,7 +131,7 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
             maximumSourceDeviationMm: minkowskiDeviation.value,
           },
         },
-        { documentDelta: true },
+        state.asSnapshot(document.value),
       )
       if (generation !== booleanGeneration) return
       booleanPending.value = false

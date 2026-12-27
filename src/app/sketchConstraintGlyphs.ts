@@ -2,6 +2,7 @@ import type { Point2 } from './directModeling'
 import type { SketchConstraint } from './sketchConstraints'
 import type { SketchCurveConstraint } from './sketchCurveConstraints'
 import type { AnalyticCurve } from './directSketchGeometry'
+import { curveSupport, isRound, polarRadius } from './sketchCurveGeometry'
 
 /** Which stored list a glyph points at: polyline `constraints` or circle/arc `curveConstraints`. */
 export type SketchConstraintSource = 'polyline' | 'curve'
@@ -22,7 +23,7 @@ export interface SketchConstraintGlyph extends SketchConstraintRef {
 interface GlyphSketch {
   id: string
   points: Point2[]
-  analytic?: Pick<AnalyticCurve, 'center' | 'radius'>
+  analytic?: AnalyticCurve
   constraints?: SketchConstraint[]
   curveConstraints?: SketchCurveConstraint[]
 }
@@ -119,10 +120,8 @@ export function sketchConstraintGlyphs(sketches: readonly GlyphSketch[], offset:
       const kind: SketchConstraintGlyph['kind'] =
         c.kind === 'tangent_circle' || c.kind === 'tangent_line' ? 'tangent' : c.kind
       const angle = Math.PI / 4 + (index * Math.PI) / 6
-      let at: Point2 = [
-        curve.center[0] + (curve.radius + offset) * Math.cos(angle),
-        curve.center[1] + (curve.radius + offset) * Math.sin(angle),
-      ]
+      const reach = polarRadius(curve, angle) + offset
+      let at: Point2 = [curve.center[0] + reach * Math.cos(angle), curve.center[1] + reach * Math.sin(angle)]
       if (c.kind === 'concentric')
         at = [curve.center[0] + offset * Math.cos(angle), curve.center[1] + offset * Math.sin(angle)]
       if (c.kind === 'tangent_line') {
@@ -137,10 +136,9 @@ export function sketchConstraintGlyphs(sketches: readonly GlyphSketch[], offset:
             const t = ((curve.center[0] - a[0]) * dx + (curve.center[1] - a[1]) * dy) / l2
             const foot: Point2 = [a[0] + t * dx, a[1] + t * dy]
             const away = Math.hypot(foot[0] - curve.center[0], foot[1] - curve.center[1]) || 1
-            at = [
-              foot[0] + ((foot[0] - curve.center[0]) / away) * offset,
-              foot[1] + ((foot[1] - curve.center[1]) / away) * offset,
-            ]
+            const out: Point2 = [(foot[0] - curve.center[0]) / away, (foot[1] - curve.center[1]) / away]
+            const touch = isRound(curve) ? foot : curveSupport(curve, out).contact
+            at = [touch[0] + out[0] * offset, touch[1] + out[1] * offset]
           }
         }
       }

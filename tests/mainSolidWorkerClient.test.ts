@@ -907,9 +907,7 @@ it('rebuilds a Boolean answered as a delta against the sent document', async () 
   const union = { id: 'u', name: 'u', mesh: tri }
   const options = { operation: 'union' as const, a: ['a'], b: ['b'], segments: 24, ru: false }
   const task = client.run({ kind: 'boolean', document: doc, options }, { documentDelta: true })
-  const job = ports[0].postMessage.mock.lastCall![0].job as unknown as Wire
-  expect(job.document).toBe(doc)
-  expect(job.delta).toBe(true)
+  expect(ports[0].postMessage.mock.lastCall![0]).toMatchObject({ job: { document: doc }, documentDelta: true })
   ports[0].reply({
     ok: true,
     result: {
@@ -939,6 +937,14 @@ it('rebuilds a Boolean answered as a delta against the sent document', async () 
     },
   })
   await expect(bad).rejects.toMatchObject({ code: 'CAD_PROTOCOL' })
+  // With its snapshot text the document itself stays here; without one it is sent as before.
+  for (const text of ['TEXT', undefined]) {
+    void client.run({ kind: 'boolean', document: doc, options }, { documentDelta: () => text }).catch(() => undefined)
+    const { job, documentText } = ports.at(-1)!.postMessage.mock.lastCall![0]
+    expect(documentText).toBe(text)
+    expect((job as unknown as Wire).document).toBe(text ? null : doc)
+    client.cancel()
+  }
 })
 
 it('sends a restore base only with the published document and rebuilds the delta from it', async () => {

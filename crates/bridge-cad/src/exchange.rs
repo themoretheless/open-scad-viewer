@@ -220,13 +220,15 @@ fn step_geometry(result: &cad_step::StepGeometryImport, max_cells: usize) -> Res
 pub fn import_step_with_scene(
     v: &Value,
 ) -> Result<(Value, brep_core::Model, Result<StepSemanticMetadata>)> {
-    let read = if v["shared"].as_bool() == Some(true) {
-        cad_step::import_step_shared_scene
-    } else {
-        cad_step::import_step_geometry_with_scene
-    };
-    let (result, scene) = read(text(v)?)?;
-    Ok((step_geometry(&result, field(v, "maxCells")?)?, result.model, scene))
+    let cells = field(v, "maxCells")?;
+    if v["shared"].as_bool() != Some(true) {
+        let (result, scene) = cad_step::import_step_geometry_with_scene(text(v)?)?;
+        return Ok((step_geometry(&result, cells)?, result.model, scene));
+    }
+    let (result, scene, pmi) = cad_step::import_step_shared_scene(text(v)?)?;
+    let mut imported = step_geometry(&result, cells)?;
+    imported["pmi"] = crate::step_pmi::shared(&pmi)?;
+    Ok((imported, result.model, scene))
 }
 
 pub(super) fn export_assembly(mut v: Value) -> Result<Value> {

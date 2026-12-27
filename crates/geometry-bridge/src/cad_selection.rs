@@ -165,15 +165,23 @@ pub fn transform(v: Value) -> Result<Value> {
             ]))?;
         }
         if let Some(analytic) = sketch.get_mut("analytic") {
-            let center: [f64; 2] = field(analytic, "center")?;
+            let center = local(field(analytic, "center")?);
+            let turn = if coplanar {
+                dot(moved_u, w).atan2(dot(moved_u, u)).to_degrees()
+            } else {
+                0.
+            };
+            if let Some(arc) = super::cad_sketch::ellipse(analytic)? {
+                super::cad_sketch::move_ellipse(analytic, arc, center, turn, scale)?;
+                continue;
+            }
             let radius: f64 = field(analytic, "radius")?;
-            let center = local(center);
             finite(center.into_iter().chain([radius * scale]))?;
             analytic["center"] = encode(center)?;
             analytic["radius"] = encode(radius * scale)?;
             if coplanar {
                 let start: f64 = field(analytic, "start")?;
-                let start = start + dot(moved_u, w).atan2(dot(moved_u, u)).to_degrees();
+                let start = start + turn;
                 finite([start])?;
                 analytic["start"] = encode(start)?;
             }

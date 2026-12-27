@@ -20,7 +20,7 @@ const titles:Record<StepToleranceKind,string>={
   TOTAL_RUNOUT_TOLERANCE:'Полное биение',
 }
 const kindName=(k:StepToleranceKind)=>label(titles[k],k.replace('_TOLERANCE','').replaceAll('_',' ').toLowerCase())
-const base=shallowRef<{text:string;report:StepPmiReport;mesh?:StepPmiMesh}|null>(null)
+const base=shallowRef<{text:string;report:StepPmiReport;mesh?:StepPmiMesh;viewOnly?:true}|null>(null)
 const current=shallowRef<{text:string;report:StepPmiReport}|null>(null)
 const model=computed(()=>current.value?.report.pmi)
 const ids=computed(()=>current.value?.report.faceIds??[])
@@ -65,7 +65,7 @@ async function submit(source:StepPmiRequest|(()=>Promise<string>),title=''){
     const result=await stepPmiInWorker(request,controller.signal)
     if(controller.signal.aborted||owner!==controller||!props.active)return
     if(request.action==='read'){
-      base.value={text:request.text,report:result.report,...(result.mesh?{mesh:result.mesh}:{})}
+      base.value={text:request.text,report:result.report,...(result.mesh?{mesh:result.mesh}:{}),...(result.viewOnly?{viewOnly:true}:{})}
       current.value=base.value;file.value=title;target.value=1;refs.value=[]
     }else{
       const before=current.value
@@ -151,7 +151,8 @@ function save(){
             </button>
           </div>
         </template>
-        <fieldset :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
+        <p v-if="base?.viewOnly" data-testid="pmi-view-only">{{label('Сборка больше одной модели: допуски показаны, но копию с новыми обозначениями записать нельзя. Номера граней общие для одинаковых деталей.','The assembly exceeds one model: tolerances are shown, but no annotated copy can be written. Face numbers are shared by repeated parts.')}}</p>
+        <fieldset v-else :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
           <label>{{label('Грань','Face')}} <input data-testid="pmi-face" type="number" min="1" :max="ids.length" v-model.number="target"> / {{ids.length}}</label>
           <code>{{ids[target-1]}}</code>
           <label>{{label('Вид допуска','Tolerance type')}}<select v-model="kind" data-testid="pmi-kind"><option v-for="k in toleranceKinds" :key="k" :value="k">{{kindName(k)}}</option></select></label>

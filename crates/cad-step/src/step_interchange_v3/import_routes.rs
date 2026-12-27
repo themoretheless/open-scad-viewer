@@ -509,28 +509,31 @@ pub struct StepGeometryImport {
     pub report:StepV3Report,
 }
 pub fn import_step_geometry(text:&str)->Result<StepGeometryImport>{
-    Ok(geometry_and_scene(text,false,false)?.0)
+    Ok(geometry_and_scene(text,false,false)?.0.0)
 }
 
 /// The same geometry with its product tree, names and colours, which can fail on their own.
 pub fn import_step_geometry_with_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>)> {
-    let (geometry, scene) = geometry_and_scene(text, true, false)?;
+    let ((geometry, scene), ..) = geometry_and_scene(text, true, false)?;
     Ok((geometry, scene.expect("metadata=true always returns semantic metadata")))
 }
 
 /// An assembly whose repeated parts are built once, at their first placement. The nodes of the
 /// product tree name that body from every occurrence, so the model alone is not the assembly.
-pub fn import_step_shared_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>)> {
-    let (geometry, scene) = geometry_and_scene(text, true, true)?;
-    Ok((geometry, scene.expect("metadata=true always returns semantic metadata")))
+/// Annotations of an AP242 file name the faces of these bodies.
+pub fn import_step_shared_scene(text: &str) -> Result<(StepGeometryImport, Result<StepSemanticMetadata>, BoundPmi)> {
+    let ((geometry, scene), entities, map) = geometry_and_scene(text, true, true)?;
+    let pmi = if geometry.protocol == "AP242" { annotations::read(&geometry.model, &entities, &map)? } else { Ok(Default::default()) };
+    Ok((geometry, scene.expect("metadata=true always returns semantic metadata"), pmi))
 }
 
-fn geometry_and_scene(text: &str, scene: bool, shared: bool) -> Result<(StepGeometryImport, Option<Result<StepSemanticMetadata>>)> {
+type GeometryAndScene = (StepGeometryImport, Option<Result<StepSemanticMetadata>>);
+fn geometry_and_scene(text: &str, scene: bool, shared: bool) -> Result<(GeometryAndScene, BTreeMap<usize, Entity>, TopologyMapping)> {
     let (protocol,payload)=exchange_structure::retained_payload(text,false)?;
-    let (model,_,mut report,semantic,_,_)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,scene,shared)?;
+    let (model,_,mut report,semantic,entities,map)=build_direct(payload,true,true,true,STEP_INTERCHANGE_V9_CAPABILITY,scene,shared)?;
     certify_step_v8_topology_validated(&model)?;
     if protocol!="AP242" {report.metadata_loss.push(format!("{}.geometry_only",protocol.to_ascii_lowercase()));}
-    Ok((StepGeometryImport{model,protocol,report},semantic))
+    Ok(((StepGeometryImport{model,protocol,report},semantic),entities,map))
 }
 
 pub fn import_step_v9(text: &str) -> Result<(Model, StepV8Certificate, StepV3Report)> {
@@ -596,8 +599,9 @@ pub struct StepImportWithPmi {
     pub model:Model,
     pub certificate:StepV8Certificate,
     pub document:StepV10Document,
-    pub pmi:crate::step_pmi::PmiResult<crate::step_pmi::StepPmiModel>,
+    pub pmi:BoundPmi,
 }
+pub type BoundPmi=crate::step_pmi::PmiResult<crate::step_pmi::StepPmiModel>;
 
 pub fn import_step_v10_with_pmi(text:&str)->Result<StepImportWithPmi>{
     let (model,certificate,document,entities,map,_)=read_v10(text,false)?;

@@ -212,7 +212,24 @@ describe('P10 GLB export', () => {
     expect(json.materials[1].pbrMetallicRoughness.baseColorFactor[0]).toBeCloseTo(0.214041, 5)
     expect(json.materials[1].pbrMetallicRoughness.baseColorFactor[3]).toBeCloseTo(0.4, 6)
     expect(json.materials[1].pbrMetallicRoughness.metallicFactor).toBe(0.25)
-    expect(json.meshes[2].primitives[0].material).toBe(0)
+    // The third body has the arrays and the colour of the first: one mesh, two nodes.
+    expect(json.meshes).toHaveLength(2)
+    expect(json.nodes[3]).toMatchObject({ name: 'entity:b', mesh: 0 })
+  })
+
+  it('keeps groups as nodes and writes shared geometry once', () => {
+    const blue = { ...red, color: [0, 0, 1, 1] as GlbMesh['color'] }
+    const group = { key: 'grp:1', name: 'hinge' }
+    const bytes = encodeGlb([red, glass, blue], { names: ['pin', 'lens', 'pin_2'], groups: [group, undefined, group] })
+    const { errors, json } = validateGlb(bytes)
+    expect(errors).toEqual([])
+    const named = (name: string) => json!.nodes.findIndex((node: { name: string }) => node.name === name)
+    expect(json!.nodes[0].children).toEqual([named('hinge'), named('lens')])
+    expect(json!.nodes[named('hinge')].children).toEqual([named('pin'), named('pin_2')])
+    // Two meshes for two colours, one set of accessors.
+    expect(json!.meshes).toHaveLength(3)
+    expect(json!.accessors).toHaveLength(6)
+    expect(json!.meshes[2].primitives[0].attributes).toEqual(json!.meshes[0].primitives[0].attributes)
   })
 
   it('writes a valid empty scene without a BIN chunk', () => {

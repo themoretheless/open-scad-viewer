@@ -410,6 +410,18 @@ export const cadKernelFixtures: Record<string, ToolMatrixFixture> = {
     },
     invalidArgs: {},
   },
+  brep_turn_with_clearance: {
+    get validArgs() {
+      return {
+        moving: createBrepBox([0, 0, 0], [3, 1, 1]),
+        fixed: createBrepBox([5, 5, 0], [6, 6, 1]),
+        axis: [0, 0, 1],
+        angleDeg: 90,
+        minimumMm: 0.9,
+      }
+    },
+    invalidArgs: {},
+  },
   nurbs_ruled_volume: fixture({ surface: lowerRoof, cap: upperRoof }),
   nurbs_ruled_stack: fixture({ surfaces: [4, 0, 3, 1].map(section) }),
   nurbs_ruled_partition: fixture({ surfaces: [section(0), section(1), section(0), section(2)] }),

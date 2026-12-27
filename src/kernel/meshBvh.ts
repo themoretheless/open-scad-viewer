@@ -18,6 +18,7 @@
  */
 
 import type { MeshBvh } from '../core/mesh'
+import { countOperation } from '../dev/operationCounters'
 import { buildBvhInKernel } from './geometry/meshAnalysis'
 
 export type { MeshBvh } from '../core/mesh'
@@ -104,6 +105,7 @@ export function buildMeshBvh(vertices: Float32Array, indices: Uint32Array, optio
   const vertexCount = Math.floor(vertices.length / vertexStride)
   if (triangleCount === 0 || vertexCount === 0) return emptyBvh(vertexStride, leafSize)
 
+  countOperation('bvhBuilds')
   const built = buildBvhInKernel(vertices, indices, vertexStride, leafSize)
   if (built.nodeCount === 0) return emptyBvh(vertexStride, leafSize)
   return {

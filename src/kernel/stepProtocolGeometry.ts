@@ -23,6 +23,7 @@ export const retainedName = (route: StepRoute) => `Retained ${protocol(route)} S
 
 interface ImportedGeometry {
   scene?: AttachedStepScene | null
+  pmi?: RoutedStepImport['pmi']
   model: NurbsBrep
   report: {
     protocol: string
@@ -61,7 +62,7 @@ const capabilityReport = (
  * names it from every occurrence, so the model alone must never be shown as the whole file.
  */
 export function importSharedStepAssembly(text: string, route: RetainedRoute) {
-  const { model, report, scene } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
+  const { model, report, scene, pmi } = callGeometryRust<ImportedGeometry>('brep_exchange_import', {
     format: 'step',
     text,
     maxCells: 1_000_000,
@@ -70,7 +71,7 @@ export function importSharedStepAssembly(text: string, route: RetainedRoute) {
   })
   if (report.protocol !== protocol(route)) throw Error('STEP geometry protocol differs from the header.')
   if (report.externalReferences.length) throw Error('STEP geometry contains unresolved external references.')
-  return { model, scene: scene ?? null, report: capabilityReport(route, report, false) }
+  return { model, scene: scene ?? null, pmi, report: capabilityReport(route, report, false) }
 }
 
 /** Called after Part 21 size checks. The native reader is authoritative for

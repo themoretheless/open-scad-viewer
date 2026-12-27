@@ -20,6 +20,9 @@ pub fn offset(v: Value) -> Result<Value> {
         return Err(input("Enter a nonzero offset."));
     }
     if let Some(curve) = sketch.get_mut("analytic") {
+        if cad_sketch::ellipse(curve)?.is_some() {
+            return Err(input("The offset of an ellipse arc is not an ellipse arc."));
+        }
         let radius = field::<f64>(curve, "radius")? + distance;
         finite([radius])?;
         curve["radius"] = encode(radius)?;

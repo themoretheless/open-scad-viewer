@@ -122,7 +122,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       chainSegments: job.ids.map(id => {
         if (job.document.curves?.some(c => c.id === id)) return 1
         const s = job.document.sketches.find(s => s.id === id)
-        return s?.analytic?.kind === 'arc'
+        return s?.analytic && s.analytic.kind !== 'circle'
           ? Math.ceil(Math.abs(s.analytic.sweep) / 90)
           : Math.max(0, (s?.points.length ?? 0) - 1)
       }),
@@ -262,7 +262,9 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
             .flat()
             .reduce((sum, c) => sum + (c.controlPoints.length - c.degree) * (c.degree === 1 ? 1 : 16), 0)
         : s.analytic
-          ? 0
+          ? s.analytic.kind === 'ellipse-arc'
+            ? 64
+            : 0
           : n,
       maxCircles: !s.retainedProfile && s.analytic ? 1 : 0,
     }
@@ -318,6 +320,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
   if (job.kind === 'meshRepair')
     return { kind: job.kind, vertices: job.mesh.positions.length / 3, triangles: job.mesh.indices.length / 3 }
   if (job.kind === 'meshTool') return { kind: job.kind, tool: job.request.tool }
+  if (job.kind === 'sceneSection') return { kind: job.kind, bodies: job.meshes.length }
   if (job.kind === 'meshBoolean')
     return {
       kind: job.kind,

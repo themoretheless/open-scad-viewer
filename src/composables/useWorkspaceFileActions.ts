@@ -362,8 +362,11 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
     if (disposed) return
     const traces = currentCode.trim() ? await traceExportSceneParts(currentCode) : []
     const partMeta = deriveExportPartMetadataForDisplay(meshes, traces)
-    const names = partMeta.map(m => (m.groupName ? `${m.groupName}/${m.name}` : m.name))
-    const data = encodeGlb(meshes, { names })
+    const names = partMeta.map(m =>
+      !m.groupKey && m.groupName && m.groupName !== m.name ? `${m.groupName}/${m.name}` : m.name,
+    )
+    const groups = partMeta.map(m => (m.groupKey ? { key: m.groupKey, name: m.groupName ?? 'assembly' } : undefined))
+    const data = encodeGlb(meshes, { names, groups })
     downloadBlob(new Blob([data.buffer as ArrayBuffer], { type: 'model/gltf-binary' }), `${stem}.glb`)
   }
 

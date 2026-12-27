@@ -23,7 +23,16 @@ export const isResidentDocumentRef = (value: unknown): value is ResidentDocument
   typeof value === 'object' &&
   typeof (value as { resident?: unknown }).resident === 'string' &&
   (value as { version?: unknown }).version === undefined
-export type MainSolidRequest = { version: 1; id: number; job: MainSolidJob; traceTiming?: boolean }
+export interface MainSolidRequest {
+  version: 1
+  id: number
+  job: MainSolidJob
+  /** Canonical snapshot text of the document of the job, which then travels without it. */
+  documentText?: string
+  /** Answer the document as a `DirectDocumentDelta` against the document of the job. */
+  documentDelta?: true
+  traceTiming?: boolean
+}
 export type MainSolidResponse = {
   version: 1
   id: number

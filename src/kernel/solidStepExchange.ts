@@ -9,12 +9,12 @@ import {
 } from './cadStepRouting'
 import { GROUPS_DROPPED, stepAssemblyParts } from './solidStepAssemblyImport'
 import { stringifyMeshJson } from '../exchange/meshJson'
-import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
+import { loadProjectStepModel, saveProjectStepFile, saveProjectStepModel } from './cadStepIndexedDb'
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
 import { importedThreads } from './importedThreads'
 import { warmGeometryKernel } from './geometry/kernel'
 
-/** An assembly beyond the size of one model opens by its parts, without the retained original. */
+/** An assembly beyond the size of one model opens by its parts; its original is the file itself. */
 function importParts(text: string, document: DirectDocument) {
   try {
     const imported = importStepForWorkbench(text)
@@ -45,7 +45,7 @@ export async function prepareSolidStepImport(
   signal?.throwIfAborted()
   if (family) {
     onSpline?.()
-    return appendStepSplines(snapshot, text, family, signal)
+    return { ...(await appendStepSplines(snapshot, text, family, signal)), originalFile: false }
   }
   const { imported, parts } = importParts(text, snapshot)
   if (parts) {
@@ -67,7 +67,9 @@ export async function prepareSolidStepImport(
   if (imported.retainedModel) {
     await saveProjectStepModel(imported.retainedModel, imported.report, imported.retainedDocument)
   }
-  return { document, report: imported.report, selected: imported.bodies[0]?.id ?? '' }
+  const large = !imported.retainedModel && !imported.report.retained && parts !== undefined
+  const originalFile = large && (await saveProjectStepFile(text))
+  return { document, report: imported.report, originalFile, selected: imported.bodies[0]?.id ?? '' }
 }
 
 /** Prefix of the kernel note about open shells beside the bodies; the number of faces follows. */
@@ -79,8 +81,10 @@ export function stepImportNotice(
   {
     document,
     report,
+    originalFile,
   }: {
     document: DirectDocument
+    originalFile?: boolean
     report: Partial<Omit<StepCapabilityReport, 'route'>> & { route?: string; count?: number }
   },
 ): [ru: string, en: string] {
@@ -123,10 +127,14 @@ export function stepImportNotice(
     en.push(`the file is less accurate than it declares, edges and vertices recomputed from their faces: ${refit}`)
   }
   if (report.retained === false && report.sceneTree) {
-    ru.push('сборка велика для одной модели, поэтому открыта по деталям, оригинал не сохранён')
-    en.push('the assembly is too large for one model, so it opened by its parts and the original is not saved')
+    ru.push('сборка велика для одной модели, поэтому открыта по деталям')
+    en.push('the assembly is too large for one model, so it opened by its parts')
+    if (!originalFile) {
+      ru.push('оригинал не сохранён')
+      en.push('the original is not saved')
+    }
   }
-  if (report.retained) {
+  if (report.retained || originalFile) {
     ru.push('оригинал сохранён')
     en.push('the original is saved')
   }
@@ -138,6 +146,7 @@ export async function exportSolidStepOriginal(units?: DocumentLengthUnit) {
   await warmGeometryKernel()
   const stored = await loadProjectStepModel()
   if (!stored) throw Error('No saved AP242 original. Import a retained STEP model first.')
+  if (stored.version === 3) return stored.text
   return exportRetainedStepForWorkbench(stored.model, stored.document, units).text
 }
 

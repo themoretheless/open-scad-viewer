@@ -1,31 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod/v4'
-import type { VolumeValidityLimits } from '../kernel/solidDistance'
+import { DEFAULT_VOLUME_VALIDITY_LIMITS } from '../kernel/solidDistanceLimits'
 import type { FaceContactLimits } from '../kernel/solidFaceContacts'
 import { brepSourceInputSchema, resolveBrepFromInput } from './brepInputHelper'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 import { InvalidToolInputError } from './publicError'
-
-const DEFAULT_VOLUME_VALIDITY_LIMITS: VolumeValidityLimits = {
-  exactWork: 1_000_000,
-  faceCells: 100_000,
-  faceCellsPerPair: 1_000,
-  faceDomainCells: 1_000_000,
-  faceDomainCellsPerPair: 10_000,
-  facePairs: 10_000,
-  nestingCells: 100_000,
-  nestingDomainCells: 1_000_000,
-  nestingPairs: 100,
-  orientationCells: 100_000,
-  orientationDomainCells: 1_000_000,
-  orientationSpans: 100,
-  spans: 1_000,
-  trimCells: 100_000,
-  trimDomainCells: 1_000_000,
-  trimPairs: 10_000,
-}
 
 function registerBrepInspectContactsTool(server: McpServer): void {
   server.registerTool(

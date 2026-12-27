@@ -6,10 +6,23 @@ const ROUNDS = 12
 /** Wide limits: they catch a hang or a lost worker, not a slow shared runner. */
 const LIMIT_MS = 5000
 
-const summary = values => {
+export const latencySummary = values => {
   const sorted = [...values].sort((a, b) => a - b)
   const at = q => Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)])
   return { p50: at(0.5), p95: at(0.95), max: at(1) }
+}
+
+/** Markdown for the summary page of a CI run: it informs a reviewer and fails nothing. */
+export function timingTable({ latencyMs = {}, frameMs }) {
+  const rows = Object.entries({ ...latencyMs, ...(frameMs && { 'frame while the camera turns': frameMs }) })
+  return [
+    '### Browser timings, ms',
+    '',
+    '| Action | p50 | p95 | max |',
+    '| --- | ---: | ---: | ---: |',
+    ...rows.map(([name, { p50, p95, max }]) => `| ${name} | ${p50} | ${p95} | ${max} |`),
+    '',
+  ].join('\n')
 }
 
 export async function solidActionLatency({ browser, origin, errors }) {
@@ -83,7 +96,7 @@ export async function solidActionLatency({ browser, origin, errors }) {
       await timed('undo', () => undo.click(), 'restore')
       await timed('undo', () => undo.click(), 'restore')
     }
-    const report = Object.fromEntries(Object.entries(samples).map(([name, values]) => [name, summary(values)]))
+    const report = Object.fromEntries(Object.entries(samples).map(([name, values]) => [name, latencySummary(values)]))
     for (const [name, { max }] of Object.entries(report)) assert.ok(max < LIMIT_MS, `${name} took ${max} ms`)
     return report
   } finally {

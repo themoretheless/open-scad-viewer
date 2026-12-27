@@ -3,6 +3,7 @@ import { type refitSolidNurbs, isSolidNurbsRefit } from '../../kernel/solidCurve
 import { errorCode, presentKernelError } from '../../i18n/kernelErrors'
 import { type matchSolidCurve } from '../../kernel/solidCurveMatching'
 import { type matchSolidSurface, type prepareSolidSurfaceSeams } from '../../kernel/solidSurfaceMatching'
+import { surfaceMatchShift } from '../../kernel/surfaceMatchShift'
 import { type prepareSolidProfile } from '../../kernel/solidProfilePreparation'
 import { sweepGuideFailure, sweepGuideText } from '../../kernel/sweepGuide'
 import { evaluateNurbsSurface } from '../../kernel/nurbsSurface'
@@ -424,6 +425,14 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
     if (advancedOp.value !== 'nurbs-match') return null
     return { value: surfaceMatchResult.value, error: bodyEditError().value }
   })
+  const surfaceMatchMoved = computed(() => {
+    const result = surfaceMatch.value?.value
+    const id = surfaceInputs.value[1]
+    const before = document.value.surfaces?.find(s => s.id === id)?.surface
+    return result?.report.accepted && before
+      ? surfaceMatchShift(before, result.candidate, advanced.value.matchBoundaryB)
+      : null
+  })
   const surfaceMatchLines = computed(() => {
     if (advancedOp.value !== 'nurbs-match' && advancedOp.value !== 'nurbs-prepare') return []
     const result = surfaceMatch.value?.value,
@@ -804,6 +813,7 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
     curveMatch,
     curveMatchGuides,
     surfaceMatch,
+    surfaceMatchMoved,
     surfaceMatchLines,
     surfaceMatchError,
     resultAdvanced,

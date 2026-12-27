@@ -35,12 +35,14 @@ type LevelEvaluator = (model: unknown) => DisplayLevelData[] | null
 
 /** Native evaluation of every certified level of one B-rep model, or null when it has none. */
 export const evaluateBrepDisplayLevels: LevelEvaluator = model => {
+  // The mesh of a closed body has to close; a surface keeps its rim.
+  const solid = (model as { shells: { closed: boolean }[] }).shells.every(shell => shell.closed)
   const levels = prepareBrepDisplayLevels(
     model as Parameters<typeof prepareBrepDisplayLevels>[0],
     undefined,
     MAX_LOD_TRIANGLES,
   )
-  if (!levels || levels.length < 2 || levels.length > 3 || levels.some(level => !level.closed)) return null
+  if (!levels || levels.length < 2 || levels.length > 3 || (solid && levels.some(level => !level.closed))) return null
   return levels.map(level => {
     const vertices = new Float32Array(level.displayVertices)
     const indices = new Uint32Array(level.displayIndices)

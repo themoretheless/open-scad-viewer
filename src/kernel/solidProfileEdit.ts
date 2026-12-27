@@ -1,3 +1,4 @@
+import { isRound } from '../app/sketchCurveGeometry'
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
 import { combineSketchProfiles, selectSketchProfileRegions } from '../app/retainedSketchProfile'
 import { offsetSketch, extendSketch, sampleCurve, xyPlane } from '../app/directSketchGeometry'
@@ -16,6 +17,9 @@ export interface SolidProfileEditOptions {
   radius: number
   start: number
   sweep: number
+  /** Second radius and turn of an ellipse arc. */
+  radiusB?: number
+  rotation?: number
   /** Region indexes of the Boolean result to drop before committing; empty keeps every region. */
   profileExcludedRegions?: number[]
 }
@@ -77,7 +81,16 @@ export function applySolidProfileEdit(document: DirectDocument, p: SolidProfileE
       )
     } else if (p.operation === 'curve') {
       if (!sketch.analytic) throw Error('Select an analytic circle or arc.')
-      sketch.analytic = { ...sketch.analytic, center: [p.cx, p.cy], radius: p.radius, start: p.start, sweep: p.sweep }
+      const placed = { center: [p.cx, p.cy] as [number, number], start: p.start, sweep: p.sweep }
+      sketch.analytic = isRound(sketch.analytic)
+        ? { ...sketch.analytic, ...placed, radius: p.radius }
+        : {
+            ...sketch.analytic,
+            ...placed,
+            radiusA: p.radius,
+            radiusB: p.radiusB ?? sketch.analytic.radiusB,
+            rotation: p.rotation ?? sketch.analytic.rotation,
+          }
       sketch.points = sampleCurve(sketch.analytic)
       delete sketch.dimensions
     } else throw Error('Unsupported profile edit.')

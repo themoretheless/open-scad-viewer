@@ -327,3 +327,33 @@ fn display_levels_skip_counts_without_a_mesh_and_large_meshes() {
     assert!(levels[0].1 > levels[1].1);
     assert!(certified_display_levels(&model, &[1, 4, 8], 2_000).unwrap().is_none());
 }
+
+/// Without its caps a wall is an open shell; the proof never looks across an edge.
+#[test]
+fn open_shells_are_certified() {
+    let solid = weighted_bump();
+    let sheet = brep_core::feature_ops::freeform::sheet(&solid.faces[1].surface, solid.tolerance_mm).unwrap();
+    assert!(!sheet.shells[0].closed);
+    let mut last = f64::INFINITY;
+    for segments in [2, 4, 8] {
+        let bound = certified_general_tessellation_deviation(&sheet, segments).unwrap();
+        let dense = dense_deviation(&sheet, &nurbs_unreduced(&sheet, segments));
+        assert!(dense > 0. && dense <= bound && bound < last, "segments {segments}: {dense} {bound} {last}");
+        last = bound;
+    }
+    let levels = certified_display_levels(&sheet, &[2, 4, 8], 20_000).unwrap().expect("a curved sheet refines");
+    assert!(levels.len() > 1 && levels.iter().all(|(_, _, mesh)| !mesh.built.report.closed));
+}
+
+/// A flat disk has no curved neighbour to answer for its rim.
+#[test]
+fn a_planar_sheet_answers_for_its_own_curved_rim() {
+    let rim = nurbs_core::primitives::circle([0., 0., 0.], [0., 0., 1.], 5.).unwrap();
+    let disk = brep_core::planar_cap::build_sheet(&[vec![rim]], 0., 1e-6, 100_000).unwrap();
+    for segments in [1, 4, 8] {
+        let bound = certified_general_tessellation_deviation(&disk, segments).unwrap();
+        let dense = dense_deviation(&disk, &nurbs_unreduced(&disk, segments));
+        // The control point of a quarter arc is a corner of its square, 3.4 sagittas from the chord.
+        assert!(dense > 0. && dense <= bound && bound < 4. * dense, "segments {segments}: {dense} {bound}");
+    }
+}

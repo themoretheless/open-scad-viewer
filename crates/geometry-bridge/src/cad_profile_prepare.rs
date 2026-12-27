@@ -379,6 +379,22 @@ pub fn prepare_retained(v: Value) -> Result<Value> {
                 }
             }
             wire
+        } else if let Some(arc) = sketch
+            .get("analytic")
+            .map(super::cad_sketch::ellipse)
+            .transpose()?
+            .flatten()
+        {
+            arc.spans()?
+                .into_iter()
+                .map(|(points, weight)| Curve {
+                    degree: 2,
+                    knots: vec![0., 0., 0., 1., 1., 1.],
+                    control_points: points.map(Vec::from).into(),
+                    weights: vec![1., weight, 1.],
+                    periodic: false,
+                })
+                .collect()
         } else if let Some(arc) = sketch.get("analytic").filter(|a| !a.is_null()) {
             if field::<String>(arc, "kind")? != "arc" {
                 return Err(input("Select open arcs or polylines."));
@@ -598,6 +614,20 @@ mod sample_tests {
             assert_eq!(r["accepted"], json!(true), "{r:?}");
             assert_eq!(r["connectors"], json!([]));
         }
+    }
+    #[test]
+    fn an_ellipse_arc_and_its_chord_enclose_the_exact_segment() {
+        let sweep = 137.23_f64;
+        let arc = json!({"kind":"ellipse-arc","center":[3.,7.],"radiusA":4.,"radiusB":2.5,"rotation":31.,"start":13.17,"sweep":sweep});
+        let samples: Vec<P> =
+            value_codec::from_value(super::super::cad_sketch::sample(arc.clone()).unwrap())
+                .unwrap();
+        let r = prepare_retained(json!({"sketches":[{"closed":false,"analytic":arc},{"closed":false,"points":[samples.last().unwrap(),samples.first().unwrap()]}],"tolerance":0.})).unwrap();
+        assert_eq!(r["accepted"], json!(true), "{r:?}");
+        assert_eq!(r["connectors"], json!([]));
+        let angle = sweep.to_radians();
+        let area = 4. * 2.5 * (angle - angle.sin()) / 2.;
+        assert!((r["profile"]["areaMm2"].as_f64().unwrap() - area).abs() < 1e-9);
     }
 }
 

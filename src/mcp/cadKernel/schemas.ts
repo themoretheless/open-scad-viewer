@@ -235,6 +235,16 @@ export const inputs = {
     minimumMm: positive,
     maxWork: z.number().int().min(1).max(1000000).default(100000),
   }),
+  brep_turn_with_clearance: z.strictObject({
+    moving: z.union([model, solidPrimitive]),
+    fixed: z.union([model, solidPrimitive]),
+    originMm: vec3.default([0, 0, 0]),
+    axis: vec3,
+    angleDeg: z.number().min(-3600).max(3600),
+    shiftMm: vec3.default([0, 0, 0]),
+    minimumMm: positive,
+    maxWork: z.number().int().min(1).max(1000000).default(100000),
+  }),
   brep_assemble_solids: z.strictObject({
     parts: z
       .array(z.union([model, solidPrimitive]))
@@ -554,6 +564,20 @@ export const outputs = {
       translationMm: vec3,
       placementErrorMm: scalar.nonnegative(),
       intervals: z.array(solidClearance.extend({ span: index, parameter: vec2, vertexParameter: scalar.nullable() })),
+      cells: index,
+      workUsed: index,
+      inputSelfIntersectionComplete: z.tuple([z.boolean(), z.boolean()]),
+    }),
+  }),
+  brep_turn_with_clearance: z.object({
+    model: rawModel.nullable(),
+    report: z.object({
+      status: solidClearance.shape.status,
+      minimumMm: positive,
+      lowerMm: scalar.nonnegative().nullable(),
+      certifiedUntilDeg: scalar.nullable(),
+      placementErrorMm: scalar.nonnegative(),
+      intervals: z.array(solidClearance.extend({ degrees: vec2, reachMm: scalar.nonnegative() })),
       cells: index,
       workUsed: index,
       inputSelfIntersectionComplete: z.tuple([z.boolean(), z.boolean()]),

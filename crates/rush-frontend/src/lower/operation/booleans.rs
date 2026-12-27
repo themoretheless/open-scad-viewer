@@ -27,8 +27,10 @@ pub(super) const POSITIONAL_AND_BOOLEAN_OPS: &[&str] = &[
     "brep_ruled_subtract",
     "brep_ruled_xor",
     "brep_require_clearance",
+    "brep_measure_distance",
     "brep_assemble_solids",
     "brep_move_with_clearance",
+    "brep_turn_with_clearance",
     "brep_union",
     "brep_subtract",
     "brep_intersection",
@@ -41,24 +43,55 @@ pub(super) const POSITIONAL_AND_BOOLEAN_OPS: &[&str] = &[
     "hull",
 ];
 
+const CLEARANCE_OPS: &[&str] = &[
+    "brep_require_clearance",
+    "brep_measure_distance",
+    "brep_assemble_solids",
+    "brep_move_with_clearance",
+    "brep_turn_with_clearance",
+];
+
 impl Compiler {
+    fn clearance_operation(&mut self, name: &str, input: Option<String>, mut args: Vec<(Option<String>, V)>) -> R<V> {
+        if matches!(name, "brep_measure_distance" | "brep_turn_with_clearance") {
+            let keys: &[&str] = if name == "brep_measure_distance" {
+                &["tolerance_mm", "max_cells"]
+            } else {
+                &["origin_mm", "axis", "angle_deg", "shift_mm", "minimum_mm", "max_work"]
+            };
+            let options = keys.iter().map(|&key| (key, take_optional(&mut args, key))).collect::<Vec<_>>();
+            let inputs = self.collect_positional_geometry(input, args, "Provide the two placed solids")?;
+            if inputs.len() != 2 {
+                return Err(crate::error("The operation needs exactly two solids"));
+            }
+            let mut node = json!({"op":name,"inputs":inputs});
+            for (key, value) in options {
+                if let Some(value) = value {
+                    node[key] = raw(value)?;
+                }
+            }
+            return self.add(node);
+        }
+        let limit=take_optional(&mut args,"max_work");
+        let minimum=take_optional(&mut args,"minimum_mm")
+            .ok_or_else(||crate::error("Expected minimum_mm for the required clearance"))?;
+        let inputs=self.collect_positional_geometry(input,args,"Provide the placed solid operands")?;
+        if name=="brep_require_clearance" && inputs.len()!=2 {return Err(crate::error("A clearance check requires exactly two solids"));}
+        if name=="brep_move_with_clearance" && inputs.len()!=3 {return Err(crate::error("Provide a moving solid, a fixed solid and a 3D path"));}
+        if !(2..=32).contains(&inputs.len()) {return Err(crate::error("Provide 2..32 solid parts for the assembly"));}
+        let mut node=json!({"op":name,"inputs":inputs,"minimum_mm":raw(minimum)?});
+        if let Some(v)=limit {node["max_work"]=raw(v)?;}
+        self.add(node)
+    }
+
     pub(super) fn boolean_or_patch_operation(
         &mut self,
         name: &str,
         input: Option<String>,
         mut args: Vec<(Option<String>, V)>,
     ) -> R<V> {
-        if matches!(name, "brep_require_clearance" | "brep_assemble_solids" | "brep_move_with_clearance") {
-            let limit=take_optional(&mut args,"max_work");
-            let minimum=take_optional(&mut args,"minimum_mm")
-                .ok_or_else(||crate::error("Expected minimum_mm for the required clearance"))?;
-            let inputs=self.collect_positional_geometry(input,args,"Provide the placed solid operands")?;
-            if name=="brep_require_clearance" && inputs.len()!=2 {return Err(crate::error("A clearance check requires exactly two solids"));}
-            if name=="brep_move_with_clearance" && inputs.len()!=3 {return Err(crate::error("Provide a moving solid, a fixed solid and a 3D path"));}
-            if !(2..=32).contains(&inputs.len()) {return Err(crate::error("Provide 2..32 solid parts for the assembly"));}
-            let mut node=json!({"op":name,"inputs":inputs,"minimum_mm":raw(minimum)?});
-            if let Some(v)=limit {node["max_work"]=raw(v)?;}
-            return self.add(node);
+        if CLEARANCE_OPS.contains(&name) {
+            return self.clearance_operation(name, input, args);
         }
         if let Some(op) = name.strip_prefix("brep_ruled_") {
             if matches!(op, "trim" | "punch") {

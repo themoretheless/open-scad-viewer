@@ -1,4 +1,5 @@
 import { evaluateNurbsCurve, evaluateNurbsCurvePoints, type NurbsCurve } from '../kernel/nurbsCurve'
+import { ellipseNurbsArc } from '../kernel/nurbsConstructors'
 import type { DirectSketch, Point2 } from './directModeling'
 import type { Vec3, SketchPlane } from './directSketchGeometry'
 export type SnapKind =
@@ -297,46 +298,62 @@ const spanAt = (lo: number, hi: number, share: number) => Math.min(hi, lo + (hi 
 export function sketchSnapGeometry(sketches: readonly DirectSketch[]): SnapGeometry {
   const geometry: SnapGeometry = { points: [], segments: [], circles: [] }
   const p3 = (p: Point2): Vec3 => [p[0], p[1], 0]
+  const addCurve = (curve: NurbsCurve) => {
+    const start = curve.knots[curve.degree]!,
+      end = curve.knots[curve.controlPoints.length]!
+    const params = [start, end, (start + end) / 2]
+    const spans: { lo: number; hi: number; count: number }[] = []
+    for (let span = curve.degree; span < curve.controlPoints.length; span++) {
+      const lo = curve.knots[span]!,
+        hi = curve.knots[span + 1]!
+      if (hi <= lo) continue
+      const count = curve.degree === 1 ? 1 : 16
+      spans.push({ lo, hi, count })
+      params.push(lo)
+      for (let i = 0; i < count; i++) params.push(spanAt(lo, hi, (i + 1) / count))
+    }
+    const evaluated = evaluateNurbsCurvePoints(curve, params).map(p => p3(p as Point2))
+    geometry.points.push(
+      { point: evaluated[0]!, kind: 'vertex' },
+      { point: evaluated[1]!, kind: 'vertex' },
+      { point: evaluated[2]!, kind: 'midpoint' },
+    )
+    const spatial: NurbsCurve = { ...curve, controlPoints: curve.controlPoints.map(p => p3(p as Point2)) }
+    let idx = 3
+    for (const { lo, hi, count } of spans) {
+      let a = evaluated[idx++]!
+      for (let i = 0; i < count; i++) {
+        const start = spanAt(lo, hi, i / count),
+          end = spanAt(lo, hi, (i + 1) / count),
+          b = evaluated[idx++]!
+        geometry.segments.push({ a, b, ...(curve.degree === 1 ? {} : { nurbs: { curve: spatial, start, end } }) })
+        a = b
+      }
+    }
+  }
   for (const sketch of sketches) {
     if (sketch.retainedProfile) {
-      for (const curve of sketch.retainedProfile.loops.flat()) {
-        const start = curve.knots[curve.degree]!,
-          end = curve.knots[curve.controlPoints.length]!
-        const params = [start, end, (start + end) / 2]
-        const spans: { lo: number; hi: number; count: number }[] = []
-        for (let span = curve.degree; span < curve.controlPoints.length; span++) {
-          const lo = curve.knots[span]!,
-            hi = curve.knots[span + 1]!
-          if (hi <= lo) continue
-          const count = curve.degree === 1 ? 1 : 16
-          spans.push({ lo, hi, count })
-          params.push(lo)
-          for (let i = 0; i < count; i++) params.push(spanAt(lo, hi, (i + 1) / count))
-        }
-        const evaluated = evaluateNurbsCurvePoints(curve, params).map(p => p3(p as Point2))
-        geometry.points.push(
-          { point: evaluated[0]!, kind: 'vertex' },
-          { point: evaluated[1]!, kind: 'vertex' },
-          { point: evaluated[2]!, kind: 'midpoint' },
-        )
-        const spatial: NurbsCurve = { ...curve, controlPoints: curve.controlPoints.map(p => p3(p as Point2)) }
-        let idx = 3
-        for (const { lo, hi, count } of spans) {
-          let a = evaluated[idx++]!
-          for (let i = 0; i < count; i++) {
-            const start = spanAt(lo, hi, i / count),
-              end = spanAt(lo, hi, (i + 1) / count),
-              b = evaluated[idx++]!
-            geometry.segments.push({ a, b, ...(curve.degree === 1 ? {} : { nurbs: { curve: spatial, start, end } }) })
-            a = b
-          }
-        }
-      }
+      sketch.retainedProfile.loops.flat().forEach(addCurve)
       continue
     }
     const analytic = sketch.analytic
     if (analytic) {
       geometry.points.push({ point: p3(analytic.center), kind: 'center' })
+      if (analytic.kind === 'ellipse-arc') {
+        const { radiusA, radiusB, rotation, start, sweep } = analytic,
+          c = Math.cos((rotation * Math.PI) / 180),
+          t = Math.sin((rotation * Math.PI) / 180)
+        addCurve(
+          ellipseNurbsArc(
+            p3(analytic.center),
+            [radiusA * c, radiusA * t, 0],
+            [-radiusB * t, radiusB * c, 0],
+            start,
+            sweep,
+          ),
+        )
+        continue
+      }
       geometry.circles!.push({
         center: p3(analytic.center),
         radius: analytic.radius,

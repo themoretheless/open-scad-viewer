@@ -1,6 +1,13 @@
 import { COINCIDENT_EDIT_REFUSED_MESSAGE, CURVE_DRAG_REFUSED_MESSAGE } from './sketchCurveConstraintNotices'
 import type { Point2 } from './directModeling'
-import { sampleCurve, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
+import {
+  sampleCurve,
+  type AnalyticCurve,
+  type EllipseArcCurve,
+  type RoundCurve,
+  type SketchPlane,
+} from './directSketchGeometry'
+import { curveSupport, isRound, nearestOnCurve, osculatingCircle } from './sketchCurveGeometry'
 import {
   solveRushGraphSketch,
   type SketchCircle,
@@ -85,6 +92,8 @@ export function validateSketchCurveConstraints(sketch: CurveSketch, sketches: re
       if (c.kind === 'tangent_circle' && typeof c.internal !== 'boolean')
         throw Error('Invalid sketch curve constraints.')
       if (!ref.analytic) throw Error('This curve constraint needs a circle or arc reference.')
+      if (c.kind !== 'concentric' && !(isRound(sketch.analytic) && isRound(ref.analytic)))
+        throw Error('An ellipse arc takes only concentric and tangent segment constraints.')
     } else if (c.kind === 'tangent_line') {
       const n = ref.points.length
       const ok = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n
@@ -97,21 +106,6 @@ export function validateSketchCurveConstraints(sketch: CurveSketch, sketches: re
     } else throw Error('Invalid sketch curve constraints.')
   }
   if (new Set(list.map(c => JSON.stringify(c))).size !== list.length) throw Error('Duplicate sketch curve constraint.')
-}
-
-/** Point of a circle or arc nearest to `p`; a point outside the sweep of an arc goes to the nearer end. */
-function nearestOnCurve(curve: AnalyticCurve, p: Point2): Point2 {
-  const [x, y] = curve.center,
-    at = (angle: number): Point2 => [x + curve.radius * Math.cos(angle), y + curve.radius * Math.sin(angle)]
-  const angle = Math.atan2(p[1] - y, p[0] - x)
-  if (curve.kind === 'circle') return at(angle)
-  const start = (curve.start * Math.PI) / 180,
-    sweep = (curve.sweep * Math.PI) / 180,
-    turn = 2 * Math.PI
-  const along = (((angle - start) * Math.sign(sweep)) % turn) + turn
-  if (along % turn <= Math.abs(sweep)) return at(angle)
-  const [a, b] = [at(start), at(start + sweep)]
-  return Math.hypot(p[0] - a[0], p[1] - a[1]) <= Math.hypot(p[0] - b[0], p[1] - b[1]) ? a : b
 }
 
 /**
@@ -142,7 +136,7 @@ export function sketchConstraintOwnerResidual(sketch: CurveSketch, c: SketchCurv
 
 /** Residual of one curve constraint in millimetres for the given circle. */
 export function sketchCurveConstraintResidual(
-  curve: Pick<AnalyticCurve, 'center' | 'radius'> & { start?: number },
+  curve: (Pick<RoundCurve, 'center' | 'radius'> & { start?: number; kind?: RoundCurve['kind'] }) | EllipseArcCurve,
   c: Exclude<SketchCurveConstraint, SketchCoincidentConstraint>,
   ref: CurveSketch,
 ): number {
@@ -154,10 +148,11 @@ export function sketchCurveConstraintResidual(
       dy = b[1] - a[1],
       len = Math.hypot(dx, dy)
     if (!(len > 0)) return Infinity
-    const tangency = Math.abs(Math.abs((cx - a[0]) * dy - (cy - a[1]) * dx) / len - curve.radius)
+    const reach = curve.kind === 'ellipse-arc' ? curveSupport(curve, [dy / len, -dx / len]).distance : curve.radius
+    const tangency = Math.abs(Math.abs((cx - a[0]) * dy - (cy - a[1]) * dx) / len - reach)
     const p = c.point === undefined ? undefined : ref.points[c.point]
     if (!p) return c.point === undefined ? tangency : Infinity
-    if (curve.start === undefined) return Infinity
+    if (curve.kind === 'ellipse-arc' || curve.start === undefined) return Infinity
     const rad = (curve.start * Math.PI) / 180
     const start = Math.hypot(cx + curve.radius * Math.cos(rad) - p[0], cy + curve.radius * Math.sin(rad) - p[1])
     return Math.max(tangency, start)
@@ -165,6 +160,7 @@ export function sketchCurveConstraintResidual(
   const other = ref.analytic!
   const d = Math.hypot(cx - other.center[0], cy - other.center[1])
   if (c.kind === 'concentric') return d
+  if (curve.kind === 'ellipse-arc' || !isRound(other)) return Infinity
   if (c.kind === 'equal_radius') return Math.abs(curve.radius - other.radius)
   return Math.abs(
     d -
@@ -187,6 +183,7 @@ export function solveSketchCurveConstraints<T extends CurveSketch>(
   if (all.length && !curve) return solveCoincidentPolyline(sketch, sketches, held)
   const list = all.filter(c => c.kind !== 'coincident')
   if (!list.length || !curve) return sketch
+  if (!isRound(curve)) return solveEllipseArc(sketch, curve, list, sketches)
   const anchored = list.find(c => c.kind === 'tangent_line' && c.point !== undefined)
   if (anchored) return solveAnchoredTangentArc(sketch, anchored as TangentLine, list, sketches)
   const points: SketchPoint[] = [{ id: 'c', position: [...curve.center] as Point2 }]
@@ -203,8 +200,11 @@ export function solveSketchCurveConstraints<T extends CurveSketch>(
     const known = refCircles.get(ref.id)
     if (known) return known
     const id = `k${circles.length}`
-    circles.push({ id, center: fixedPoint(ref.analytic!.center), radius: ref.analytic!.radius })
-    constraints.push({ id: `radius-${id}`, kind: 'radius', circle: id, value: ref.analytic!.radius })
+    // Only the centre of an ellipse arc is referenced, so any radius stands for it.
+    const target = ref.analytic!,
+      radius = isRound(target) ? target.radius : target.radiusA
+    circles.push({ id, center: fixedPoint(target.center), radius })
+    constraints.push({ id: `radius-${id}`, kind: 'radius', circle: id, value: radius })
     refCircles.set(ref.id, id)
     return id
   }
@@ -238,7 +238,7 @@ export function solveSketchCurveConstraints<T extends CurveSketch>(
     !(out.radius > 1e-4)
   )
     throw Error('Sketch curve constraints conflict or did not converge.')
-  const analytic: AnalyticCurve = { ...curve, center: [...out.center] as Point2, radius: out.radius }
+  const analytic: RoundCurve = { ...curve, center: [...out.center] as Point2, radius: out.radius }
   for (const c of list)
     if (
       sketchCurveConstraintResidual(
@@ -249,6 +249,60 @@ export function solveSketchCurveConstraints<T extends CurveSketch>(
     )
       throw Error('Sketch curve constraints conflict or did not converge.')
   return { ...sketch, analytic, points: sampleCurve(analytic) }
+}
+
+/**
+ * An arc of an ellipse keeps its shape and turn: it moves to a concentric centre, or across the segments it must
+ * touch. When its centre is fixed as well, it grows until it touches, by the radii no dimension holds.
+ */
+function solveEllipseArc<T extends CurveSketch>(
+  sketch: T,
+  curve: EllipseArcCurve,
+  list: readonly Exclude<SketchCurveConstraint, SketchCoincidentConstraint>[],
+  sketches: readonly CurveSketch[],
+): T {
+  const conflict = () => Error('Sketch curve constraints conflict or did not converge.')
+  const refOf = (c: SketchCurveConstraint) => sketches.find(s => s.id === c.ref)!
+  const next = { ...curve, center: [...curve.center] as Point2 }
+  const fixed = list.find(c => c.kind === 'concentric')
+  if (fixed) next.center = [...refOf(fixed).analytic!.center]
+  // Unit normals towards the arc and the distances of its centre from the lines.
+  const lines = list.flatMap(c => {
+    if (c.kind !== 'tangent_line') return []
+    const a = refOf(c).points[c.a]!,
+      b = refOf(c).points[c.b]!,
+      length = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (!(length > 0)) throw conflict()
+    const n: Point2 = [(b[1] - a[1]) / length, (a[0] - b[0]) / length],
+      distance = (next.center[0] - a[0]) * n[0] + (next.center[1] - a[1]) * n[1],
+      side = distance < 0 ? -1 : 1
+    return [{ n: [n[0] * side, n[1] * side] as Point2, distance: distance * side }]
+  })
+  const [first, ...others] = lines
+  if (first && fixed) {
+    const held = new Set((sketch.dimensions as { kind: string; a?: number }[] | undefined)?.map(d => d.a ?? 0)),
+      turn = (curve.rotation * Math.PI) / 180,
+      // Squared shares of the two radii in the distance to the tangent line.
+      x = (curve.radiusA * (first.n[0] * Math.cos(turn) + first.n[1] * Math.sin(turn))) ** 2,
+      y = (curve.radiusB * (first.n[1] * Math.cos(turn) - first.n[0] * Math.sin(turn))) ** 2,
+      grow = (free: number, rest: number) => Math.sqrt((first.distance ** 2 - rest) / free)
+    if (!held.size) next.radiusA *= grow(x + y, 0)
+    else if (!held.has(0)) next.radiusA *= grow(x, y)
+    if (!held.size) next.radiusB *= grow(x + y, 0)
+    else if (!held.has(1)) next.radiusB *= grow(y, x)
+    if (![next.radiusA, next.radiusB].every(r => r >= 0.01 && r <= 1e6)) throw conflict()
+  } else if (first) {
+    const gap = (l: typeof first) => curveSupport(curve, l.n).distance - l.distance
+    const cross = (l: typeof first) => first.n[0] * l.n[1] - first.n[1] * l.n[0]
+    const second = others.find(l => Math.abs(cross(l)) > 1e-9)
+    const [g, h] = [gap(first), second ? gap(second) : 0]
+    const move: Point2 = second
+      ? [(g * second.n[1] - h * first.n[1]) / cross(second), (h * first.n[0] - g * second.n[0]) / cross(second)]
+      : [g * first.n[0], g * first.n[1]]
+    next.center = [curve.center[0] + move[0], curve.center[1] + move[1]]
+  }
+  for (const c of list) if (!(sketchCurveConstraintResidual(next, c, refOf(c)) <= 1e-5)) throw conflict()
+  return { ...sketch, analytic: next, points: sampleCurve(next) }
 }
 
 type TangentLine = Extract<SketchCurveConstraint, { kind: 'tangent_line' }>
@@ -264,7 +318,7 @@ function solveAnchoredTangentArc<T extends CurveSketch>(
   list: readonly SketchCurveConstraint[],
   sketches: readonly CurveSketch[],
 ): T {
-  const curve = sketch.analytic!
+  const curve = sketch.analytic as RoundCurve
   const ref = sketches.find(s => s.id === c.ref)!
   const p = ref.points[c.point!]!,
     q = ref.points[c.point === c.a ? c.b : c.a]!
@@ -275,7 +329,7 @@ function solveAnchoredTangentArc<T extends CurveSketch>(
     signed = curve.sweep > 0 ? curve.radius : -curve.radius
   const center: Point2 = [p[0] - ty * signed, p[1] + tx * signed]
   const start = (Math.atan2(p[1] - center[1], p[0] - center[0]) * 180) / Math.PI
-  const analytic: AnalyticCurve = { ...curve, center, start }
+  const analytic: RoundCurve = { ...curve, center, start }
   for (const other of list)
     if (
       other.kind !== 'coincident' &&
@@ -301,6 +355,7 @@ function solveCoincidentPolyline<T extends CurveSketch>(
   sketches: readonly CurveSketch[],
   held: readonly number[],
   dimensionSource: CurveSketch = sketch,
+  passes = 12,
 ): T {
   const list = (sketch.curveConstraints ?? []) as SketchCoincidentConstraint[]
   const pinned = new Map<number, Point2>()
@@ -326,11 +381,14 @@ function solveCoincidentPolyline<T extends CurveSketch>(
   const place = (c: SketchCoincidentConstraint, at: Point2[]) => coincidentTarget(c, refOf(c), at[c.point])!
   const circles: SketchCircle[] = [],
     centers: Point2[] = []
+  let bent = false
   list.forEach((c, i) => {
     if (c.target !== 'curve') return pin(c.point, place(c, from), `coincident-${i}`)
     if (held.includes(c.point)) return
     from[c.point] = place(c, from)
-    const { center, radius } = refOf(c).analytic!
+    const target = refOf(c).analytic!
+    if (!isRound(target)) bent = true
+    const { center, radius } = osculatingCircle(target, from[c.point]!)
     circles.push({ id: `k${i}`, center: '', radius })
     centers.push(center)
     fixes.push(
@@ -361,6 +419,10 @@ function solveCoincidentPolyline<T extends CurveSketch>(
   } catch {
     throw Error(COINCIDENT_CONFLICT_MESSAGE)
   }
+  const apart = list.some(c => sketchCoincidentResidual(points, c, refOf(c)) > 1e-7)
+  // An ellipse is followed by the circle closest to it at the vertex, again from each new place of the vertex.
+  if (bent && apart && passes > 1)
+    return solveCoincidentPolyline({ ...sketch, points }, sketches, held, dimensionSource, passes - 1)
   for (const c of list)
     if (sketchCoincidentResidual(points, c, refOf(c)) > 1e-5) throw Error(COINCIDENT_CONFLICT_MESSAGE)
   // The solver meets its tolerance; put the vertices exactly on their targets, the pinned ones last.

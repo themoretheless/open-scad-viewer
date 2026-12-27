@@ -1,6 +1,6 @@
 import type { DirectBody, DirectDocument as SolidDocument } from '../app/directModeling'
 import { isRigidPlacement } from '../app/placementRelations'
-import { importedDrawingThreads } from './importedThreads'
+import { importedDrawingThreads, undecidedThreads, type ThreadStart } from './importedThreads'
 import { directHistory, type DirectDocument, type HoleThreadReport } from './geometry/brep/directEdit'
 
 /** What names the threads of a drawn body, or of the source of a linked one together with its placement. */
@@ -9,6 +9,8 @@ export interface DrawingJournal {
   journal?: DirectDocument
   /** The body whose imported file named threads. */
   imported?: Pick<DirectBody, 'brep' | 'importedThreads'>
+  /** Chosen ends of imported threads that the file leaves open. */
+  starts?: ThreadStart[]
   matrix?: number[][]
 }
 export interface DrawingThread {
@@ -76,16 +78,18 @@ function placed({ originMm, direction }: Pick<HoleThreadReport, 'originMm' | 'di
 
 /** Threads that are still in the bodies, read by replaying the journals. */
 export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThread[] {
-  return journals.flatMap(({ bodyId, journal, imported, matrix }) => {
+  return journals.flatMap(({ bodyId, journal, imported, starts, matrix }) => {
     if (matrix && !isRigidPlacement(matrix)) return []
-    const named = (imported ? importedDrawingThreads(imported) : []).map(({ external, ...thread }): DrawingThread => ({
-      ...thread,
-      ...placed(thread, matrix),
-      bodyId,
-      modeled: false,
-      lengthMm: thread.spanMm[1] - thread.spanMm[0],
-      ...(external && { external }),
-    }))
+    const named = (imported ? importedDrawingThreads(imported, starts) : []).map(
+      ({ external, ...thread }): DrawingThread => ({
+        ...thread,
+        ...placed(thread, matrix),
+        bodyId,
+        modeled: false,
+        lengthMm: thread.spanMm[1] - thread.spanMm[0],
+        ...(external && { external }),
+      }),
+    )
     if (!journal) return named
     const own = directHistory({ action: 'replay', document: journal }).steps.flatMap(({ edit, report }) => {
       const thread = report?.thread
@@ -115,3 +119,15 @@ export function drawingThreads(journals: readonly DrawingJournal[]): DrawingThre
     return [...named, ...own]
   })
 }
+
+/** Short threads whose starting end the user has to name, in the coordinates of the drawn body. */
+export const undecidedDrawingThreads = (journals: readonly DrawingJournal[]) =>
+  journals.flatMap(({ bodyId, imported, matrix }) =>
+    imported && !(matrix && !isRigidPlacement(matrix))
+      ? undecidedThreads(imported).map(start => ({
+          bodyId,
+          start,
+          into: placed({ originMm: [0, 0, 0], direction: start.into }, matrix).direction,
+        }))
+      : [],
+  )

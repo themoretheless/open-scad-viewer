@@ -2675,7 +2675,7 @@ fn restore_identity(
 #[path = "step_interchange_v3/import_routes.rs"]
 mod import_routes;
 pub use import_routes::{
-    import_step_geometry,import_step_geometry_with_scene,import_step_shared_scene,StepGeometryImport,
+    import_step_geometry,import_step_geometry_with_scene,import_step_shared_scene,BoundPmi,StepGeometryImport,
     import_step_v10_with_pmi, import_step_v10_with_scene, StepImportWithPmi,
     StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     import_step_shared_assembly, import_step_occurrence_colours, import_named_step_assembly, import_step_product_paths, export_step_product_subassembly, replace_step_product_at_path, move_step_product_branch, step_branch_parts_list, step_branch_bounds, step_branch_mass_properties, StepBranchPartQuantity, NamedStepAssembly, StepPartsListRow, StepPartSurfaceUsage, StepPartQuantityChange, StepAssemblyOccurrence, StepClearanceCheck, StepClearanceStatus, StepMinimumClearance, StepMaterialDelta, StepRayMaterialCoverage, StepSharedAssembly,

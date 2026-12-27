@@ -370,9 +370,10 @@ const {
   initializeViewportRenderer, destroySourceViewportRenderer, disposeRendererAndBuildCoordinator, startBuildCoordinator, doRender, cancelGeometryBuild
 } = build
 watch(code, clearSweepViewportPreview, { flush: 'sync' })
+const visibleMeshes = computed(() => sceneMeshes.value.filter((_, index) => meshVisibility.value[index] !== false && (!sceneState.value.isolated || index === selectedMesh.value)))
 const files = useWorkspaceFileActions({
   code, fileName, error, canExport, sceneMeshes,
-  visibleMeshes: () => sceneMeshes.value.filter((_, index) => meshVisibility.value[index] !== false && (!sceneState.value.isolated || index === selectedMesh.value)),
+  visibleMeshes: () => visibleMeshes.value,
   buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
 })
 const {

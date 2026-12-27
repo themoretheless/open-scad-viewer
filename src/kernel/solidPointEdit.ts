@@ -1,4 +1,5 @@
 import { sampleCurve } from '../app/directSketchGeometry'
+import { dragCurve, type CurveHandle } from '../app/sketchCurveGeometry'
 import { requirePolylineSketch } from '../app/retainedSketchProfile'
 import type { DirectDocument } from '../app/directModeling'
 import { updateSolidNurbsControlPoint } from './solidNurbs'
@@ -12,7 +13,7 @@ import {
 export type SolidPointEditOptions =
   | { kind: 'cv'; id: string; u: number; v: number; point: [number, number, number]; weight?: number }
   | { kind: 'sketch-vertex'; id: string; index: number; point: [number, number] }
-  | { kind: 'analytic-handle'; id: string; handle: 'center' | 'radius' | 'start' | 'end'; point: [number, number] }
+  | { kind: 'analytic-handle'; id: string; handle: CurveHandle; point: [number, number] }
   | { kind: 'vertices'; id: string; indices: number[]; delta: [number, number, number] }
 /** Edit an isolated snapshot, retaining the dependent bridge update used by CV dragging. */
 export function applySolidPointEdit(source: DirectDocument, p: SolidPointEditOptions): DirectDocument {
@@ -38,18 +39,8 @@ export function applySolidPointEdit(source: DirectDocument, p: SolidPointEditOpt
     } else {
       const a = sketch.analytic
       if (!a) throw Error('Select an analytic circle or arc.')
-      if (p.handle === 'center') a.center = [...p.point]
-      else if (p.handle === 'radius')
-        a.radius = Math.max(0.01, Math.hypot(p.point[0] - a.center[0], p.point[1] - a.center[1]))
-      else {
-        const angle = (Math.atan2(p.point[1] - a.center[1], p.point[0] - a.center[0]) * 180) / Math.PI
-        if (p.handle === 'start') {
-          const end = a.start + a.sweep
-          a.start = angle
-          a.sweep = (((end - angle) % 360) + 360) % 360 || 360
-        } else a.sweep = (((angle - a.start) % 360) + 360) % 360 || 360
-      }
-      sketch.points = sampleCurve(a)
+      sketch.analytic = dragCurve(a, p.handle, p.point)
+      sketch.points = sampleCurve(sketch.analytic)
       delete sketch.dimensions
       // The dragged circle's own curve constraints are re-solved from the dragged shape, or the drag is refused.
       d.sketches[d.sketches.indexOf(sketch)] = solveDraggedCurveSketch(sketch, d.sketches)

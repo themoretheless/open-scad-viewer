@@ -27,7 +27,10 @@ function wallOf(brep: NurbsBrep, faceIds: readonly string[]) {
 }
 
 /** Threads among the attributes that a STEP file gives to faces of this body. */
-export function importedThreads(report: StepPmiReport | undefined, brep: NurbsBrep): ImportedThread[] | undefined {
+export function importedThreads(
+  report: Pick<StepPmiReport, 'pmi'> | undefined,
+  brep: NurbsBrep,
+): ImportedThread[] | undefined {
   const threads = (report?.pmi?.shapeAspects ?? []).flatMap(({ attributes, candidateFaceIds }): ImportedThread[] => {
     const text = attributes?.find(({ name, kind }) => kind === 'text' && /^thread( designation)?$/i.test(name.trim()))
     if (typeof text?.value !== 'string' || !text.value.trim()) return []
@@ -100,9 +103,10 @@ const edgesOf = ({ faces, loops }: NurbsBrep, face: number) =>
 
 /**
  * Placement of a thread on the wall of a hole or of a boss. Nothing when the open end that it starts
- * from is not known: a short thread in a hole that is open at both ends may start from either.
+ * from is not known: a short thread in a hole that is open at both ends may start from either, `into` the
+ * body in one of two directions.
  */
-function placement(brep: NurbsBrep, walls: readonly number[], lengthMm: number | undefined) {
+function placement(brep: NurbsBrep, walls: readonly number[], lengthMm: number | undefined, into?: Point) {
   const { origin, axis } = cylinderAxis(brep.faces[walls[0]!]!.surface)
   const heightOf = (vertex: number) => dot(sub(brep.vertices[vertex]!.point, origin), axis)
   const edges = [...new Set(walls.flatMap(face => edgesOf(brep, face)))]
@@ -124,13 +128,15 @@ function placement(brep: NurbsBrep, walls: readonly number[], lengthMm: number |
   })
   const whole = lengthMm === undefined || lengthMm >= high - low - slack
   if (!open[0] && !open[1]) return
-  if (open[0] && open[1] && !whole) return
-  const start = open[0] ? low : high
+  const either = open[0] && open[1] && !whole
+  const up = either && into ? dot(into, axis) > 0 : open[0]
+  const start = up ? low : high
   return {
+    either: Boolean(either && !into),
     external,
-    through: Boolean(open[0] && open[1]),
+    through: Boolean(open[0] && open[1] && whole),
     originMm: along(origin, axis, start),
-    direction: (open[0] ? axis : axis.map(x => -x)) as Point,
+    direction: (up ? axis : axis.map(x => -x)) as Point,
     spanMm: [0, whole ? high - low : lengthMm!] as [number, number],
   }
 }
@@ -145,15 +151,46 @@ export interface ImportedDrawingThread extends Pick<
   through: boolean
   external: boolean
 }
-/** Metric threads that a drawing can mark: the wall is a cylinder that fits the nominal diameter. */
-export const importedDrawingThreads = (body: Pick<DirectBody, 'brep' | 'importedThreads'>): ImportedDrawingThread[] =>
-  liveImportedThreads(body).flatMap(({ thread: { designation, lengthMm, wallMm }, faces }) => {
+/** Which way a short thread goes into a wall that is open at both ends. The file does not say it. */
+export interface ThreadStart {
+  designation: string
+  lengthMm?: number
+  into: [number, number, number]
+}
+const starts = ({ designation, lengthMm, into }: ThreadStart, thread: ImportedThread, direction: Point) =>
+  designation === thread.designation && lengthMm === thread.lengthMm && Math.abs(dot(into, direction)) > 1 - 1e-6
+
+function* metricThreads(body: Pick<DirectBody, 'brep' | 'importedThreads'>, chosen: readonly ThreadStart[]) {
+  for (const { thread, faces } of liveImportedThreads(body)) {
+    const { designation, lengthMm, wallMm } = thread
     const [, nominal, pitch] = (METRIC.exec(designation) ?? []).map(Number)
-    const place = nominal && pitch && wallMm ? placement(body.brep!, faces, lengthMm) : undefined
-    if (!place) return []
+    let place = nominal && pitch && wallMm ? placement(body.brep!, faces, lengthMm) : undefined
+    if (!place) continue
     const minorDiameterMm = nominal! - ((5 * Math.sqrt(3)) / 8) * pitch!
     const matches = place.external
       ? Math.abs(wallMm! - nominal!) <= pitch! / 2
       : wallMm! <= nominal! + 1e-6 && wallMm! >= minorDiameterMm - pitch! / 2
-    return minorDiameterMm > 0 && matches ? [{ designation, diameterMm: nominal!, minorDiameterMm, ...place }] : []
-  })
+    if (!(minorDiameterMm > 0 && matches)) continue
+    const { direction } = place
+    const choice = place.either ? chosen.find(start => starts(start, thread, direction)) : undefined
+    if (choice) place = placement(body.brep!, faces, lengthMm, choice.into)!
+    yield { designation, diameterMm: nominal!, minorDiameterMm, ...place }
+  }
+}
+
+/** Metric threads that a drawing can mark: the wall is a cylinder that fits the nominal diameter. */
+export const importedDrawingThreads = (
+  body: Pick<DirectBody, 'brep' | 'importedThreads'>,
+  chosen: readonly ThreadStart[] = [],
+): ImportedDrawingThread[] =>
+  [...metricThreads(body, chosen)].flatMap(({ either, ...thread }) => (either ? [] : [thread]))
+
+/** Threads that need a choice of the end they start from, one for all equal parallel ones. */
+export function undecidedThreads(body: Pick<DirectBody, 'brep' | 'importedThreads'>): ThreadStart[] {
+  const found: ThreadStart[] = []
+  for (const { either, designation, direction, spanMm } of metricThreads(body, [])) {
+    const start = { designation, lengthMm: spanMm[1], into: direction }
+    if (either && !found.some(known => starts(known, { ...start, faceIds: [] }, direction))) found.push(start)
+  }
+  return found
+}

@@ -196,3 +196,11 @@ The lightening panel adds two native screens (`cad_lattice_*` ops in `crates/geo
 
 - **Printability** (`cad_lattice_print_report` / `cad_lattice_print_optimize`): ranks X/Y/Z print orientation (vertical channel walls preferred), reports bridge, overhang, thin-wall, tiny-feature, cooling (layer-time proxy), orientation and closed-skin issues, and emits machine-agnostic slicer hints (layer height, wall loops, bridge flow/speed, fan, supports, seam) as copyable JSON. **Optimize** reorients channels, opens spatial tops when requested, fits to lines/layers and shrinks the cell or thickens the rib until the cell opening fits the bridge limit. Overhang risk uses the current channel axis. Estimates use cell geometry, not toolpaths, and the hints are not a vendor profile.
 - **Strength estimate** (`cad_lattice_strength`): relative density (geometric estimate or measured volumes), Gibson–Ashby scaling with pattern-dependent exponents, spatial-graph connectivity (Maxwell), strut axial stress with notch Kt and optional eccentricity, Euler buckling ratio, panel buckling, FDM orthotropy (E∥/E⊥/interlayer allowable selected by load↔print-axis alignment) with temperature/humidity/infill/perimeter knock-downs, yield and fatigue screens and Ashby-based design advice. Ranked, material-weighted **weak spots** (free ends, hinge and under-connected nodes, body/frame corners, acute cell corners, slender struts, load-aligned long spans, horizontal bridges, thin skeletal walls) can be shown as score-scaled viewport markers (`cad_lattice_weak_spot_markers`). Material presets (`cad_lattice_materials`) are typical nominal values; callers may pass explicit properties. This is a strength-of-materials estimate, not FEA or certification; the explicit-support truss analysis panel remains the FEA path.
+
+## Библиотека деталей
+
+«Файл → Библиотека деталей…» хранит выбранное тело вместе с журналом правок в отдельной базе
+этого браузера (`src/kernel/partsLibraryStore.ts`), до 200 деталей по 16 МБ. Первая вставка
+создаёт независимое тело с правкой размеров, следующие становятся его связанными копиями, пока
+тело не изменили (`src/app/partsLibrary.ts`). Что должно попадать в просмотр по ссылке, описывает
+[отдельная спецификация](shared-view-link-2026-12-27.md).

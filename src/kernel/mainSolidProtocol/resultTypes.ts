@@ -126,6 +126,7 @@ export interface MainSolidResults {
   meshManifold: MeshManifoldEntry[]
   meshRepair: MeshRepairResult
   meshTool: import('../meshToolOptions').MeshToolResult
+  sceneSection: import('../sceneSection').SceneSection
   meshBoolean: MeshBooleanResult
   meshImport: ImportedMesh
   meshConvert: MeshConvertResult

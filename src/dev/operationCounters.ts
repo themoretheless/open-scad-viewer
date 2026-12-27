@@ -16,6 +16,8 @@ export type OperationCounter =
   | 'viewportFrames'
   | 'gpuBufferWrites'
   | 'gpuBufferBytes'
+  | 'bvhBuilds'
+  | 'overlayUploads'
 
 const counts = new Map<OperationCounter, number>()
 
@@ -36,6 +38,8 @@ export function operationCounts(): Record<OperationCounter, number> {
     viewportFrames: counts.get('viewportFrames') ?? 0,
     gpuBufferWrites: counts.get('gpuBufferWrites') ?? 0,
     gpuBufferBytes: counts.get('gpuBufferBytes') ?? 0,
+    bvhBuilds: counts.get('bvhBuilds') ?? 0,
+    overlayUploads: counts.get('overlayUploads') ?? 0,
   }
 }
 

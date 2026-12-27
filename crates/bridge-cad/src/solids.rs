@@ -189,6 +189,40 @@ pub(super) fn move_with_clearance(mut v: Value) -> Result<Value> {
     }}))
 }
 
+pub(super) fn turn_with_clearance(mut v: Value) -> Result<Value> {
+    let moving = operand(&mut v, "moving")?;
+    let fixed = operand(&mut v, "fixed")?;
+    let r = brep_core::clearance::rotate(
+        &moving,
+        &fixed,
+        brep_core::clearance::Screw {
+            origin: field(&v, "originMm")?,
+            axis: field(&v, "axis")?,
+            degrees: field(&v, "angleDeg")?,
+            shift_mm: field(&v, "shiftMm")?,
+        },
+        field(&v, "minimumMm")?,
+        field(&v, "maxWork")?,
+    )?;
+    let intervals = r
+        .intervals
+        .iter()
+        .map(|cell| {
+            let mut item = clearance_value(&cell.clearance);
+            item["degrees"] = json!(cell.degrees);
+            item["reachMm"] = json!(cell.reach_mm);
+            item
+        })
+        .collect::<Vec<_>>();
+    let status = decision(r.decision);
+    Ok(json!({"model":r.model,"report":{
+        "status":status,"minimumMm":r.requested_mm,"lowerMm":r.lower_mm,
+        "certifiedUntilDeg":r.certified_until_degrees,"placementErrorMm":r.placement_error_mm,
+        "intervals":intervals,"cells":r.cells,"workUsed":r.work_used,
+        "inputSelfIntersectionComplete":r.input_self_intersection_complete
+    }}))
+}
+
 pub(super) fn boolean(mut v: Value) -> Result<Value> {
     let first = operand(&mut v, "first")?;
     let second = operand(&mut v, "second")?;

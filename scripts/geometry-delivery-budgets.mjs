@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v256: raw 24,846,679 bytes; screw motion with proven clearance, open shell meshes, ellipse arcs and large assembly tolerances
+  // Raised over v255: raw +22,000, geometry chunk +8,000, total +51,000 and DirectModeler +4,000.
+  b644864bf70c0ec327695f8c4c9255683d5ae96296abd7c7cc6a9b7985b43b89: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 272,
+    geometryChunkBytes: 8_828_000,
+    totalAssetBytes: 17_613_000,
+    rawGeometryBytes: 24_848_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v255: raw 24,824,160 bytes; dimensions of any curve profile, smooth offsets where parts disappear, robust self-crossing outlines
   // Raised over v254: raw +46,000, geometry chunk +10,000 and total +12,000.
   af1785ca993a0254113190246b19c4031aaa22b9a8627a86763320a5906c65b4: Object.freeze({

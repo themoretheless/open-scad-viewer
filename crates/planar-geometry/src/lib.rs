@@ -48,6 +48,7 @@ pub(crate) fn check(condition: bool, message: &str) -> Result<()> {
     math_core::ensure(condition, INVALID_INPUT, message)
 }
 
+pub mod sketch_ellipse;
 pub mod sketch_shapes;
 
 pub mod sketch_offset;

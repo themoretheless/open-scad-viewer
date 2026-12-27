@@ -13,6 +13,7 @@ import {
 } from './mainSolidProtocol'
 import { decodeMainSolidResult } from './mainSolidWorkerTransport'
 import { applyDirectDocumentDelta, isDirectDocumentDelta } from './directDocumentDelta'
+import { jobDocument, withJobDocument } from './mainSolidDocumentWire'
 import type { DirectDocument } from '../app/directModeling'
 import { validWorkerErrorEdges, validWorkerErrorField, validWorkerErrorTarget } from '../core/workerHandlerRuntime'
 
@@ -40,9 +41,11 @@ export interface MainSolidRunOptions {
    * key, and answers arrive as deltas against it. Unchanged objects of the result are then the
    * base's own objects, so the base must not be mutated in place (published UI documents are not). */
   residentDocument?: { text?: () => string | undefined }
-  /** `boolean`/`minkowski3d` only: answer `result.document` as a delta against `job.document`,
-   * rebuilt here from that same object. Same immutability contract as `residentDocument`. */
-  documentDelta?: boolean
+  /** Answer the resulting document as a delta against the document of the job, rebuilt here from
+   * that same object. Same immutability contract as `residentDocument`. With a function that gives
+   * the canonical snapshot text of the document, the request carries that text instead of a copy
+   * of the whole object tree, and the worker parses a text it has just seen only once. */
+  documentDelta?: boolean | (() => string | undefined)
   /** `restoreDocument` with `job.base` only: the document whose canonical snapshot text is
    * `job.base`; the delta answer is rebuilt from it. Without it `base` is not sent. */
   restoreBase?: DirectDocument
@@ -144,14 +147,17 @@ export class MainSolidWorkerClient {
       base: DirectDocument | undefined,
       retainAs: string | undefined
     const drag = job as MainSolidJob
-    if (
-      options.documentDelta &&
-      (drag.kind === 'boolean' || drag.kind === 'minkowski3d') &&
-      drag.document &&
-      typeof drag.document === 'object'
-    ) {
-      base = drag.document
-      wire = { ...drag, delta: true }
+    let documentText: string | undefined
+    const own = options.documentDelta ? jobDocument(drag) : undefined
+    if (own) {
+      base = own
+      if (typeof options.documentDelta === 'function')
+        try {
+          documentText = options.documentDelta()
+        } catch {
+          documentText = undefined
+        }
+      if (documentText !== undefined) wire = withJobDocument(drag, null)
     } else if (drag.kind === 'restoreDocument' && drag.base !== undefined) {
       if (options.restoreBase) base = options.restoreBase
       else {
@@ -320,7 +326,14 @@ export class MainSolidWorkerClient {
         worker.onmessageerror = () =>
           fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD result could not be received'), true)
         try {
-          worker.postMessage({ version: 1, id, job: wire, ...(onTiming ? { traceTiming: true } : {}) })
+          worker.postMessage({
+            version: 1,
+            id,
+            job: wire,
+            ...(documentText !== undefined ? { documentText } : {}),
+            ...(own ? { documentDelta: true } : {}),
+            ...(onTiming ? { traceTiming: true } : {}),
+          })
         } catch {
           fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD request could not be sent'), true)
         }

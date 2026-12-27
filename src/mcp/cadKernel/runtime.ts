@@ -54,6 +54,7 @@ export async function runCadKernel(
     'brep_graph_boolean',
     'brep_graph_snapshot',
     'brep_move_with_clearance',
+    'brep_turn_with_clearance',
     'brep_assemble_solids',
     'brep_check_clearance',
     'brep_solid_boolean',

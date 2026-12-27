@@ -9,8 +9,8 @@ import {
 import { createDrawingSheets } from '../src/app/drawingSheets'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
 import { cadOperation } from '../src/kernel/cadWorkbench'
-import { drawingJournals, drawingThreads } from '../src/kernel/drawingThreads'
-import { transformNurbsBrep } from '../src/kernel/geometry/brep'
+import { drawingJournals, drawingThreads, undecidedDrawingThreads } from '../src/kernel/drawingThreads'
+import { createBrepBox, tessellateNurbsBrep, transformNurbsBrep } from '../src/kernel/geometry/brep'
 import { directHistory } from '../src/kernel/geometry/brep/directEdit'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { importedDrawingThreads } from '../src/kernel/importedThreads'
@@ -19,6 +19,7 @@ import { createSolidInstance } from '../src/kernel/solidInstances'
 import { prepareSolidStepImport } from '../src/kernel/solidStepExchange'
 import { stepAssemblyLosses, stepBodyLosses } from '../src/kernel/stepExportLosses'
 import { bodyOf, drill, threadedPlate } from './support/threadedPlate'
+import { runStepPmi } from '../src/kernel/stepPmiDrawing'
 
 const step = async (request: StepExportRequest) =>
   ((await executeRetainedCad({ kind: 'stepExport', request })) as { text: string }).text
@@ -91,6 +92,51 @@ describe('threads named by an imported STEP file', () => {
     expect(stepAssemblyLosses(document, again).map(({ kind }) => kind)).not.toContain('thread')
   })
 
+  it('keeps them on every copy of an assembly beyond the size of one model', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const source: DirectDocument = structuredClone(document)
+    const [plate] = source.bodies
+    const brep = createBrepBox([0, 0, 0], [5, 5, 5])
+    const box: DirectBody = { id: 'box', name: 'Box', brep, mesh: tessellateNurbsBrep(brep, 2) }
+    source.bodies.push(box)
+    for (let i = 1; i < 760; i++)
+      source.bodies.push({
+        ...(i < 3 ? plate! : box),
+        id: `copy-${i}`,
+        name: `Copy ${i}`,
+        instance: {
+          sourceId: (i < 3 ? plate! : box).id,
+          matrix: [
+            [1, 0, 0, (i % 30) * 100],
+            [0, 1, 0, Math.floor(i / 30) * 60],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1],
+          ],
+        },
+      })
+    const text = await step({ scope: 'assembly', document: source })
+    const { report, viewOnly, mesh } = runStepPmi({ action: 'read', text })
+    expect(viewOnly).toBe(true)
+    expect(mesh).toBeUndefined()
+    const described = report.pmi!.shapeAspects.flatMap(aspect => aspect.candidateFaceIds)
+    expect(described.length).toBeGreaterThan(0)
+    expect(described.filter(id => !report.faceIds.includes(id))).toEqual([])
+    const large = await prepareSolidStepImport(text, emptyDirectDocument())
+    expect(large.originalFile).toBe(true)
+    const { bodies } = large.document
+    expect(bodies.filter(body => body.instance)).toHaveLength(759)
+    const own = bodies.find(body => body.importedThreads)
+    expect(own!.importedThreads!.map(({ designation }) => designation)).toEqual(['M8×1.25', 'M8×1.25', 'M6×1-LH'])
+    expect(
+      drawingThreads(
+        drawingJournals(
+          large.document,
+          bodies.filter(({ name }) => /^Copy [12]$/.test(name)),
+        ),
+      ),
+    ).toHaveLength(6)
+  }, 300_000)
+
   it('follows an edit elsewhere, a move and a linked copy', async () => {
     const [body] = document.bodies
     const brep = body!.brep!
@@ -159,6 +205,28 @@ describe('threads named by an imported STEP file', () => {
     expect(importedDrawingThreads(whole)).toMatchObject([{ external: true, diameterMm: 8, spanMm: [0, 30] }])
     expect(short.importedThreads).toMatchObject([{ designation: 'M8×1.25', lengthMm: 12 }])
     expect(importedDrawingThreads(short)).toEqual([])
+    // The drawing asks for the end; a copy that stands upside down is asked in its own directions.
+    const half = { ...emptyDirectDocument(), bodies: [short] }
+    const both = createSolidInstance(half, short.id, 'copy', [
+      [1, 0, 0, 0],
+      [0, -1, 0, 0],
+      [0, 0, -1, 0],
+      [0, 0, 0, 1],
+    ])
+    const journals = drawingJournals(both, both.bodies)
+    const [asked, turned] = undecidedDrawingThreads(journals)
+    expect(asked!.start).toMatchObject({ designation: 'M8×1.25', lengthMm: 12 })
+    expect(turned!.into[2]).toBeCloseTo(-asked!.into[2], 12)
+    expect(undecidedDrawingThreads(drawingJournals({ ...half, bodies: [whole] }, [whole]))).toEqual([])
+    for (const sign of [1, -1]) {
+      const into = asked!.start.into.map(x => x * sign) as [number, number, number]
+      const chosen = journals.slice(0, 1).map(journal => ({ ...journal, starts: [{ ...asked!.start, into }] }))
+      const [thread, ...more] = drawingThreads(chosen)
+      expect(more).toEqual([])
+      expect(thread).toMatchObject({ external: true, through: false, spanMm: [0, 12] })
+      expect(thread!.direction[2]).toBeCloseTo(into[2], 12)
+      expect(thread!.originMm[2]).toBeCloseTo(into[2] > 0 ? 0 : 30, 9)
+    }
   })
 
   it('survives an alignment and goes away in a mirror image', () => {

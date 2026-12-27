@@ -1,5 +1,6 @@
 //! Native planar sketch placement and analytic circle/arc display sampling.
 use super::{Result, Value, encode, field, input};
+use planar_geometry::sketch_ellipse::EllipseArc;
 pub(crate) use planar_geometry::sketch_shapes::arc_direction;
 fn curve(v: &Value) -> Result<planar_geometry::sketch_transform::AnalyticCurve> {
     use planar_geometry::{sketch_shapes::CurveKind, sketch_transform::AnalyticCurve};
@@ -16,18 +17,71 @@ fn curve(v: &Value) -> Result<planar_geometry::sketch_transform::AnalyticCurve> 
         sweep: field(v, "sweep")?,
     })
 }
+/// The arc of an ellipse, or `None` for a circle or an arc of a circle.
+pub(crate) fn ellipse(v: &Value) -> Result<Option<EllipseArc>> {
+    if v["kind"].as_str() != Some("ellipse-arc") {
+        return Ok(None);
+    }
+    let arc = EllipseArc {
+        center: field(v, "center")?,
+        radii: [field(v, "radiusA")?, field(v, "radiusB")?],
+        rotation: field(v, "rotation")?,
+        start: field(v, "start")?,
+        sweep: field(v, "sweep")?,
+    };
+    arc.validate()?;
+    Ok(Some(arc))
+}
+/// Similarity of an ellipse arc in its stored record.
+pub(crate) fn move_ellipse(
+    record: &mut Value,
+    arc: EllipseArc,
+    center: [f64; 2],
+    angle: f64,
+    scale: f64,
+) -> Result<EllipseArc> {
+    let moved = arc.moved(center, angle, scale);
+    moved.validate()?;
+    record["center"] = encode(moved.center)?;
+    record["radiusA"] = encode(moved.radii[0])?;
+    record["radiusB"] = encode(moved.radii[1])?;
+    record["rotation"] = encode(moved.rotation)?;
+    Ok(moved)
+}
 pub fn sample(v: Value) -> Result<Value> {
+    if let Some(arc) = ellipse(&v)? {
+        return encode(arc.sample()?);
+    }
     encode(curve(&v)?.sample()?)
 }
 pub fn transform(v: Value) -> Result<Value> {
     use planar_geometry::sketch_transform::{self, Transform};
     let mut sketch: Value = field(&v, "sketch")?;
-    let analytic = sketch.get("analytic").map(curve).transpose()?;
+    let ellipse = sketch.get("analytic").map(ellipse).transpose()?.flatten();
     let pivot = v
         .get("pivot")
         .filter(|p| !p.is_null())
         .map(|_| field(&v, "pivot"))
         .transpose()?;
+    if let Some(arc) = ellipse {
+        let options = Transform {
+            delta: field(&v, "delta")?,
+            angle: field(&v, "angle")?,
+            scale: field(&v, "scale")?,
+            pivot: Some(pivot.unwrap_or(arc.center)),
+        };
+        let center = sketch_transform::transform(&[arc.center], None, options)?.points[0];
+        let moved = move_ellipse(
+            &mut sketch["analytic"],
+            arc,
+            center,
+            options.angle,
+            options.scale,
+        )?;
+        sketch["points"] = encode(moved.sample()?)?;
+        return Ok(sketch);
+    }
+    let analytic = sketch.get("analytic").map(curve).transpose()?;
     let result = sketch_transform::transform(
         &field::<Vec<[f64; 2]>>(&sketch, "points")?,
         analytic,
@@ -93,7 +147,24 @@ pub fn slot(v: Value) -> Result<Value> {
 
 #[cfg(test)]
 mod slot_tests {
+    use super::super::json;
     use super::*;
+    #[test]
+    fn an_ellipse_arc_turns_scales_and_refuses_an_offset() {
+        let arc = json!({"kind":"ellipse-arc","center":[10.,0.],"radiusA":8.,"radiusB":5.,"rotation":0.,"start":0.,"sweep":90.});
+        let sketch = json!({"closed":false,"points":[[0.,0.]],"analytic":arc});
+        let request =
+            json!({"sketch":sketch,"delta":[1.,0.],"angle":90.,"scale":2.,"pivot":[0.,0.]});
+        let moved = transform(request).unwrap();
+        let a = &moved["analytic"];
+        assert_eq!(a["rotation"], json!(90.));
+        assert_eq!((&a["radiusA"], &a["radiusB"]), (&json!(16.), &json!(10.)));
+        assert_eq!(a["sweep"], json!(90.));
+        let first: [f64; 2] = value_codec::from_value(moved["points"][0].clone()).unwrap();
+        assert!((first[0] - 1.).hypot(first[1] - 36.) < 1e-12);
+        let request = json!({"sketch":moved,"distance":1.});
+        assert!(super::super::cad_sketch_offset::offset(request).is_err());
+    }
     #[test]
     fn capsule_bounds_and_invalid_centers() {
         let result = slot(super::super::json!({"a":[0.,0.],"b":[10.,0.],"width":4.})).unwrap();

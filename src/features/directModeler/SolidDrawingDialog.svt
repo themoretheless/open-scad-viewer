@@ -3,7 +3,7 @@ import { onUnmounted, ref, shallowRef, watch } from 'svet'
 import Modal from '../../components/Modal.svt'
 import type { DirectBody, DirectDocument } from '../../app/directModeling'
 import type { DrawingSheet, DrawingSheetOptions } from '../../app/drawingSheets'
-import { drawingJournals, modeledThread } from '../../kernel/drawingThreads'
+import { drawingJournals, modeledThread, undecidedDrawingThreads } from '../../kernel/drawingThreads'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { presentKernelError } from '../../i18n/kernelErrors'
 import { download } from './helpers'
@@ -24,6 +24,16 @@ const title = ref((chosen.length === 1 ? chosen[0]!.name : label('Чертёж',
 const author = ref('')
 const material = ref('')
 const drawingNumber = ref('')
+
+/** Short threads that may start from either end of their hole; 1 and -1 choose a direction, 0 leaves them out. */
+const undecided = undecidedDrawingThreads(drawingJournals(snapshot, snapshot.bodies))
+const ends = ref<number[]>(undecided.map(() => 0))
+const point = ([x, y, z]: readonly number[], sign: number) => {
+  const v = [x!, y!, z!].map(value => value * sign),
+    axis = v.findIndex(value => Math.abs(value) > 1 - 1e-6)
+  return axis < 0 ? v.map(value => value.toFixed(2)).join('; ') : (v[axis]! > 0 ? '+' : '−') + 'XYZ'[axis]
+}
+const bodyName = (id: string) => snapshot.bodies.find(body => body.id === id)?.name ?? ''
 
 const sheets = shallowRef<DrawingSheet[]>([])
 const page = ref(0)
@@ -62,7 +72,14 @@ async function build() {
   error.value = ''
   const bodies: DirectBody[] = scope.value === 'selected' ? chosen : snapshot.bodies
   try {
-    const journals = drawingJournals(snapshot, bodies)
+    const journals = drawingJournals(snapshot, bodies).map(journal => ({
+      ...journal,
+      starts: undecided.flatMap(({ bodyId, start }, i) =>
+        bodyId === journal.bodyId && ends.value[i]
+          ? [{ ...start, into: start.into.map(x => x * ends.value[i]!) as [number, number, number] }]
+          : [],
+      ),
+    }))
     const options: DrawingSheetOptions = {
       template: template.value,
       scale: 1,
@@ -93,7 +110,7 @@ async function build() {
     if (own === ticket) pending.value = false
   }
 }
-watch([scope, template, frame, hidden, perBody], build)
+watch([scope, template, frame, hidden, perBody, ends], build, { deep: true })
 watch([title, author, material, drawingNumber], () => {
   clearTimeout(timer)
   timer = setTimeout(build, 400)
@@ -160,6 +177,14 @@ async function savePdf() {
         <template v-if="frame !== 'simple'">
           <label>{{ label('Обозначение', 'Drawing number') }} <input v-model="drawingNumber" maxlength="80" /></label>
           <label v-if="frame === 'detail'">{{ label('Материал', 'Material') }} <input v-model="material" maxlength="80" /></label>
+        </template>
+        <template v-for="({ bodyId, start, into }, i) in undecided" :key="i">
+          <label v-if="scope === 'all' || selectedIds.includes(bodyId)">{{ label('Начало резьбы', 'Thread start') }} {{ start.designation }} · {{ start.lengthMm }} {{ label('мм', 'mm') }}<template v-if="snapshot.bodies.length > 1"> · {{ bodyName(bodyId) }}</template>
+            <select v-model.number="ends[i]" data-testid="thread-start">
+              <option :value="0">{{ label('Не отмечать: файл не называет конец', 'Leave out: the file does not name the end') }}</option>
+              <option v-for="sign in [1, -1]" :key="sign" :value="sign">{{ label('Нарезана в сторону', 'Cut towards') }} {{ point(into, sign) }}</option>
+            </select>
+          </label>
         </template>
         <label class="solid-drawing-check"><input v-model="perBody" type="checkbox" /> {{ label('Каждое тело на своём листе', 'A sheet for each body') }}</label>
       </form>

@@ -2810,7 +2810,7 @@ it('C7 coincident adds a polyline vertex on a circle centre in the dimension pan
   expect(ui.doc()).toEqual(withTwo)
 })
 
-it('C7 projects an open arc onto a tilted sketch plane as an exact curve', async () => {
+it('C7 projects an open arc onto a tilted sketch plane as an arc of an ellipse', async () => {
   const [u, v] = [
     [1, 0, 0],
     [0, 0.6, 0.8],
@@ -2843,12 +2843,12 @@ it('C7 projects an open arc onto a tilted sketch plane as an exact curve', async
   await ui.click('Tilted')
   await ui.click('Bend source', true)
   await ui.click(ui.commands().find(c => c.id === 'project-sketch')!.label)
-  await vi.waitFor(() => expect(ui.doc().curves).toHaveLength(1))
-  const { curve } = ui.doc().curves![0]!
+  await vi.waitFor(() => expect(ui.doc().sketches).toHaveLength(3))
+  const { analytic, closed, points } = ui.doc().sketches[2]!
   // The arc runs from the axis that both planes share to the shortened one: (0, 5, 0) goes to 3 · v.
-  expect(curve.controlPoints[0]).toEqual([5, 0, 0].map(x => expect.closeTo(x, 12)))
-  expect(curve.controlPoints.at(-1)).toEqual([0, 1.8, 2.4].map(x => expect.closeTo(x, 12)))
-  expect(ui.doc().sketches.map(({ id }) => id)).toEqual(['tilted', 'arc'])
+  expect([closed, analytic!.kind]).toEqual([false, 'ellipse-arc'])
+  expect(points[0]).toEqual([5, 0].map(x => expect.closeTo(x, 12)))
+  expect(points.at(-1)).toEqual([0, 3].map(x => expect.closeTo(x, 12)))
   await ui.click('↶')
   expect(ui.doc().curves ?? []).toEqual([])
   expect(ui.doc().sketches).toHaveLength(2)
@@ -4719,6 +4719,9 @@ it('gates G2 surface matching and preserves preview, cancel, repeat and undo', a
   expect(ui.doc()).toEqual(before)
   await set('Derivative tolerance, mm', 1e-6)
   expect(ui.text(ui.all()[0])).toContain('Tolerance confirmed')
+  const shift = ui.text(ui.all().find(n => n.props['data-testid'] === 'surface-match-shift')!)
+  expect(shift).toMatch(/1: [\d.e+-]+ mm/)
+  expect(shift).toContain('The opposite edge is unchanged.')
   expect(ui.all().some(n => n.props['data-diagnostic'] === 'surface-match-boundaries')).toBe(true)
   await commandKey(ui, 'Escape')
   expect(ui.doc()).toEqual(before)
@@ -14416,6 +14419,28 @@ it('C9 profile xor: identical profiles are refused without changing the document
   expect(ui.text(ui.all()[0])).toContain('Empty result')
   await commandKey(ui, 'Enter')
   expect(normalized()).toEqual(before)
+})
+
+it('C7 ellipse arc: the arc tool creates it, its handles are drawn and Undo removes it', async () => {
+  await geometryKernel.warmGeometryKernel()
+  const ui = await mount()
+  await ui.click('Arc')
+  const before = ui.doc()
+  const field = (name: string) => ui.all().find(n => n.props['aria-label'] === name)!
+  field('Arc radius').props['onUpdate:modelValue'](8)
+  field('Ellipse second radius').props['onUpdate:modelValue'](5)
+  field('Ellipse rotation').props['onUpdate:modelValue'](30)
+  field('Arc start angle').props['onUpdate:modelValue'](20)
+  field('Arc sweep').props['onUpdate:modelValue'](130)
+  await nextTick()
+  await ui.click('Create ellipse arc')
+  const analytic = { kind: 'ellipse-arc', center: [0, 0], radiusA: 8, radiusB: 5, rotation: 30, start: 20, sweep: 130 }
+  expect(ui.doc().sketches.at(-1)).toMatchObject({ closed: false, analytic })
+  await nextTick()
+  const handles = ui.all().flatMap(n => n.props['data-curve-handle'] ?? [])
+  expect(handles).toEqual(['center', 'radius', 'radiusB', 'start', 'end'])
+  await ui.click('↶')
+  expect(ui.doc()).toEqual(before)
 })
 
 it('C7 ellipse: equal radii create an exact circle, unequal radii an exact rational profile', async () => {

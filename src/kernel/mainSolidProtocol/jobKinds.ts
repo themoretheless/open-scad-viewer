@@ -125,6 +125,7 @@ export type MainSolidJob =
       request: import('../meshToolOptions').MeshToolRequest
       other?: PolygonMesh
     }
+  | { kind: 'sceneSection'; meshes: import('../sceneSection').SectionSource[]; axis: 'x' | 'y' | 'z'; at: number }
   | {
       kind: 'meshBoolean'
       a: PolygonMesh
@@ -168,7 +169,7 @@ export type MainSolidJob =
       options: SolidPointEditOptions
     } & ResidentDocumentOptions)
   | { kind: 'sketchEdit'; document: DirectDocument; options: SolidSketchEditOptions }
-  | { kind: 'boolean'; document: DirectDocument; options: SolidBooleanOptions; delta?: true }
+  | { kind: 'boolean'; document: DirectDocument; options: SolidBooleanOptions }
   | ({
       kind: 'sceneEdit'
       document: DirectDocument | string | ResidentDocumentRef
@@ -238,7 +239,7 @@ export type MainSolidJob =
   | { kind: 'drawingSheets'; bodies: DirectBody[]; options: DrawingSheetOptions }
   | { kind: 'animationFrames'; document: DirectDocument; animation: AssemblyAnimation; fps: number }
   | { kind: 'animationSample'; document: DirectDocument; animation: AssemblyAnimation; time: number }
-  | { kind: 'minkowski3d'; document: DirectDocument; options: SolidMinkowskiOptions; delta?: true }
+  | { kind: 'minkowski3d'; document: DirectDocument; options: SolidMinkowskiOptions }
 /** Exhaustive registry: adding a typed job must also admit it at the worker boundary. */
 const retainedJobs: Readonly<Record<RetainedCadJob['kind'], true>> = {
   directHistory: true,
@@ -292,6 +293,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   meshManifold: true,
   meshRepair: true,
   meshTool: true,
+  sceneSection: true,
   meshBoolean: true,
   meshImport: true,
   meshConvert: true,

@@ -295,6 +295,10 @@ const descriptions: Record<Name, [string, string]> = {
     'Translate a solid along a path with continuous clearance checks',
     'Supply moving and fixed solids, a trajectory of 2..256 XYZ points or a clamped positive 3D NURBS curve of degree 1..12, and positive minimumMm. The displacement is C(t) minus its start, without rotation. Only clear returns the placed B-rep. Otherwise read certifiedUntil and the final unresolved interval. vertexParameter can identify a close pair at a specific parameter, never a guessed time of first contact.',
   ],
+  brep_turn_with_clearance: [
+    'Turn a solid about an axis with continuous clearance checks',
+    'Supply moving and fixed solids, originMm and axis of the turn, a signed angleDeg of at most 3600, positive minimumMm and, for a screw motion, shiftMm: the shift by the end, growing in proportion to the angle. Only clear returns the turned B-rep, and then the gap holds at every angle on the way. Otherwise read certifiedUntilDeg and the final unresolved interval. Each interval was checked at its middle for the gap plus reachMm, the longest way of a point of the body to its ends.',
+  ],
   brep_assemble_solids: [
     'Assemble placed solids with a verified minimum gap',
     'Supply 2..32 parts, each a placed single-body model or primitive. Preserve distinct bodies, part order and topology names, with remaps for collisions. Give positive minimumMm. All pairs share maxWork. Only clear returns a model. Otherwise inspect the zero-based blockingPair and the last entry in pairs. lowerMm is a bound for the complete assembly only. Input self-intersection coverage is separate.',

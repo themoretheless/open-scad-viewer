@@ -7,7 +7,7 @@ import { createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { createSolidInstance, resolveSolidInstances } from '../src/kernel/solidInstances'
 import { exportSolidStepAssembly } from '../src/kernel/solidStepAssembly'
-import { prepareSolidStepImport, stepImportNotice } from '../src/kernel/solidStepExchange'
+import { exportSolidStepOriginal, prepareSolidStepImport, stepImportNotice } from '../src/kernel/solidStepExchange'
 import { stepAssemblyLosses } from '../src/kernel/stepExportLosses'
 
 const OUTER = [
@@ -195,12 +195,15 @@ describe('an assembly comes back from STEP as an assembly', () => {
       source.bodies.push(copy)
     }
     const placed = resolveSolidInstances(source)
-    const imported = await prepareSolidStepImport(await exportSolidStepAssembly(source), emptyDirectDocument())
+    const text = await exportSolidStepAssembly(source)
+    const imported = await prepareSolidStepImport(text, emptyDirectDocument())
     check(imported.document, placed)
     expect(imported.document.bodies.filter(body => !body.instance)).toHaveLength(2)
     expect(stepImportNotice(emptyDirectDocument(), imported)[0]).toBe(
-      'STEP: тел — 903, из них связанных копий — 901, групп — 3, сборка велика для одной модели, поэтому открыта по деталям, оригинал не сохранён.',
+      'STEP: тел — 903, из них связанных копий — 901, групп — 3, сборка велика для одной модели, поэтому открыта по деталям, оригинал сохранён.',
     )
+    // The original is the file itself, not the model of an earlier import.
+    expect(await exportSolidStepOriginal()).toBe(text)
   }, 120_000)
   it('writes frames without linked copies and names a scaled frame as a loss', async () => {
     const source = scene()

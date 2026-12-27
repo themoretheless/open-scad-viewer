@@ -4,8 +4,10 @@
 //! rings or a stock part from a shaft passing through its central hole.
 mod assembly;
 mod motion;
+mod rotation;
 pub use assembly::{Assembly, AssemblyPair, assemble};
 pub use motion::{Motion, MotionInterval, translate};
+pub use rotation::{Screw, Turn, TurnInterval, rotate};
 
 use crate::{Error, Model, Result, solid_audit::audit_solid};
 use nurbs_core::interval_eval::{Interval as I, box_distance};

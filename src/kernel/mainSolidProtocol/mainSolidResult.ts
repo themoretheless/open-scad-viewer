@@ -10,6 +10,7 @@ import {
   validSplineImport,
 } from './results/retainedCad'
 import { validMeshToolResult } from './results/meshTool'
+import { validSceneSection } from '../sceneSection'
 import { validIsolatedSsContactReport } from '../isolatedSsContact'
 import { validPeriodicBandReport, validPeriodicStockIntersectionReport } from '../periodicBand'
 import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
@@ -176,6 +177,7 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   meshManifold: validMeshManifoldResult,
   meshRepair: validMeshRepairResult,
   meshTool: validMeshToolResult,
+  sceneSection: validSceneSection,
   meshBoolean: validMeshBooleanResult,
   meshImport: validMeshImportResult,
   meshConvert: validMeshConvertResult,

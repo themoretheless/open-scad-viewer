@@ -4120,8 +4120,10 @@ export function createOwnNurbsResolver(
             break
           }
           case 'brep_move_with_clearance':
+          case 'brep_turn_with_clearance':
           case 'brep_assemble_solids':
           case 'brep_require_clearance':
+          case 'brep_measure_distance':
           case 'brep_boolean':
           case 'brep_chamfer':
           case 'brep_fillet':

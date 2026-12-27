@@ -236,7 +236,7 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
             "brep_extrude",
             "brep_extrude_curves",
             "brep_revolve",
-            "brep_boolean", "brep_require_clearance", "brep_assemble_solids", "brep_move_with_clearance", "brep_ruled_boolean", "brep_ruled_solid", "brep_ruled_slice", "brep_ruled_between", "brep_ruled_trim", "brep_ruled_ellipse",
+            "brep_boolean", "brep_require_clearance", "brep_measure_distance", "brep_turn_with_clearance", "brep_assemble_solids", "brep_move_with_clearance", "brep_ruled_boolean", "brep_ruled_solid", "brep_ruled_slice", "brep_ruled_between", "brep_ruled_trim", "brep_ruled_ellipse",
             "brep_chamfer",
             "brep_fillet",
             "brep_graph_column", "brep_miter_shell", "brep_thicken_surface", "brep_finish_bore", "brep_ridge_corner",
@@ -289,7 +289,7 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
         let carried_surface = sphere_envelope || s(&node,"op") == "profile_spring_surface";
         let edge_sampling = s(&node,"op") == "brep_tessellate";
         let patch_sampling = s(&node,"op") == "nurbs_patches_tessellate";
-        let retained_solid = matches!(s(&node,"op"), "brep_require_clearance" | "brep_assemble_solids" | "brep_move_with_clearance" | "brep_finish_bore" | "brep_ridge_corner" | "brep_graph_column" | "brep_ruled_solid" | "brep_ruled_boolean" | "brep_ruled_slice" | "brep_ruled_between" | "brep_ruled_trim" | "brep_ruled_ellipse" | "surface_reduce_revolved" | "brep_miter_shell" | "brep_thicken_surface");
+        let retained_solid = matches!(s(&node,"op"), "brep_require_clearance" | "brep_measure_distance" | "brep_turn_with_clearance" | "brep_assemble_solids" | "brep_move_with_clearance" | "brep_finish_bore" | "brep_ridge_corner" | "brep_graph_column" | "brep_ruled_solid" | "brep_ruled_boolean" | "brep_ruled_slice" | "brep_ruled_between" | "brep_ruled_trim" | "brep_ruled_ellipse" | "surface_reduce_revolved" | "brep_miter_shell" | "brep_thicken_surface");
         let thick_patch = matches!(s(&node,"op"), "thicken_nurbs_patch" | "assemble_owned_trimmed_shell");
         let nurbs_offset = s(&node,"op") == "offset_nurbs_surface";
         let geodesic = s(&node,"op") == "trace_geodesic";
@@ -354,7 +354,7 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
                         continue;
                     }
                     "shell_direction" | "bottom_end" | "top_end" | "trim_to_walls" | "part" | "side" => continue,
-                    "minimum_mm" | "apex" | "rim" | "base_z_mm" | "radii_mm" | "transition_mm" | "crown_radius_mm" |
+                    "minimum_mm" | "origin_mm" | "shift_mm" | "apex" | "rim" | "base_z_mm" | "radii_mm" | "transition_mm" | "crown_radius_mm" |
                     "bore_radius_mm" | "bottom_sizes_mm" | "top_sizes_mm" | "channel_mm" | "cut_height_mm" | "floor_mm" | "thickness_mm" | "normal_tolerance_mm" | "analytic_tolerance_mm" | "tolerance_mm" => {
                         *value = field(value, LENGTH, &params, key)?;
                         continue;

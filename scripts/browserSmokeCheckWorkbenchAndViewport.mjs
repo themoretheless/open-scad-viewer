@@ -1,3 +1,4 @@
+import { latencySummary } from './browserSmokeLatency.mjs'
 import assert from 'node:assert/strict'
 import { tsImport } from 'tsx/esm/api'
 import { compareSurface } from './browserSmokeVisual.mjs'
@@ -221,10 +222,30 @@ export async function checkWorkbenchAndViewport({
     const { camera } = await viewport()
     // The recorder takes camera steps from the keyboard; mouse gestures live in the WebGPU renderer.
     await page.locator('canvas.gpu-canvas').focus()
+    await page.evaluate(() => {
+      const gaps = (window.__frameGaps = [])
+      let last = performance.now()
+      const tick = () => {
+        const now = performance.now()
+        gaps.push(now - last)
+        last = now
+        if (window.__frameGaps === gaps) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
     for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
     await page.waitForFunction(yaw => window.__osvTest.viewport().camera.yaw !== yaw, camera.yaw, { timeout: 5000 })
     const used = delta(await operations(), before)
     budgets.orbit = used
+    // Reported, not limited: a shared runner draws in software.
+    budgets.frameMs = latencySummary(
+      await page.evaluate(() => {
+        const gaps = window.__frameGaps
+        delete window.__frameGaps
+        return gaps
+      }),
+    )
+    assert.equal(used.bvhBuilds, 0, 'orbiting builds no search tree')
     assert.equal(used.gpuBufferWrites, 0, 'orbiting rewrites no scene buffer')
     assert.equal(used.viewportSceneUploads, 0, 'orbiting publishes no scene')
   })

@@ -3,7 +3,8 @@ import type { BrepProfile } from '../kernel/geometry/brepProfile'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { callGeometryRust } from '../kernel/geometry/kernel'
 import type { DirectSketch, Point2 } from './directModeling'
-import { sampleCurve } from './directSketchGeometry'
+import { sampleCurve, type AnalyticCurve } from './directSketchGeometry'
+import { isRound } from './sketchCurveGeometry'
 import type { NurbsCurve } from '../kernel/nurbsCurve'
 import { solveRushGraphSketch, type SketchConstraint as SolverConstraint } from '../language/rushGraphSketch'
 import {
@@ -16,7 +17,10 @@ export type SketchDimension =
   | { kind: 'length'; a: number; b: number; expression?: string }
   | { kind: 'angle'; a: number; b: number; c: number; expression?: string }
   | { kind: 'horizontal' | 'vertical'; a: number; b: number; expression?: string }
-  /** `a` is the start of the arc in a retained profile; a circle or arc of its own needs none. */
+  /**
+   * `a` is the start of the arc in a retained profile, or the first (0) or second (1) radius of an ellipse arc;
+   * a circle or arc of its own needs none.
+   */
   | { kind: 'radius' | 'diameter'; a?: number; expression?: string }
 export interface DimensionResult {
   points: Point2[]
@@ -66,6 +70,29 @@ function editProfileDimensions(sketch: DirectSketch, edits: ReadonlyMap<number, 
   )
   return profile ? { ...withRetainedProfile(sketch, profile), dimensions } : sketch
 }
+const isRadial = (d: SketchDimension) => d.kind === 'radius' || d.kind === 'diameter'
+/** Which radius of an ellipse arc the dimension measures. */
+function radialAxis(d: SketchDimension): 0 | 1 {
+  const axis = d.kind === 'radius' || d.kind === 'diameter' ? (d.a ?? 0) : -1
+  if (axis !== 0 && axis !== 1) throw Error('A dimension of an ellipse arc measures its first or second radius.')
+  return axis
+}
+/** The circle or arc of a sketch with one of its radii or diameters set to `value`. */
+function resizeCurve(sketch: DirectSketch, index: number, value: number): AnalyticCurve {
+  const dimension = sketch.dimensions?.[index],
+    curve = sketch.analytic!
+  if (!dimension || !isRadial(dimension))
+    throw new DirectInputError(
+      'DIRECT_DIMENSION_ANALYTIC',
+      'Analytic curves support radius and diameter dimensions only.',
+      'dimension',
+    )
+  const radius = dimension.kind === 'diameter' ? value / 2 : value
+  if (!(radius > 0 && Number.isFinite(radius)))
+    throw new DirectInputError('DIRECT_DIMENSION_POSITIVE', 'Radius must be positive.', 'dimension', [sketch.id])
+  if (isRound(curve)) return { ...curve, radius }
+  return radialAxis(dimension) ? { ...curve, radiusB: radius } : { ...curve, radiusA: radius }
+}
 export function sketchDimensions(sketch: DirectSketch, edit?: { index: number; value: number }): DimensionResult {
   if (sketch.retainedProfile && sketch.dimensions?.length && !sketch.editablePath) {
     if (edit) return sketchDimensions(editProfileDimensions(sketch, new Map([[edit.index, edit.value]])))
@@ -83,29 +110,21 @@ export function sketchDimensions(sketch: DirectSketch, edit?: { index: number; v
   if (!edit && measuredCache.has(sketch)) {
     return measuredCache.get(sketch)!
   }
-  if (sketch.analytic && (sketch.dimensions ?? []).every(d => d.kind === 'radius' || d.kind === 'diameter')) {
-    const radius = edit
-      ? edit.value > 0
-        ? sketch.dimensions![edit.index]?.kind === 'diameter'
-          ? edit.value / 2
-          : edit.value
-        : (() => {
-            throw new DirectInputError('DIRECT_DIMENSION_POSITIVE', 'Radius must be positive.', 'dimension', [
-              sketch.id,
-            ])
-          })()
-      : sketch.analytic.radius
+  if (sketch.analytic && (sketch.dimensions ?? []).every(isRadial)) {
+    const curve = edit ? resizeCurve(sketch, edit.index, edit.value) : sketch.analytic
     const result = (sketch.dimensions ?? []).map(d => {
-      const value = d.kind === 'diameter' ? radius * 2 : radius
-      const offset = [radius * 1.2, 0] as Point2
-      const label: Point2 = [sketch.analytic!.center[0] + offset[0], sketch.analytic!.center[1]]
-      const lines: Point2[][] = [
-        [
-          [sketch.analytic!.center[0], sketch.analytic!.center[1]],
-          [sketch.analytic!.center[0] + radius, sketch.analytic!.center[1]],
-        ],
-      ]
-      return { value, label, lines }
+      const second = !isRound(curve) && radialAxis(d) === 1,
+        radius = isRound(curve) ? curve.radius : second ? curve.radiusB : curve.radiusA,
+        turn = isRound(curve) ? 0 : ((curve.rotation + (second ? 90 : 0)) * Math.PI) / 180,
+        at = (distance: number): Point2 => [
+          curve.center[0] + distance * Math.cos(turn),
+          curve.center[1] + distance * Math.sin(turn),
+        ]
+      return {
+        value: d.kind === 'diameter' ? radius * 2 : radius,
+        label: at(radius * 1.2),
+        lines: [[at(0), at(radius)]],
+      }
     })
     const out = { points: sketch.points, measurements: result }
     if (!edit) measuredCache.set(sketch, out)
@@ -154,17 +173,7 @@ export function sketchDimensions(sketch: DirectSketch, edit?: { index: number; v
 export function editSketchDimension(sketch: DirectSketch, index: number, value: number): DirectSketch {
   if (sketch.retainedProfile) return editProfileDimensions(sketch, new Map([[index, value]]))
   if (sketch.analytic) {
-    const dimension = sketch.dimensions?.[index]
-    if (!dimension || (dimension.kind !== 'radius' && dimension.kind !== 'diameter'))
-      throw new DirectInputError(
-        'DIRECT_DIMENSION_ANALYTIC',
-        'Analytic curves support radius and diameter dimensions only.',
-        'dimension',
-      )
-    const radius = dimension.kind === 'diameter' ? value / 2 : value
-    if (!(radius > 0 && Number.isFinite(radius)))
-      throw new DirectInputError('DIRECT_DIMENSION_POSITIVE', 'Radius must be positive.', 'dimension', [sketch.id])
-    const analytic = { ...sketch.analytic, radius }
+    const analytic = resizeCurve(sketch, index, value)
     return { ...sketch, analytic, points: sampleCurve(analytic) }
   }
   if (sketch.constraints?.length) {

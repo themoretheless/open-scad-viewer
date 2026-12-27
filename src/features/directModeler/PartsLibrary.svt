@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { computed, ref } from 'svet'
+import Modal from '../../components/Modal.svt'
+import type { DirectDocument } from '../../app/directModeling'
+import { insertLibraryPart, libraryPartText } from '../../app/partsLibrary'
+import {
+  listLibraryParts,
+  MAX_LIBRARY_PARTS,
+  MAX_LIBRARY_PART_CHARACTERS,
+  removeLibraryPart,
+  saveLibraryPart,
+  type LibraryPart,
+} from '../../kernel/partsLibraryStore'
+import { warmGeometryKernel } from '../../kernel/geometry/kernel'
+import { download } from './helpers'
+
+/** Parts kept in this browser for any project. The next use of a part is a linked copy of the first. */
+const props = defineProps<{
+  document: DirectDocument
+  selectedId: string
+  ru: boolean
+  commit: (build: () => Promise<DirectDocument>, after: () => void, onError: (message: string) => void) => Promise<boolean>
+}>()
+const emit = defineEmits<{ close: []; inserted: [id: string] }>()
+const label = (a: string, b: string) => (props.ru ? a : b)
+const parts = ref<LibraryPart[]>([])
+const loading = ref(true)
+const busy = ref(false)
+const failure = ref('')
+const doomed = ref('')
+const selected = computed(() => props.document.bodies.find(body => body.id === props.selectedId))
+
+async function run(action: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true
+  failure.value = ''
+  try {
+    await action()
+  } catch (e) {
+    failure.value =
+      e instanceof RangeError
+        ? label(
+            `Не сохранено: деталь больше ${MAX_LIBRARY_PART_CHARACTERS / 1024 / 1024} МБ или в библиотеке уже ${MAX_LIBRARY_PARTS} деталей.`,
+            e.message,
+          )
+        : e instanceof Error
+          ? e.message
+          : String(e)
+  } finally {
+    busy.value = false
+    loading.value = false
+  }
+}
+const refresh = async () => {
+  parts.value = await listLibraryParts()
+}
+void run(refresh)
+
+const save = () =>
+  run(async () => {
+    const part = libraryPartText(props.document, props.selectedId)
+    if (!part) return
+    await saveLibraryPart({ ...part, id: crypto.randomUUID(), savedAt: Date.now() })
+    await refresh()
+  })
+const insert = (part: LibraryPart) =>
+  run(async () => {
+    const id = crypto.randomUUID()
+    await props.commit(
+      async () => {
+        await warmGeometryKernel()
+        return insertLibraryPart(props.document, part.text, id)
+      },
+      () => {
+        emit('inserted', id)
+        emit('close')
+      },
+      message => (failure.value = message),
+    )
+  })
+const remove = (part: LibraryPart) =>
+  run(async () => {
+    if (doomed.value !== part.id) {
+      doomed.value = part.id
+      return
+    }
+    await removeLibraryPart(part.id)
+    doomed.value = ''
+    await refresh()
+  })
+const when = (time: number) => new Date(time).toLocaleString(props.ru ? 'ru-RU' : 'en-US')
+</script>
+
+<template>
+  <Modal open labelledby="parts-library-title" backdrop-class="dialog-backdrop" dialog-class="dialog parts-library" @close="emit('close')">
+    <h2 id="parts-library-title">{{ label('Библиотека деталей', 'Parts library') }}</h2>
+    <p>{{ label('Детали хранятся в этом браузере и доступны в любом проекте. Повторная вставка создаёт связанную копию: правка первой детали меняет все копии.', 'Parts stay in this browser and are available in every project. Inserting a part again makes a linked copy: an edit of the first one changes them all.') }}</p>
+    <button type="button" data-testid="part-save" :disabled="busy || !selected" @click="save">
+      {{ selected ? label('Сохранить деталь: ', 'Save part: ') + selected.name : label('Выберите тело, чтобы сохранить его', 'Select a body to save it') }}
+    </button>
+    <p v-if="failure" role="alert">{{ failure }}</p>
+    <p v-if="loading">{{ label('Загрузка…', 'Loading…') }}</p>
+    <p v-else-if="!parts.length">{{ label('В библиотеке пока нет деталей.', 'The library has no parts yet.') }}</p>
+    <ul v-else>
+      <li v-for="part in parts" :key="part.id" data-library-part>
+        <span>{{ part.name }}<small>{{ when(part.savedAt) }}</small></span>
+        <button type="button" data-testid="part-insert" :disabled="busy" @click="insert(part)">{{ label('Вставить', 'Insert') }}</button>
+        <button type="button" @click="download(part.text, part.name + '.json', 'application/json')">{{ label('Скачать JSON', 'Download JSON') }}</button>
+        <button type="button" :disabled="busy" @click="remove(part)">{{ doomed === part.id ? label('Удалить насовсем', 'Delete for good') : label('Удалить', 'Delete') }}</button>
+      </li>
+    </ul>
+    <button type="button" @click="emit('close')">{{ label('Закрыть', 'Close') }}</button>
+  </Modal>
+</template>
+
+<style scoped>
+:global(.parts-library) { display: grid; gap: 12px; padding: 20px; max-height: 80vh; overflow: auto; }
+:global(.parts-library :is(h2, p)) { margin: 0; }
+:global(.parts-library ul) { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+:global(.parts-library li) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:global(.parts-library li span) { flex: 1 1 12rem; overflow-wrap: anywhere; }
+:global(.parts-library li small) { display: block; opacity: 0.75; }
+</style>

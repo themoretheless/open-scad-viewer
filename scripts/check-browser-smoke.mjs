@@ -8,7 +8,7 @@
 // Playwright package (tools/browser-qualification).
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { twoTabConflict } from './browserSmokeTwoTabs.mjs'
 import { viewerCommandEffects } from './browserSmokeViewerCommands.mjs'
@@ -17,7 +17,7 @@ import { auditOpenedSurfaces, axeViolations } from './browserSmokeAccessibility.
 import { solidCommandMatrix } from './browserSmokeCommandMatrix.mjs'
 import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
-import { solidActionLatency } from './browserSmokeLatency.mjs'
+import { solidActionLatency, timingTable } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
 import { refusedChamferMarksItsEdge } from './browserSmokeRefusedEdge.mjs'
 import { linkedArrayEditing } from './browserSmokeLinkedArray.mjs'
@@ -503,6 +503,7 @@ try {
     errors,
   }
   await writeFile(path.join(directory, 'result.json'), JSON.stringify(result, null, 2) + '\n')
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, timingTable(budgets))
   console.log(JSON.stringify({ ok: true, steps: steps.length, budgets }, null, 2))
 } catch (error) {
   if (page) {

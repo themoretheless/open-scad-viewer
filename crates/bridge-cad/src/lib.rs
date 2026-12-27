@@ -49,6 +49,7 @@ pub fn dispatch(v: Value) -> Routed {
         "brep_make_graph_solid" => graph::solid(&v),
         "brep_make_primitive" => solids::primitive(&v),
         "brep_move_with_clearance" => solids::move_with_clearance(v),
+        "brep_turn_with_clearance" => solids::turn_with_clearance(v),
         "brep_assemble_solids" => solids::assemble(v),
         "brep_check_clearance" => solids::clearance(v),
         "brep_solid_boolean" => solids::boolean(v),

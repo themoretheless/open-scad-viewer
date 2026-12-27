@@ -16,13 +16,25 @@ export interface SketchPlane {
   u: Vec3
   v: Vec3
 }
-export interface AnalyticCurve {
+export interface RoundCurve {
   kind: 'circle' | 'arc'
   center: Point2
   radius: number
   start: number
   sweep: number
 }
+/** Open arc of an ellipse. `start` and `sweep` count the ellipse parameter from the end of the first radius. */
+export interface EllipseArcCurve {
+  kind: 'ellipse-arc'
+  center: Point2
+  radiusA: number
+  radiusB: number
+  /** Degrees from the local U axis to the first radius. */
+  rotation: number
+  start: number
+  sweep: number
+}
+export type AnalyticCurve = RoundCurve | EllipseArcCurve
 export const xyPlane = (): SketchPlane => ({ origin: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] })
 export function worldPoint(p: number[], plane: SketchPlane = xyPlane()): Vec3 {
   if (!Array.isArray(p) || (p.length !== 2 && p.length !== 3)) {
@@ -113,7 +125,7 @@ export function worldPoints(points: number[][], plane: SketchPlane = xyPlane()):
 }
 
 export function sampleCurve(c: AnalyticCurve): Point2[] {
-  return sampleSketchCurve(c)
+  return c.kind === 'ellipse-arc' ? callGeometryRust('cad_sample_curve', { curve: c }) : sampleSketchCurve(c)
 }
 
 export function bakeSketch(s: DirectSketch): DirectSketch {

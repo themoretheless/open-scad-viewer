@@ -2,7 +2,7 @@ import { resizeSlot, slotDimensions } from '../forma/paletteKernel.mjs'
 export { resizeSlot, slotDimensions }
 import { DirectInputError } from '../i18n/kernelErrors'
 import type { DirectSketch, Point2 } from './directModeling'
-import type { AnalyticCurve } from './directSketchGeometry'
+import type { AnalyticCurve, RoundCurve } from './directSketchGeometry'
 import type { SketchCurveConstraint } from './sketchCurveConstraints'
 
 const LIMIT = 1e6
@@ -20,7 +20,7 @@ export interface EllipseInput {
  * The circle an ellipse with equal radii is, or null when the radii differ and the ellipse needs a
  * rational profile (`ellipseSketch`). Invalid input is refused with a registered code.
  */
-export function ellipseSketchCurve(input: EllipseInput): AnalyticCurve | null {
+export function ellipseSketchCurve(input: EllipseInput): RoundCurve | null {
   const { center, radiusA, radiusB, rotation } = input
   if (
     !Array.isArray(center) ||
@@ -38,6 +38,14 @@ export function ellipseSketchCurve(input: EllipseInput): AnalyticCurve | null {
   }
   if (Math.abs(radiusA - radiusB) > 1e-9 * Math.max(radiusA, radiusB)) return null
   return { kind: 'circle', center: [center[0], center[1]], radius: radiusA, start: 0, sweep: 360 }
+}
+
+/** Open arc of an ellipse; with equal radii it is an arc of a circle. The sweep is checked like that of an arc. */
+export function ellipseArcCurve(input: EllipseInput, start: number, sweep: number): AnalyticCurve {
+  const round = ellipseSketchCurve(input)
+  return round
+    ? { ...round, kind: 'arc', start: start + input.rotation, sweep }
+    : { kind: 'ellipse-arc', ...input, center: [...input.center], start, sweep }
 }
 
 export interface SlotDefinition {

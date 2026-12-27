@@ -1,6 +1,7 @@
 import type { StepPmiLayout, StepPmiReport, StepPmiRequest, StepPmiResult } from './cadStepPmi'
 import { stepPmi } from './cadStepPmi'
-import { importDirectStepV10 } from './cadNurbsStep'
+import { importDirectStepV10, type DirectStepV10Import } from './cadNurbsStep'
+import { importLargeStepAssembly } from './cadStepRouting'
 import { tessellateNurbsBrep } from './geometry/brep/core'
 import { preflightStepInput } from '../language/parserInputBudgets'
 
@@ -9,11 +10,54 @@ export interface StepPmiMesh {
   indices: number[]
   owners: number[]
 }
-export type StepPmiReply = StepPmiResult & { mesh?: StepPmiMesh }
+/** `viewOnly`: the annotations of an assembly beyond one model, which no copy can be written from. */
+export type StepPmiReply = StepPmiResult & { mesh?: StepPmiMesh; viewOnly?: true }
+
+function largeAssembly(text: string): StepPmiReply | undefined {
+  const { retainedModel, pmi } = importLargeStepAssembly(text) ?? {}
+  const faceIds = retainedModel?.topologyIds?.faces
+  if (!pmi || !faceIds) return
+  const { tolerances = [], datumFeatures = [], presentationPolylines = [], diagnostics = [] } = pmi.pmi ?? {}
+  const status = pmi.error
+    ? 'unresolved'
+    : tolerances.length || datumFeatures.length
+      ? 'semantic'
+      : presentationPolylines.length
+        ? 'presentation-only'
+        : diagnostics.length
+          ? 'unresolved'
+          : 'empty'
+  return {
+    report: {
+      schema: 'step-bound-pmi/1',
+      graphIdentity: '',
+      status,
+      units: 'mm',
+      faceIds: [...faceIds],
+      pmi: pmi.pmi,
+      error: pmi.error,
+      permitsTopologyChange: false,
+    },
+    text: null,
+    viewOnly: true,
+  }
+}
+
+function readDocument(text: string) {
+  try {
+    return importDirectStepV10(text)
+  } catch (error) {
+    const large = (error as { code?: string }).code === 'BREP_RESOURCE_LIMIT' && largeAssembly(text)
+    if (!large) throw error
+    return large
+  }
+}
 export function runStepPmi(request: StepPmiRequest): StepPmiReply {
   if (request.action !== 'read') return stepPmi(request)
   preflightStepInput(request.text)
-  const { pmi: report, model, document } = importDirectStepV10(request.text)
+  const read = readDocument(request.text)
+  if ('viewOnly' in read) return read
+  const { pmi: report, model, document } = read as DirectStepV10Import
   if (!report || report.graphIdentity !== document.graphIdentity) throw Error('Missing STEP annotation report')
   const reply: StepPmiReply = { report, text: null }
   // Display is optional. An unavailable mesh never invalidates the STEP graph.

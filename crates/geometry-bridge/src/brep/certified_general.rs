@@ -19,10 +19,11 @@ fn straight(edge: &brep_core::Edge) -> bool {
 ///
 /// Every curved face is bounded over the parameter mesh that is really emitted:
 /// [`face_deviation`] covers its triangles and the slivers between a curved trim
-/// and its chords. Planar faces are exact interiors; each of their curved
-/// boundary edges must also bound a certified curved face, whose bound then
-/// covers the shared chord polyline. Edge/pcurve agreement remains the model's
-/// validated tolerance contract.
+/// and its chords. Planar faces are exact interiors; a curved boundary edge
+/// that also bounds a certified curved face has its shared chord polyline
+/// covered there, and any other one is bounded over the planar face itself.
+/// No step looks across an edge, so shells may be open. Edge/pcurve agreement
+/// remains the model's validated tolerance contract.
 pub fn certified_general_tessellation_deviation(
     model: &brep_core::Model,
     segments: usize,
@@ -44,11 +45,17 @@ fn certified_general_tessellation_deviation_impl(
     if validate {
         model.validate()?;
     }
-    if model.bodies.is_empty() || !model.shells.iter().all(|shell| shell.closed) {
-        return Err(refuse("Certified general tessellation requires closed solid shells"));
+    if model.shells.is_empty() {
+        return Err(refuse("Certified general tessellation requires a shell"));
     }
     let registry = EdgeSamplingRegistry::new(model, segments, false)?;
     let owners = BoundaryOwners::new(model);
+    let bound_over = |index: usize, floor: f64| -> Result<f64> {
+        let boundary = FaceBoundary::sample(model, index, &registry)?;
+        let mesh = face_mesh(model, index, segments, &registry, &owners, &boundary, false)?;
+        face_deviation(model, &model.faces[index], mesh, &boundary, &registry, floor)
+            .map_err(|e| refuse(format!("Face {index}: {}", e.message)))
+    };
     let mut maximum = 0f64;
     let mut covered = vec![false; model.edges.len()];
     let mut planar_curved = Vec::new();
@@ -59,17 +66,13 @@ fn certified_general_tessellation_deviation_impl(
                 for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
                     for coedge in &model.loops[wire].coedges {
                         if !straight(&model.edges[coedge.edge]) {
-                            planar_curved.push(coedge.edge);
+                            planar_curved.push((coedge.edge, use_.face));
                         }
                     }
                 }
                 continue;
             }
-            let boundary = FaceBoundary::sample(model, use_.face, &registry)?;
-            let mesh = face_mesh(model, use_.face, segments, &registry, &owners, &boundary, false)?;
-            let bound = face_deviation(model, face, mesh, &boundary, &registry, maximum)
-                .map_err(|e| refuse(format!("Face {}: {}", use_.face, e.message)))?;
-            maximum = maximum.max(bound);
+            maximum = maximum.max(bound_over(use_.face, maximum)?);
             for &wire in std::iter::once(&face.outer).chain(&face.holes) {
                 for coedge in &model.loops[wire].coedges {
                     covered[coedge.edge] = true;
@@ -77,10 +80,10 @@ fn certified_general_tessellation_deviation_impl(
             }
         }
     }
-    if let Some(edge) = planar_curved.into_iter().find(|&edge| !covered[edge]) {
-        return Err(refuse(format!(
-            "Curved edge {edge} bounds only planar faces; its chord deviation is not certified"
-        )));
+    let alone: std::collections::BTreeSet<_> =
+        planar_curved.into_iter().filter(|&(edge, _)| !covered[edge]).map(|(_, face)| face).collect();
+    for face in alone {
+        maximum = maximum.max(bound_over(face, maximum)?);
     }
     if !maximum.is_finite() {
         return Err(refuse("Certified general deviation is not finite"));
@@ -120,6 +123,8 @@ pub fn certified_deviation_with_state(
 ) -> Result<(f64, &'static str)> {
     // The analytic classification is count-independent: once it reports
     // unsupported geometry for this model, every count refuses the same way.
+    // It speaks of the closed shells of bodies alone.
+    state.analytic_refused |= model.bodies.is_empty() || model.shells.iter().any(|shell| !shell.closed);
     if !state.analytic_refused {
         match brep_core::analysis::certified_tessellation_deviation(model, segments) {
             Ok(bound) => return Ok((bound, CERTIFIED_TESSELLATION_CAPABILITY)),

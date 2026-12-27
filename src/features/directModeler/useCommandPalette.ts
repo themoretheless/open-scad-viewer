@@ -869,7 +869,7 @@ export function useCommandPalette(options: CommandPaletteOptions) {
       }),
       catalogCommand('offset', () => beginAdvanced('offset'), {
         detail: label('Эскиз', 'Sketch'),
-        enabled: !!(sketch && (sketch.closed || sketch.analytic)),
+        enabled: !!(sketch && (sketch.closed || sketch.analytic?.kind === 'arc')),
         disabledReason: needClosed,
       }),
       catalogCommand('extend', () => beginAdvanced('extend'), {

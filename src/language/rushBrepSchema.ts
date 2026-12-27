@@ -283,6 +283,17 @@ export const brepEdits = [
   }),
   z.strictObject({
     id,
+    op: z.literal('brep_turn_with_clearance'),
+    inputs: z.tuple([id, id]),
+    origin_mm: ridgePoint.default([0, 0, 0]),
+    axis: ridgePoint.default([0, 0, 1]),
+    shift_mm: ridgePoint.default([0, 0, 0]),
+    angle_deg: scalar,
+    minimum_mm: scalar,
+    max_work: z.number().int().min(1).max(1000000).default(100000),
+  }),
+  z.strictObject({
+    id,
     op: z.literal('brep_assemble_solids'),
     inputs: z.array(id).min(2).max(32),
     minimum_mm: scalar,
@@ -294,6 +305,13 @@ export const brepEdits = [
     inputs: z.tuple([id, id]),
     minimum_mm: scalar,
     max_work: z.number().int().min(1).max(1000000).default(100000),
+  }),
+  z.strictObject({
+    id,
+    op: z.literal('brep_measure_distance'),
+    inputs: z.tuple([id, id]),
+    tolerance_mm: scalar.default(0.001),
+    max_cells: z.number().int().min(1).max(1000000).default(100000),
   }),
   z
     .object({

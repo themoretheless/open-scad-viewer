@@ -22,6 +22,8 @@ export interface GlbExportOptions {
   generator?: string
   /** Node names, parallel to `meshes`. */
   names?: readonly string[]
+  /** Group of each mesh, parallel to `meshes`; members of one group hang under one node. */
+  groups?: readonly ({ key: string; name: string } | undefined)[]
 }
 
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }
@@ -92,10 +94,11 @@ export function encodeGlb(meshes: readonly GlbMesh[], options: GlbExportOptions 
     return index
   }
 
-  meshes.forEach((mesh, meshIndex) => {
+  /** Accessors of one geometry; bodies that share the arrays share them in the file too. */
+  const writeGeometry = (mesh: GlbMesh, meshIndex: number) => {
     const vertexCount = Math.floor(mesh.vertices.length / VERTEX_STRIDE)
     const triangleCount = Math.floor(mesh.indices.length / 3)
-    if (!vertexCount || !triangleCount) return
+    if (!vertexCount || !triangleCount) return null
     const positions = new Float32Array(vertexCount * 3)
     const normals = new Float32Array(vertexCount * 3)
     const min = [Infinity, Infinity, Infinity]
@@ -148,28 +151,55 @@ export function encodeGlb(meshes: readonly GlbMesh[], options: GlbExportOptions 
       max: [maxIndex],
     })
     const indexAccessor = accessors.length - 1
+    return {
+      attributes: { POSITION: position, NORMAL: normal },
+      indices: indexAccessor,
+      written: new Map<number, number>(),
+    }
+  }
+  const geometries = new Map<Float32Array, Map<Uint32Array, ReturnType<typeof writeGeometry>>>()
+  const geometryFor = (mesh: GlbMesh, meshIndex: number) => {
+    let byIndices = geometries.get(mesh.vertices)
+    if (!byIndices) geometries.set(mesh.vertices, (byIndices = new Map()))
+    let geometry = byIndices.get(mesh.indices)
+    if (geometry === undefined) byIndices.set(mesh.indices, (geometry = writeGeometry(mesh, meshIndex)))
+    return geometry
+  }
 
+  const groupNodes = new Map<string, number>()
+  const parentOf = (meshIndex: number) => {
+    const group = options.groups?.[meshIndex]
+    if (!group) return nodes[0]!
+    let index = groupNodes.get(group.key)
+    if (index === undefined) {
+      index = nodes.push({ name: group.name, children: [] }) - 1
+      groupNodes.set(group.key, index)
+      ;(nodes[0]!.children as number[]).push(index)
+    }
+    return nodes[index]!
+  }
+
+  meshes.forEach((mesh, meshIndex) => {
+    const geometry = geometryFor(mesh, meshIndex)
+    if (!geometry) return
     const name = options.names?.[meshIndex] ?? mesh.entityId ?? `body-${meshIndex + 1}`
-    gltfMeshes.push({
-      name,
-      primitives: [
-        {
-          attributes: { POSITION: position, NORMAL: normal },
-          indices: indexAccessor,
-          material: materialFor(mesh),
-          mode: TRIANGLES,
-        },
-      ],
-    })
-    const node: Record<string, unknown> = { name, mesh: gltfMeshes.length - 1 }
+    const material = materialFor(mesh)
+    let written = geometry.written.get(material)
+    if (written === undefined) {
+      const { attributes, indices } = geometry
+      written = gltfMeshes.push({ name, primitives: [{ attributes, indices, material, mode: TRIANGLES }] }) - 1
+      geometry.written.set(material, written)
+    }
+    const node: Record<string, unknown> = { name, mesh: written }
     const t = mesh.transform
     const identity = t.length !== 16 || t.every((value, i) => value === (i % 5 === 0 ? 1 : 0))
     if (!identity) {
       // Row-major affine -> glTF column-major.
       node.matrix = [0, 1, 2, 3].flatMap(column => [0, 1, 2, 3].map(row => t[row * 4 + column]!))
     }
+    const parent = parentOf(meshIndex)
     nodes.push(node)
-    ;(nodes[0]!.children as number[]).push(nodes.length - 1)
+    ;(parent.children as number[]).push(nodes.length - 1)
   })
 
   const json: Record<string, unknown> = {

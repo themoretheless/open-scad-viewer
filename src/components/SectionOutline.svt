@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { computed, onUnmounted, shallowRef, watch } from 'svet'
+import type { MeshData } from '../core/mesh'
+import type { SceneSection } from '../kernel/sceneSection'
+import { SECTION_LETTERS, sectionSvg, summarizeSection } from '../app/sectionOutline'
+import { createPooledSolidWorkerClient } from '../kernel/solidWorkerPool'
+import { downloadBlob } from '../appHelpers'
+import type { PanelLocale, SectionAxis } from './cadPanels.types'
+
+const props = defineProps<{ meshes: readonly MeshData[]; axis: SectionAxis; offset: number; locale: PanelLocale }>()
+const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
+const number = (value: number) => Number(value.toPrecision(6)).toLocaleString(props.locale)
+
+const client = createPooledSolidWorkerClient()
+const section = shallowRef<{ axis: SectionAxis; offset: number; value: SceneSection } | null>(null)
+const failure = shallowRef('')
+let busy = false
+let stale = false
+let closed = false
+let timer: ReturnType<typeof setTimeout> | undefined
+
+/** One calculation at a time: a dragged plane waits for the running one instead of restarting the worker. */
+async function calculate() {
+  if (busy) {
+    stale = true
+    return
+  }
+  busy = true
+  stale = false
+  const { axis, offset } = props
+  const meshes = props.meshes.map(({ vertices, indices, transform }) => ({ vertices, indices, transform }))
+  try {
+    const value = await client.run({ kind: 'sceneSection', meshes, axis, at: offset })
+    if (!closed) {
+      section.value = { axis, offset, value }
+      failure.value = ''
+    }
+  } catch (error) {
+    if (!closed) {
+      section.value = null
+      failure.value = error instanceof Error ? error.message : String(error)
+    }
+  }
+  busy = false
+  if (stale && !closed) void calculate()
+}
+watch(
+  () => [props.meshes, props.axis, props.offset],
+  () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => void calculate(), 120)
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  closed = true
+  clearTimeout(timer)
+  client.dispose()
+})
+
+const summary = computed(() => (section.value ? summarizeSection(section.value.value) : null))
+const letters = computed(() => SECTION_LETTERS[section.value?.axis ?? props.axis])
+
+function save() {
+  const drawn = section.value
+  if (!drawn) return
+  downloadBlob(
+    new Blob([sectionSvg(drawn.value)], { type: 'image/svg+xml' }),
+    `section-${drawn.axis}-${Number(drawn.offset.toFixed(3))}.svg`,
+  )
+}
+</script>
+
+<template>
+  <div class="section-outline" data-testid="section-outline" aria-live="polite">
+    <template v-if="summary?.path">
+      <svg :viewBox="summary.viewBox" role="img" :aria-label="label('Контур сечения', 'Section outline')">
+        <path :d="summary.path" fill-rule="evenodd" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+      </svg>
+      <dl>
+        <div><dt>{{ label('Площадь', 'Area') }}</dt><dd>{{ number(summary.areaMm2) }} mm²</dd></div>
+        <div><dt>{{ label('Периметр', 'Perimeter') }}</dt><dd>{{ number(summary.perimeterMm) }} mm</dd></div>
+        <div><dt>{{ label('Контуров, из них отверстий', 'Outlines, of them holes') }}</dt><dd>{{ summary.outlines }} / {{ summary.holes }}</dd></div>
+        <div><dt>{{ label('Размер', 'Size') }} {{ letters.join(' × ') }}</dt><dd>{{ summary.size.map(number).join(' × ') }} mm</dd></div>
+      </dl>
+      <button type="button" @click="save">{{ label('Сохранить контур в SVG', 'Save outline as SVG') }}</button>
+    </template>
+    <p v-else-if="summary && !summary.open">{{ label('Плоскость не пересекает видимые тела.', 'The plane does not cross the visible bodies.') }}</p>
+    <p v-if="summary?.open">{{ label('Незамкнутые тела пропущены: ', 'Open bodies left out: ') }}{{ summary.open }}</p>
+    <p v-if="failure" role="alert">{{ failure }}</p>
+    <small v-if="summary?.path">{{ label('Контур точен для показанной сетки.', 'The outline is exact for the displayed mesh.') }}</small>
+  </div>
+</template>
+
+<style scoped>
+.section-outline { display: grid; gap: 6px; margin-top: 8px; }
+.section-outline svg { width: 100%; max-height: 180px; color: var(--accent, #6ea8fe); }
+.section-outline dl { display: grid; gap: 2px; margin: 0; }
+.section-outline dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.section-outline dd { margin: 0; font-variant-numeric: tabular-nums; }
+.section-outline p { margin: 0; }
+</style>

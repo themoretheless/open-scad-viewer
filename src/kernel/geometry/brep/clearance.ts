@@ -67,3 +67,28 @@ export function moveWithClearance(
 ): { model: NurbsBrep | null; report: SolidMotionReport } {
   return callGeometryRust('brep_move_with_clearance', { moving, fixed, trajectory, minimumMm, maxWork })
 }
+
+export interface SolidTurnReport extends Omit<
+  SolidMotionReport,
+  'domain' | 'certifiedUntil' | 'translationMm' | 'intervals'
+> {
+  certifiedUntilDeg: number | null
+  /** Each interval is checked at its middle for the gap plus `reachMm`, the way to its ends. */
+  intervals: (SolidClearance & { degrees: [number, number]; reachMm: number })[]
+}
+
+export function turnWithClearance(
+  moving: NurbsBrep,
+  fixed: NurbsBrep,
+  turn: {
+    originMm: readonly [number, number, number]
+    axis: readonly [number, number, number]
+    angleDeg: number
+    /** Shift by the end of the way; it grows in proportion to the angle. */
+    shiftMm?: readonly [number, number, number]
+    minimumMm: number
+    maxWork?: number
+  },
+): { model: NurbsBrep | null; report: SolidTurnReport } {
+  return callGeometryRust('brep_turn_with_clearance', { moving, fixed, maxWork: 100000, shiftMm: [0, 0, 0], ...turn })
+}

@@ -158,6 +158,7 @@ describe('OpenSCAD MCP server', () => {
         'brep_make_box',
         'brep_make_primitive',
         'brep_move_with_clearance',
+        'brep_turn_with_clearance',
         'brep_assemble_solids',
         'brep_check_clearance',
         'brep_solid_boolean',

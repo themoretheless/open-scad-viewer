@@ -123,6 +123,7 @@ export type MainSolidExpectation =
   | { kind: 'meshManifold'; objects: { id: string; vertices: number; triangles: number }[] }
   | { kind: 'meshRepair'; vertices: number; triangles: number }
   | { kind: 'meshTool'; tool: import('../meshToolOptions').MeshToolName }
+  | { kind: 'sceneSection'; bodies: number }
   | {
       kind: 'meshBoolean'
       operation: ManifoldBooleanOp
@@ -221,6 +222,7 @@ export type MainSolidExpectation =
         | 'meshManifold'
         | 'meshRepair'
         | 'meshTool'
+        | 'sceneSection'
         | 'meshBoolean'
         | 'meshImport'
         | 'meshConvert'

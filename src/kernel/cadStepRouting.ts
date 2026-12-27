@@ -75,7 +75,7 @@ export interface StepCapabilityReport {
   lod0ShellCacheKeys?: string[]
 }
 export interface RoutedStepImport {
-  pmi?: import('./cadStepPmi').StepPmiReport
+  pmi?: Pick<import('./cadStepPmi').StepPmiReport, 'pmi' | 'error'>
   bodies: DirectBody[]
   retainedModel?: NurbsBrep
   retainedDocument?: DirectStepV10Document | undefined
@@ -282,6 +282,14 @@ export function importStepForWorkbench(text: string): RoutedStepImport {
   imported.report.metadataLoss = condenseStepNotes(imported.report.metadataLoss)
   return imported
 }
+function pmiMetadataLoss(pmi: RoutedStepImport['pmi']): string[] {
+  const named = ['UnsupportedPresentation', 'AmbiguousFaceBinding', 'UnreadAttribute']
+  return [
+    ...(pmi?.error ? ['STEP PMI could not be resolved. ' + pmi.error.message] : []),
+    ...(pmi?.pmi?.diagnostics ?? []).filter(note => named.includes(note.kind)).map(note => note.message),
+  ]
+}
+
 /**
  * The parts and the product tree of an assembly that does not fit into one model. Undefined when the
  * file has no such tree. The result has no body of its own: only `stepAssemblyParts` can place it.
@@ -290,11 +298,13 @@ export function importLargeStepAssembly(text: string): RoutedStepImport | undefi
   const { route, external, representations } = stepProducts(text)
   if (external || !representations.assembly) return
   if (route !== 'retained-ap203-brep' && route !== 'retained-ap214-brep' && route !== 'retained-ap242-brep') return
-  const { model, scene, report } = importSharedStepAssembly(text, route)
+  const { model, scene, pmi, report } = importSharedStepAssembly(text, route)
   const { sceneTree, display } = readScene(scene)
-  report.metadataLoss = condenseStepNotes(unique([...report.metadataLoss, ...sceneMetadataLoss(sceneTree)]))
+  report.metadataLoss = condenseStepNotes(
+    unique([...report.metadataLoss, ...pmiMetadataLoss(pmi), ...sceneMetadataLoss(sceneTree)]),
+  )
   Object.assign(report, { sceneTree, display, representations })
-  return { bodies: [], retainedModel: model, sceneTree, display, report }
+  return { bodies: [], retainedModel: model, sceneTree, display, report, ...(pmi && { pmi }) }
 }
 function importStepRoute(text: string): RoutedStepImport {
   const { route, tessellated, external, representations } = stepProducts(text)
@@ -369,11 +379,7 @@ function importStepRoute(text: string): RoutedStepImport {
   const imported = importDirectStepV10WithScene(text)
   const metadataLoss = [...imported.document.metadataLoss]
   const ignoredEntities = [...(imported.document.ignoredEntities ?? [])]
-  if (imported.pmi?.error) metadataLoss.push('STEP PMI could not be resolved. ' + imported.pmi.error.message)
-  for (const note of imported.pmi?.pmi?.diagnostics ?? []) {
-    if (['UnsupportedPresentation', 'AmbiguousFaceBinding', 'UnreadAttribute'].includes(note.kind))
-      metadataLoss.push(note.message)
-  }
+  metadataLoss.push(...pmiMetadataLoss(imported.pmi))
   let sceneTree: DirectStepSceneTree | undefined,
     display: DirectStepDisplay | undefined,
     xde: DirectStepSceneProduct[] | undefined

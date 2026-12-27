@@ -180,12 +180,16 @@ export function useFileExchange(options: UseFileExchangeOptions) {
       if (!current()) return
       const parsed = JSON.parse(text)
       if (parsed?.language === 'rush/nurbs-1') {
-        const next = await historyWorker.run({
-          kind: 'rushGraphImport',
-          document: history.draft,
-          text,
-          ...(activeGroup.value ? { group: activeGroup.value } : {}),
-        })
+        const published = history.view
+        const next = await historyWorker.run(
+          {
+            kind: 'rushGraphImport',
+            document: published,
+            text,
+            ...(activeGroup.value ? { group: activeGroup.value } : {}),
+          },
+          { documentDelta: () => history.canonicalText(published) },
+        )
         if (!current()) return
         const { validateLocked, added } = prepareCommit(next)
         const applied = await target.commitAsync(async () => next, validateLocked)

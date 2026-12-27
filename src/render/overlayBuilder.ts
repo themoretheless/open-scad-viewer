@@ -1,3 +1,4 @@
+import { countOperation } from '../dev/operationCounters'
 import type { Vec3 } from '../kernel/geometry/math3d'
 import {
   buildFaceOverlayGeometry,
@@ -28,6 +29,7 @@ export function writeOverlaySlot(dev: GPUDevice | null, slot: OverlaySlot, value
   const data = new Float32Array(values)
   const maxBytes = Math.min(MAX_OVERLAY_BUFFER_BYTES, dev.limits.maxBufferSize)
   if (data.byteLength > maxBytes) return
+  countOperation('overlayUploads')
   if (!slot.buffer || slot.capacity < data.byteLength) {
     const capacity = Math.min(maxBytes, Math.max(4096, data.byteLength * 2))
     let replacement: GPUBuffer | null = null
