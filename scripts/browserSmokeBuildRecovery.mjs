@@ -1,8 +1,11 @@
 // S2: what the user sees when a build is superseded, cancelled, goes silent or crashes.
 import assert from 'node:assert/strict'
 
-/** Long enough to be interrupted on any machine; the result must never appear. */
-const HEAVY = 'union() for (i = [0:30]) for (j = [0:30]) translate([i * 3, j * 3, 0]) sphere(r = 2, $fn = 48);\n'
+/** Long enough to be interrupted on any machine; the result must never appear. Every union is within the limits and
+ * unlike the others: a model over a limit is refused at once, and a repeated part is taken from the cache. */
+const HEAVY =
+  'for (k = [0:59]) intersection() { cube(4, center = true); ' +
+  'union() for (i = [0:7]) for (j = [0:7]) rotate(k) translate([i * 3, j * 3, 0]) sphere(r = 2, $fn = 48); }\n'
 const WATCHDOG_MS = 30_000
 const TEST_WATCHDOG_MS = 1_500
 

@@ -85,8 +85,10 @@ const errors = []
 const steps = []
 const budgets = {}
 let browser, page
+let current = 'start'
 async function step(name, run) {
   const started = Date.now()
+  current = name
   console.log('step', name)
   await run()
   steps.push({ name, ms: Date.now() - started })
@@ -511,6 +513,11 @@ try {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, timingTable(budgets))
   console.log(JSON.stringify({ ok: true, steps: steps.length, budgets }, null, 2))
 } catch (error) {
+  // An annotation is readable without the rights that the job log needs.
+  if (process.env.GITHUB_ACTIONS) {
+    const text = `${current}: ${error?.message ?? error}`.slice(0, 2000)
+    console.log(`::error title=Browser smoke::${text.replace(/[%\r\n]/g, encodeURIComponent)}`)
+  }
   if (page) {
     await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => {})
     await writeFile(
