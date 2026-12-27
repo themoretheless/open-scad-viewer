@@ -25,11 +25,8 @@ const studioDock = computed(()=>['ScenePanel','SceneObjects','GroupParent','Tran
       .replace(':open="meshModelerOpen &&', ':open="!studioSource && meshModelerOpen &&')
       .replace(':inert="!editorOpen', ':inert="!studioSource && !editorOpen')
       .replace('v-if="dockOpen"', 'v-if="dockOpen || studioSource"')
-      .replace('v-if="dockTab === \'scene\'"', "v-if=\"dockTab === 'scene' && studioFile !== 'ComputeInspector'\"")
-      .replace(
-        'v-else-if="dockTab === \'inspect\'"',
-        "v-else-if=\"dockTab === 'inspect' || studioFile === 'ComputeInspector'\"",
-      )
+      .replaceAll("dockShows('scene')", "(dockShows('scene') && studioFile !== 'ComputeInspector')")
+      .replaceAll("dockShows('inspect')", "(dockShows('inspect') || studioFile === 'ComputeInspector')")
   } else {
     code = code.replace(
       'dockOpen: dockOpen.value, sketchPane:',

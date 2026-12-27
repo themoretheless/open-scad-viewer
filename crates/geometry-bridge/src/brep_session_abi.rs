@@ -11,7 +11,7 @@ struct Active {
 }
 enum State {
     Active(Active),
-    Graph(super::brep_graph::PreparedGraph),
+    Graph(Box<super::brep_graph::PreparedGraph>),
     Committed {
         bundle: Committed,
         leases: Vec<String>,
@@ -52,7 +52,7 @@ impl Registry {
         }
         let state = if op == "graph-begin" {
             match super::brep_graph::prepare(v) {
-                Ok(graph) => State::Graph(graph),
+                Ok(graph) => State::Graph(Box::new(graph)),
                 Err(failure) => return Ok(super::brep_graph::failure_report(failure)),
             }
         } else {

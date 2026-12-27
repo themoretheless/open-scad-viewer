@@ -166,6 +166,7 @@ export function buildAriaAndDomAttrs(
   if (ariaLive) attrs['aria-live'] = String(ariaLive)
   const ariaOrientation = evalProp(el, 'ariaOrientation', ctx)
   if (ariaOrientation) attrs['aria-orientation'] = String(ariaOrientation)
+  if (evalProp(el, 'ariaMultiselectable', ctx)) attrs['aria-multiselectable'] = 'true'
   const ariaHidden = evalProp(el, 'ariaHidden', ctx)
   if (ariaHidden !== undefined) attrs['aria-hidden'] = String(Boolean(ariaHidden))
   const tabindex = evalProp(el, 'tabindex', ctx)

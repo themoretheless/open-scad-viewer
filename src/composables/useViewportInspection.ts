@@ -20,6 +20,7 @@ export function useViewportInspection({
   hoveredHit,
   selectedHit,
   measurement,
+  lang,
   translate: t,
 }: UseViewportDisplayControlsOptions) {
   const sceneRows = computed<SceneMeshRow[]>(() =>
@@ -109,10 +110,27 @@ export function useViewportInspection({
       triangleCount: facts.triangles,
       ...bodyInspection(mesh),
       ...(hit?.point !== undefined ? { position: hit.point } : {}),
-      ...(hit?.normal !== undefined ? { normal: hit.normal } : {}),
+      // Edges and control points have no normal of their own.
+      ...(hit?.native ? { part: hit.native } : hit?.normal !== undefined ? { normal: hit.normal } : {}),
       ...(facts.bounds != null ? { bounds: facts.bounds } : {}),
       ...(source !== undefined ? { source } : {}),
     }
+  })
+
+  const formatNumber = (value: number) => value.toLocaleString(lang.value, { maximumFractionDigits: 3 })
+  /** What is chosen, in one line. */
+  const selectedSummary = computed(() => {
+    const index = selectedMesh.value
+    if (index === null) return ''
+    const { native: part, cycleCount = 0, cycleIndex = 0 } = selectedHit.value ?? {}
+    return [
+      `${t('selected')}: ${t('object')} ${index + 1} / ${sceneMeshes.value.length}`,
+      part?.kind === 'edge' && `${t('edge')} ${formatNumber(part.length)} mm`,
+      part?.kind === 'control-point' && `${t('controlPoint')} ${part.place?.join(':') ?? ''}`.trimEnd(),
+      cycleCount > 1 && `${t('depthCandidate')} ${cycleIndex + 1}/${cycleCount}`,
+    ]
+      .filter(Boolean)
+      .join(' · ')
   })
 
   const panelMeasurement = computed<PanelMeasurement | null>(() =>
@@ -124,5 +142,5 @@ export function useViewportInspection({
       : null,
   )
 
-  return { sceneRows, selectedSceneMeshId, hoveredMesh, currentInspection, panelMeasurement }
+  return { sceneRows, selectedSceneMeshId, hoveredMesh, currentInspection, selectedSummary, panelMeasurement }
 }

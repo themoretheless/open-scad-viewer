@@ -1,9 +1,10 @@
-import { remapNativeFaceSelection } from './nativeFaceSelection'
 /**
  * WebGPU 3D renderer — Phong shading, orbit camera, grid floor, axis gizmo.
  */
-import { type Aabb3, type Vec3 } from '../kernel/geometry/math3d'
+import { type Aabb3, type Ray3, type Vec3 } from '../kernel/geometry/math3d'
 import { CameraHistory, cameraStatesEqual, type CameraHistorySnapshot, type CameraState } from './cameraHistory'
+import { hitOnNewLevel } from './nativeFaceSelection'
+import { NativeParts, type NativePartsView } from './nativeParts'
 import { NativePickingCache } from './nativePickingCache'
 import { warmGeometryKernel } from '../kernel/geometry/kernel'
 import { acquireWebGPUDevice, watchDeviceFailures } from './gpuDeviceManager'
@@ -20,6 +21,8 @@ import type {
   DistanceMeasurement,
   HoverChangeHandler,
   MeasurementChangeHandler,
+  NativePartsEvent,
+  NativePartsHandler,
   PickHit,
   RendererLifecycleEvent,
   RendererStatusChangeHandler,
@@ -331,6 +334,7 @@ export class WebGPURenderer {
   onHoverChange: HoverChangeHandler | null = null
   onMeasurementChange: MeasurementChangeHandler | null = null
   onCameraHistoryChange: CameraHistoryChangeHandler | null = null
+  onNativeParts: NativePartsHandler | null = null
   /** Fired once per drawn frame whenever the camera pose or projection changed. */
   onCameraChange: CameraChangeHandler | null = null
   private lastNotifiedCamera: CameraState | null = null
@@ -353,6 +357,17 @@ export class WebGPURenderer {
   /** Budget preset, progressive and on-demand LOD levels, bounding-box draws. */
   private readonly display = new MeshDisplayController(() => {
     if (!this.dead) this.requestRender()
+  })
+  /** Edges and control points of exact geometry, and chosen parts followed through rebuilds. */
+  private readonly parts = new NativeParts({
+    load: (source, signal) => this.display.topology(source, signal),
+    changed: () => {
+      this.rebuildSelectionOverlays()
+      this.hoverAgain()
+      this.requestRender()
+    },
+    found: (mesh, hits) => this.adoptFoundParts(mesh, hits),
+    report: event => this.reportParts(event),
   })
   private residency: { dev: GPUDevice; cache: GpuResidencyCache; geometry: GpuGeometryCache } | null = null
   private lastFailedFrame = 0
@@ -703,6 +718,7 @@ export class WebGPURenderer {
       isolated: this.isolated,
     } = after)
     this.depthCycleState = null
+    this.parts.publish(next)
     if (!(options.preserveMeasurement ?? previousSceneIntact(delta, previous.length))) {
       this.measurementPoints = []
       this.measureActive = false
@@ -1124,8 +1140,10 @@ export class WebGPURenderer {
     if (this.selectionMode === mode) return
     this.resetDepthCycle()
     this.selectionMode = mode
+    this.parts.offered = []
     this.updateMeshStyles()
     this.rebuildSelectionOverlays()
+    this.hoverAgain()
     this.requestRender()
   }
 
@@ -1141,14 +1159,50 @@ export class WebGPURenderer {
     this.requestRender()
   }
 
-  restoreNativeFaceSelection(previous: MeshData, hit: PickHit, index: number): boolean {
+  /**
+   * Keeps a chosen face, edge or control point on a new mesh of its body: at
+   * once when the geometry is the same. A changed geometry is searched in the
+   * background, and the body stays selected until the part is found.
+   */
+  restoreNativeSelection(previous: MeshData, hit: PickHit, index: number): boolean {
     const next = this.meshes[index]
-    if (this.selectionMode !== 'face' || !next) return false
-    const mapped = remapNativeFaceSelection(previous, next, hit, index)
-    if (!mapped) return false
-    this.resetDepthCycle(false)
-    this.setSelection(index, mapped)
-    return true
+    if (!next || !this.showsPart(hit)) return false
+    const mapped = this.parts.same(previous, hit, next, index)
+    if (mapped) {
+      this.resetDepthCycle(false)
+      this.setSelection(index, mapped)
+    } else this.parts.follow(previous, hit, next)
+    return !!mapped
+  }
+
+  /** Whether the current mode can show this part as the selected one. */
+  private showsPart({ native }: PickHit) {
+    const mode = this.selectionMode
+    return native ? native.kind === mode : mode === 'face' || mode === 'control-point'
+  }
+
+  private adoptFoundParts(mesh: GMesh, hits: readonly PickHit[]) {
+    const [hit] = hits
+    const index = this.meshes.indexOf(mesh)
+    // Nothing to do when the user has chosen something else in the meantime.
+    if (!hit || index < 0 || index !== this.selected || this.selectedHit || !this.showsPart(hit)) return
+    if (hits.length === 1) {
+      this.resetDepthCycle(false)
+      this.setSelection(index, hit)
+      return
+    }
+    this.parts.offered = hits
+    this.rebuildSelectionOverlays()
+    this.requestRender()
+    this.reportParts({ type: 'choice', part: hit.native?.kind ?? 'face', count: hits.length })
+  }
+
+  private reportParts(event: NativePartsEvent) {
+    try {
+      this.onNativeParts?.(event)
+    } catch {
+      /* UI callbacks must not break rendering. */
+    }
   }
 
   selectMesh(index: number | null) {
@@ -1372,6 +1426,7 @@ export class WebGPURenderer {
     const wasIsolated = this.isolated
     this.selected = index
     this.selectedHit = index === null ? null : hit
+    this.parts.offered = []
     if (index === null) this.isolated = false
     if (wasIsolated && !this.isolated) this.invalidateShadowMap()
     this.updateMeshStyles()
@@ -1633,6 +1688,7 @@ export class WebGPURenderer {
       meshes: this.meshes,
       geometryFade: this.geometryFade,
       geometryGhosts: this.geometryGhosts,
+      parts: this.parts,
       sceneUniformScratch: this.sceneUniformScratch,
       lastSceneUniforms: this.lastSceneUniforms,
       lastSceneUniformsValid: this.lastSceneUniformsValid,
@@ -1818,12 +1874,15 @@ export class WebGPURenderer {
     })
     if (!changed.length) return
     const touched = new Set(changed)
-    // Triangle-level hits index the previous level's triangles.
-    if (this.selectedHit && this.selected !== null && touched.has(this.meshes[this.selected]!)) {
-      this.selectedHit = null
-      this.clearSelectionOverlayBuffers()
+    // Triangle-level hits index the previous level's triangles; named parts are found again.
+    const onNewLevel = (index: number | null, hit: PickHit | null) => {
+      const mesh = index === null ? undefined : this.meshes[index]
+      return hit && mesh && touched.has(mesh) ? hitOnNewLevel(mesh, index!, hit) : hit
     }
-    if (this.hoveredHit && this.hovered !== null && touched.has(this.meshes[this.hovered]!)) this.hoveredHit = null
+    const { selectedHit, hoveredHit } = this
+    this.selectedHit = onNewLevel(this.selected, selectedHit)
+    this.hoveredHit = onNewLevel(this.hovered, hoveredHit)
+    if (selectedHit !== this.selectedHit || hoveredHit !== this.hoveredHit) this.rebuildSelectionOverlays()
     this.resetDepthCycle()
     this.clearDrawCaches()
     this.rebuildEdgeBufferCache()
@@ -1887,9 +1946,18 @@ export class WebGPURenderer {
       this.advanceGeometryAnimation(performance.now(), true)
       this.requestRender(false)
     }
+    if (this.selectionMode === 'edge' || this.selectionMode === 'control-point') {
+      const parts = this.findPartCandidates(clientX, clientY, maximum)
+      // The mode for edges chooses an edge or nothing; nets and measuring also need the surface.
+      if (parts.length || (this.selectionMode === 'edge' && !this.measureActive)) return parts
+    }
+    return this.findSurfaceCandidates(this.rayForClientPoint(clientX, clientY), maximum)
+  }
+
+  private findSurfaceCandidates(ray: Ray3 | null, maximum: number): DepthCandidate<PickHit>[] {
     return findHitCandidatesForRay(
       {
-        ray: this.rayForClientPoint(clientX, clientY),
+        ray,
         bounds: this.bounds,
         meshes: this.meshes,
         selectionMode: this.selectionMode,
@@ -1902,6 +1970,33 @@ export class WebGPURenderer {
       },
       maximum,
     )
+  }
+
+  private findPartCandidates(clientX: number, clientY: number, maximum: number): DepthCandidate<PickHit>[] {
+    const rect = this.canvas?.getBoundingClientRect()
+    if (!rect) return []
+    return this.parts.near(
+      this.partsView(),
+      {
+        viewProjection: this.cameraState().viewProjection,
+        rect: [rect.left, rect.top, rect.width, rect.height],
+        client: [clientX, clientY],
+        section: this.sectionEnabled ? { normal: this.sectionNormal, offset: this.sectionOffset } : null,
+        cast: ray => this.findSurfaceCandidates(ray, 1)[0],
+      },
+      maximum,
+    )
+  }
+
+  private partsView(): NativePartsView {
+    return {
+      dev: this.dev,
+      mode: this.selectionMode,
+      meshes: this.meshes,
+      isMeshVisible: index => this.isMeshVisible(index),
+      selectedHit: this.selectedHit,
+      hoveredHit: this.hoveredHit,
+    }
   }
 
   private findHit(clientX: number, clientY: number): PickHit | null {
@@ -1983,6 +2078,13 @@ export class WebGPURenderer {
     })
   }
 
+  /** Looks again at what is under the resting pointer. */
+  private hoverAgain() {
+    if (this.lastHoverEvaluatedX === -1) return
+    this.lastHoverEpoch = -1
+    this.scheduleHover(this.hoverX, this.hoverY)
+  }
+
   private clearHover = () => {
     this.cancelPendingHover()
     this.lastHoverEvaluatedX = -1
@@ -2030,6 +2132,7 @@ export class WebGPURenderer {
   private clearSelectionOverlayBuffers() {
     this.selectionOverlayDirty = false
     this.overlays.clearSelection()
+    this.parts.update(this.partsView())
   }
 
   private clearSourceHighlightOverlayBuffers() {
@@ -2070,6 +2173,7 @@ export class WebGPURenderer {
   }
 
   private rebuildSelectionOverlaysNow() {
+    this.parts.update(this.partsView())
     this.overlays.rebuildSelection({
       dev: this.dev,
       selectionMode: this.selectionMode,
@@ -2077,6 +2181,7 @@ export class WebGPURenderer {
       boundsRadius: this.bounds?.radius,
       selectedHit: this.selectedHit,
       hoveredHit: this.hoveredHit,
+      offeredHits: this.parts.offered,
       isMeshVisible: index => this.isMeshVisible(index),
     })
   }
@@ -2405,6 +2510,7 @@ export class WebGPURenderer {
     this.measurementVB = null
     this.measurementVC = 0
     this.clearSelectionOverlayBuffers()
+    this.parts.dispose()
     this.sourceHighlightId = null
     this.clearSourceHighlightOverlayBuffers()
     this.depth?.destroy()

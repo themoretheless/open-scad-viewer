@@ -1,8 +1,9 @@
 //! World placement and exact-coordinate welding for scene exchange meshes.
 use crate::{Mesh, Result, check};
-use std::collections::BTreeMap;
+use mesh_topology::weld::PointIndex;
 pub struct Input {
-    pub vertices: Vec<f64>,
+    /// Three coordinates for every vertex, before the placement.
+    pub positions: Vec<f64>,
     pub indices: Vec<usize>,
     pub transform: Vec<f64>,
 }
@@ -59,6 +60,10 @@ pub fn selection_matrix(
     }
     Ok(matrix)
 }
+/// One mesh of all placed inputs, with a common vertex for equal coordinates.
+/// A closed surface that touches itself along an edge or at a corner keeps the
+/// passes of the contact apart, so that whoever needs a solid gets one. Faces
+/// keep their places in the order; those that a contact cuts in two go on at the end.
 pub fn flatten(meshes: &[Input]) -> Result<Mesh> {
     let mut count = 0usize;
     for mesh in meshes {
@@ -68,15 +73,18 @@ pub fn flatten(meshes: &[Input]) -> Result<Mesh> {
         )?;
         count = count
             .checked_add(mesh.indices.len() / 3)
-            .ok_or_else(|| crate::error("Mesh export exceeds 100000 triangles."))?;
-        check(count <= 100_000, "Mesh export exceeds 100000 triangles.")?;
+            .filter(|&count| count <= crate::MAX_SCENE_TRIANGLES)
+            .ok_or_else(|| {
+                let limit = crate::MAX_SCENE_TRIANGLES;
+                crate::error(format!("Mesh export exceeds {limit} triangles."))
+            })?;
     }
     let mut result = Mesh {
         positions: Vec::new(),
         indices: Vec::new(),
         uv: None,
     };
-    let mut vertices = BTreeMap::new();
+    let mut known = PointIndex::new(meshes.iter().map(|mesh| mesh.positions.len() / 3).sum());
     for mesh in meshes {
         let m = &mesh.transform;
         check(
@@ -84,36 +92,30 @@ pub fn flatten(meshes: &[Input]) -> Result<Mesh> {
             "Scene flattening requires a finite affine transform.",
         )?;
         check(
-            mesh.vertices.len() % 6 == 0
-                && mesh.indices.iter().all(|&i| i < mesh.vertices.len() / 6),
+            mesh.positions.len() % 3 == 0
+                && mesh.indices.iter().all(|&i| i < mesh.positions.len() / 3),
             "Malformed scene mesh.",
         )?;
-        let mut map = Vec::with_capacity(mesh.vertices.len() / 6);
-        for vertex in mesh.vertices.as_chunks::<6>().0 {
+        let mut map = Vec::with_capacity(mesh.positions.len() / 3);
+        for point in mesh.positions.as_chunks::<3>().0 {
             // Keep the established translation-first binary64 evaluation order.
             let p: [f64; 3] = std::array::from_fn(|r| {
                 m[r * 4 + 3]
-                    + m[r * 4] * vertex[0]
-                    + m[r * 4 + 1] * vertex[1]
-                    + m[r * 4 + 2] * vertex[2]
+                    + m[r * 4] * point[0]
+                    + m[r * 4 + 1] * point[1]
+                    + m[r * 4 + 2] * point[2]
             });
             check(
                 p.iter().all(|v| v.is_finite()),
                 "Nonfinite flattened scene coordinate.",
             )?;
-            let key = p.map(|v| if v == 0. { 0 } else { v.to_bits() });
-            let index = if let Some(&index) = vertices.get(&key) {
-                index
-            } else {
-                let index = result.positions.len() / 3;
-                check(
-                    index < crate::MAX_VERTICES,
-                    "Flattened scene exceeds 300000 vertices.",
-                )?;
+            let next = result.positions.len() / 3;
+            let index = known.find_or_insert(p, next, |i| {
+                std::array::from_fn(|axis| result.positions[3 * i + axis])
+            });
+            if index == next {
                 result.positions.extend(p);
-                vertices.insert(key, index);
-                index
-            };
+            }
             map.push(index);
         }
         let determinant = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
@@ -131,7 +133,7 @@ pub fn flatten(meshes: &[Input]) -> Result<Mesh> {
             });
         }
     }
-    Ok(result)
+    Ok(crate::solid::boolean::apart(result.clone()).unwrap_or(result))
 }
 /// Resize a selection about its shared minimum corner.
 pub fn resize_matrix(groups: &[Vec<f64>], desired: [f64; 3]) -> Result<[[f64; 4]; 4]> {
@@ -216,9 +218,7 @@ mod tests {
     }
     fn mesh() -> Input {
         Input {
-            vertices: vec![
-                0., 0., 0., 0., 0., 1., 1., 0., 0., 0., 0., 1., 0., 1., 0., 0., 0., 1.,
-            ],
+            positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.],
             indices: vec![0, 1, 2],
             transform: vec![
                 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
@@ -236,6 +236,33 @@ mod tests {
             vec![0., 0., 0., 1., 0., 0., 0., 1., 0., -1., 0., 0.]
         );
         assert_eq!(r.indices, vec![0, 1, 2, 0, 2, 3]);
+    }
+    #[test]
+    fn bodies_that_touch_stay_closed_solids_of_their_own() {
+        let cube = crate::solid::primitives::cube([1.; 3], false).unwrap();
+        let points = cube.positions.as_chunks::<3>().0;
+        let placed = |[x, y, z]: [f64; 3]| Input {
+            positions: cube.positions.clone(),
+            indices: cube.indices.clone(),
+            transform: vec![
+                1., 0., 0., x, 0., 1., 0., y, 0., 0., 1., z, 0., 0., 0., 1.,
+            ],
+        };
+        for offset in [[1., 0., 0.], [1., 1., 0.], [1., 1., 1.], [3., 0., 0.]] {
+            let mesh = flatten(&[placed([0.; 3]), placed(offset)]).unwrap();
+            let report = mesh.inspect().unwrap();
+            assert!(report.closed, "{offset:?}");
+            assert_eq!(report.signed_volume_mm3, 2., "{offset:?}");
+            assert_eq!(mesh.positions.len() / 3, 16, "{offset:?}");
+            // Triangles keep their order, so whatever is known of each of them still holds.
+            for (t, place) in mesh.indices.as_chunks::<3>().0.iter().zip(0..) {
+                let source = cube.indices[3 * (place % 12)];
+                let expected = points[source].map(|v| v);
+                let offset = if place < 12 { [0.; 3] } else { offset };
+                let point = mesh.point(t[0]).unwrap();
+                assert_eq!(point, std::array::from_fn(|k| expected[k] + offset[k]));
+            }
+        }
     }
     #[test]
     fn malformed_inputs_refuse_without_partial_output() {

@@ -12602,6 +12602,7 @@ async function viewerCommandEffects() {
     renderFull: () => log.push('file.render()'),
     toggleTheme: () => log.push('display.toggleTheme()'),
     dockOpen: dockOpen as never,
+    toggleDockPair: () => log.push('panel.dockPair()'),
     measureActive,
     selectedMesh: shallowRef(0),
     meshVisibility: shallowRef([true]),
@@ -12916,10 +12917,11 @@ it('C2 viewer commands: camera, display, panel and file commands reach their vie
   expect(effect('shading-pbr')).toEqual(['viewport.setShadingModel(pbr)'])
   expect(effect('render-theme-light')).toEqual(['viewport.setRenderTheme(light)'])
   expect(effect('grid')).toEqual(['viewport.toggleGrid()'])
-  expect(effect('cycle-selection-mode')).toEqual(['viewport.setSelectionMode(face)'])
+  expect(effect('cycle-selection-mode')).toEqual(['viewport.setSelectionMode(edge)'])
   expect(effect('hide-selected')).toEqual(['viewport.setSceneMeshVisibility(0,false)'])
   expect(effect('section')).toEqual(['section.scanPanelOpen=true', 'section.setSectionEnabled(true)'])
   expect(effect('sidebar')).toEqual(['dockOpen=false'])
+  expect(effect('dock-pair')).toEqual(['panel.dockPair()'])
   // Files
   expect(effect('open')).toEqual(['file.triggerOpen()'])
   expect(effect('save')).toEqual(['file.saveSource()'])
@@ -13010,7 +13012,9 @@ it('P10 ViewCube: every edge and corner is one or two presses away', async () =>
     const ui = await press(target.id === 'top-front-right' ? 'iso' : 'custom', target)
     const pressed = ui.all().filter(n => n.props['aria-pressed'] === true)
     expect(pressed).toHaveLength(1)
-    if (target.id !== 'top-front-right') expect(pressed[0]!.props['aria-label']).toBe(target.label)
+    // The middle button shows ISO and takes over the corners behind the cube.
+    const name = String(pressed[0]!.props['aria-label']).replace(/^ISO · /, '')
+    if (target.id !== 'top-front-right') expect(name).toBe(target.label)
     expect(reached.has(viewCubeOpposite(target).id) || target.id === 'bottom-back-left', target.id).toBe(true)
   }
   for (const id of ['back-left', 'bottom-back', 'bottom-left', 'bottom-back-left']) expect(reached).toContain(id)
@@ -13030,7 +13034,7 @@ it.each(['en', 'ru'] as const)('P10 Inspect panel shows the selected body proper
       closed: true,
       surfaceArea: 52,
       volume: 24,
-      centroid: [1, 1.5, 2],
+      centroid: [1, 1.5, -0.0001],
       bounds: { min: [0, 0, 0], max: [2, 3, 4] },
     },
   })
@@ -13067,6 +13071,8 @@ it.each(['en', 'ru'] as const)('P10 Inspect panel shows the selected body proper
   expect(row('volume')).toContain(labels.volume)
   expect(row('volume')).toContain('24')
   expect(row('centroid')).toContain(labels.centroid)
+  // A coordinate that rounds to nothing has no sign.
+  expect(row('centroid')).toMatch(/1[.,]5\s+·\s+0$/)
   expect(ui.textOf(ui.root)).toContain(locale === 'ru' ? 'Границы' : 'Bounds')
 })
 

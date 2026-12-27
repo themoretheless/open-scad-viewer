@@ -1,5 +1,12 @@
 /** Host transport and UI snapshots; Rust owns graph execution and result selection. */
-import type { SemanticColor, SemanticOccurrence, SemanticOutputRef, SemanticValueType } from '../core/semanticProgram'
+import type {
+  SemanticColor,
+  SemanticOccurrence,
+  SemanticOutputRef,
+  SemanticProgramCoreV1,
+  SemanticValueType,
+} from '../core/semanticProgram'
+import type { ConstructedBody } from '../core/constructedParts'
 import { MAX_NATIVE_GEOMETRY_CHARACTERS } from '../core/nativeGeometry'
 import { callGeometryRust, GeometryKernelError } from './geometry/kernel'
 import { assertBrepCapabilityAllowsTopology } from './geometry/brepCapability'
@@ -32,6 +39,8 @@ type NativeFailure = { tag: 'failed'; node: number | null; code: string; message
 interface NativeCommit {
   tag: 'committed'
   outcomes: NativeValue[]
+  /** For every outcome the bodies that single steps built, with the parts of them that live on. */
+  construction: (Omit<ConstructedBody, 'step'> & { node: number })[][]
   resultItems: { reference: SemanticOutputRef; outcomeIndex: number }[]
 }
 export interface BrepNativeOutput {
@@ -39,6 +48,7 @@ export interface BrepNativeOutput {
   readonly value: NativeValue
   readonly occurrence: SemanticOccurrence
   readonly color: SemanticColor
+  readonly construction: readonly ConstructedBody[]
 }
 function freeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -61,6 +71,12 @@ function failure(report: NativeFailure): never {
     new GeometryKernelError(report.code, report.message),
   )
   throw error
+}
+/** The calls of the program that gave a node; equal bodies share one. Sizes play no part in these names. */
+function stepsOf({ occurrences, operations }: SemanticProgramCoreV1, node: number): string[] {
+  return occurrences
+    .filter(one => one.node === node && operations[one.operation]!.category === 'geometry')
+    .map(one => one.occurrenceId)
 }
 export async function executeBrepNativeProgram(input: SemanticLoweringSuccess, control: SemanticExecutionControl = {}) {
   const trusted = requireTrustedSemanticLowering(input),
@@ -159,6 +175,9 @@ export async function executeBrepNativeProgram(input: SemanticLoweringSuccess, c
         value: report.outcomes[item.outcomeIndex]!,
         occurrence: core.occurrences[item.reference.identityOccurrence]!,
         color: item.reference.color,
+        construction: report.construction[item.outcomeIndex]!.flatMap(({ node, ...body }) =>
+          stepsOf(core, node).map(step => ({ step, ...body })),
+        ),
       })),
     )
     let disposed = false

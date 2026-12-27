@@ -4,7 +4,9 @@
  * drops a queued request before its native evaluation starts.
  */
 import { clusterArrays, type ClusterInput, type ClusterPayload } from './clusterDecimation'
+import type { NativeTopology } from '../core/nativeTopology'
 import { DisplayLevelService, type DisplayLevelPayload, type DisplayLevelSummaryEntry } from './displayLevelService'
+import { nativeTopologyBuffers, readNativeTopology, type NativeTopologySource } from './nativeTopologyReader'
 
 export type DisplayLevelRequest =
   | { readonly type: 'summary'; readonly id: number; readonly geometry: string; readonly geometryJson: string }
@@ -16,6 +18,7 @@ export type DisplayLevelRequest =
       readonly index: number
     }
   | ({ readonly type: 'cluster'; readonly id: number; readonly resolution: number } & ClusterInput)
+  | ({ readonly type: 'topology'; readonly id: number } & NativeTopologySource)
   | { readonly type: 'cancel'; readonly id: number }
   | { readonly type: 'forget'; readonly geometry: string }
 
@@ -23,6 +26,7 @@ export type DisplayLevelResponse =
   | { readonly id: number; readonly ok: true; readonly summary: DisplayLevelSummaryEntry[] | null }
   | { readonly id: number; readonly ok: true; readonly level: DisplayLevelPayload }
   | { readonly id: number; readonly ok: true; readonly cluster: ClusterPayload | null }
+  | { readonly id: number; readonly ok: true; readonly topology: NativeTopology | null }
   | { readonly id: number; readonly ok: false; readonly error: string }
 
 type Post = (message: DisplayLevelResponse, transfer: Transferable[]) => void
@@ -74,6 +78,9 @@ export function createDisplayLevelWorkerHandler(
         // Fresh arrays owned by this message: transfer without copying.
         const cluster = clusterArrays(request, request.resolution)
         post({ id: request.id, ok: true, cluster }, cluster ? levelTransferables(cluster) : [])
+      } else if (request.type === 'topology') {
+        const topology = readNativeTopology(request)
+        post({ id: request.id, ok: true, topology }, topology ? nativeTopologyBuffers(topology) : [])
       } else if (request.type === 'summary') {
         post({ id: request.id, ok: true, summary: service.summary(request.geometry, request.geometryJson) }, [])
       } else {

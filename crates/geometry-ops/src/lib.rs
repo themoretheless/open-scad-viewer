@@ -329,6 +329,14 @@ mod tests {
     }
 }
 
+/// Triangles of one mesh. A scene may hold three meshes of this size, and the
+/// flat-shaded buffers of one fit a single transfer to the host.
+pub const MAX_MESH_TRIANGLES: usize = 250_000;
+/// Vertices of such a mesh when no two of its triangles share one.
+pub const MAX_VERTICES: usize = 3 * MAX_MESH_TRIANGLES;
+/// Triangles of all meshes of one scene, and of the file it is saved to.
+pub const MAX_SCENE_TRIANGLES: usize = 3 * MAX_MESH_TRIANGLES;
+
 /// Neutral triangle buffer. Not a mesh kernel: no validate/inspect/boolean.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Triangles {

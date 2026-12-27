@@ -43,7 +43,7 @@ sphere tessellation has fewer triangles at the same `$fn`).
 | same, `$fn=96 / 128` | refused: input admission cap (10k triangles) | 9.5 / 16 ms |
 | same, `$fn=256` | refused | 61 ms |
 | three separated spheres, `$fn=128` | 0.4 ms (exact join, 48k triangles) | 17 ms |
-| three separated spheres, `$fn=192 / 256` | refused: `MAX_MESH_TRIANGLES = 100 000` | 72 ms at `$fn=256` |
+| three separated spheres, `$fn=192 / 256` | refused: `MAX_MESH_TRIANGLES = 100 000` (250 000 since) | 72 ms at `$fn=256` |
 
 Profile triangulation (`bench_profile_triangulation`, 3204 vertices, 10×10
 holes): monotone sweep 2.0 ms, previous ear clipping 12.8 ms.

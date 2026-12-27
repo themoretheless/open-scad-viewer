@@ -14,7 +14,7 @@ with any vertex below the plane minus tolerance. Contact requires all three
 vertices within tolerance. These are whole-triangle classifications, not
 clipped intersection areas or slicing results.
 
-Admission: nonempty mesh, at most 100,000 triangles and 2,000,000 coordinate
+Admission: nonempty mesh, at most 250,000 triangles and 2,250,000 coordinate
 scalars, finite coordinates within +/-1,000,000 mm, cone 0..90 degrees,
 finite bounded plane/tolerance. Existing polygon inspection checks closure,
 non-manifold edges, winding conflicts, degeneracy and positive signed volume.

@@ -16,6 +16,7 @@ import { evaluateNurbsCurve, nurbsCurveBounds } from '../../kernel/nurbsCurve'
 import { evaluateNurbsSurface, nurbsSurfaceBounds } from '../../kernel/nurbsSurface'
 import { certifyNurbsCurveFoundation, certifyNurbsSurfaceFoundation } from '../../kernel/nurbsFoundation'
 import { compileRushGraphNurbs } from '../rushGraphNurbsCompiler'
+import { constructedBodies } from '../../core/constructedParts'
 import { createNativeGeometryArtifact } from '../../core/nativeGeometry'
 import { exportMeshFormat, meshExportBase64 } from '../../exchange/meshExportFormats'
 import { exportNurbsStl, tessellateNurbsSurface } from '../../kernel/geometry/tessellation'
@@ -125,6 +126,12 @@ function buildNurbsReport(
   }
 }
 
+/** The bodies of the program that were built without another body, by the step that built them. */
+function* builtBodies(nodes: NurbsNodeMap, { cache, madeOfBodies }: ResolverState) {
+  for (const [id, value] of cache)
+    if (value.kind === 'brep' && !madeOfBodies.has(id)) yield [`${id}\n${nodes.get(id)!.op}`, value.data] as const
+}
+
 function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
   root: Value,
   compiled: CompiledNurbs,
@@ -171,7 +178,10 @@ function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
     }
   }
   const text = exportNurbsStl(root.data)
-  if (text.length > 4 * 1024 * 1024) throw new Error('STL export exceeds 4 MiB.')
+  if (text.length > 4 * 1024 * 1024)
+    throw new Error(
+      'STL export exceeds 4 MiB. Choose stl_binary for a compact mesh or lower the tessellation resolution.',
+    )
   return { ...base, artifact: { format: 'stl', mime_type: 'model/stl', text } }
 }
 
@@ -277,11 +287,14 @@ function buildOwnNurbsDisplayResult<Base extends Record<string, unknown>>(
   const sweepMiterReplay = replayOwner ? readMiterAffineReplayRouting(replayOwner) : null
   const sweepPlanarCapFaces = sourceValue.kind === 'brep' ? readNativeSweepPlanarCapFaces(sourceValue.data) : undefined
   const directJournal = sourceValue.kind === 'brep' ? resolver.directDocument(sourceNode) : undefined
+  const construction =
+    sourceValue.kind === 'brep' ? constructedBodies(sourceValue.data, builtBodies(nodes, resolver)) : []
   const nativeGeometry = createNativeGeometryArtifact(
     sourceNode,
     sourceValue.kind,
     {
       geometry: sourceValue.data,
+      ...(construction.length ? { construction } : {}),
       ...(directJournal ? { directJournal } : {}),
       boundary,
       ...(sweepMiterReplay ? { sweepMiterReplay } : {}),

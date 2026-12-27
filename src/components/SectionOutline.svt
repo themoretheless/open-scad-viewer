@@ -102,19 +102,19 @@ function save() {
 </script>
 
 <template>
-  <div class="section-outline" :data-testid="offset === null ? 'silhouette-outline' : 'section-outline'" aria-live="polite">
+  <div class="section-outline" :data-testid="offset === null ? 'silhouette-outline' : 'section-outline'">
     <template v-if="summary?.path">
       <svg :viewBox="summary.viewBox" role="img" @mousemove="hovered = snapAt($event)" @mouseleave="hovered = null" @click="measure" :aria-label="offset === null ? label('Силуэт', 'Silhouette') : label('Контур сечения', 'Section outline')">
         <path :d="summary.path" fill-rule="evenodd" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" />
         <path v-if="distance" class="measured" :d="measured.map(({ point: [x, y] }, index) => `${index ? 'L' : 'M'}${x} ${-y}`).join('')" vector-effect="non-scaling-stroke" />
         <path v-for="(mark, index) in marks" :key="index" class="mark" :class="mark.kind" :d="markPath(mark)" vector-effect="non-scaling-stroke" />
       </svg>
-      <p data-testid="outline-distance">
+      <p data-testid="outline-distance" role="status">
         <template v-if="distance">{{ label('Расстояние', 'Distance') }}: <strong>{{ number(distance.length) }} mm</strong> ({{ letters[0] }} {{ number(distance.dx) }}, {{ letters[1] }} {{ number(distance.dy) }})</template>
         <template v-else-if="measured.length">{{ label('Укажите вторую точку на контуре.', 'Pick the second point on the outline.') }}</template>
         <template v-else>{{ label('Чтобы измерить, укажите две точки на контуре.', 'To measure, pick two points on the outline.') }}</template>
       </p>
-      <dl>
+      <dl aria-live="polite">
         <div><dt>{{ label('Площадь', 'Area') }}</dt><dd>{{ number(summary.areaMm2) }} mm²</dd></div>
         <div><dt>{{ label('Периметр', 'Perimeter') }}</dt><dd>{{ number(summary.perimeterMm) }} mm</dd></div>
         <div><dt>{{ label('Контуров, из них отверстий', 'Outlines, of them holes') }}</dt><dd>{{ summary.outlines }} / {{ summary.holes }}</dd></div>

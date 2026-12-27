@@ -28,6 +28,7 @@ import {
   type DistanceMeasurement,
   type HoverChangeHandler,
   type MeasurementChangeHandler,
+  NativePartsHandler,
   type PickHit,
   type RendererLifecycleEvent,
   type RendererStatusChangeHandler,
@@ -92,6 +93,7 @@ export class RecordingRenderer implements PublicRenderer {
   onSelectionChange: SelectionChangeHandler | null = null
   onHoverChange: HoverChangeHandler | null = null
   onMeasurementChange: MeasurementChangeHandler | null = null
+  onNativeParts: NativePartsHandler | null = null
   onCameraHistoryChange: CameraHistoryChangeHandler | null = null
   onCameraChange: CameraChangeHandler | null = null
   onStatusChange: RendererStatusChangeHandler | null = null
@@ -457,8 +459,8 @@ export class RecordingRenderer implements PublicRenderer {
     this.requestRender()
   }
 
-  restoreNativeFaceSelection(_previous: MeshData, _hit: PickHit, _index: number): boolean {
-    this.record('restoreNativeFaceSelection')
+  restoreNativeSelection(_previous: MeshData, _hit: PickHit, _index: number): boolean {
+    this.record('restoreNativeSelection')
     return false
   }
 

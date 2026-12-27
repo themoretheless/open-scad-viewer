@@ -1,3 +1,5 @@
+import type { NativePart } from '../core/nativeTopology'
+
 export type PanelLocale = 'ru' | 'en'
 
 export type MeshKey = number | string
@@ -50,6 +52,8 @@ export interface InspectSelection {
   centroid?: Vector3
   position?: Vector3
   normal?: Vector3
+  /** The chosen edge or control point of exact geometry. */
+  part?: NativePart
   bounds?: InspectBounds
   source?: SourceProvenanceRow
 }

@@ -30,7 +30,7 @@ import {
 } from './sketchCurveConstraints'
 import { callGeometryRust } from '../kernel/geometry/kernel'
 import { validatePivots, validCPlane, type DirectCPlane, type DirectPivot } from './directPivots'
-import { MAX_DOCUMENT_CHARACTERS, MAX_BODY_MESH_COMPONENTS } from '../core/directDocumentLimits'
+import { BODY_MESH_TOO_LARGE, MAX_DOCUMENT_CHARACTERS, MAX_BODY_MESH_COMPONENTS } from '../core/directDocumentLimits'
 export { MAX_DOCUMENT_CHARACTERS } from '../core/directDocumentLimits'
 import { sampleCurve, dot3, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
 import { extrudePolygonProfile, normalizePolygonMesh, type PolygonMesh } from '../kernel/geometry/polygon'
@@ -449,13 +449,12 @@ function* directDocumentValidation(
       !Array.isArray(m.positions) ||
       !Array.isArray(m.indices) ||
       m.positions.length < 9 ||
-      m.positions.length > MAX_BODY_MESH_COMPONENTS ||
       m.positions.length % 3 ||
       m.indices.length < 3 ||
-      m.indices.length > MAX_BODY_MESH_COMPONENTS ||
       m.indices.length % 3
     )
       throw new Error('Invalid body mesh.')
+    if (Math.max(m.positions.length, m.indices.length) > MAX_BODY_MESH_COMPONENTS) throw new Error(BODY_MESH_TOO_LARGE)
     const pos = m.positions,
       idx = m.indices,
       vertexCount = pos.length / 3

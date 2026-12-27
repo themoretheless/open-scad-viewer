@@ -33,6 +33,12 @@ type CooperativeOperation<Operation> = (
   checkpoint: KernelJobCheckpoint,
 ) => Promise<CadKernelHandle>
 
+/** The same for a solid made of one section: a job only when the solid is dense. */
+type CooperativeSweep<Sweep extends (...sweep: never[]) => CadKernelHandle> = (
+  checkpoint: KernelJobCheckpoint,
+  ...sweep: Parameters<Sweep>
+) => Promise<CadKernelHandle>
+
 interface OwnedCadKernelHandle extends CadKernelHandle {
   readonly geometry: CadSolid | CrossSection
   deleted: boolean
@@ -107,6 +113,8 @@ export interface CadKernelOps {
     center: boolean,
   ): CadKernelHandle
   rotateExtrude(input: CadKernelHandle, radialSegments: number, angleDegrees: number): CadKernelHandle
+  linearExtrudeCooperatively?: CooperativeSweep<CadKernelOps['linearExtrude']>
+  rotateExtrudeCooperatively?: CooperativeSweep<CadKernelOps['rotateExtrude']>
   projection(input: CadKernelHandle, cut: boolean): CadKernelHandle
   offset(
     input: CadKernelHandle,
@@ -228,46 +236,7 @@ export function createCadKernelOps(wasm: CadToplevel, rawCadSolidConstructor: ty
         triangleData[o + 1] = t[1]
         triangleData[o + 2] = t[2]
       }
-      const mesh = new wasm.Mesh({
-        numProp: 3,
-        vertProperties: vertexData,
-        triVerts: triangleData,
-      })
-      mesh.merge()
-      // setup()'s convenience `ofMesh` wrapper throws after allocating an
-      // invalid native solid and cannot delete that unreachable object.
-      // Construct through the captured raw class so every non-NoError status
-      // is explicitly destroyed before the compatible error is raised.
-      let geometry: CadSolid | undefined
-      try {
-        geometry = new rawCadSolidConstructor(mesh)
-        const status = geometry.status()
-        if (status !== 'NoError') {
-          const failure = cadStatusError(wasm, status)
-          const invalid = geometry
-          geometry = undefined
-          try {
-            invalid.delete()
-          } catch (cleanupError) {
-            throw new AggregateError([failure, cleanupError], 'Invalid solid cleanup failed', { cause: cleanupError })
-          }
-          throw failure
-        }
-        const result = handle(3, geometry)
-        geometry = undefined
-        return result
-      } catch (error) {
-        if (geometry !== undefined) {
-          try {
-            geometry.delete()
-          } catch (cleanupError) {
-            throw new AggregateError([error, cleanupError], 'Solid construction and cleanup failed', {
-              cause: cleanupError,
-            })
-          }
-        }
-        throw error
-      }
+      return ops.ofMesh(vertexData, triangleData)
     },
     rectangle(size, center) {
       return handle(2, wasm.CrossSection.square(vec2(size), center))
@@ -290,6 +259,10 @@ export function createCadKernelOps(wasm: CadToplevel, rawCadSolidConstructor: ty
         triVerts,
       })
       mesh.merge()
+      // setup()'s convenience `ofMesh` wrapper throws after allocating an
+      // invalid native solid and cannot delete that unreachable object.
+      // Construct through the captured raw class so every non-NoError status
+      // is explicitly destroyed before the compatible error is raised.
       let geometry: CadSolid | undefined
       try {
         geometry = new rawCadSolidConstructor(mesh)
@@ -386,6 +359,13 @@ export function createCadKernelOps(wasm: CadToplevel, rawCadSolidConstructor: ty
     },
     rotateExtrude(input, radialSegments, angleDegrees) {
       return handle(3, wasm.CadSolid.revolve(geometry2(input), radialSegments, angleDegrees))
+    },
+    async linearExtrudeCooperatively(checkpoint, input, height, slices, twist, scale, center) {
+      const options = { height, slices, twist, scale: vec2(scale), center }
+      return handle(3, await wasm.CadSolid.extrudeCooperatively(geometry2(input), options, checkpoint))
+    },
+    async rotateExtrudeCooperatively(checkpoint, input, segments, angle) {
+      return handle(3, await wasm.CadSolid.revolveCooperatively(geometry2(input), { segments, angle }, checkpoint))
     },
     projection(input, cut) {
       const solid = geometry3(input)

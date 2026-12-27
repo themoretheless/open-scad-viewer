@@ -87,7 +87,7 @@ export default defineConfig({
             // makes the two chunks import each other and is undefined at startup.
             {
               name: 'geometryExecution',
-              test: /src[\\/]core[\\/](?:geometryExecution[\\/]runtimeEvidenceByVersion|currentRuntimeGeometryEvidence|runtimeGeometryEvidenceV\d+)\.ts$/,
+              test: /src[\\/]core[\\/](?:geometryExecution[\\/]runtimeEvidenceByVersion|currentRuntimeGeometryEvidence|runtimeApiEvidence|runtimeGeometryEvidenceV\d+)\.ts$/,
               includeDependenciesRecursively: false,
             },
             { name: 'nurbs-nodes', test: nurbsNodes, includeDependenciesRecursively: false },
@@ -237,6 +237,14 @@ export default defineConfig({
             { name: 'parser', test: /src[\\/]services[\\/]openscadParser|src[\\/]parser[\\/]/ },
             // Live CSG preview lowering is loaded on first edit; keep it with its compiler, not in the renderer.
             { name: 'csg-preview-parse', test: /src[\\/]services[\\/](gpuCsgParse|openscadCompiler)\.ts$/ },
+            // Shader sources and uniform layouts are read while the render modules load. They
+            // import nothing else, so in a chunk of their own they are ready before any reader.
+            {
+              name: 'renderer-shaders',
+              priority: 35,
+              test: /src[\\/]render[\\/]shaders[\\/]/,
+              includeDependenciesRecursively: false,
+            },
             // Keep independent GPU preview and compute passes out of renderer control code.
             {
               name: 'renderer-gpu-passes',

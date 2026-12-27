@@ -107,7 +107,7 @@ pub fn transform(v: Value) -> Result<Value> {
 /// Place local 2D/3D points in an authored basis, retaining basis scale.
 pub fn world_points(v: Value) -> Result<Value> {
     let points: Vec<Vec<f64>> = field(&v, "points")?;
-    if points.len() > 300000 {
+    if points.len() > polygon_core::MAX_VERTICES {
         return Err(input("Sketch placement point budget exceeded."));
     }
     let plane: Value = field(&v, "plane")?;

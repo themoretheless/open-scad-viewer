@@ -158,10 +158,10 @@ is a rendering stress case, not a claim about edge counts produced by OpenSCAD.
 
 The CPU `dense-sphere` fixture uses three `$fn=128` spheres (48,384 output
 triangles). This intentionally remains below the kernel's documented
-100,000-triangle per-mesh budget while keeping BVH, edge extraction, hashing
-and export large enough to profile. Unsupported capacity probes, including
-`$fn=192` and `$fn=256`, belong in the separate CSG scaling benchmark and are
-recorded as expected refusals rather than making the standard CPU suite partial.
+250,000-triangle per-mesh budget while keeping BVH, edge extraction, hashing
+and export large enough to profile. Larger spheres, including `$fn=192` and
+`$fn=256`, and refusals beyond the budget belong in the separate CSG scaling
+benchmark rather than in the standard CPU suite.
 
 ## Continuous FPS and separate GPU diagnostics
 

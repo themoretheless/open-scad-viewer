@@ -32,7 +32,7 @@ impl Default for SketchPlane {
 impl SketchPlane {
     pub fn place(&self, points: &[[f64; 3]]) -> Result<Vec<[f64; 3]>> {
         check(
-            points.len() <= 300000,
+            points.len() <= crate::MAX_VERTICES,
             "Sketch placement point budget exceeded.",
         )?;
         let normal = crate::cross(self.u, self.v);

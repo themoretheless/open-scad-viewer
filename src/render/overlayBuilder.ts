@@ -21,12 +21,17 @@ export function releaseOverlaySlot(slot: OverlaySlot): void {
  * Uploads overlay vertices into a persistent buffer, growing its capacity
  * with headroom only when the current allocation is too small. Per-frame
  * hover updates therefore reuse the same GPU buffer via queue.writeBuffer
- * instead of a destroy/create pair.
+ * instead of a destroy/create pair. `floats` is the size of one counted item.
  */
-export function writeOverlaySlot(dev: GPUDevice | null, slot: OverlaySlot, values: number[]): void {
+export function writeOverlaySlot(
+  dev: GPUDevice | null,
+  slot: OverlaySlot,
+  values: number[] | Float32Array<ArrayBuffer>,
+  floats = 7,
+): void {
   slot.count = 0
   if (!dev || !values.length) return
-  const data = new Float32Array(values)
+  const data = values instanceof Float32Array ? values : new Float32Array(values)
   const maxBytes = Math.min(MAX_OVERLAY_BUFFER_BYTES, dev.limits.maxBufferSize)
   if (data.byteLength > maxBytes) return
   countOperation('overlayUploads')
@@ -43,13 +48,13 @@ export function writeOverlaySlot(dev: GPUDevice | null, slot: OverlaySlot, value
     const previous = slot.buffer
     slot.buffer = replacement
     slot.capacity = capacity
-    slot.count = values.length / 7
+    slot.count = values.length / floats
     previous?.destroy()
     return
   }
   try {
     dev.queue.writeBuffer(slot.buffer, 0, data)
-    slot.count = values.length / 7
+    slot.count = values.length / floats
   } catch {
     slot.count = 0
   }
@@ -160,6 +165,8 @@ export function rebuildSelectionOverlaySlots(options: {
   readonly boundsRadius: number | undefined
   readonly selectedHit: PickHit | null
   readonly hoveredHit: PickHit | null
+  /** Faces of which one has to be chosen. */
+  readonly offeredHits?: readonly PickHit[]
   readonly sameOverlayTarget: (a: PickHit | null, b: PickHit | null) => boolean
   readonly isMeshVisible: (index: number) => boolean
   readonly selectionFaceSlot: OverlaySlot
@@ -174,35 +181,29 @@ export function rebuildSelectionOverlaySlots(options: {
   const faceValues: number[] = []
   const lineValues: number[] = []
   const deepLineValues: number[] = []
-  const add = (hit: PickHit, preselected: boolean) => {
-    const targetLines = !preselected && (hit.cycleIndex ?? 0) > 0 ? deepLineValues : lineValues
-    if (options.selectionMode === 'face') {
+  const chosen = { fill: [1, 0.47, 0.04, 0.38], line: [1, 0.58, 0.08, 1] }
+  const passing = { fill: [0.05, 0.82, 1, 0.27], line: [0.08, 0.88, 1, 1] }
+  const offered = { fill: [1, 0.85, 0.2, 0.3], line: [1, 0.85, 0.2, 1] }
+  const add = (hit: PickHit, colours: typeof chosen) => {
+    // Named edges and control points have a layer of their own.
+    if (hit.native) return
+    const targetLines = colours === chosen && (hit.cycleIndex ?? 0) > 0 ? deepLineValues : lineValues
+    if (options.selectionMode !== 'point') {
       const mesh = options.meshes[hit.meshIndex]
       if (!mesh || !options.isMeshVisible(hit.meshIndex)) return
-      appendFaceOverlayForMesh(
-        mesh,
-        hit,
-        faceValues,
-        targetLines,
-        preselected ? [0.05, 0.82, 1, 0.27] : [1, 0.47, 0.04, 0.38],
-        preselected ? [0.08, 0.88, 1, 1] : [1, 0.58, 0.08, 1],
-      )
+      appendFaceOverlayForMesh(mesh, hit, faceValues, targetLines, colours.fill, colours.line)
     } else {
       if (!options.isMeshVisible(hit.meshIndex)) return
       const point = pointForOverlay(options.meshes, hit)
       if (!point) return
-      appendPointOverlayAt(
-        point,
-        options.boundsRadius,
-        targetLines,
-        preselected ? [0.08, 0.88, 1, 1] : [1, 0.58, 0.08, 1],
-      )
+      appendPointOverlayAt(point, options.boundsRadius, targetLines, colours.line)
     }
   }
 
-  if (options.selectedHit) add(options.selectedHit, false)
+  for (const hit of options.offeredHits ?? []) add(hit, offered)
+  if (options.selectedHit) add(options.selectedHit, chosen)
   if (options.hoveredHit && !options.sameOverlayTarget(options.selectedHit, options.hoveredHit)) {
-    add(options.hoveredHit, true)
+    add(options.hoveredHit, passing)
   }
 
   writeOverlaySlot(options.dev, options.selectionFaceSlot, faceValues)

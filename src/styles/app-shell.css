@@ -690,7 +690,7 @@ summary:focus-visible,
 }
 .code-highlight .syntax-comment,
 .code-editor-cm .syntax-comment {
-  color: color-mix(in srgb, var(--text-dim) 80%, var(--bg));
+  color: color-mix(in srgb, var(--text-dim) 92%, var(--bg));
 }
 .code-highlight .syntax-keyword,
 .code-editor-cm .syntax-keyword {
@@ -1239,10 +1239,14 @@ summary:focus-visible,
   cursor: pointer;
   font-size: 12px;
 }
-.selection-modes button > span:not(.mode-point, .mode-face, .mode-body) {
+.selection-modes button > span:not(.mode-point, .mode-edge, .mode-face, .mode-body, .mode-control-point) {
   display: none;
 }
-.selection-modes button:hover {
+.selection-modes button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.selection-modes button:not(:disabled):hover {
   background: var(--hover);
   color: var(--text);
 }
@@ -1259,6 +1263,12 @@ summary:focus-visible,
   border-radius: 50%;
   background: currentColor;
 }
+.mode-edge {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
 .mode-face {
   width: 10px;
   height: 10px;
@@ -1271,6 +1281,12 @@ summary:focus-visible,
   height: 10px;
   border: 1.5px solid currentColor;
   box-shadow: inset 2px -2px color-mix(in srgb, currentColor 30%, transparent);
+}
+.mode-control-point {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  transform: rotate(45deg);
 }
 
 /* Dock: a slim right panel, tabs as a rail */
@@ -1335,13 +1351,42 @@ summary:focus-visible,
   flex-direction: column;
   overflow: hidden;
 }
-.dock-panel > .outliner,
-.dock-panel > .inspect-panel {
+/* Scene and Inspect together: the width is `PAIR_WIDTH` of src/app/dockPair.ts */
+.with-dock-pair {
+  --dock-w: 600px;
+}
+.dock-columns {
+  flex-direction: row;
+}
+.dock-columns > .dock-panel + .dock-panel {
+  border-left: 1px solid var(--hairline);
+}
+.dock-rows > .dock-panel + .dock-panel {
+  border-top: 1px solid var(--hairline);
+}
+.dock-columns > .dock-panel {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.dock-rows > .dock-panel:first-child {
+  flex: 0 1 40%;
+}
+.cad-dock .dock-panel .outliner,
+.cad-dock .dock-panel .inspect-panel {
   width: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.dock-panel > .outliner {
   min-height: 0;
   flex: 1;
-  border-radius: 0;
-  border-width: 0;
+}
+/* The inspector and the computation below it scroll together */
+.dock-panel .compute-inspector > * {
+  flex: none;
+  overflow: visible;
 }
 .customizer-card {
   min-height: 0;
@@ -1420,6 +1465,11 @@ summary:focus-visible,
   font-size: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
+/* Centred in the part of the view that the dock leaves free */
+.canvas-panel.with-dock .selection-hud {
+  left: calc((100% - var(--dock-w)) / 2);
+  max-width: calc(100% - var(--dock-w) - 24px);
+}
 .selection-hud > span {
   display: flex;
   align-items: center;
@@ -1432,6 +1482,7 @@ summary:focus-visible,
   background: var(--accent);
 }
 .selection-hud button {
+  flex: none;
   min-width: 22px;
   height: 22px;
   padding: 0 6px;
@@ -1485,6 +1536,8 @@ summary:focus-visible,
 /* Status bar: one quiet line, the control hint lives here instead of over the scene */
 .statusbar {
   height: var(--statusbar-h);
+  /* The open source drawer leaves the flow, and the bar must not move up into its place. */
+  margin-top: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -1816,7 +1869,8 @@ summary:focus-visible,
     top: var(--viewer-toolbar-offset, 56px);
     left: 8px;
   }
-  .selection-hud {
+  .selection-hud,
+  .canvas-panel.with-dock .selection-hud {
     left: 8px;
     transform: none;
     max-width: calc(100% - 16px);

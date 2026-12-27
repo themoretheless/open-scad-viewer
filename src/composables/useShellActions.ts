@@ -8,6 +8,7 @@ import type { useViewportDisplayControls } from './useViewportDisplayControls'
 export interface UseShellActionsOptions {
   dockTab: Ref<DockTab>
   dockOpen: Ref<boolean>
+  toggleDockPair: () => void
   editorOpen: Ref<boolean>
   autoRender: Ref<boolean>
   viewport: ReturnType<typeof useViewportDisplayControls>
@@ -71,6 +72,7 @@ export function useShellActions(options: UseShellActionsOptions) {
       if (event) handleDockTabKeydown(event as KeyboardEvent)
     },
     selectDockTab: args => (dockTab.value = args[0] as DockTab),
+    toggleDockPair: () => options.toggleDockPair(),
     closeDock: () => closeDock(),
     runGeometryAnalysis: () => void options.runGeometryAnalysis(),
     cancelGeometryAnalysis: () => options.cancelGeometryAnalysis(),

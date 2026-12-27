@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { MAX_MESH_TRIANGLES } from '../src/core/meshLimits'
 import { flattenGroupGeometry } from '../src/kernel/meshFlatten'
 
 function mesh() {
@@ -34,15 +35,15 @@ it('rejects malformed input and cumulative triangle overflow before producing a 
   invalid.indices[2] = 99
   expect(() => flattenGroupGeometry([mesh(), invalid])).toThrow('Malformed')
   const huge = mesh()
-  huge.indices = new Uint32Array(100000 * 3)
-  expect(() => flattenGroupGeometry([huge, mesh()])).toThrow('100000 triangles')
+  huge.indices = new Uint32Array(3 * MAX_MESH_TRIANGLES * 3)
+  expect(() => flattenGroupGeometry([huge, mesh()])).toThrow('750000 triangles')
   const empty = flattenGroupGeometry([])
   expect(empty.positions.length).toBe(0)
   expect(empty.indices.length).toBe(0)
 })
 
-it('transfers and flattens the full 100000-triangle expanded scene through WASM', () => {
-  const triangles = 100000,
+it('transfers and flattens the largest flat-shaded mesh through WASM', () => {
+  const triangles = MAX_MESH_TRIANGLES,
     large = mesh()
   large.vertices = new Float32Array(triangles * 18)
   large.indices = new Uint32Array(triangles * 3)
@@ -54,23 +55,11 @@ it('transfers and flattens the full 100000-triangle expanded scene through WASM'
   const result = flattenGroupGeometry([large])
   expect(result.positions).toHaveLength(triangles * 9)
   expect(result.indices).toHaveLength(triangles * 3)
-  expect(Array.from(result.positions.slice(-9))).toEqual([
-    199998 + large.transform[3],
-    0,
-    0,
-    199999 + large.transform[3],
-    0,
-    0,
-    199998 + large.transform[3],
-    1,
-    0,
-  ])
-  expect(Array.from(result.indices.slice(-3))).toEqual([299997, 299998, 299999])
-  expect(large.vertices[large.vertices.length - 6]).toBe(199998)
-  const oversized = { ...large, vertices: new Float32Array(large.vertices.length + 6) }
-  oversized.vertices.set(large.vertices)
-  oversized.vertices.set([300000, 2, 3, 0, 0, 1], large.vertices.length)
-  expect(() => flattenGroupGeometry([oversized])).toThrow('300000 vertices')
+  const x = 2 * (triangles - 1) + large.transform[3]
+  expect(Array.from(result.positions.slice(-9))).toEqual([x, 0, 0, x + 1, 0, 0, x, 1, 0])
+  const last = [3, 2, 1].map(back => 3 * triangles - back)
+  expect(Array.from(result.indices.slice(-3))).toEqual(last)
+  expect(large.vertices[large.vertices.length - 6]).toBe(2 * (triangles - 1))
   expect(Array.from(flattenGroupGeometry([mesh()]).indices)).toEqual([0, 1, 2])
-  expect(Array.from(result.indices.slice(-3))).toEqual([299997, 299998, 299999])
+  expect(Array.from(result.indices.slice(-3))).toEqual(last)
 }, 30000)

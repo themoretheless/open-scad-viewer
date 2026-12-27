@@ -1,4 +1,7 @@
-use brep_core::{Model, TopoId, cuboid, cylinder, extrude_polygon, extrude_polygon_with_holes};
+use brep_core::{
+    Model, TopoId, boolean, cuboid, cylinder, extrude_polygon, extrude_polygon_with_holes, sphere,
+    torus, transform::affine,
+};
 use std::collections::BTreeSet;
 
 fn ids(values: &[TopoId]) -> BTreeSet<TopoId> {
@@ -407,4 +410,178 @@ fn frozen_constructor_matrix_validates_and_has_stable_identity_cardinality() {
             "{name} face stability"
         );
     }
+}
+
+/// The model turned about the X axis and then moved.
+fn placed(model: &Model, angle: f64, [x, y, z]: [f64; 3]) -> Model {
+    let (sin, cos) = angle.sin_cos();
+    let rows = [
+        [1., 0., 0., x],
+        [0., cos, -sin, y],
+        [0., sin, cos, z],
+        [0., 0., 0., 1.],
+    ];
+    affine(model, rows).unwrap()
+}
+
+/// The entity itself and everything it was made of, back to the primitives.
+fn ancestors(model: &Model, id: TopoId) -> BTreeSet<TopoId> {
+    let mut known = BTreeSet::from([id]);
+    let mut open = vec![id];
+    while let Some(child) = open.pop() {
+        for change in &model.1.change_set.changes {
+            if change.children.contains(&child) {
+                open.extend(
+                    change
+                        .parents
+                        .iter()
+                        .filter(|&&parent| known.insert(parent)),
+                );
+            }
+        }
+    }
+    known
+}
+
+fn wall(model: &Model) -> BTreeSet<TopoId> {
+    let faces = model.faces.iter().zip(&model.1.faces);
+    faces
+        .filter(|(face, _)| face.surface.degree_u.max(face.surface.degree_v) > 1)
+        .map(|(_, id)| *id)
+        .collect()
+}
+
+#[test]
+fn every_face_of_a_boolean_descends_from_a_source() {
+    let block = cuboid([-5.; 3], [5.; 3]).unwrap();
+    let bore = placed(&cylinder(2., 20.).unwrap(), 0., [0., 0., -10.]);
+    let round = cylinder(4., 10.).unwrap();
+    let cases = [
+        ("tilted block", &block, placed(&block, 0.3, [2., 1., 0.])),
+        ("straight hole", &block, bore.clone()),
+        ("ball", &block, sphere(6.).unwrap()),
+        (
+            "ball on a pin",
+            &round,
+            placed(&sphere(3.).unwrap(), 0., [0., 0., 10.]),
+        ),
+        (
+            "crossing cylinders",
+            &round,
+            placed(&bore, std::f64::consts::FRAC_PI_2, [0., 0., 5.]),
+        ),
+        // The untouched ring is returned as it is.
+        ("hole of a ring", &torus(5., 1.).unwrap(), bore.clone()),
+    ];
+    for (name, a, b) in &cases {
+        let sources: BTreeSet<_> = a.1.faces.iter().chain(&b.1.faces).copied().collect();
+        for operation in ["union", "difference", "intersection"] {
+            let result = boolean(a, b, operation).unwrap();
+            result.validate().unwrap();
+            // The pin goes through the hole of the ring without touching it.
+            let apart = (*name, operation) == ("hole of a ring", "intersection");
+            assert_eq!(result.faces.is_empty(), apart, "{name}, {operation}");
+            for id in &result.1.faces {
+                assert!(
+                    !ancestors(&result, *id).is_disjoint(&sources),
+                    "{name}, {operation}: {id} has no source"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drilled_block_tells_its_caps_from_the_wall_of_the_hole() {
+    let block = cuboid([-5.; 3], [5.; 3]).unwrap();
+    let bore = placed(&cylinder(2., 20.).unwrap(), 0., [0., 0., -10.]);
+    let drilled = boolean(&block, &bore, "difference").unwrap();
+    for z in [-5., 5.] {
+        let (new, old) = (cap(&drilled, z), cap(&block, z));
+        assert_ne!(drilled.1.faces[new], block.1.faces[old]);
+        let from = ancestors(&drilled, drilled.1.faces[new]);
+        assert!(from.contains(&block.1.faces[old]));
+        assert!(from.is_disjoint(&ids(&bore.1.faces)));
+    }
+    // The four sides are the same faces.
+    assert_eq!(
+        ids(&drilled.1.faces)
+            .intersection(&ids(&block.1.faces))
+            .count(),
+        4
+    );
+    let hole = wall(&drilled);
+    assert!(!hole.is_empty());
+    for id in hole {
+        let from = ancestors(&drilled, id);
+        assert!(!from.is_disjoint(&wall(&bore)));
+        assert!(from.is_disjoint(&ids(&block.1.faces)));
+    }
+}
+
+#[test]
+fn an_edge_cut_in_two_is_a_split_and_its_history_goes_on() {
+    let tilted = |low, high| placed(&cuboid(low, high).unwrap(), 0.3, [0.; 3]);
+    // The upper edge at y = 5, between two places along it.
+    let (sin, cos) = 0.3_f64.sin_cos();
+    let edge = |model: &Model, from: f64, to: f64| {
+        let near = |vertex: usize, x: f64| {
+            let place = [x, 5. * cos - 5. * sin, 5. * sin + 5. * cos];
+            let point = model.vertices[vertex].point;
+            (0..3).all(|axis| (point[axis] - place[axis]).abs() < 1e-9)
+        };
+        let index = model.edges.iter().position(|edge| {
+            let [a, b] = edge.vertices;
+            (near(a, from) && near(b, to)) || (near(a, to) && near(b, from))
+        });
+        model.1.edges[index.expect("the edge is there")]
+    };
+    let block = tilted([-5.; 3], [5.; 3]);
+    let whole = edge(&block, -5., 5.);
+    let notched = boolean(&block, &tilted([-1., 4., 4.], [1., 6., 6.]), "difference").unwrap();
+    let second = tilted([-1., -6., 4.], [1., -4., 6.]);
+    let twice = boolean(&notched, &second, "difference").unwrap();
+    for (from, to) in [(-5., -1.), (1., 5.)] {
+        let piece = edge(&notched, from, to);
+        assert_ne!(piece, whole);
+        assert!(ancestors(&notched, piece).contains(&whole));
+        // A second operation keeps what the first one has recorded.
+        let known = ancestors(&twice, edge(&twice, from, to));
+        assert!(known.contains(&piece) && known.contains(&whole));
+    }
+    let sources: BTreeSet<_> = notched.1.faces.iter().chain(&second.1.faces).collect();
+    for id in &twice.1.faces {
+        assert!(ancestors(&twice, *id).iter().any(|id| sources.contains(id)));
+    }
+}
+
+#[test]
+fn a_contact_without_a_common_area_is_no_ancestry() {
+    let related = |model: &Model, source: &Model| {
+        let mut model = model.clone();
+        model.inherit_topology_ids(&[source]);
+        model
+            .1
+            .faces
+            .iter()
+            .any(|id| !ancestors(&model, *id).is_disjoint(&ids(&source.1.faces)))
+    };
+    let plate = cuboid([-5., -5., 0.], [5., 5., 2.]).unwrap();
+    let pin = cylinder(2., 2.).unwrap();
+    assert!(
+        related(&pin, &plate),
+        "the pin lies in both planes of the plate"
+    );
+    // The pin fills the hole: the planes and the round walls are common, but no area is.
+    let drilled = boolean(&plate, &pin, "difference").unwrap();
+    assert!(!related(&placed(&pin, 0., [0., 0., 2.]), &drilled));
+    // A ball that only touches the plate.
+    assert!(!related(
+        &placed(&sphere(3.).unwrap(), 0., [0., 0., 5.]),
+        &plate
+    ));
+    // Another body beside it, closer than any tolerance of the application: each of
+    // its planes is parallel to the one of the plate, and none is the same.
+    let tilted = placed(&plate, 0.3, [0.; 3]);
+    assert!(!related(&placed(&plate, 0.3, [2e-8, 1e-8, 3e-8]), &tilted));
 }

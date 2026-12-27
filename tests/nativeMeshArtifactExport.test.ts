@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { MAX_MESH_TRIANGLES } from '../src/core/meshLimits'
 import * as kernel from '../src/kernel/geometry/kernel'
 import { exportMeshArtifactInKernel } from '../src/kernel/geometry/meshArtifactExport'
 
@@ -39,8 +40,10 @@ it('preserves finite binary64 coordinates in text formats and bounds native outp
     .flatMap(line => line.slice(2).split(' ').map(Number))
   expect(decoded).toEqual(positions.map(value => (value === 0 ? 0 : value)))
   expect(obj).toContain('1e-7 1e+21 0')
-  // Unreferenced vertices are legal and preserved, but cannot bypass artifact admission.
-  const large = { positions: new Array<number>(900_000).fill(Math.PI), indices: [] }
-  expect(() => exportMeshArtifactInKernel(large, 'obj')).toThrow('4 MiB')
+  // Unreferenced vertices are legal and preserved. A file may be larger than an assistant's answer.
+  const large = { positions: new Float64Array(900_000).fill(Math.PI), indices: [] }
+  expect(exportMeshArtifactInKernel(large, 'obj').length).toBeGreaterThan(300_000 * 56 - 1)
+  const scene = { positions: mesh.positions, indices: new Uint32Array(9 * MAX_MESH_TRIANGLES + 3) }
+  expect(() => exportMeshArtifactInKernel(scene, 'obj')).toThrow('exceeds')
   expect(new TextDecoder().decode(exportMeshArtifactInKernel(mesh, 'off'))).toContain('3 0 1 2')
 })

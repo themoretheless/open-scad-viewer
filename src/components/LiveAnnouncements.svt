@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'svet'
+import { LiveAnnouncer, REPEAT_MS } from '../app/liveAnnouncer'
+import { isRegionShown, watchLiveRegions } from '../app/liveRegions'
+
+/** The only live region that a screen reader hears; it speaks for every status inside its parent. */
+const props = defineProps<{ locale: 'en' | 'ru' }>()
+const voice = ref<HTMLElement | null>(null)
+const spoken = ref('')
+let clear: ReturnType<typeof setTimeout> | undefined
+let stopWatching: (() => void) | undefined
+
+const announcer = new LiveAnnouncer<Element>({
+  isShown: isRegionShown,
+  more: count => (props.locale === 'ru' ? `И ещё ${count}` : `And ${count} more`),
+  speak: text => {
+    // An equal text in place would be no change, and a reader would skip it.
+    spoken.value = text === spoken.value ? `${text}\u00a0` : text
+    clearTimeout(clear)
+    clear = setTimeout(() => (spoken.value = ''), REPEAT_MS)
+  },
+})
+
+onMounted(() => {
+  const page = voice.value?.parentElement
+  if (page) stopWatching = watchLiveRegions(page, announcer)
+})
+onUnmounted(() => {
+  stopWatching?.()
+  announcer.stop()
+  clearTimeout(clear)
+})
+</script>
+
+<template>
+  <div ref="voice" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-live-voice>{{ spoken }}</div>
+</template>

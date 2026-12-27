@@ -17,6 +17,17 @@ component SelectionModes {
       }
     }
     IconButton {
+      ariaLabel: state.edgeLabel;
+      title: state.edgeTitle;
+      active: state.selectionMode === "edge";
+      ariaPressed: state.selectionMode === "edge";
+      disabled: !state.edgesAvailable;
+      clicked -> actions.setSelectionMode("edge");
+      Span {
+        class: "mode-edge";
+      }
+    }
+    IconButton {
       ariaLabel: state.faceLabel;
       title: state.faceTitle;
       active: state.selectionMode === "face";
@@ -34,6 +45,17 @@ component SelectionModes {
       clicked -> actions.setSelectionMode("object");
       Span {
         class: "mode-body";
+      }
+    }
+    IconButton {
+      ariaLabel: state.controlPointLabel;
+      title: state.controlPointTitle;
+      active: state.selectionMode === "control-point";
+      ariaPressed: state.selectionMode === "control-point";
+      disabled: !state.controlPointsAvailable;
+      clicked -> actions.setSelectionMode("control-point");
+      Span {
+        class: "mode-control-point";
       }
     }
   }

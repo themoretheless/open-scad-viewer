@@ -157,10 +157,11 @@ fn adaptive_tiles(field: impl Fn(P) -> f64, grid: &sdf_core::Grid) -> Result<Mes
                 output.indices.extend(tri)
             }
         }
-        if output.indices.len() > 300_000 {
-            return Err(fail(
-                "Adaptive Shell exceeds 100000 triangles; increase grid step",
-            ));
+        if output.indices.len() / 3 > crate::MAX_MESH_TRIANGLES {
+            return Err(fail(format!(
+                "Adaptive Shell exceeds {} triangles; increase grid step",
+                crate::MAX_MESH_TRIANGLES
+            )));
         }
     }
     Ok(output)

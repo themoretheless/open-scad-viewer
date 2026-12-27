@@ -130,7 +130,12 @@ export function sameInteractionTarget(left: InteractionState, right: Interaction
     left[key] === right[key] &&
     (key === 'hovered' || left.isolated === right.isolated) &&
     (a === b ||
-      (!!a && !!b && a.meshIndex === b.meshIndex && a.triangleIndex === b.triangleIndex && a.faceId === b.faceId))
+      (!!a &&
+        !!b &&
+        a.meshIndex === b.meshIndex &&
+        a.triangleIndex === b.triangleIndex &&
+        a.faceId === b.faceId &&
+        a.native?.index === b.native?.index))
   )
 }
 

@@ -1,7 +1,12 @@
 /** Legacy-call adapter to our handle-based Rust CAD kernel. No foreign CAD runtime. */
 import { callGeometryRust, withCadMesh, importCadMesh } from './kernel'
 import { renderMeshInKernel, type KernelRenderMesh } from './meshAnalysis'
-import { booleanCooperativelyInKernel, type KernelBooleanOperation, type KernelJobCheckpoint } from './kernelJobs'
+import {
+  booleanCooperativelyInKernel,
+  sweepCooperativelyInKernel,
+  type KernelBooleanOperation,
+  type KernelJobCheckpoint,
+} from './kernelJobs'
 export type Vec2 = [number, number]
 export type Vec3 = [number, number, number]
 export type Mat3 = [number, number, number, number, number, number, number, number, number]
@@ -162,6 +167,24 @@ export class CadSolid extends Handle {
   }
   static revolve(section: CrossSection, segments = 32, angle = 360) {
     return new CadSolid(call('revolve', { id: section.handle, segments, angle }))
+  }
+  /** Same result as the single calls; a dense solid is made by a start/step/cancel kernel job. */
+  static async extrudeCooperatively(
+    section: CrossSection,
+    options: { height: number; slices: number; twist: number; scale: Vec2; center: boolean },
+    checkpoint: KernelJobCheckpoint,
+  ) {
+    const request = { ...options, action: 'extrude' as const, id: section.handle, slices: options.slices + 1 }
+    return new CadSolid(await sweepCooperativelyInKernel(request, checkpoint))
+  }
+  static async revolveCooperatively(
+    section: CrossSection,
+    options: { segments: number; angle: number },
+    checkpoint: KernelJobCheckpoint,
+  ) {
+    return new CadSolid(
+      await sweepCooperativelyInKernel({ ...options, action: 'revolve', id: section.handle }, checkpoint),
+    )
   }
   add(b: CadSolid) {
     return CadSolid.union([this, b])

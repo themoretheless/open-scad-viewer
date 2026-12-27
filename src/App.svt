@@ -70,6 +70,7 @@ const SceneOutliner = defineAsyncComponent(() => import('./components/SceneOutli
 const KeyboardShortcuts = defineAsyncComponent(() => import('./components/KeyboardShortcuts.svt'))
 const PerformancePanel = defineAsyncComponent(() => import('./components/PerformancePanel.svt'))
 import ViewCube from './components/ViewCube.svt'
+import LiveAnnouncements from './components/LiveAnnouncements.svt'
 import type { GeometryQuality } from './core/build'
 import { type MeshData } from './core/mesh'
 import { MAX_PARAMETER_PRESETS } from './app/parameterPresets'
@@ -88,7 +89,8 @@ import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH, updateWork
 import type { BrowserWorkspacePersistence } from './app/workspacePersistence'
 import { assertThemeCatalog, THEME_CATALOG } from './app/themePreferences'
 import type { PickHit } from './render/rendererContracts'
-import { downloadBlob, blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenuOnEscape, closeMenusOutside, moveBetweenRegions, type DockTab } from './appHelpers'
+import { downloadBlob, blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenuOnEscape, closeMenusOutside, moveBetweenRegions } from './appHelpers'
+import { useDockPanels } from './composables/useDockPanels'
 
 assertExampleCatalog(EXAMPLE_CATALOG)
 assertThemeCatalog(THEME_CATALOG)
@@ -275,13 +277,8 @@ const meshVisibility = computed({
 })
 const measurement = computed(() => sceneState.value.measurement)
 const measureActive = computed(() => sceneState.value.measureActive)
-const initialDockTab = storageGet('scad-dock-tab')
-const dockTab = ref<DockTab>(dockTabs.includes(initialDockTab as DockTab) ? (initialDockTab as DockTab) : 'scene')
-// On a phone the open dock would cover the model, so it starts closed until the user opens it once.
-const dockOpen = ref((storageGet('scad-dock-open') ?? String(!window.matchMedia('(max-width: 640px)').matches)) !== 'false')
+const { dockTab, dockOpen, dockLayout, canPairDock, dockShows, toggleDockPair } = useDockPanels(() => canvasPanelRef.value)
 const editorPaneOpen = ref(storageGet('scad-editor-pane-open') !== 'false')
-watch(dockTab, tab => storageSet('scad-dock-tab', tab))
-watch(dockOpen, open => storageSet('scad-dock-open', String(open)))
 watch(editorPaneOpen, async open => {
   storageSet('scad-editor-pane-open', String(open))
   await nextTick()
@@ -289,11 +286,11 @@ watch(editorPaneOpen, async open => {
 })
 const viewport = useViewportDisplayControls({
   viewportController, viewportState, sceneController, sceneState, sceneMeshes, meshVisibility, selectedMesh, selectedHit, hoveredHit, isolated, measurement,
-  measureActive, renderedSource, code, surfaceArea, volume, mainCameraRevision, dockOpen, dockTab, getRenderer: () => getRenderer(), showNotice, translate: t
+  measureActive, renderedSource, code, surfaceArea, volume, mainCameraRevision, dockOpen, dockTab, getRenderer: () => getRenderer(), showNotice, lang, translate: t
 })
 const {
   projection, gridVisible, gridStep, standardView, activeView, cameraYaw, cameraPitch, displayMode, shadingModel, matcapId, envId, shadowsEnabled, renderThemeId,
-  defaultBaseColor, defaultMetallic, defaultRoughness, selectionMode, sceneRows, selectedSceneMeshId, hoveredMesh, currentInspection, panelMeasurement, fitView,
+  defaultBaseColor, defaultMetallic, defaultRoughness, selectionMode, partModes, sceneRows, selectedSceneMeshId, hoveredMesh, currentInspection, selectedSummary, panelMeasurement, fitView,
   handleCameraKey, resetView, previousView, syncCameraState, focusSelection, clearSelection, toggleIsolate, toggleProjection, toggleGrid, changeStandardView, setStandardView,
   setDisplayMode, setShadingModel, setRenderTheme, defaultMaterialState, setDefaultBaseColor, setDefaultMetallic, setDefaultRoughness, setMatcap, setEnv, setShadows,
   applyMaterialPreset, setSelectionMode, selectSceneMesh, setSceneMeshVisibility, preselectSceneMesh, focusSceneMesh, isolateSceneMesh, startMeasure, cancelMeasure,
@@ -404,6 +401,12 @@ const conversionStatus = computed(() => {
 const statusText = computed(() => rendering.value
   ? t('compiling')
   : error.value ? t('failed') : stale.value ? t('stale') : t('ready'))
+/** Read aloud once a build settles; the badges and counters on the screen are silent. */
+const buildSummary = computed(() => {
+  if (rendering.value) return statusText.value
+  if (error.value) return `${statusText.value}: ${error.value}`
+  return stale.value ? statusText.value : `${statusText.value}: ${t('meshes')} ${formatNumber(meshCount.value)}, ${t('triangles')} ${formatNumber(triangleCount.value)}`
+})
 const palette = usePaletteCommands({
   t, sceneMeshes, meshVisibility, selectedMesh, isolated, rendering, measureActive, canExport: () => canExport.value, canPreviousView, editorOpen, sourceViewportVisible,
   mainTools: () => mainToolsRef.value, viewport, section,
@@ -447,7 +450,7 @@ function handleCanvasKey(event: KeyboardEvent) {
   handleViewportKey(event)
 }
 const { executeCommand, dispatchKeyboardCommand, handleViewportKey, handleGlobalKey: dispatchGlobalKey } = useCommandDispatch({
-  palette, paletteOpen, shortcutHelpOpen, mainTools: () => mainToolsRef.value, openCommandPalette, renderFull: () => doRender('full'), toggleTheme, dockOpen,
+  palette, paletteOpen, shortcutHelpOpen, mainTools: () => mainToolsRef.value, openCommandPalette, renderFull: () => doRender('full'), toggleTheme, dockOpen, toggleDockPair,
   measureActive, selectedMesh, meshVisibility, viewport, section, files, openEditorFind, openFunctionReferenceFromCommand, openSkadisBox: () => { skadisBoxOpen.value = true },
   blockingSurfaceOpen: () => exampleGalleryOpen.value || mechanicalGeneratorOpen.value || skadisBoxOpen.value || functionReferenceOpen.value,
 })
@@ -460,7 +463,7 @@ function handleGlobalKey(event: KeyboardEvent) {
   dispatchGlobalKey(event)
 }
 const { dockToggleRef, closeDock, handleShellAction, handleShellBinding } = useShellActions({
-  dockTab, dockOpen, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, compareDrafts: () => (draftCopiesOpen.value = true), retryWorkspacePersistence, openCommandPalette,
+  dockTab, dockOpen, toggleDockPair, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, compareDrafts: () => (draftCopiesOpen.value = true), retryWorkspacePersistence, openCommandPalette,
   openExportDialog, renderFull: () => doRender('full'), cancelGeometryBuild, cancelSolidBuild, runGeometryAnalysis, cancelGeometryAnalysis, cancelConversion,
 })
 const shortcutPlatform = /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : 'windows-linux'
@@ -673,7 +676,7 @@ useLocalEditorBridge({
   },
   animateMeshes: spec => getRenderer()?.animateMeshes(spec) ?? 0,
   onCommandEvent: recordIncomingCommand,
-  openSourceInEditor: async (nextSource, nextFileName, language) => {
+  openSourceInEditor: async (nextSource, nextFileName) => {
     cancelSolidBuild(); groupEdit.value = null
     functionReferenceOpen.value = false; exampleGalleryOpen.value = false; mechanicalGeneratorOpen.value = false; skadisBoxOpen.value = false
     if (nextFileName === fileName.value && editorOpen.value) {
@@ -682,7 +685,7 @@ useLocalEditorBridge({
     }
     if (!directModelerOpen.value && !meshModelerOpen.value) directModelerOpen.value = true
     editorOpen.value = true
-    dockTab.value = language === 'rush' ? 'params' : 'parameters'
+    dockTab.value = 'parameters'
     await loadEditorDocument(nextSource, nextFileName)
     doRender('full')
   },
@@ -702,12 +705,9 @@ async function loadExample(id: string) {
 async function loadMechanicalModel(source: string, name: string) {
   groupEdit.value = null
   editorOpen.value = true
-  if (name === 'skadis-voronoi-box.scad' || name === 'voronoi-box.scad' || name === 'cup-vase-mode.scad') {
+  if (['skadis-voronoi-box.scad', 'voronoi-box.scad', 'cup-vase-mode.scad', 'spinner.r', 'bushing.scad'].includes(name)) {
     dockOpen.value = true
     dockTab.value = 'parameters'
-  } else if (name === 'spinner.r' || name === 'bushing.scad') {
-    dockOpen.value = true
-    dockTab.value = 'params'
   }
   await loadEditorDocument(source, name)
   await doRender('full')

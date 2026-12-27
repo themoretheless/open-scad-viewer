@@ -217,9 +217,11 @@ async function uploadFonts(event: Event) {
     return { next, result }
   }, ({ next, result }) => { fonts.value = next; showPreview(result) })
 }
+/** Edges and control points of exact geometry are chosen without a triangle. */
+const faceChosen = computed(() => !!props.hit && !props.hit.native)
 function fromMesh(face: boolean) {
   const hit = props.hit
-  if (!props.available || face && !hit) return
+  if (!props.available || face && !faceChosen.value) return
   const config = { axis: axis.value, ...(face && hit ? { face: { meshIndex: hit.meshIndex, triangleIndex: hit.triangleIndex } } : {}) }
   const name = face ? 'selected-face.svg' : `model-${axis.value}.svg`
   // A model projection is already in millimeters and does not depend on artwork fonts or DPI.
@@ -294,7 +296,7 @@ function openExport() {
       <div class="actions">
         <label>{{ ru ? 'Ось проекции' : 'Projection axis' }} <select v-model="axis" :aria-label="ru ? 'Ось проекции' : 'Projection axis'" :disabled="busy"><option>x</option><option>y</option><option>z</option></select></label>
         <button :disabled="busy || !available" @click="fromMesh(false)">{{ ru ? 'Проекция модели → SVG' : 'Model projection → SVG' }}</button>
-        <button :disabled="busy || !available || !hit" @click="fromMesh(true)">{{ ru ? 'Выбранная грань → SVG' : 'Selected face → SVG' }}</button>
+        <button :disabled="busy || !available || !faceChosen" @click="fromMesh(true)">{{ ru ? 'Выбранная грань → SVG' : 'Selected face → SVG' }}</button>
       </div>
       <p>{{ ru ? 'Проекция включает все тела, в том числе скрытые, без учёта режима сечения. Грань должна быть плоской; кривые поверхности проецируются без развёртки.' : 'Projection includes every body, including hidden bodies, and ignores the section view. The selected face must be planar; curved surfaces are projected, not unwrapped.' }}</p>
       <div v-if="busy" class="actions"><p role="status">{{ ru ? 'Обработка SVG…' : 'Processing SVG…' }}</p><button @click="cancelOperation()">{{ ru ? 'Отменить' : 'Cancel' }}</button></div>

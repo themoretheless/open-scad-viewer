@@ -1,5 +1,6 @@
 //! Batch display-mesh preparation for STL/OBJ. File formatting is a host concern.
 use crate::{Result, error};
+use mesh_topology::MAX_SCENE_TRIANGLES;
 pub struct Prepared {
     pub positions: Vec<f64>,
     pub indices: Vec<u32>,
@@ -26,8 +27,10 @@ pub fn prepare(
     if indices.iter().any(|&i| i as usize >= count) {
         return Err(error("Mesh export contains an out-of-range vertex index"));
     }
-    if indices.len() / 3 > 750_000 {
-        return Err(error("Export exceeds 750000 triangles"));
+    if indices.len() / 3 > MAX_SCENE_TRIANGLES {
+        return Err(error(format!(
+            "Export exceeds {MAX_SCENE_TRIANGLES} triangles"
+        )));
     }
     let m: &[f64] = matrix;
     let mirrored = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])

@@ -78,6 +78,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
     theme: frame.theme,
     shadowActive,
     bounds: frame.bounds,
+    viewport: [canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height],
   })
   let sceneChanged = !frame.lastSceneUniformsValid
   if (!sceneChanged) {
@@ -505,6 +506,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
   drawLineSlot(pass, lineList, sceneBG, frame.boundingBoxSlot)
   if (overlaysStable) drawLineSlot(pass, lineList, sceneBG, frame.sourceLineSlot)
   if (overlaysStable) drawLineSlot(pass, lineList, sceneBG, frame.selectionLineSlot)
+  if (overlaysStable) frame.parts?.draw(pass, sceneBG, getRenderPipeline)
   if (overlaysStable && frame.deepSelectionLineSlot.buffer && frame.deepSelectionLineSlot.count) {
     drawLineSlot(
       pass,

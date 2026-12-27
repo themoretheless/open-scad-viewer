@@ -1,0 +1,55 @@
+import type { CommandDefinitionShape } from './commandBindings'
+
+/** What a click in the viewport chooses: a point, an edge, a face, a whole body or a control point. */
+export const SELECTION_COMMANDS = [
+  {
+    id: 'select-point',
+    labelKey: 'point',
+    aliasKeys: ['point'],
+    shortcutDisplay: '1',
+    keywords: ['selection', 'vertex', 'snap'],
+    scopes: ['viewport'],
+    palette: true,
+    bindings: [{ code: 'Digit1', scope: 'viewport' }],
+  },
+  {
+    id: 'select-edge',
+    labelKey: 'edge',
+    aliasKeys: ['edge'],
+    shortcutDisplay: '2',
+    keywords: ['selection', 'edge', 'curve', 'native'],
+    scopes: ['viewport'],
+    palette: true,
+    bindings: [{ code: 'Digit2', scope: 'viewport' }],
+  },
+  {
+    id: 'select-face',
+    labelKey: 'face',
+    aliasKeys: ['face'],
+    shortcutDisplay: '3',
+    keywords: ['selection', 'surface'],
+    scopes: ['viewport'],
+    palette: true,
+    bindings: [{ code: 'Digit3', scope: 'viewport' }],
+  },
+  {
+    id: 'select-object',
+    labelKey: 'body',
+    aliasKeys: ['body', 'object'],
+    shortcutDisplay: '4',
+    keywords: ['selection', 'body', 'solid'],
+    scopes: ['viewport'],
+    palette: true,
+    bindings: [{ code: 'Digit4', scope: 'viewport' }],
+  },
+  {
+    id: 'select-control-point',
+    labelKey: 'controlPoint',
+    aliasKeys: ['controlPoint'],
+    shortcutDisplay: '6',
+    keywords: ['selection', 'control', 'net', 'nurbs', 'weight'],
+    scopes: ['viewport'],
+    palette: true,
+    bindings: [{ code: 'Digit6', scope: 'viewport' }],
+  },
+] as const satisfies readonly CommandDefinitionShape[]

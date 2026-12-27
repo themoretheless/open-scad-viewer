@@ -238,7 +238,7 @@ const scadTheme = EditorView.theme({
     backgroundColor: 'color-mix(in srgb, var(--accent) 35%, transparent)',
   },
   '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--text-dim)', border: 'none' },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 4px 0 10px', opacity: '.6' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 4px 0 10px', opacity: '.9' },
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--hover) 60%, transparent)' },
   '.cm-foldGutter .cm-gutterElement': { color: 'var(--text-dim)', cursor: 'pointer' },
   '.cm-foldPlaceholder': {
@@ -305,6 +305,7 @@ export function mountCodeMirror(options: MountCodeMirrorOptions): MountedCodeMir
     EditorView.contentAttributes.of({
       'aria-label': label,
       'aria-multiline': 'true',
+      tabindex: '0',
       spellcheck: 'false',
       autocorrect: 'off',
       autocapitalize: 'off',

@@ -27,6 +27,7 @@ import {
   listShaders,
   sceneStruct,
 } from '../src/render/shaders'
+import { HIDDEN_PART_LINE_WGSL, PART_LINE_WGSL } from '../src/render/shaders/partLine'
 
 const OBJECT_SHADERS: Array<[string, string, 'V' | 'EdgeV']> = [
   ['mesh', MESH_WGSL, 'V'],
@@ -43,6 +44,7 @@ const ALL_SHADERS = [
   ['line', LINE_WGSL],
   ['grid', GRID_WGSL],
   ['selectionOverlay', SELECTION_OVERLAY_WGSL],
+  ['partLine', PART_LINE_WGSL],
 ] as const
 
 function balanced(code: string, open: string, close: string) {
@@ -260,7 +262,7 @@ describe('shader library modules', () => {
 })
 
 describe('shader registry', () => {
-  it('registers all twelve shipped shaders with their canonical sources', () => {
+  it('registers all shipped shaders with their canonical sources', () => {
     const expected: Array<[string, string, string, boolean]> = [
       ['mesh', MESH_WGSL, 'object', true],
       // meshPbr/meshMatcap are uniform-flavor only: their immediate/instanced
@@ -277,6 +279,8 @@ describe('shader registry', () => {
       ['line', LINE_WGSL, 'line', false],
       ['grid', GRID_WGSL, 'grid', false],
       ['selectionOverlay', SELECTION_OVERLAY_WGSL, 'overlay', false],
+      ['partLine', PART_LINE_WGSL, 'overlay', false],
+      ['hiddenPartLine', HIDDEN_PART_LINE_WGSL, 'overlay', false],
     ]
     expect(
       listShaders()

@@ -18,7 +18,7 @@ for the five-format surface (those three plus machine `.gcode` and `.gcode.3mf`)
 
 3MF writes [Content_Types].xml, _rels/.rels and 3D/3dmodel.model. Model units are millimeters. The ZIP writer uses stored entries, UTF-8 names, CRC32 and deterministic timestamps. Package layout follows the [3MF Core specification](https://github.com/3MFConsortium/spec_core/blob/master/3MF%20Core%20Specification.md). This is a geometry package, not a slicer project: no printer settings, textures, colors or assembly identities are exported. STL/OBJ/PLY/OFF coordinates use millimeters even when the file format does not encode units formally.
 
-Maximum 100000 triangles and 4 MiB per new-format artifact. Existing browser STL/OBJ exporters retain their previous policies. Exports validate indices, finite coordinates and mesh topology; they do not certify self-intersection freedom or printability. No STEP or general B-rep export is implied.
+Maximum 250000 triangles per body and 750000 per file. A saved file takes up to 128 MiB; an artifact returned to an assistant takes up to 4 MiB. Existing browser STL/OBJ exporters retain their previous policies. Exports validate indices, finite coordinates and mesh topology; they do not certify self-intersection freedom or printability. No STEP or general B-rep export is implied.
 
 The reverse direction (importing any of these formats and converting between them) is described in [mesh-import-convert.md](mesh-import-convert.md).
 

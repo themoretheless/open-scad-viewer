@@ -23,7 +23,8 @@ export function sameOverlayTarget(
 ): boolean {
   if (!a || !b || a.meshIndex !== b.meshIndex) return false
   if (selectionMode === 'object') return true
-  if (selectionMode === 'face') {
+  if (a.native || b.native) return a.native?.kind === b.native?.kind && a.native?.index === b.native?.index
+  if (selectionMode !== 'point') {
     return a.faceId !== null && b.faceId !== null ? a.faceId === b.faceId : a.triangleIndex === b.triangleIndex
   }
   const ap = pointForOverlay(meshes, a)
@@ -40,6 +41,7 @@ export interface SelectionOverlayInput {
   readonly boundsRadius: number | undefined
   readonly selectedHit: PickHit | null
   readonly hoveredHit: PickHit | null
+  readonly offeredHits?: readonly PickHit[]
   readonly isMeshVisible: (index: number) => boolean
 }
 

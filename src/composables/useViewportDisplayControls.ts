@@ -3,6 +3,7 @@ import { hexToRgb, type DockTab } from '../appHelpers'
 import type { DistanceMeasurement as PanelMeasurement } from '../components/cadPanels.types'
 import type { MeshData } from '../core/mesh'
 import type { CameraState } from '../render/cameraHistory'
+import { useNativePartModes } from './useNativePartModes'
 import { useViewportInspection } from './useViewportInspection'
 import { useModelingGrid } from '../app/modelingGrid'
 import type {
@@ -42,6 +43,7 @@ export interface UseViewportDisplayControlsOptions {
   dockTab: Ref<DockTab>
   getRenderer: () => WebGPURenderer | null
   showNotice: (message: string) => void
+  lang: Ref<string>
   translate: (key: string) => string
 }
 
@@ -94,6 +96,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
   const defaultAlpha = ref(1)
   const selectionMode = ref<SelectionMode>('object')
 
+  const partModes = useNativePartModes(sceneMeshes, selectionMode, setSelectionMode)
   const inspection = useViewportInspection(options)
 
   function fitView() {
@@ -353,6 +356,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     defaultEmissive,
     defaultAlpha,
     selectionMode,
+    partModes,
     ...inspection,
     fitView,
     handleCameraKey,

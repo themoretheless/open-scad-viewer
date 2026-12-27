@@ -15,6 +15,7 @@ mod sweep_pipeline;
 mod sweep_viewport;
 pub use math_core::Acceleration;
 pub mod brep_attestation;
+mod brep_construction;
 mod brep_display;
 mod viewer_lod;
 mod brep_exact_full_round;

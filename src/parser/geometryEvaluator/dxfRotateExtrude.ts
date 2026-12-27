@@ -6,6 +6,8 @@ import type { CallNode, Value } from '../../language/openscadCompiler'
 
 import { resolveOpenScadRotateExtrude } from '../../language/semantic/openScadStableGeometrySemantics'
 
+import { AbortedError } from '../../language/openscadErrors'
+
 import { evaluationError, isStableProfile } from '../../language/openScadStableExpressionEval'
 
 import { CSS_COLORS, type RGBA } from '../../language/openscadColors'
@@ -24,14 +26,14 @@ import {
   trackedSolid,
 } from '.././expressionEvaluator'
 import { stableFragmentInputFromEvaluated, stableGeometrySemanticsContext, EvalNodesFn } from './EvalNodesFn'
-import { booleanShapes, segments } from './segments'
+import { booleanShapes, revolveInKernel, segments } from './segments'
 
-export function stableRotateExtrudeSections(
+export async function stableRotateExtrudeSections(
   node: CallNode,
   ctx: EvalContext,
   evaluated: ReadonlyMap<string, Value>,
   sections: Shape[],
-): Shape[] {
+): Promise<Shape[]> {
   const [firstSection] = sections
   if (!firstSection) return []
   if (firstSection.dimension !== 2) evaluationError(ctx, node.p, `${node.name}() requires 2D children`)
@@ -61,12 +63,13 @@ export function stableRotateExtrudeSections(
     ? ctx.kernel.transform2(firstSection.geometry, [-1, 0, 0, 0, 1, 0, 0, 0, 1])
     : firstSection.geometry
   try {
-    let geometry = ctx.kernel.rotateExtrude(profile, resolved.circularSegments, resolved.angle)
+    let geometry = await revolveInKernel(ctx, profile, resolved.circularSegments, resolved.angle)
     if (resolved.postRotateDegrees !== 0) {
       geometry = ctx.kernel.rotate(geometry, [0, 0, resolved.postRotateDegrees])
     }
     return [trackedSolid(geometry, firstSection.color, node, ctx)]
   } catch (error) {
+    if (error instanceof AbortedError) throw error
     evaluationError(ctx, node.p, `${node.name}() failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
@@ -108,9 +111,10 @@ export async function rotateExtrude(node: CallNode, ctx: EvalContext, evalNodes:
   const angle = finiteNumber(arg(node, 'angle', -1, 360, ctx), ctx, node.p, 'revolve angle')
   const circularSegments = segments(node, ctx, 48, 3, radius)
   try {
-    const geometry = ctx.kernel.rotateExtrude(firstSection.geometry, circularSegments, angle)
+    const geometry = await revolveInKernel(ctx, firstSection.geometry, circularSegments, angle)
     return [trackedSolid(geometry, firstSection.color, node, ctx)]
   } catch (error) {
+    if (error instanceof AbortedError) throw error
     evaluationError(ctx, node.p, `rotate_extrude() failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }

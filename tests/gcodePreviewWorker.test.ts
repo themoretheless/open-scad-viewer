@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_MESH_BUFFER_BYTES } from '../src/core/meshLimits'
 import { GcodePreviewWorker, type GcodeWorkerPort } from '../src/fabrication/gcodePreviewWorker'
 import {
   checkGcodePreviewJob,
@@ -115,7 +116,7 @@ describe('G-code worker lifecycle', () => {
     const { client, workers } = setup(),
       input = job()
     if (input.kind !== 'slice') throw new Error('Expected slice')
-    const buffer = new ArrayBuffer(16 * 1024 * 1024)
+    const buffer = new ArrayBuffer(MAX_MESH_BUFFER_BYTES)
     const vertices = new Float32Array(buffer, 0, 18),
       indices = new Uint32Array(buffer, 72, 3)
     const transform = new Float32Array(buffer, 84, 16)
@@ -126,7 +127,7 @@ describe('G-code worker lifecycle', () => {
     expect(checkGcodePreviewJob(input)).toMatchObject({ kind: 'slice' })
     const pending = client.run(job())
     input.mesh.vertices = new Float32Array(new ArrayBuffer(buffer.byteLength + 64), 0, 18)
-    await expect(client.run(input)).rejects.toThrow('16 MiB')
+    await expect(client.run(input)).rejects.toThrow('24 MiB')
     expect(workers).toHaveLength(1)
     expect(workers[0].posted).toHaveLength(1)
     expect(workers[0].terminate).not.toHaveBeenCalled()
@@ -138,7 +139,7 @@ describe('G-code worker lifecycle', () => {
     'rejects oversized or shared %s backing buffers before dispatch',
     async key => {
       const { client, workers } = setup()
-      for (const buffer of [new ArrayBuffer(16 * 1024 * 1024 + 64), new SharedArrayBuffer(256)]) {
+      for (const buffer of [new ArrayBuffer(MAX_MESH_BUFFER_BYTES + 64), new SharedArrayBuffer(256)]) {
         const input = job()
         if (input.kind !== 'slice') throw new Error('Expected slice')
         const original = input.mesh[key]
@@ -146,8 +147,8 @@ describe('G-code worker lifecycle', () => {
           key === 'indices' ? new Uint32Array(buffer, 0, original.length) : new Float32Array(buffer, 0, original.length)
         view.set(original)
         Object.assign(input.mesh, { [key]: view })
-        expect(() => checkGcodePreviewJob(input)).toThrow('16 MiB')
-        await expect(client.run(input)).rejects.toThrow('16 MiB')
+        expect(() => checkGcodePreviewJob(input)).toThrow('24 MiB')
+        await expect(client.run(input)).rejects.toThrow('24 MiB')
         expect(workers).toHaveLength(0)
         const response = await executeGcodePreviewAsync({ version: 1, id: 1, job: input })
         expect(response.ok).toBe(false)

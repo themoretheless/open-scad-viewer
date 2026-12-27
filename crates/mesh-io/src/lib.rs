@@ -57,7 +57,7 @@ pub fn export_stl(mesh: &MeshView<'_>) -> Result<String> {
         output.push_str("    endloop\n  endfacet\n");
         check(
             output.len() + FOOTER.len() <= mesh_export::MAX_BYTES,
-            "STL export exceeds 4 MiB.",
+            mesh_export::TOO_LARGE,
         )?;
     }
     output.push_str(FOOTER);

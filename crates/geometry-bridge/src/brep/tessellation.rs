@@ -567,7 +567,7 @@ impl EdgeSamplingRegistry {
             face_ids.push(use_.face);
         }
         let triangle_limit = if model.faces.len() > 32 {
-            polygon_core::MAX_MESH_TRIANGLES
+            MAX_PART_TRIANGLES
         } else {
             20000
         };
@@ -591,6 +591,9 @@ pub(super) fn pole_vertices(model: &brep_core::Model, face: &brep_core::Face) ->
         .map(|e| e.vertices[0])
         .collect()
 }
+/// Triangles of a part with many faces. Its mesh is kept with it in the document, which
+/// takes no larger one (`src/core/directDocumentLimits.ts`).
+const MAX_PART_TRIANGLES: usize = 100_000;
 /// The mesh is too large at this resolution, unlike a face that has no mesh at all.
 pub(super) const OVER_BUDGET: &str = "BREP_TESSELLATION_BUDGET_EXHAUSTED";
 pub(super) fn over_budget(message: String) -> nurbs_core::Error {

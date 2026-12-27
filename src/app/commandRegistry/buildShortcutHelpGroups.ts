@@ -74,9 +74,11 @@ export function bindingKeyLabel(binding: CommandKeybinding): string {
     Numpad3: 'Num 3',
     Numpad7: 'Num 7',
     Digit1: '1',
+    Digit2: '2',
     Digit3: '3',
     Digit4: '4',
     Digit5: '5',
+    Digit6: '6',
     KeyM: 'M',
     Slash: '/',
   }

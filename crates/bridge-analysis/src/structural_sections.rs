@@ -12,12 +12,16 @@ pub fn inspect(v: Value) -> Result<Value> {
     let raw = &v["mesh"];
     if raw["positions"]
         .as_array()
-        .is_none_or(|a| a.len() > 900_000)
-        || raw["indices"].as_array().is_none_or(|a| a.len() > 300_000)
+        .is_none_or(|a| a.len() > 3 * polygon_core::MAX_VERTICES)
+        || raw["indices"]
+            .as_array()
+            .is_none_or(|a| a.len() > 3 * polygon_core::MAX_MESH_TRIANGLES)
     {
-        return Err(input(
-            "Structural sections require at most 100000 triangles / 300000 vertices",
-        ));
+        return Err(input(format!(
+            "Structural sections require at most {} triangles / {} vertices",
+            polygon_core::MAX_MESH_TRIANGLES,
+            polygon_core::MAX_VERTICES
+        )));
     }
     let mut mesh: Mesh = field(&v, "mesh")?;
     let axis: String = field(&v, "axis")?;

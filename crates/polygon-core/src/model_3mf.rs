@@ -42,7 +42,7 @@ mod tests {
     fn exported_parts_cannot_bypass_the_aggregate_budget() {
         let a = solid();
         let mut b = a.clone();
-        b.positions.resize(900_000, 0.);
+        b.positions.resize(9 * crate::MAX_SCENE_TRIANGLES, 0.);
         assert!(
             export(&a, &[b, a.clone()])
                 .unwrap_err()

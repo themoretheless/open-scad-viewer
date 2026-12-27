@@ -19,6 +19,7 @@ import {
   SELECTION_OVERLAY_WGSL,
   MESH_SHADOW_WGSL,
 } from './generated/sources'
+import { HIDDEN_PART_LINE_WGSL, PART_LINE_WGSL } from './partLine'
 
 export {
   OBJECT_UNIFORM_LAYOUT,
@@ -63,7 +64,7 @@ export type ShaderKind = 'object' | 'overlay' | 'line' | 'grid'
 export type ShaderVariant = 'uniform' | 'immediate' | 'instanced' | 'instanceStep'
 
 /** Named interleaved vertex-buffer layouts shared by pipeline creation. */
-export type ShaderVertexLayout = 'mesh' | 'edge' | 'line' | 'grid'
+export type ShaderVertexLayout = 'mesh' | 'edge' | 'line' | 'grid' | 'partLine'
 
 export interface ShaderDepthSpec {
   writeEnabled: boolean
@@ -255,3 +256,20 @@ registerShader({
   vertexLayout: 'line',
   supportsVariants: false,
 })
+// Named edges and control points: seen, and shining through the model that hides them.
+for (const [id, source, compare] of [
+  ['partLine', PART_LINE_WGSL, 'less-equal'],
+  ['hiddenPartLine', HIDDEN_PART_LINE_WGSL, 'always'],
+] as const) {
+  registerShader({
+    id,
+    source,
+    kind: 'overlay',
+    blend: 'alpha',
+    depth: { writeEnabled: false, compare },
+    topology: 'triangle-list',
+    cullMode: 'none',
+    vertexLayout: 'partLine',
+    supportsVariants: false,
+  })
+}

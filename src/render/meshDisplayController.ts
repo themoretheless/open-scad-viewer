@@ -19,6 +19,8 @@ import { BoundingBoxLayer } from './boundingBoxDisplay'
 import { ClusterLevelSource } from './clusterLevels'
 import { updateMeshLods } from './meshLod'
 import type { NativePickingCache } from './nativePickingCache'
+import type { NativeTopology } from '../core/nativeTopology'
+import type { NativeTopologySource } from '../kernel/nativeTopologyReader'
 import { createDisplayLevelProvider, OnDemandLevelSource, type DisplayLevelProvider } from './onDemandLevels'
 import type { GMesh } from './types'
 import type { ViewerLodCamera } from './viewerLod'
@@ -41,6 +43,7 @@ export class MeshDisplayController {
   private budget: DisplayBudget = DEFAULT_DISPLAY_BUDGET
   private lastKey = ''
   private store: { dev: GPUDevice; store: ProgressiveLevelStore; epoch: number } | null = null
+  private provider: DisplayLevelProvider | null = null
   private onDemand: OnDemandLevelSource | null = null
   /** Stable loader handed to level stores; the on-demand source may appear after the store. */
   private readonly loader: DeferredLevelLoader = {
@@ -124,14 +127,20 @@ export class MeshDisplayController {
   dispose() {
     this.dropDeviceState()
     this.onDemand?.dispose()
-    this.onDemand = null
+    this.onDemand = this.provider = null
     this.clusters.setBuilder(null)
+  }
+
+  /** Named parts of a native snapshot, read by the worker that builds the levels; null without one. */
+  topology(source: NativeTopologySource, signal: AbortSignal): Promise<NativeTopology | null> | null {
+    this.levelSource()
+    return this.provider?.topology?.(source, signal) ?? null
   }
 
   private levelSource(): OnDemandLevelSource | null {
     if (!this.onDemand) {
       // Retried each frame until the app registers a provider.
-      const provider = this.createProvider()
+      const provider = (this.provider = this.createProvider())
       // Cluster levels go to the same worker; without one they build on the main thread.
       this.clusters.setBuilder(provider?.cluster ? (base, resolution) => provider.cluster!(base, resolution) : null)
       this.onDemand = provider

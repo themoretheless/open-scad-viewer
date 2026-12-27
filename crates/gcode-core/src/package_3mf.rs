@@ -13,7 +13,9 @@ pub const GCODE_PATH: &str = "Metadata/plate_1.gcode";
 pub const PLATE_JSON_PATH: &str = "Metadata/plate_1.json";
 const MODEL_PATH: &str = "3D/3dmodel.model";
 const MAX_PACKAGE_BYTES: usize = MAX_OUTPUT_BYTES + 512 * 1024;
-const MAX_MESH_TRIANGLES: usize = 100_000;
+/// As in the kernel: a third of the triangles that a scene may hold.
+const MAX_MESH_TRIANGLES: usize = 250_000;
+const MAX_MESH_VERTICES: usize = 3 * MAX_MESH_TRIANGLES;
 const EMPTY_MODEL: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources></resources><build></build></model>";
 const TYPES_PREVIEW: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/><Default Extension=\"gcode\" ContentType=\"text/x.gcode\"/></Types>";
 const TYPES_JOB: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/><Default Extension=\"gcode\" ContentType=\"text/x.gcode\"/><Default Extension=\"json\" ContentType=\"application/json\"/></Types>";
@@ -80,10 +82,10 @@ fn model_xml_from_mesh(mesh: &MeshBody) -> Result<Vec<u8>> {
     }
     let vertices = mesh.positions.len() / 3;
     let triangles = mesh.indices.len() / 3;
-    if triangles > MAX_MESH_TRIANGLES || vertices > 300_000 {
-        return Err(zip_error(
-            "Mesh exceeds 100000 triangles or 300000 vertices",
-        ));
+    if triangles > MAX_MESH_TRIANGLES || vertices > MAX_MESH_VERTICES {
+        return Err(zip_error(&format!(
+            "Mesh exceeds {MAX_MESH_TRIANGLES} triangles or {MAX_MESH_VERTICES} vertices"
+        )));
     }
     if triangles == 0 {
         return Err(zip_error("Mesh body must contain at least one triangle"));

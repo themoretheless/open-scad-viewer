@@ -11,7 +11,11 @@ import { crc32 } from './openScadImport/parseOpenScadAmf'
 
 export { MESH_EXPORT_FORMATS, type MeshExportFormat }
 
-const MAX_EXPORT_BYTES = 4 * 1024 * 1024
+/** What an answer to an assistant may carry; the default of the writers below. */
+export const MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
+/** What the app saves to disk, the kernel's own limit. The densest scene is 36 MiB as binary STL. */
+export const MAX_FILE_BYTES = 128 * 1024 * 1024
+const tooLarge = (maxBytes: number) => new Error(`Export exceeds ${maxBytes >> 20} MiB.`)
 const UTF8_ENCODER = new TextEncoder()
 const UTF8_DECODER = new TextDecoder()
 
@@ -156,7 +160,7 @@ function enrich3mfModelXml(baseXml: string, partMeta: readonly ExportPartMetadat
   return xml
 }
 
-async function deflateRawBytes(input: Uint8Array): Promise<Uint8Array> {
+async function deflateRawBytes(input: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   const copy = new Uint8Array(input)
   const stream = new Blob([copy.buffer]).stream().pipeThrough(new CompressionStream('deflate-raw'))
   const reader = stream.getReader()
@@ -168,9 +172,9 @@ async function deflateRawBytes(input: Uint8Array): Promise<Uint8Array> {
     if (value && value.byteLength > 0) {
       chunks.push(value)
       total += value.byteLength
-      if (total > MAX_EXPORT_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel()
-        throw new Error('Export exceeds 4 MiB.')
+        throw tooLarge(maxBytes)
       }
     }
   }
@@ -191,7 +195,6 @@ function build3mfZip(
   const overhead = 22 + OPC_PATHS.reduce((sum, name) => sum + 76 + 2 * name.byteLength, 0)
   const totalPayload = payloads.reduce((sum, p) => sum + p.byteLength, 0)
   const totalBytes = overhead + totalPayload
-  if (totalBytes > MAX_EXPORT_BYTES) throw new Error('Export exceeds 4 MiB.')
 
   const out = new Uint8Array(totalBytes)
   const view = new DataView(out.buffer)
@@ -285,9 +288,7 @@ function buildNamedObj(mesh: ExportMesh, unit: DocumentLengthUnit): Uint8Array {
     vertexBase += p.length / 3
   }
   lines.push('')
-  const bytes = UTF8_ENCODER.encode(lines.join('\n'))
-  if (bytes.byteLength > MAX_EXPORT_BYTES) throw new Error('Export exceeds 4 MiB.')
-  return bytes
+  return UTF8_ENCODER.encode(lines.join('\n'))
 }
 
 function buildNamedAmf(mesh: ExportMesh): Uint8Array {
@@ -320,9 +321,7 @@ function buildNamedAmf(mesh: ExportMesh): Uint8Array {
     chunks.push('</constellation>')
   }
   chunks.push('</amf>')
-  const bytes = UTF8_ENCODER.encode(chunks.join(''))
-  if (bytes.byteLength > MAX_EXPORT_BYTES) throw new Error('Export exceeds 4 MiB.')
-  return bytes
+  return UTF8_ENCODER.encode(chunks.join(''))
 }
 
 function hasPartMetadata(mesh: ExportMesh): boolean {
@@ -366,25 +365,27 @@ export function meshExportBase64(data: Uint8Array) {
   return btoa(binary)
 }
 
-function checkArtifact<T extends { data: Uint8Array }>(artifact: T): T {
-  if (artifact.data.length > MAX_EXPORT_BYTES) throw new Error('Export exceeds 4 MiB.')
+function checkArtifact<T extends { data: Uint8Array }>(artifact: T, maxBytes: number): T {
+  if (artifact.data.length > maxBytes) throw tooLarge(maxBytes)
   return artifact
 }
 
 /** `unit` is that of the written coordinates. 3MF and AMF declare millimetres and ignore it. */
-export function exportMeshFormat(mesh: ExportMesh, format: MeshExportFormat, unit: DocumentLengthUnit = 'mm') {
+export function exportMeshFormat(
+  mesh: ExportMesh,
+  format: MeshExportFormat,
+  unit: DocumentLengthUnit = 'mm',
+  maxBytes = MAX_ARTIFACT_BYTES,
+) {
   if (!MESH_EXPORT_FORMATS.includes(format)) throw new Error('Unsupported mesh export format.')
-  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit))
+  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit), maxBytes)
   if (!hasPartMetadata(mesh)) {
-    return checkArtifact({ data: export3mfInKernel(mesh, false), mimeType: 'model/3mf', extension: '3mf' })
+    return checkArtifact({ data: export3mfInKernel(mesh, false), mimeType: 'model/3mf', extension: '3mf' }, maxBytes)
   }
   const modelBytes = buildEnriched3mfModelBytes(mesh)
   const rawFiles: readonly [Uint8Array, Uint8Array, Uint8Array] = [OPC_TYPES_BYTES, OPC_RELS_BYTES, modelBytes]
-  return checkArtifact({
-    data: build3mfZip(rawFiles, rawFiles, false),
-    mimeType: 'model/3mf',
-    extension: '3mf',
-  })
+  const data = build3mfZip(rawFiles, rawFiles, false)
+  return checkArtifact({ data, mimeType: 'model/3mf', extension: '3mf' }, maxBytes)
 }
 
 /** Rust owns geometry validation; lossless DEFLATE packages standard or enriched 3MF. */
@@ -392,22 +393,20 @@ export async function exportMeshFormatCompressed(
   mesh: ExportMesh,
   format: MeshExportFormat,
   unit: DocumentLengthUnit = 'mm',
+  maxBytes = MAX_ARTIFACT_BYTES,
 ) {
   if (!MESH_EXPORT_FORMATS.includes(format)) throw new Error('Unsupported mesh export format.')
-  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit))
+  if (format !== '3mf') return checkArtifact(exportNon3mf(mesh, format, unit), maxBytes)
   if (!hasPartMetadata(mesh)) {
-    return checkArtifact({ data: export3mfInKernel(mesh, true), mimeType: 'model/3mf', extension: '3mf' })
+    return checkArtifact({ data: export3mfInKernel(mesh, true), mimeType: 'model/3mf', extension: '3mf' }, maxBytes)
   }
   const modelBytes = buildEnriched3mfModelBytes(mesh)
   const rawFiles: readonly [Uint8Array, Uint8Array, Uint8Array] = [OPC_TYPES_BYTES, OPC_RELS_BYTES, modelBytes]
   const payloads: readonly [Uint8Array, Uint8Array, Uint8Array] = [
-    await deflateRawBytes(OPC_TYPES_BYTES),
-    await deflateRawBytes(OPC_RELS_BYTES),
-    await deflateRawBytes(modelBytes),
+    await deflateRawBytes(OPC_TYPES_BYTES, maxBytes),
+    await deflateRawBytes(OPC_RELS_BYTES, maxBytes),
+    await deflateRawBytes(modelBytes, maxBytes),
   ]
-  return checkArtifact({
-    data: build3mfZip(rawFiles, payloads, true),
-    mimeType: 'model/3mf',
-    extension: '3mf',
-  })
+  const data = build3mfZip(rawFiles, payloads, true)
+  return checkArtifact({ data, mimeType: 'model/3mf', extension: '3mf' }, maxBytes)
 }

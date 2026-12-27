@@ -39,7 +39,7 @@ import {
   stableGeometrySemanticsContext,
   stableFragmentInputFromEvaluated,
 } from './EvalNodesFn'
-import { booleanShapes, combineInKernel, homogeneousShapes, kernelBoolean } from './segments'
+import { booleanShapes, combineInKernel, extrudeInKernel, homogeneousShapes, kernelBoolean } from './segments'
 
 export async function differenceChildren(
   node: CallNode,
@@ -217,12 +217,12 @@ export async function minkowskiShapes(shapes: Shape[], node: CallNode, ctx: Eval
   }
 }
 
-export function stableLinearExtrudeSections(
+export async function stableLinearExtrudeSections(
   node: CallNode,
   ctx: EvalContext,
   evaluated: ReadonlyMap<string, Value>,
   sections: Shape[],
-): Shape[] {
+): Promise<Shape[]> {
   const [firstSection] = sections
   if (!firstSection) return []
   if (firstSection.dimension !== 2) evaluationError(ctx, node.p, `${node.name}() requires 2D children`)
@@ -248,7 +248,8 @@ export function stableLinearExtrudeSections(
   if (resolved.reduced) ctx.reduced.value = true
   if (resolved.empty) return []
   try {
-    const geometry = ctx.kernel.linearExtrude(
+    const geometry = await extrudeInKernel(
+      ctx,
       firstSection.geometry,
       resolved.height,
       resolved.manifoldNDivisions,
@@ -258,6 +259,7 @@ export function stableLinearExtrudeSections(
     )
     return [trackedSolid(geometry, firstSection.color, node, ctx)]
   } catch (error) {
+    if (error instanceof AbortedError) throw error
     evaluationError(ctx, node.p, `${node.name}() failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
@@ -296,7 +298,8 @@ export async function linearExtrude(node: CallNode, ctx: EvalContext, evalNodes:
     : [finiteNumber(rawScale, ctx, node.p, 'extrusion scale')]
   const scale: Vec2 = [scaleValues[0] ?? 1, scaleValues[1] ?? scaleValues[0] ?? 1]
   try {
-    const geometry = ctx.kernel.linearExtrude(
+    const geometry = await extrudeInKernel(
+      ctx,
       firstSection.geometry,
       height,
       slices,
@@ -306,6 +309,7 @@ export async function linearExtrude(node: CallNode, ctx: EvalContext, evalNodes:
     )
     return [trackedSolid(geometry, firstSection.color, node, ctx)]
   } catch (error) {
+    if (error instanceof AbortedError) throw error
     evaluationError(ctx, node.p, `linear_extrude() failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }

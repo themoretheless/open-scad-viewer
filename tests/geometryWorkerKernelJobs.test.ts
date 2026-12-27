@@ -116,6 +116,56 @@ describe('kernel start/step/cancel jobs', () => {
     after.delete()
     for (const solid of operands) solid.delete()
   })
+
+  it('makes dense extrusions and revolutions in steps, equal to the one-shot ones, and stops them', async () => {
+    const { CadSolid, CrossSection } = await cad()
+    type Section = InstanceType<typeof CrossSection>
+    const ring = (segments: number) => {
+      const circle = CrossSection.circle(5, segments)
+      const moved = circle.translate([20, 0])
+      circle.delete()
+      return moved
+    }
+    const twist = { height: 50, slices: 200, twist: 360, scale: [1, 0.5] as [number, number], center: true }
+    const turn = { segments: 200, angle: 300 }
+    const sweeps = [
+      {
+        atOnce: (section: Section) => CadSolid.extrude(section, 50, 200, 360, [1, 0.5], true),
+        inSteps: (section: Section, check: () => Promise<void>) => CadSolid.extrudeCooperatively(section, twist, check),
+      },
+      {
+        atOnce: (section: Section) => CadSolid.revolve(section, 200, 300),
+        inSteps: (section: Section, check: () => Promise<void>) => CadSolid.revolveCooperatively(section, turn, check),
+      },
+    ]
+    for (const { atOnce, inSteps } of sweeps) {
+      for (const [segments, isJob] of [
+        [96, true],
+        [24, false],
+      ] as const) {
+        const section = ring(segments)
+        const expected = atOnce(section)
+        jobSteps.calls = 0
+        const got = await inSteps(section, async () => {})
+        expect(jobSteps.calls > 0).toBe(isJob)
+        const a = expected.getMesh(),
+          b = got.getMesh()
+        expect(b.vertProperties).toEqual(a.vertProperties)
+        expect(b.triVerts).toEqual(a.triVerts)
+        expect(b.faceID).toEqual(a.faceID)
+        for (const one of [section, expected, got]) one.delete()
+      }
+      // More cancelled jobs than the kernel admits at a time: each must give its place back.
+      const section = ring(96)
+      for (let cancelAt = 0; cancelAt < 16; cancelAt++) {
+        await expect(inSteps(section, cancelledAfter(1 + (cancelAt % 2)))).rejects.toThrow('cancelled')
+      }
+      const after = await inSteps(section, async () => {})
+      expect(after.isEmpty()).toBe(false)
+      after.delete()
+      section.delete()
+    }
+  })
 })
 
 class FakeWorkerScope {

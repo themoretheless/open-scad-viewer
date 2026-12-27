@@ -84,6 +84,40 @@ fn overlapping_boxes_all_operations() {
     run(&a, &b, Operation::Difference, 7.);
     assert_eq!(a.positions, before);
 }
+/// How many different coordinates the vertices have along each axis.
+pub(super) fn levels(mesh: &Mesh) -> [usize; 3] {
+    [0, 1, 2].map(|axis| {
+        let along = mesh.positions.iter().skip(axis).step_by(3);
+        let mut bits: Vec<_> = along.map(|x| x.to_bits()).collect();
+        bits.sort_unstable();
+        bits.dedup();
+        bits.len()
+    })
+}
+#[test]
+fn the_rounding_of_the_input_does_not_choose_the_triangles() {
+    let boxes = [
+        cube([0.; 3], [2.; 3]),
+        cube([0.1, 0.2, 0.3], [2.1, 2.2, 2.3]),
+    ];
+    let rounded = boxes.clone().map(|mut mesh| {
+        for x in &mut mesh.positions {
+            *x = f64::from(*x as f32);
+        }
+        mesh
+    });
+    for (operation, expected) in [
+        (Operation::Union, 4),
+        (Operation::Intersection, 2),
+        (Operation::Difference, 3),
+    ] {
+        let [mesh, other] = [&boxes, &rounded]
+            .map(|[a, b]| boolean(a, b, operation, &Options::default()).unwrap().mesh);
+        assert_eq!(levels(&mesh), [expected; 3], "{operation:?}");
+        assert_eq!(levels(&other), [expected; 3], "{operation:?}");
+        assert_eq!(mesh.indices, other.indices, "{operation:?}");
+    }
+}
 #[test]
 fn coincident_coplanar_and_empty_cases() {
     let a = cube([0.; 3], [2.; 3]);

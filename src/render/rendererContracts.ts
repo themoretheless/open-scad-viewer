@@ -1,11 +1,13 @@
 import type { MeshSourceReference } from '../core/mesh'
+import type { NativePart, NativePartKind } from '../core/nativeTopology'
 import type { CameraState } from './cameraHistory'
 import type { Vec3 } from '../kernel/geometry/math3d'
 import { selectionStateRgb } from '../core/selectionStates'
 export type { ProjectionMode, StandardView } from './viewportModel'
 
 export type DisplayMode = 'shaded' | 'edges' | 'xray'
-export type SelectionMode = 'object' | 'face' | 'point'
+/** `edge` and `control-point` choose named parts of exact geometry. */
+export type SelectionMode = 'object' | 'face' | 'point' | 'edge' | 'control-point'
 
 /** Shading model a material asks the object shaders to use. */
 export type ShadingModel = 'phong' | 'pbr' | 'matcap' | 'toon' | 'unlit'
@@ -267,7 +269,19 @@ export interface PickHit {
   backside: boolean
   cycleIndex?: number
   cycleCount?: number
+  /** Set for an edge or a control point; such a hit has no triangle, face or normal. */
+  native?: NativePart
 }
+
+/** What the viewport has to say about named parts of exact geometry. */
+export type NativePartsEvent =
+  /** After a rebuild the chosen part became several; one of the marked ones has to be chosen. */
+  | { readonly type: 'choice'; readonly part: NativePartKind | 'face'; readonly count: number }
+  /** The parts of a body could not be read, so none of them can be chosen. */
+  | { readonly type: 'unreadable'; readonly message: string }
+  /** The control net needs more memory than an overlay may take. */
+  | { readonly type: 'net-too-large' }
+export type NativePartsHandler = (event: NativePartsEvent) => void
 
 export interface DistanceMeasurement {
   points: Vec3[]

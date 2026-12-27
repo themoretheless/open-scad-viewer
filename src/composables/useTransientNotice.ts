@@ -4,11 +4,11 @@ export function useTransientNotice(notice: Ref<string>, duration = 2200) {
   onUnmounted(() => {
     if (timer) clearTimeout(timer)
   })
-  return (message: string) => {
+  return (message: string, shown = duration) => {
     notice.value = message
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       notice.value = ''
-    }, duration)
+    }, shown)
   }
 }

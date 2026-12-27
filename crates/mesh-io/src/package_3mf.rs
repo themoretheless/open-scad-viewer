@@ -1,5 +1,5 @@
 //! Deterministic OPC ZIP with native CRC32 and raw DEFLATE. Fixed trusted paths.
-use crate::mesh_export::MAX_BYTES;
+use crate::mesh_export::{MAX_BYTES, TOO_LARGE};
 use crate::{MeshView, Result, check, error};
 use crc32fast::hash as crc32;
 use std::io::{self, Write};
@@ -13,7 +13,7 @@ struct Bounded {
 impl Write for Bounded {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if data.len() > self.limit.saturating_sub(self.bytes.len()) {
-            return Err(io::Error::other("Export exceeds 4 MiB."));
+            return Err(io::Error::other(TOO_LARGE));
         }
         self.bytes
             .try_reserve(data.len())
@@ -64,7 +64,7 @@ fn package(model: &[u8], compressed: bool) -> Result<Vec<u8>> {
             encoder.write_all(data).map_err(|e| error(e.to_string()))?;
             encoder.finish().map_err(|e| error(e.to_string()))?.bytes
         } else {
-            check(data.len() <= remaining, "Export exceeds 4 MiB.")?;
+            check(data.len() <= remaining, TOO_LARGE)?;
             data.to_vec()
         };
         remaining -= payload.len();

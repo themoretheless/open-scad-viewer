@@ -376,11 +376,14 @@ pub unsafe fn abi_export_append(
     ml: usize,
     fmt: u32,
 ) -> u64 {
-    if il > 2_250_000 {
+    if il > 3 * polygon_core::MAX_SCENE_TRIANGLES {
         mesh_export_file::poison(handle);
         return packed(geometry(Err(Error::new(
             "MESH_EXPORT_TOO_MANY_TRIANGLES",
-            "Export exceeds 750000 triangles",
+            format!(
+                "Export exceeds {} triangles",
+                polygon_core::MAX_SCENE_TRIANGLES
+            ),
         ))));
     }
     if fmt > FMT_F64 || vl > EXPORT_VERTEX_LIMIT || ml > 16 {

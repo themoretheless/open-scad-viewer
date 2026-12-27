@@ -56,6 +56,16 @@ it('counts disconnected components inside a boolean mesh', async () => {
     'body = union(box([1mm,1mm,1mm]),box([1mm,1mm,1mm]).translate([5mm,0,0]))\nshow body\nassert body. hasBodies(2)'
   await expect(parseOpenSCAD(source)).resolves.toHaveProperty('meshes')
 })
+it('counts bodies that only touch along an edge or at a corner separately, and joined faces once', async () => {
+  const bodies = (offset: string, count: number) =>
+    parseOpenSCAD(
+      header +
+        `body = union(box([1mm,1mm,1mm]),box([1mm,1mm,1mm]).translate([${offset}]))\nshow body\nassert body. hasBodies(${count}).isWatertight()`,
+    )
+  await expect(bodies('1mm,1mm,0', 2)).resolves.toHaveProperty('meshes')
+  await expect(bodies('1mm,1mm,1mm', 2)).resolves.toHaveProperty('meshes')
+  await expect(bodies('1mm,0,0', 1)).resolves.toHaveProperty('meshes')
+})
 it.each([
   'assert body. nonexistent()',
   'assert body. isWatertight(1)',

@@ -135,7 +135,12 @@ export async function buildBrepSemanticScene(
         throw new Error('Nonempty B-rep solid did not produce a closed display mesh')
       const snapshot = exact
         ? createExactFullRoundSnapshot(entityId, geometry.artifact, execution.program)
-        : createNativeGeometryArtifact(entityId, 'brep', { geometry: geometry.model }, execution.program)
+        : createNativeGeometryArtifact(
+            entityId,
+            'brep',
+            { geometry: geometry.model, ...(output.construction.length ? { construction: output.construction } : {}) },
+            execution.program,
+          )
       nativeCharacters += snapshot.geometryJson.length + snapshot.documentJson.length
       if (nativeCharacters > MAX_NATIVE_GEOMETRY_CHARACTERS)
         throw new RangeError('B-rep scene exceeds its aggregate native snapshot limit')

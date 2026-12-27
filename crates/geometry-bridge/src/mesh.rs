@@ -411,22 +411,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
             v["join"].as_str().unwrap_or("Round"),
             field(&v, "segments")?,
         )?)),
-        "extrude" => put_solid(modeling::extrude_rings(
-            profile(&shape)?,
-            field(&v, "height")?,
-            field(&v, "slices")?,
-            field(&v, "twist")?,
-            field(&v, "scale")?,
-            field(&v, "center")?,
-        )?),
-        "revolve" => {
-            let (angle, segments) = (field(&v, "angle")?, field(&v, "segments")?);
-            put_solid(match &profile(&shape)?[..] {
-                [] => solid::empty(),
-                [ring] => modeling::revolve(ring, angle, segments, true)?.mesh,
-                _ => modeling::revolve_rings(profile(&shape)?, angle, segments)?,
-            })
-        }
+        "extrude" | "revolve" => sweep(&v, shape),
         "project" => put(Shape::Profile(
             mesh_section::project(&solid(&shape)?.view()).map_err(crate::legacy_mesh_error)?,
         )),
@@ -492,6 +477,8 @@ mod combine;
 pub(crate) use combine::{JobOp, combine_solids, shape_job};
 mod minkowski;
 use minkowski::minkowski;
+mod sweep;
+use sweep::sweep;
 
 // Planar face ids of the most recently exported/rendered solid. Export,
 // render and analysis of one retained solid share a single computation; the

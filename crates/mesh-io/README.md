@@ -12,14 +12,15 @@ assert!(String::from_utf8(bytes)?.ends_with("f 1 2 3\n"));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-- `export`: ASCII/binary STL, OBJ, PLY, OFF and AMF, with a 4 MiB artifact budget.
+- `export`: ASCII/binary STL, OBJ, PLY, OFF and AMF, up to 750,000
+  triangles and 128 MiB. A host that can carry less checks the size itself.
   STL and AMF require closed, consistently oriented positive-volume meshes.
   Binary STL rejects float32 rounding that collapses source triangles.
 - `export_print_mesh`: STL, OBJ or 3MF.
 - `model_3mf::export`: preserves individual objects, validates exported part totals
-  (100,000 triangles / 300,000 vertices), bounds expanded XML at 64 MiB.
+  (750,000 triangles / 2,250,000 vertices), bounds expanded XML at 128 MiB.
 - `package_3mf::export`: fixed OPC paths, CRC32, stored or raw-DEFLATE ZIP,
-  deterministic headers, 4 MiB final artifact budget.
+  deterministic headers, 128 MiB final artifact budget.
 - `export_prepare::prepare`: places float64 xyz/normal records with an affine
   matrix, reverses mirrored winding, optionally rounds to float32, filters
   collapsed triangles and compacts referenced vertices.

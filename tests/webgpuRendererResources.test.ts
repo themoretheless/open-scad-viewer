@@ -162,11 +162,11 @@ describe('WebGPURenderer retained geometry resources', () => {
       source: null,
       backside: false,
     }
-    expect(renderer.restoreNativeFaceSelection(previous, hit, 0)).toBe(true)
+    expect(renderer.restoreNativeSelection(previous, hit, 0)).toBe(true)
     expect(renderer.currentHit?.faceId).toBe(1)
     next.nativeGeometry = createNativeGeometryArtifact('patch', 'surface', { controls: [2] }, {})
     renderer.setMeshes([next])
-    expect(renderer.restoreNativeFaceSelection(previous, hit, 0)).toBe(false)
+    expect(renderer.restoreNativeSelection(previous, hit, 0)).toBe(false)
     expect(renderer.currentHit).toBeNull()
   })
 

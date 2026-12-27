@@ -232,10 +232,16 @@ describe('Forma UI engine & open-scad-viewer declarative .ui regions', () => {
       selectionMode: 'face',
       pointLabel: 'Точка',
       pointTitle: 'Точка · 1',
+      edgeLabel: 'Ребро',
+      edgeTitle: 'Ребро · 2',
+      edgesAvailable: true,
       faceLabel: 'Грань',
       faceTitle: 'Грань · 3',
       bodyLabel: 'Тело',
       bodyTitle: 'Тело · 4',
+      controlPointLabel: 'Контрольная точка',
+      controlPointTitle: 'Контрольная точка · 6. Нужна модель с точной геометрией',
+      controlPointsAvailable: false,
       showHud: true,
       hasSelectedMesh: true,
       selectedSummary: 'Выбрано: Объект 1 / 2',
@@ -248,6 +254,14 @@ describe('Forma UI engine & open-scad-viewer declarative .ui regions', () => {
     const hud = sel.nodes.find(n => n.tag === 'div' && String(n.props.class ?? '').includes('selection-hud'))
     expect(hud).toBeDefined()
     expect(textContent(hud!)).toContain('Выбрано: Объект 1 / 2')
+    const mode = (label: string) => sel.nodes.find(n => n.tag === 'button' && n.props['aria-label'] === label)!
+    expect(mode('Грань').props['aria-pressed']).toBe(true)
+    expect(mode('Ребро').props.disabled).toBeFalsy()
+    mode('Ребро').props.onClick({} as Event)
+    expect(sel.onAction).toHaveBeenCalledWith('setSelectionMode', ['edge'], expect.anything())
+    // A mode without such parts in the scene says what it needs.
+    expect(mode('Контрольная точка').props.disabled).toBe(true)
+    expect(mode('Контрольная точка').props.title).toContain('Нужна модель с точной геометрией')
     sel.unmount()
 
     const status = mountForma(statusbarUi, {

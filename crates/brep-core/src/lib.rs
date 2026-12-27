@@ -291,7 +291,7 @@ impl TopologyIds {
         }
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TopologyLineageRecord {
     pub operation: String,
     pub entity_kind: String,

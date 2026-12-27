@@ -1,10 +1,20 @@
 //! Validated millimeter mesh artifacts. Serialization and numeric admission are native.
 use crate::export_file::Number;
 use crate::{MeshView, Result, check, color, cross, error, norm, sub};
+use mesh_topology::MAX_SCENE_TRIANGLES;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 
-pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Largest file: the densest scene fits as binary STL, OBJ, PLY or 3MF. A host
+/// that can carry less, such as a chat attachment, checks the size itself.
+pub const MAX_BYTES: usize = 128 * 1024 * 1024;
+pub(crate) const TOO_LARGE: &str = "Export exceeds 128 MiB.";
+pub(crate) fn admit(mesh: &MeshView<'_>) -> Result<()> {
+    check(
+        mesh.indices.len() / 3 <= MAX_SCENE_TRIANGLES,
+        &format!("Mesh export exceeds {MAX_SCENE_TRIANGLES} triangles."),
+    )
+}
 struct Output(Vec<u8>);
 impl Write for Output {
     fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -97,10 +107,7 @@ fn write(mesh: &MeshView<'_>, format: &str, colors: &[u32], unit: FileUnit) -> R
         matches!(format, "stl" | "stl_binary" | "obj" | "ply" | "off" | "amf"),
         "Unsupported mesh export format.",
     )?;
-    check(
-        mesh.indices.len() / 3 <= 100_000,
-        "Mesh export exceeds 100000 triangles.",
-    )?;
+    admit(mesh)?;
     let report = mesh.inspect()?;
     check(
         report.degenerate_triangles == 0
@@ -117,7 +124,7 @@ fn write(mesh: &MeshView<'_>, format: &str, colors: &[u32], unit: FileUnit) -> R
     if format == "stl" {
         // The name of an ASCII solid is free text up to the end of its line.
         let text = crate::export_stl(mesh)?.replacen('\n', &format!(" units: {unit}\n"), 1);
-        check(text.len() <= MAX_BYTES, "Export exceeds 4 MiB.")?;
+        check(text.len() <= MAX_BYTES, TOO_LARGE)?;
         return Ok(text.into_bytes());
     }
     if format == "stl_binary" {
@@ -179,7 +186,7 @@ fn write(mesh: &MeshView<'_>, format: &str, colors: &[u32], unit: FileUnit) -> R
         }
         Ok(())
     })();
-    written.map_err(|_| error("Export exceeds 4 MiB or allocation failed."))?;
+    written.map_err(|_| error("Export exceeds 128 MiB or allocation failed."))?;
     Ok(out.0)
 }
 
@@ -208,11 +215,8 @@ fn colored_obj(mesh: &MeshView<'_>, colors: &[u32], unit: &str) -> Result<Vec<u8
         }
         Ok(())
     })();
-    written.map_err(|_| error("Export exceeds 4 MiB or allocation failed."))?;
-    check(
-        out.0.len() + faces.0.len() <= MAX_BYTES,
-        "Export exceeds 4 MiB.",
-    )?;
+    written.map_err(|_| error("Export exceeds 128 MiB or allocation failed."))?;
+    check(out.0.len() + faces.0.len() <= MAX_BYTES, TOO_LARGE)?;
     out.0.append(&mut faces.0);
     Ok(out.0)
 }
@@ -241,7 +245,7 @@ pub fn export_print_mesh(mesh: &MeshView<'_>, format: &str) -> Result<Vec<u8>> {
 
 fn binary_stl(mesh: &MeshView<'_>, unit: &str) -> Result<Vec<u8>> {
     let size = 84 + mesh.indices.len() / 3 * 50;
-    check(size <= MAX_BYTES, "Export exceeds 4 MiB.")?;
+    check(size <= MAX_BYTES, TOO_LARGE)?;
     let positions: Vec<f64> = mesh.positions.iter().map(|&v| (v as f32) as f64).collect();
     let rounded = MeshView {
         positions: &positions,
@@ -300,10 +304,7 @@ pub fn export_ply(mesh: &MeshView<'_>, binary_little_endian: bool) -> Result<Vec
     if !binary_little_endian {
         return export(mesh, "ply");
     }
-    check(
-        mesh.indices.len() / 3 <= 100_000,
-        "Mesh export exceeds 100000 triangles.",
-    )?;
+    admit(mesh)?;
     let report = mesh.inspect()?;
     check(
         report.degenerate_triangles == 0
@@ -317,10 +318,7 @@ pub fn export_ply(mesh: &MeshView<'_>, binary_little_endian: bool) -> Result<Vec
         "ply\nformat binary_little_endian 1.0\ncomment units millimeter\nelement vertex {v_count}\nproperty double x\nproperty double y\nproperty double z\nelement face {f_count}\nproperty list uchar int vertex_indices\nend_header\n"
     );
     let body_size = v_count * 24 + f_count * 13;
-    check(
-        header.len() + body_size <= MAX_BYTES,
-        "Export exceeds 4 MiB.",
-    )?;
+    check(header.len() + body_size <= MAX_BYTES, TOO_LARGE)?;
     let mut out = Vec::with_capacity(header.len() + body_size);
     out.extend_from_slice(header.as_bytes());
     for &coord in mesh.positions {
@@ -356,10 +354,7 @@ pub fn export_obj_with_mtl(
             .all(|&c| c.is_finite() && (0.0..=1.0).contains(&c)),
         "Diffuse RGB components must be finite and within 0.0..=1.0.",
     )?;
-    check(
-        mesh.indices.len() / 3 <= 100_000,
-        "Mesh export exceeds 100000 triangles.",
-    )?;
+    admit(mesh)?;
     let report = mesh.inspect()?;
     check(
         report.degenerate_triangles == 0
@@ -386,7 +381,7 @@ pub fn export_obj_with_mtl(
         }
         Ok(())
     })();
-    written.map_err(|_| error("Export exceeds 4 MiB or allocation failed."))?;
+    written.map_err(|_| error("Export exceeds 128 MiB or allocation failed."))?;
     let obj_source = String::from_utf8(obj.0).map_err(|_| error("UTF-8 encoding failed."))?;
     let mut mtl_source = String::with_capacity(140 + mat.len());
     let _ = write!(
@@ -460,6 +455,7 @@ mod tests {
 
     #[test]
     fn bounded_text_never_appends_past_limit() {
+        assert!(TOO_LARGE.contains(&format!("{} MiB", MAX_BYTES >> 20)));
         let mut out = Output(vec![0; MAX_BYTES - 1]);
         assert!(out.write_str("xx").is_err());
         assert_eq!(out.0.len(), MAX_BYTES - 1);

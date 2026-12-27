@@ -255,7 +255,7 @@ fn handle(v: Value) -> Result<Value> {
                 .into_iter()
                 .map(|m| {
                     Ok(polygon_core::scene_flatten::Input {
-                        vertices: field(&m, "vertices")?,
+                        positions: field(&m, "positions")?,
                         indices: field(&m, "indices")?,
                         transform: field(&m, "transform")?,
                     })

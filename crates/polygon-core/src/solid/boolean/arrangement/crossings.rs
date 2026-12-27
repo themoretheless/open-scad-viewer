@@ -214,6 +214,18 @@ const PAIRS: usize = 16_384;
 /// cross and whether the edge leaves the solid there.
 type Known = FxHashMap<((usize, usize), usize), Option<(usize, bool)>>;
 
+/// Where the way from `a` to `b` meets a face. Across an axis the coordinate is that of the face,
+/// without the rounding of `along`: the faces of a box stay in one plane to the last bit.
+fn meets(face: [Point; 3], a: Point, b: Point, along: f64) -> Point {
+    std::array::from_fn(|k| {
+        if face.iter().all(|corner| corner[k] == face[0][k]) {
+            face[0][k]
+        } else {
+            a[k] + along * (b[k] - a[k])
+        }
+    })
+}
+
 pub(super) async fn arrange(
     sides: &[Side<'_>; 2],
     slack: f64,
@@ -245,9 +257,8 @@ pub(super) async fn arrange(
                         let face = sides[other].surface.triangles[pair[other]];
                         let found = sides[other].pierced(face, a, b)?.map(|(along, exits)| {
                             let vertex = first_new + points.len();
-                            points.push(std::array::from_fn(|k| {
-                                a.at[k] + along * (b.at[k] - a.at[k])
-                            }));
+                            let face = face.map(|v| sides[other].points[v].at);
+                            points.push(meets(face, a.at, b.at, along));
                             edges[own].entry(e).or_insert_with(Vec::new).push(Crossing {
                                 vertex,
                                 along,

@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v258: raw 25,043,043 bytes; edges and control points of exact parts with their history, meshes of up to 250,000 triangles, sweeps with pauses
+  // Raised over v257: raw +63,000, geometry chunk +15,000, index +7,000 (modes and commands of edges and control
+  // points, Scene and Inspect side by side, one voice for screen readers) and total +65,000: the build is 17,726,328 bytes.
+  '8a37d2bc69229b490f38dbd0c8d14682c4a48e067f1bf4b65e122f0e90c67409': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 274,
+    geometryChunkBytes: 8_885_000,
+    totalAssetBytes: 17_733_000,
+    rawGeometryBytes: 25_045_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 374_000,
+    }),
+  }),
   // Runtime v257: raw 24,980,806 bytes; arrangement Booleans of dense and touching solids, pauses inside every kernel job, flat Minkowski sums of any outline
   // Raised over v256: raw +134,000, geometry chunk +42,000 and total +45,000.
   fd1f075615fcb8692f3fa564405cd8da4d283ce62ebb182ab0d9f3bdec5d6339: Object.freeze({

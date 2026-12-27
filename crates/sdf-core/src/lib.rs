@@ -412,8 +412,11 @@ pub fn polygonize_tile(
                         }
                         mesh.indices.extend([a, b, c]);
                     }
-                    if mesh.indices.len() / 3 > 100_000 {
-                        return Err(error("Implicit mesh exceeds 100000 triangles"));
+                    if mesh.indices.len() / 3 > geometry_ops::MAX_MESH_TRIANGLES {
+                        return Err(error(format!(
+                            "Implicit mesh exceeds {} triangles",
+                            geometry_ops::MAX_MESH_TRIANGLES
+                        )));
                     }
                 }
             }

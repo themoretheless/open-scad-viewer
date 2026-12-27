@@ -1,3 +1,4 @@
+import { MAX_MESH_TRIANGLES } from '../../../core/meshLimits'
 import type { AssemblyFrameExport } from '../../../exchange/assemblyFrameExport'
 import {
   finite,
@@ -85,7 +86,7 @@ export function validStructuralSectionsResult(
     v.volumeMm3 > 0 &&
     Number.isInteger(v.triangleCount) &&
     v.triangleCount > 0 &&
-    v.triangleCount <= 100000 &&
+    v.triangleCount <= MAX_MESH_TRIANGLES &&
     isBoundaryConnectivity(v.connectivity, v.triangleCount, v.sourceMesh.positions.length / 3) &&
     isMaterialAudit(v) &&
     Array.isArray(v.sections) &&

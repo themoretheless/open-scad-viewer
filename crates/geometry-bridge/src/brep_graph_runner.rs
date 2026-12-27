@@ -1,5 +1,6 @@
 //! Cooperative native graph execution. A step boundary is between nodes;
 //! interruption inside one synchronous geometry operation still needs isolation.
+use super::brep_construction::Built;
 use super::brep_graph::GraphFailure;
 use super::brep_session::{Committed, Lease, Session, references};
 use super::{Result, Value, field, input};
@@ -12,6 +13,7 @@ pub struct Runner {
     retained: BTreeSet<usize>,
     uses: Vec<usize>,
     leases: Vec<Option<Lease>>,
+    built: Vec<Built>,
     total: usize,
     completed: usize,
     closed: bool,
@@ -62,6 +64,7 @@ impl Runner {
             retained: prepared.0,
             uses: prepared.1,
             leases: vec![None; total],
+            built: Vec::new(),
             total,
             completed: 0,
             closed: false,
@@ -80,6 +83,7 @@ impl Runner {
         self.session.abort();
         self.pending = Vec::new().into_iter();
         self.leases.clear();
+        self.built.clear();
         self.uses.clear();
         self.outputs.clear();
         self.retained.clear();
@@ -120,7 +124,17 @@ impl Runner {
                     .ok_or_else(|| input("Missing native graph operand"))
             })
             .collect::<Result<Vec<_>>>()?;
-        self.leases[index] = Some(self.session.evaluate(node, &inputs)?);
+        let solid = |value: &Value| value["kind"].as_str() == Some("solid");
+        let mut made_of_bodies = false;
+        for input in &inputs {
+            made_of_bodies |= solid(self.session.snapshot(input)?);
+        }
+        let lease = self.session.evaluate(node, &inputs)?;
+        if !made_of_bodies {
+            let built = Built::new(index, self.session.snapshot(&lease)?);
+            self.built.extend(built);
+        }
+        self.leases[index] = Some(lease);
         for id in refs {
             self.uses[id] -= 1;
             if self.uses[id] == 0 && !self.retained.contains(&id) {
@@ -139,6 +153,10 @@ impl Runner {
             )?;
         }
         Ok(())
+    }
+    /// The bodies that steps of the graph built without another body.
+    pub(crate) fn take_built(&mut self) -> Vec<Built> {
+        std::mem::take(&mut self.built)
     }
     /// Consume the runner: no caller can publish a prefix or commit twice.
     pub fn commit(mut self) -> std::result::Result<Committed, GraphFailure> {

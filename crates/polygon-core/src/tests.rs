@@ -152,7 +152,7 @@ fn imported_mesh_budget_is_separate_from_tessellation_budget() {
     };
     assert_eq!(mesh.inspect().unwrap().triangle_count, 21_000);
     let oversized = Mesh {
-        indices: [0, 1, 2].repeat(100_001),
+        indices: [0, 1, 2].repeat(MAX_MESH_TRIANGLES + 1),
         ..mesh
     };
     assert!(oversized.inspect().is_err());

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { MAX_MESH_BUFFER_BYTES, MAX_MESH_TRIANGLES } from '../src/core/meshLimits'
 import {
   checkLatticeGraphInput,
   isNominalLatticeGraph,
@@ -82,8 +83,8 @@ it('bounds cloned scene input before dispatch and never detaches it', () => {
   expect(mesh.vertices.byteLength).toBe(72)
   for (const patch of [
     { vertices: new Float32Array(1) },
-    { indices: new Uint32Array(300003) },
-    { vertices: new Float32Array(4_194_306) },
+    { indices: new Uint32Array(3 * MAX_MESH_TRIANGLES + 3) },
+    { vertices: new Float32Array(MAX_MESH_BUFFER_BYTES / 4 + 6) },
     { transform: new Float32Array(15) },
     { vertices: [] },
   ]) {
@@ -101,13 +102,13 @@ it('bounds cloned scene input before dispatch and never detaches it', () => {
   for (const field of ['vertices', 'indices', 'transform'] as const) {
     const original = mesh[field],
       Constructor = field === 'indices' ? Uint32Array : Float32Array
-    for (const buffer of [new ArrayBuffer(16 * 1024 * 1024 + 64), new SharedArrayBuffer(original.byteLength)]) {
+    for (const buffer of [new ArrayBuffer(MAX_MESH_BUFFER_BYTES + 64), new SharedArrayBuffer(original.byteLength)]) {
       const view = new Constructor(buffer, 0, original.length)
       view.set(original)
       expect(() => checkLatticeGraphInput({ ...mesh, [field]: view }, options)).toThrow('owned buffers')
     }
   }
-  const sharedBacking = new ArrayBuffer(16 * 1024 * 1024)
+  const sharedBacking = new ArrayBuffer(MAX_MESH_BUFFER_BYTES)
   const aliases = {
     vertices: new Float32Array(sharedBacking, 0, 18),
     indices: new Uint32Array(sharedBacking, 72, 3),

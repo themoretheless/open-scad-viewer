@@ -1,5 +1,7 @@
 //! model identity operations: prepare_face_identity.
-use super::*;
+use super::{ancestry::Pieces, *};
+use std::collections::HashMap;
+
 impl Model {
     pub(super) fn prepare_face_identity(&self, face: &Face, key: String) -> FaceIdentityRegion {
         let plane = Self::axis_plane(&face.surface);
@@ -72,45 +74,35 @@ impl Model {
         target_ids: &[TopoId],
         relations: &[Vec<usize>],
     ) {
-        for (parent_index, parent) in source_ids.iter().enumerate() {
-            let children: Vec<_> = relations
-                .iter()
-                .enumerate()
-                .filter(|(_, parents)| parents.contains(&parent_index))
-                .map(|(child, _)| target_ids[child])
-                .collect();
-            if children.len() > 1 {
-                records.push(TopologyLineageRecord {
-                    operation: "split".into(),
-                    entity_kind: entity_kind.into(),
-                    parents: vec![*parent],
-                    children,
-                });
+        let mut children = vec![Vec::new(); source_ids.len()];
+        for (child, parents) in relations.iter().enumerate() {
+            for &parent in parents {
+                children[parent].push(child);
             }
         }
-        for (child_index, parents) in relations.iter().enumerate() {
+        let mut record = |operation: &str, parents: Vec<TopoId>, children: Vec<TopoId>| {
+            records.push(TopologyLineageRecord {
+                operation: operation.into(),
+                entity_kind: entity_kind.into(),
+                parents,
+                children,
+            });
+        };
+        for (parent, children) in source_ids.iter().zip(&children) {
+            if children.len() > 1 {
+                let children = children.iter().map(|&child| target_ids[child]).collect();
+                record("split", vec![*parent], children);
+            }
+        }
+        for (child, parents) in target_ids.iter().zip(relations) {
             let parent_ids: Vec<_> = parents.iter().map(|&parent| source_ids[parent]).collect();
             if parent_ids.len() > 1 {
-                records.push(TopologyLineageRecord {
-                    operation: "merge".into(),
-                    entity_kind: entity_kind.into(),
-                    parents: parent_ids,
-                    children: vec![target_ids[child_index]],
-                });
+                record("merge", parent_ids, vec![*child]);
             } else if parent_ids.len() == 1
-                && parent_ids[0] != target_ids[child_index]
-                && relations
-                    .iter()
-                    .filter(|relation| relation.contains(&parents[0]))
-                    .count()
-                    == 1
+                && parent_ids[0] != *child
+                && children[parents[0]].len() == 1
             {
-                records.push(TopologyLineageRecord {
-                    operation: "persist".into(),
-                    entity_kind: entity_kind.into(),
-                    parents: parent_ids,
-                    children: vec![target_ids[child_index]],
-                });
+                record("persist", parent_ids, vec![*child]);
             }
         }
     }
@@ -148,6 +140,75 @@ impl Model {
             }
         }
     }
+    /// Source entities every vertex, edge and face is made of, by the present
+    /// geometry keys of this model.
+    fn source_parents(&self, sources: &[&Model], geometries: &[Model]) -> [Parents; 3] {
+        let mut vertices = vec![BTreeSet::new(); self.vertices.len()];
+        let mut edges = vec![BTreeSet::new(); self.edges.len()];
+        let mut faces = vec![BTreeSet::new(); self.faces.len()];
+        let places = index(self.vertices.iter().map(|vertex| place(vertex.point)));
+        let edge_keys = index(self.1.edges.iter().copied());
+        let face_keys = index(self.1.faces.iter().copied());
+        let regions = self.identity_regions(&self.1.faces);
+        let pieces = Pieces::new(self);
+        for (source, geometry) in sources.iter().zip(geometries) {
+            for (vertex, id) in source.vertices.iter().zip(&source.1.vertices) {
+                for &target in places.get(&place(vertex.point)).into_iter().flatten() {
+                    vertices[target].insert(*id);
+                }
+            }
+            let mut cut = Vec::new();
+            for (other, (key, id)) in geometry.1.edges.iter().zip(&source.1.edges).enumerate() {
+                match edge_keys.get(key) {
+                    Some(whole) => whole.iter().for_each(|&target| {
+                        edges[target].insert(*id);
+                    }),
+                    None => cut.push(other),
+                }
+            }
+            let others = Pieces::new(source);
+            for [target, other] in pieces
+                .collinear_edges(&others)
+                .into_iter()
+                .chain(pieces.shared_edges(&others, &cut))
+            {
+                edges[target].insert(source.1.edges[other]);
+            }
+            let mut cut = Vec::new();
+            for (other, (key, id)) in geometry.1.faces.iter().zip(&source.1.faces).enumerate() {
+                match face_keys.get(key) {
+                    Some(whole) => whole.iter().for_each(|&target| {
+                        faces[target].insert(*id);
+                    }),
+                    None => cut.push(other),
+                }
+            }
+            for (other, region) in source
+                .identity_regions(&geometry.1.faces)
+                .iter()
+                .enumerate()
+            {
+                for (target, mine) in regions.iter().enumerate() {
+                    if Self::face_relation(mine, region) {
+                        faces[target].insert(source.1.faces[other]);
+                    }
+                }
+            }
+            for [target, other] in pieces.shared_faces(&others, &cut) {
+                faces[target].insert(source.1.faces[other]);
+            }
+        }
+        [vertices, edges, faces]
+    }
+
+    fn identity_regions(&self, keys: &[TopoId]) -> Vec<FaceIdentityRegion> {
+        self.faces
+            .iter()
+            .zip(keys)
+            .map(|(face, key)| self.prepare_face_identity(face, key.to_string()))
+            .collect()
+    }
+
     pub fn inherit_topology_ids(&mut self, sources: &[&Model]) {
         let inherited_lineage: Vec<_> = sources
             .iter()
@@ -155,15 +216,7 @@ impl Model {
             .collect();
         self.rebuild_topology_ids();
         self.1.lineage = inherited_lineage;
-        // Prepare geometric signatures and material regions once, not once per
-        // candidate pair. Authored IDs can differ after explicit transforms.
-        let target_edge_keys = self.1.edges.clone();
-        let target_faces: Vec<_> = self
-            .faces
-            .iter()
-            .zip(&self.1.faces)
-            .map(|(face, key)| self.prepare_face_identity(face, key.to_string()))
-            .collect();
+        // Authored IDs can differ from the geometry after explicit transforms.
         let geometries: Vec<_> = sources
             .iter()
             .map(|source| {
@@ -172,6 +225,7 @@ impl Model {
                 geometry
             })
             .collect();
+        let parents = self.source_parents(sources, &geometries);
         macro_rules! preserve {
             ($kind:ident) => {
                 Self::preserve_unique_ids(
@@ -188,44 +242,10 @@ impl Model {
         preserve!(faces);
         preserve!(shells);
         preserve!(bodies);
-        let mut vertex_parents = vec![BTreeSet::new(); self.vertices.len()];
-        let mut edge_parents = vec![BTreeSet::new(); self.edges.len()];
-        let mut face_parents = vec![BTreeSet::new(); self.faces.len()];
-        for (source, geometry) in sources.iter().zip(&geometries) {
-            let source_faces: Vec<_> = source
-                .faces
-                .iter()
-                .zip(&geometry.1.faces)
-                .map(|(face, key)| source.prepare_face_identity(face, key.to_string()))
-                .collect();
-            for (target_index, target) in self.vertices.iter().enumerate() {
-                for (source_index, candidate) in source.vertices.iter().enumerate() {
-                    if target.point == candidate.point {
-                        vertex_parents[target_index].insert(source.1.vertices[source_index]);
-                    }
-                }
-            }
-            for (target_index, target) in self.edges.iter().enumerate() {
-                for (source_index, candidate) in source.edges.iter().enumerate() {
-                    if target_edge_keys[target_index] == geometry.1.edges[source_index]
-                        || self.edge_overlap(target, source, candidate)
-                    {
-                        edge_parents[target_index].insert(source.1.edges[source_index]);
-                    }
-                }
-            }
-            for (target_index, target) in target_faces.iter().enumerate() {
-                for (source_index, candidate) in source_faces.iter().enumerate() {
-                    if Self::face_relation(target, candidate) {
-                        face_parents[target_index].insert(source.1.faces[source_index]);
-                    }
-                }
-            }
-        }
         for (kind, parents, target_ids) in [
-            ("vertex", vertex_parents, &self.1.vertices),
-            ("edge", edge_parents, &self.1.edges),
-            ("face", face_parents, &self.1.faces),
+            ("vertex", &parents[0], &self.1.vertices),
+            ("edge", &parents[1], &self.1.edges),
+            ("face", &parents[2], &self.1.faces),
         ] {
             let parent_ids: Vec<_> = parents
                 .iter()
@@ -234,14 +254,13 @@ impl Model {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            let parent_indices: BTreeMap<_, _> = parent_ids
-                .iter()
-                .enumerate()
-                .map(|(index, id)| (id, index))
-                .collect();
             let relations: Vec<Vec<usize>> = parents
                 .iter()
-                .map(|set| set.iter().map(|parent| parent_indices[parent]).collect())
+                .map(|set| {
+                    set.iter()
+                        .filter_map(|parent| parent_ids.binary_search(parent).ok())
+                        .collect()
+                })
                 .collect();
             Self::record_relations(
                 &mut self.1.lineage,
@@ -251,13 +270,21 @@ impl Model {
                 &relations,
             );
         }
-        let mut unique = Vec::new();
-        for record in self.1.lineage.drain(..) {
-            if !unique.contains(&record) {
-                unique.push(record);
-            }
-        }
-        self.1.lineage = unique;
         self.refresh_change_set(sources);
     }
+}
+
+type Parents = Vec<BTreeSet<TopoId>>;
+
+/// Exact bits of a point; both zeros are one coordinate.
+fn place(point: [f64; 3]) -> [u64; 3] {
+    point.map(|value| (value + 0.).to_bits())
+}
+
+fn index<K: Eq + std::hash::Hash>(keys: impl Iterator<Item = K>) -> HashMap<K, Vec<usize>> {
+    let mut out: HashMap<K, Vec<usize>> = HashMap::new();
+    for (position, key) in keys.enumerate() {
+        out.entry(key).or_default().push(position);
+    }
+    out
 }

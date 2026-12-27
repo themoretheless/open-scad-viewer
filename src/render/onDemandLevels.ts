@@ -7,9 +7,11 @@
  * and a newer target for the same geometry cancels the stale request.
  */
 import type { MeshLodLevel } from '../core/mesh'
+import type { NativeTopology } from '../core/nativeTopology'
 import type { ClusterInput, ClusterPayload } from '../kernel/clusterDecimation'
 import type { DisplayLevelPayload, DisplayLevelSummaryEntry } from '../kernel/displayLevelService'
 import type { DisplayLevelRequest, DisplayLevelResponse } from '../kernel/displayLevelWorkerRuntime'
+import type { NativeTopologySource } from '../kernel/nativeTopologyReader'
 import { baseLevel, placeholderLevel, isDeferredLevel } from './deferredLevels'
 import { createMeshLodState } from './meshLod'
 import type { GMesh } from './types'
@@ -19,6 +21,8 @@ export interface DisplayLevelProvider {
   level(geometry: string, geometryJson: string, index: number, signal: AbortSignal): Promise<DisplayLevelPayload>
   /** Vertex-cluster a plain mesh off the main thread (byte-identical to `clusterArrays`). */
   cluster?(base: ClusterInput, resolution: number): Promise<ClusterPayload | null>
+  /** Named edges, control points and lineage of a native snapshot. */
+  topology?(source: NativeTopologySource, signal: AbortSignal): Promise<NativeTopology | null>
   forget?(geometry: string): void
   dispose?(): void
 }
@@ -229,6 +233,14 @@ export class WorkerDisplayLevelProvider implements DisplayLevelProvider {
     })
   }
 
+  topology({ kind, nodeId, revision, geometryJson }: NativeTopologySource, signal: AbortSignal) {
+    return this.send<NativeTopology | null>(
+      { type: 'topology', kind, nodeId, revision, geometryJson },
+      signal,
+      response => ('topology' in response ? response.topology : null),
+    )
+  }
+
   forget(geometry: string) {
     this.worker?.postMessage({ type: 'forget', geometry } satisfies DisplayLevelRequest)
   }
@@ -244,7 +256,8 @@ export class WorkerDisplayLevelProvider implements DisplayLevelProvider {
     request:
       | { type: 'summary'; geometry: string; geometryJson: string }
       | { type: 'level'; geometry: string; geometryJson: string; index: number }
-      | ({ type: 'cluster'; resolution: number } & ClusterInput),
+      | ({ type: 'cluster'; resolution: number } & ClusterInput)
+      | ({ type: 'topology' } & NativeTopologySource),
     signal: AbortSignal,
     read: (response: Extract<DisplayLevelResponse, { ok: true }>) => T,
   ): Promise<T> {

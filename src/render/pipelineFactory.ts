@@ -19,6 +19,7 @@ import {
   supportsImmediateAddressSpace,
 } from './shaders'
 import type { ShaderDepthSpec, ShaderVariant, ShaderVertexLayout } from './shaders'
+import { PART_LINE_FLOATS } from './shaders/partLine'
 import { INSTANCE_STEP_VERTEX_LAYOUT } from './instancedScene'
 
 /** Optional per-flavor overrides for the cached pipeline factory. */
@@ -203,6 +204,18 @@ export class PipelineFactory {
           attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
         },
       ],
+      partLine: [
+        {
+          arrayStride: PART_LINE_FLOATS * 4,
+          stepMode: 'instance',
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: 'float32x3' },
+            { shaderLocation: 1, offset: 12, format: 'float32x3' },
+            { shaderLocation: 2, offset: 24, format: 'float32x4' },
+            { shaderLocation: 3, offset: 40, format: 'float32' },
+          ],
+        },
+      ],
     }
     this.shaderModuleCache.clear()
     this.pipelineCache.clear()
@@ -373,6 +386,8 @@ export class PipelineFactory {
       ['selectionOverlay'],
       ['selectionOverlay', { topology: 'line-list' }],
       ['selectionOverlay', { topology: 'line-list', depth: DEEP_DEPTH }],
+      ['partLine'],
+      ['hiddenPartLine'],
     ]
     if (this.immediateObjectLayout) {
       warmup.push(

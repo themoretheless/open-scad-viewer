@@ -298,9 +298,9 @@ function blurSource(meshId: MeshKey, source: SourceProvenanceRow) {
       <span class="chevron" aria-hidden="true">⌄</span><span>{{ text.meshes }}</span><span class="section-count">{{ filteredMeshes.length }}</span>
     </div>
 
-    <div class="mesh-list" role="tree" :aria-label="text.meshes" :aria-busy="busy" aria-multiselectable="false">
+    <div class="mesh-list" role="list" :aria-label="text.meshes" :aria-busy="busy">
       <div
-        v-for="(mesh, index) in filteredMeshes" :key="mesh.id" class="mesh-item"
+        v-for="(mesh, index) in filteredMeshes" :key="mesh.id" class="mesh-item" role="listitem"
         :class="{ selected: isSelected(mesh), preselected: hoveredMeshId === mesh.id && !isSelected(mesh), muted: !mesh.visible || mesh.disabled }"
         @pointerenter="emit('preselect', mesh.id)" @pointerleave="emit('preselect', null)"
       >
@@ -326,9 +326,8 @@ function blurSource(meshId: MeshKey, source: SourceProvenanceRow) {
           <span class="material-dot" :style="colorStyle(mesh.color)" aria-hidden="true" />
 
           <button
-            :ref="registerRow" class="mesh-name" type="button" :tabindex="rowTabIndex(mesh, index)" role="treeitem"
-            :aria-level="1" :aria-posinset="index + 1" :aria-setsize="filteredMeshes.length" :aria-selected="isSelected(mesh)"
-            :aria-expanded="mesh.sources?.length ? expandedIds.has(mesh.id) : undefined" :aria-disabled="mesh.locked || mesh.disabled || undefined"
+            :ref="registerRow" class="mesh-name" type="button" :tabindex="rowTabIndex(mesh, index)"
+            :aria-pressed="isSelected(mesh)" :aria-disabled="mesh.locked || mesh.disabled || undefined"
             @focus="activeMeshId = mesh.id" @click="selectMesh(mesh)" @dblclick="emit('focus', mesh.id)" @keydown="handleRowKeydown($event, mesh, index)"
           >
             <svg class="mesh-icon" width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.5 6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2L10 2.5Z" /><path d="m3.5 6.2 6.5 3.7 6.5-3.7M10 9.9v7.6" /></svg>
@@ -339,10 +338,10 @@ function blurSource(meshId: MeshKey, source: SourceProvenanceRow) {
           </button>
         </div>
 
-        <ul v-if="mesh.sources?.length && expandedIds.has(mesh.id)" class="source-list" role="group" :aria-label="text.sources">
-          <li v-for="(source, sourceIndex) in mesh.sources" :key="source.id" role="none">
+        <ul v-if="mesh.sources?.length && expandedIds.has(mesh.id)" class="source-list" :aria-label="text.sources">
+          <li v-for="source in mesh.sources" :key="source.id">
             <button
-              type="button" role="treeitem" aria-level="2" :aria-posinset="sourceIndex + 1" :aria-setsize="mesh.sources.length"
+              type="button"
               @pointerenter="hoverSource(source)" @pointerleave="leaveSource(mesh.id)" @focus="focusSource(source)" @blur="blurSource(mesh.id, source)"
               @click="emit('reveal-source', source, mesh.id)"
             >

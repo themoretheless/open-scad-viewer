@@ -10,19 +10,19 @@
       <button data-solid-control="workspace.tools" :aria-pressed="compactWorkspace" @click="compactWorkspace = !compactWorkspace">{{ compactWorkspace ? label('Инструменты', 'Tools') : label('Больше места', 'More space') }}</button>
       <button data-solid-control="workspace.create" class="create-toggle" :aria-pressed="createOpen" :aria-expanded="createOpen" :title="label('Фигуры и примитивы', 'Shapes and primitives')" @click="createOpen = !createOpen">{{ label('Создать', 'Create') }}</button>
       <span class="tool-divider" aria-hidden="true"></span>
-      <div class="workspace-state" aria-live="polite">
+      <div class="workspace-state">
         <FormaRegion :source="groupToolsUi" :state="{current:activeGroup,createIn:label('Создавать в','Create in'),moveLabel:label('Перенести выбор','Move selection to group'),addLabel:label('Новая группа','New empty group'),moveDisabled:!selectedIds.length||directTransformPending,busy:directTransformPending}" @action="action=>action==='addEmptyGroup'?addEmptyGroup():moveSelectionToGroup()">
           <template #picker><label>{{ label('Создавать в','Create in') }} <select v-model="activeGroup" :aria-label="label('Активная группа','Active group')"><option value="">{{ label('Без группы','Ungrouped') }}</option><option v-for="section in bodySections.filter(s=>s.name)" :key="section.key" :value="section.name!">{{ section.name }}</option></select></label></template>
         </FormaRegion>
         <button v-if="hiddenIds.length" @click="hiddenIds=[]">{{ label('Показать всё','Show all objects') }} ({{ hiddenIds.length }})</button>
-        <span v-if="subtract">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
+        <span v-if="subtract" role="status">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
         <FormaRegion v-if="pickMode==='edge' && selectedBody" :source="edgeSelectionUi" :state="{hasSelection:edgeIndexes.length>0,countLabel:label('Рёбра','Edges')+': '+edgeIndexes.length,addLabel:label('Добавить ребро','Add edge'),addDisabled:additionalEdgeIndex<0 || !featureEdges.some(edge=>edge.i===additionalEdgeIndex)}" @action="addPickedEdge">
           <template #primary><label>{{ label('Ребро','Edge') }} <select :value="edgeIndex" :aria-label="label('Выбрать ребро','Select edge')" @change="setPickedEdge(Number(($event.target as HTMLSelectElement).value))" @keydown="edgeSelectionKey"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></label></template>
           <template #additional><select v-model.number="additionalEdgeIndex" :aria-label="label('Дополнительное ребро','Additional edge')"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></template>
         </FormaRegion>
-        <span v-if="dragConstraint">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
-        <span v-else-if="advancedOp==='split' || advancedOp==='transform'">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
-        <span v-else-if="operation==='revolve'">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
+        <span v-if="dragConstraint" role="status">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
+        <span v-else-if="advancedOp==='split' || advancedOp==='transform'" role="status">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
+        <span v-else-if="operation==='revolve'" role="status">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
         <button :disabled="!!repeatReason" :title="repeatReason || repeatEntry?.label" @click="repeatCommand">{{ label('Повтор · Shift R', 'Repeat · Shift R') }}</button>
         <button :aria-pressed="snap" @click="snap = !snap">{{ label('Привязки', 'Snapping') }}: {{ snap ? label('вкл', 'on') : label('выкл', 'off') }}</button>
         <button data-solid-control="workspace.isolate" :disabled="!isolatedBodyIds.length && !selectedBody" :aria-pressed="!!isolatedBodyIds.length" @click="toggleBodyIsolation">{{ isolatedBodyIds.length ? label('Выйти из изоляции', 'Exit isolation') : label('Изолировать тела', 'Isolate bodies') }}</button>
@@ -515,7 +515,7 @@
             </svg>
             <CadDimensionOverlay :unit="editorUnit" v-if="pane==='3d' && inlineDimensionVisible && commandAnchor" :anchor="commandAnchor" :center="centers['3d']" :size="views['3d']" v-model="inlineDimension" :locale="locale" :failed="!!commandFailure" :label="lengthLabel('Размер у манипулятора, мм','Dimension at manipulator, mm')" :min="['edge-fillet','chamfer','shell'].includes(advancedOp ?? '') ? .01 : undefined" @validity="quantityValidity('inline',$event)" />
             <div class="zoom-tools"><button :aria-label="label('Приблизить ', 'Zoom in ') + pane" @click="zoom(pane, .8)">+</button><button :aria-label="label('Отдалить ', 'Zoom out ') + pane" @click="zoom(pane, 1.25)">−</button></div>
-            <div v-if="pane === '3d'" class="fps-badge" :class="{ low: fps > 0 && fps < 30 }" role="status" :aria-label="label('Кадров в секунду', 'Frames per second')">{{ fps }} FPS · {{ frameMs }} ms<template v-if="gpuActive"> · draw {{ drawMs }} ms</template></div>
+            <div v-if="pane === '3d'" class="fps-badge" :class="{ low: fps > 0 && fps < 30 }" role="group" :aria-label="label('Кадров в секунду', 'Frames per second')">{{ fps }} FPS · {{ frameMs }} ms<template v-if="gpuActive"> · draw {{ drawMs }} ms</template></div>
             </div>
             <section v-if="tool==='rectangle' && pane===mode" class="operation-card" :aria-label="label('Точный прямоугольник','Exact rectangle')">
               <FormaRegion :source="sketchAuthoringUi" :state="{slot:false,fields:rectangleFields.map(f=>({...f,label:lengthLabel(f.ru,f.en)})),title:lengthLabel('Прямоугольник — точка и размеры','Rectangle — origin and size'),hint:lengthLabel('Начальная точка и положительные размеры в активной плоскости, мм. Создать — применить, Esc — отменить.','Origin and positive dimensions in the active plane, mm. Create applies; Esc cancels.'),error:lengthLabel('Исправьте точку и размеры. Размеры от 0,01 мм; все углы должны быть в пределах ±1 000 000 мм.','Correct origin and size. Dimensions start at 0.01 mm; all corners must stay within ±1,000,000 mm.'),invalid:!exactRectangle,disabled:!exactRectangle,applyLabel:lengthLabel('Создать прямоугольник','Create rectangle')}" @action="createExactRectangle">

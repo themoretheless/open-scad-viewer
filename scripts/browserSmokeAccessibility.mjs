@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { compareSurface } from './browserSmokeVisual.mjs'
 import { solidUi } from './browserSmokeControlModels.mjs'
+import { checkOneVoice, checkPanelPair } from './browserSmokeSourcePanels.mjs'
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
@@ -137,6 +138,8 @@ export async function auditOpenedSurfaces({ browser, origin, axeRoute, errors, d
         .click()
       await page.waitForFunction(() => !document.querySelector('[aria-label="Solid — CAD-лепка"]')?.checkVisibility())
       await audit('Mesh')
+      await checkPanelPair(page, audit)
+      await checkOneVoice(page)
     } finally {
       await context.close()
     }

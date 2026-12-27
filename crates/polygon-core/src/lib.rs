@@ -32,7 +32,7 @@ pub mod solid;
 pub mod solid_extensions;
 
 pub const MAX_TRIANGLES: usize = 20_000;
-pub use ::mesh_topology::{MAX_MESH_TRIANGLES, MAX_VERTICES};
+pub use ::mesh_topology::{MAX_MESH_TRIANGLES, MAX_SCENE_TRIANGLES, MAX_VERTICES};
 pub use math_core::{Error, Result};
 pub(crate) fn mesh_error(err: Error) -> Error {
     match err.code {
@@ -128,7 +128,16 @@ impl Mesh {
         }
     }
     pub fn validate(&self) -> Result<()> {
-        self.view().validate().map_err(mesh_error)
+        self.view().validate().map_err(mesh_error)?;
+        self.within_limits()
+    }
+    /// A view may show a whole scene, a solid is smaller.
+    fn within_limits(&self) -> Result<()> {
+        check(
+            self.indices.len() / 3 <= MAX_MESH_TRIANGLES
+                && self.positions.len() / 3 <= MAX_VERTICES,
+            "Mesh exceeds the polygon resource budget.",
+        )
     }
     pub fn point(&self, index: usize) -> Result<[f64; 3]> {
         check(
@@ -167,6 +176,7 @@ impl Mesh {
         self.inspect_with_edges().map(|(report, _)| report)
     }
     fn inspect_with_edges(&self) -> Result<(Report, mesh_topology::EdgeUses)> {
+        self.within_limits()?;
         let (report, edges) = self.view().inspect_with_edges().map_err(mesh_error)?;
         Ok((
             Report {
@@ -192,6 +202,7 @@ impl Mesh {
     }
     /// Ordered directed boundary loops, with ambiguous branches rejected.
     pub fn boundary_loops(&self) -> Result<Vec<Vec<usize>>> {
+        self.within_limits()?;
         self.view().boundary_loops().map_err(mesh_error)
     }
     /// Affine transformation; reflection also reverses face winding. UVs still
@@ -270,7 +281,9 @@ impl Mesh {
         )?;
         check(
             source.triangle_count * 2 + source.boundary_edges * 2 <= MAX_MESH_TRIANGLES,
-            "Thickened mesh exceeds 100000 triangles; reduce surface segment counts.",
+            &format!(
+                "Thickened mesh exceeds {MAX_MESH_TRIANGLES} triangles; reduce surface segment counts."
+            ),
         )?;
         let count = self.positions.len() / 3;
         let mut positions = self.positions.clone();

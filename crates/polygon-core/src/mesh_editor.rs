@@ -2,6 +2,8 @@
 use crate::{Mesh, Result, error};
 use std::collections::{BTreeMap, BTreeSet};
 type Point = [f64; 3];
+/// Coordinates, and as many corners of triangles, of one edited mesh.
+const MAX_NUMBERS: usize = 3 * crate::MAX_MESH_TRIANGLES;
 fn finite(x: f64) -> bool {
     x.is_finite() && x.abs() <= 1e6
 }
@@ -35,7 +37,7 @@ fn ids(mesh: &Mesh, selected: &[usize], faces: bool) -> Result<()> {
     Ok(())
 }
 fn budget(mesh: &Mesh, message: &str) -> Result<()> {
-    if mesh.positions.len() > 300_000 || mesh.indices.len() > 300_000 {
+    if mesh.positions.len() > MAX_NUMBERS || mesh.indices.len() > MAX_NUMBERS {
         Err(error(message))
     } else {
         Ok(())
@@ -210,7 +212,7 @@ pub fn subdivide(mesh: &Mesh, selected: Option<&[usize]>) -> Result<Mesh> {
         let bc = mid(b, c);
         let ca = mid(c, a);
         indices.extend([a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca]);
-        if positions.len() > 300_000 || indices.len() > 300_000 {
+        if positions.len() > MAX_NUMBERS || indices.len() > MAX_NUMBERS {
             return Err(error("Subdivision exceeds mesh budget."));
         }
     }
@@ -418,8 +420,8 @@ pub fn uv_sphere(radius: f64, segments: usize, rings: usize) -> Result<Mesh> {
         || rings < 2
         || segments > 512
         || rings > 512
-        || (segments + 1) * (rings + 1) * 3 > 300_000
-        || segments * rings * 6 > 300_000
+        || (segments + 1) * (rings + 1) * 3 > MAX_NUMBERS
+        || segments * rings * 6 > MAX_NUMBERS
     {
         return Err(error("Invalid sphere/budget."));
     }

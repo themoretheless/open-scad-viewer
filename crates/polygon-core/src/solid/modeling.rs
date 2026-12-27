@@ -2,9 +2,10 @@
 #[cfg(feature = "codec")]
 #[path = "modeling/serialization.rs"]
 mod serialization;
+use crate::pause::{complete, pause};
 use crate::solid::tessellation::{self, Options, ParametricSurface, Trim};
 use crate::{BuiltMesh, Mesh, Result, check, cross, dot, norm, sub};
-use planar_geometry::rings::{Region, Rings, regions};
+use planar_geometry::rings::{Region, Rings, area, regions};
 pub type Point = math_core::V3;
 fn unit(a: Point) -> Result<Point> {
     let l = norm(a);
@@ -232,9 +233,59 @@ pub fn sweep_sections(profile: &[[f64; 2]], path: &[Point], up: Point) -> Result
 pub fn sweep(profile: &[[f64; 2]], path: &[Point], up: Point, caps: bool) -> Result<BuiltMesh> {
     loft(&sweep_sections(profile, path, up)?, caps)
 }
+/// Longest outline whose caps are cut by ear clipping. It keeps the triangles
+/// that short outlines always had; its cost grows with the square of the length.
+const EAR_CLIPPED: usize = 128;
+
+/// Points or triangles that a sweep makes before it lets its host take over.
+const BATCH: usize = 1 << 14;
+/// Counts the work of a sweep and pauses it after every batch.
+#[derive(Default)]
+struct Batches(usize);
+impl Batches {
+    async fn done(&mut self, work: usize) {
+        self.0 += work;
+        if self.0 >= BATCH {
+            self.0 = 0;
+            pause().await;
+        }
+    }
+}
+
+/// The surface of a sweep with equal corners shared and without the triangles that vanished
+/// where the profile meets the axis.
+async fn welded(positions: Vec<f64>, indices: Vec<usize>) -> Result<Mesh> {
+    pause().await;
+    let mut mesh = crate::solid::proximity::weld_exact(&Mesh {
+        positions,
+        indices,
+        uv: None,
+    })?;
+    mesh.indices = mesh
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
+        .flatten()
+        .copied()
+        .collect();
+    pause().await;
+    Ok(mesh)
+}
+
 /// Revolve a closed r/z profile around the Z axis. Full turns are welded;
 /// partial turns optionally get planar caps. Axis vertices are welded.
 pub fn revolve(
+    profile: &[[f64; 2]],
+    angle_degrees: f64,
+    segments: usize,
+    caps: bool,
+) -> Result<BuiltMesh> {
+    complete(revolve_in_steps(profile, angle_degrees, segments, caps))
+}
+/// [`revolve`] for a host that takes control back between its parts.
+pub async fn revolve_in_steps(
     profile: &[[f64; 2]],
     angle_degrees: f64,
     segments: usize,
@@ -256,28 +307,32 @@ pub fn revolve(
     let full = angle_degrees.abs() == 360.;
     let n = profile.len();
     check(
-        (3..=4_096).contains(&n) && n * segments * 2 <= crate::MAX_MESH_TRIANGLES,
+        n >= 3 && n.saturating_mul(segments * 2) <= crate::MAX_MESH_TRIANGLES,
         "Revolve profile/budget exceeded",
     )?;
-    let mut sections = Vec::new();
-    for i in 0..=segments {
-        let a = angle_degrees.to_radians() * i as f64 / segments as f64;
-        sections.push(
-            profile
-                .iter()
-                .map(|p| [p[0] * a.cos(), p[0] * a.sin(), p[1]])
-                .collect::<Vec<_>>(),
-        );
-    }
-    cap(&sections[0])?;
+    let turned = |points: &[[f64; 2]], row: usize| -> Vec<Point> {
+        let a = angle_degrees.to_radians() * row as f64 / segments as f64;
+        let (s, c) = (a.sin(), a.cos());
+        points.iter().map(|p| [p[0] * c, p[0] * s, p[1]]).collect()
+    };
+    // Either way refuses an outline that crosses itself.
+    let long_cap = if n > EAR_CLIPPED {
+        Some(planar_geometry::triangulation::triangulate_mesh_profile(
+            profile,
+            &[],
+        )?)
+    } else {
+        cap(&turned(profile, 0))?;
+        None
+    };
+    let mut batches = Batches::default();
     let rows = if full { segments } else { segments + 1 };
-    let positions = sections[..rows]
-        .iter()
-        .flatten()
-        .flatten()
-        .copied()
-        .collect();
-    let mut indices = Vec::new();
+    let mut positions: Vec<f64> = Vec::with_capacity(3 * n * rows);
+    for row in 0..rows {
+        positions.extend(turned(profile, row).iter().flatten());
+        batches.done(n).await;
+    }
+    let mut indices = Vec::with_capacity(6 * n * segments);
     for k in 0..segments {
         for i in 0..n {
             let a = k * n + i;
@@ -286,41 +341,61 @@ pub fn revolve(
             let d = ((k + 1) % rows) * n + i;
             indices.extend([a, b, c, a, c, d]);
         }
+        batches.done(n).await;
     }
-    if !full && caps {
-        for t in cap(&sections[0])?.as_chunks::<3>().0 {
+    if let (Some(fill), false, true) = (&long_cap, full, caps) {
+        // Welding joins the points of the caps with those of the sides.
+        for row in [0, segments] {
+            let base = positions.len() / 3;
+            positions.extend(turned(&fill.positions, row).into_iter().flatten());
+            let along = (row == segments) == (area(profile) > 0.);
+            for t in fill.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| base + i as usize);
+                indices.extend(if along { [a, b, c] } else { [a, c, b] });
+            }
+        }
+    } else if !full && caps {
+        for t in cap(&turned(profile, 0))?.as_chunks::<3>().0 {
             indices.extend([t[0], t[2], t[1]]);
         }
-        indices.extend(cap(&sections[segments])?.iter().map(|i| segments * n + i));
+        let last = cap(&turned(profile, segments))?;
+        indices.extend(last.iter().map(|i| segments * n + i));
     }
-    let mut mesh = crate::solid::proximity::weld_exact(&Mesh {
-        positions,
-        indices,
-        uv: None,
-    })?;
-    mesh.indices = mesh
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
-        .flatten()
-        .copied()
-        .collect();
-    finish(mesh, full || caps)
+    finish(welded(positions, indices).await?, full || caps)
 }
 
 /// Revolve normalized rings, retaining holes and disconnected profile regions.
 pub fn revolve_rings(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh> {
-    check(angle.is_finite() && angle != 0. && angle.abs() <= 360.
-        && (1..=512).contains(&segments), "Invalid revolve angle or segments")?;
-    check(rings.iter().flatten().all(|p| p[0] >= 0. && p.iter().all(|v| v.is_finite())),
-        "Revolve requires nonnegative radii")?;
-    check(rings.iter().map(Vec::len).sum::<usize>().saturating_mul(segments).saturating_mul(2) <= crate::MAX_MESH_TRIANGLES,
-        "Revolve profile/budget exceeded")?;
+    complete(revolve_rings_in_steps(rings, angle, segments))
+}
+/// [`revolve_rings`] for a host that takes control back between its parts.
+pub async fn revolve_rings_in_steps(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh> {
+    check(
+        angle.is_finite()
+            && angle != 0.
+            && angle.abs() <= 360.
+            && (1..=512).contains(&segments),
+        "Invalid revolve angle or segments",
+    )?;
+    check(
+        rings
+            .iter()
+            .flatten()
+            .all(|p| p[0] >= 0. && p.iter().all(|v| v.is_finite())),
+        "Revolve requires nonnegative radii",
+    )?;
+    let points = rings.iter().map(Vec::len).sum::<usize>();
+    check(
+        points.saturating_mul(2 * segments) <= crate::MAX_MESH_TRIANGLES,
+        "Revolve profile/budget exceeded",
+    )?;
     let full = angle.abs() == 360.;
-    check(!full || segments >= 3, "Full revolution requires at least three segments")?;
+    check(
+        !full || segments >= 3,
+        "Full revolution requires at least three segments",
+    )?;
     let rows = if full { segments } else { segments + 1 };
+    let mut batches = Batches::default();
     let mut pieces = Vec::new();
     for region in regions(rings) {
         let base = crate::solid::primitives::triangulate(&region.into())?;
@@ -328,9 +403,12 @@ pub fn revolve_rings(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh>
         let mut mesh = crate::solid::primitives::empty();
         for row in 0..rows {
             let theta = (angle * row as f64 / segments as f64).to_radians();
+            let (s, c) = (theta.sin(), theta.cos());
             for point in base.positions.as_chunks::<3>().0 {
-                mesh.positions.extend([point[0] * theta.cos(), point[0] * theta.sin(), point[1]]);
+                mesh.positions
+                    .extend([point[0] * c, point[0] * s, point[1]]);
             }
+            batches.done(count).await;
         }
         for ring in base.boundary_loops()? {
             for row in 0..segments {
@@ -342,22 +420,20 @@ pub fn revolve_rings(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh>
                     let d = next * count + edge[0];
                     mesh.indices.extend([a, c, b, a, d, c]);
                 }
+                batches.done(ring.len()).await;
             }
         }
         if !full {
-            for triangle in base.indices.as_chunks::<3>().0 {
-                mesh.indices.extend([triangle[0], triangle[1], triangle[2],
-                    segments * count + triangle[2], segments * count + triangle[1], segments * count + triangle[0]]);
+            let last = segments * count;
+            for t in base.indices.as_chunks::<3>().0 {
+                let caps = [t[0], t[1], t[2], last + t[2], last + t[1], last + t[0]];
+                mesh.indices.extend(caps);
             }
         }
         if angle < 0. {
-            for triangle in mesh.indices.as_chunks_mut::<3>().0 { triangle.swap(1, 2); }
+            mesh.reverse_winding();
         }
-        let mut mesh = crate::solid::proximity::weld_exact(&mesh)?;
-        mesh.indices = mesh.indices.as_chunks::<3>().0.iter()
-            .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
-            .flatten().copied().collect();
-        pieces.push(mesh);
+        pieces.push(welded(mesh.positions, mesh.indices).await?);
     }
     crate::solid::primitives::join(&pieces)
 }
@@ -371,77 +447,88 @@ pub fn extrude_rings(
     scale: [f64; 2],
     center: bool,
 ) -> Result<Mesh> {
+    complete(extrude_rings_in_steps(
+        rings, height, slices, twist, scale, center,
+    ))
+}
+/// [`extrude_rings`] for a host that takes control back between its parts.
+pub async fn extrude_rings_in_steps(
+    rings: &Rings,
+    height: f64,
+    slices: usize,
+    twist: f64,
+    scale: [f64; 2],
+    center: bool,
+) -> Result<Mesh> {
     check(
         height.is_finite() && height > 0. && slices <= 513,
         "Invalid extrusion",
     )?;
+    let straight = twist == 0. && scale == [1., 1.];
+    let steps = if straight { 1 } else { slices.max(1) };
+    let points = rings.iter().map(Vec::len).sum::<usize>();
     check(
-        rings
-            .iter()
-            .map(Vec::len)
-            .sum::<usize>()
-            .saturating_mul(if twist != 0. || scale != [1., 1.] {
-                slices.max(1)
-            } else {
-                1
-            })
-            .saturating_mul(2)
-            <= crate::MAX_MESH_TRIANGLES,
+        points.saturating_mul(2 * steps) <= crate::MAX_MESH_TRIANGLES,
         "Extrusion triangle budget exceeded",
     )?;
+    let mut batches = Batches::default();
     let mut pieces = Vec::new();
     for region in regions(rings) {
-        let profile = Profile::from(region);
-        let mut m = crate::solid::primitives::triangulate(&profile)?
-            .thicken([0., 0., height])?
-            .mesh;
-        if twist != 0. || scale != [1., 1.] {
-            // Subdivide every vertical side consistently, retaining triangulated caps.
-            let base = crate::solid::primitives::triangulate(&profile)?;
-            let n = base.positions.len() / 3;
-            let steps = slices.max(1);
-            m = crate::solid::primitives::empty();
-            for row in 0..=steps {
-                let f = row as f64 / steps as f64;
-                let a = (-twist * f).to_radians();
-                for p in base.positions.as_chunks::<3>().0 {
-                    let x = p[0] * (1. + (scale[0] - 1.) * f);
-                    let y = p[1] * (1. + (scale[1] - 1.) * f);
-                    m.positions.extend([
-                        x * a.cos() - y * a.sin(),
-                        x * a.sin() + y * a.cos(),
-                        height * f,
-                    ]);
-                }
-            }
-            for t in base.indices.as_chunks::<3>().0 {
-                m.indices.extend([
-                    t[2],
-                    t[1],
-                    t[0],
-                    t[0] + steps * n,
-                    t[1] + steps * n,
-                    t[2] + steps * n,
-                ]);
-            }
-            for ring in base.boundary_loops()? {
-                for row in 0..steps {
-                    for i in 0..ring.len() - 1 {
-                        let a = ring[i] + row * n;
-                        let b = ring[i + 1] + row * n;
-                        m.indices.extend([a, b, b + n, a, b + n, a + n]);
-                    }
-                }
-            }
+        let base = crate::solid::primitives::triangulate(&Profile::from(region))?;
+        batches.done(base.positions.len() / 3).await;
+        // Whatever the shape of the sides, the straight prism has to be a solid.
+        let mut m = base.thicken([0., 0., height])?.mesh;
+        if !straight {
+            m = twisted(&base, height, steps, twist, scale, &mut batches).await?;
         }
         if center {
             for p in m.positions.as_chunks_mut::<3>().0 {
                 p[2] -= height / 2.
             }
         }
+        batches.done(m.indices.len() / 3).await;
         pieces.push(m);
     }
     crate::solid::primitives::join(&pieces)
+}
+/// Subdivides every vertical side consistently, retaining the triangulated caps.
+async fn twisted(
+    base: &Mesh,
+    height: f64,
+    steps: usize,
+    twist: f64,
+    scale: [f64; 2],
+    batches: &mut Batches,
+) -> Result<Mesh> {
+    let mut m = crate::solid::primitives::empty();
+    let n = base.positions.len() / 3;
+    for row in 0..=steps {
+        let f = row as f64 / steps as f64;
+        let a = (-twist * f).to_radians();
+        let (s, c) = (a.sin(), a.cos());
+        for p in base.positions.as_chunks::<3>().0 {
+            let x = p[0] * (1. + (scale[0] - 1.) * f);
+            let y = p[1] * (1. + (scale[1] - 1.) * f);
+            m.positions.extend([x * c - y * s, x * s + y * c, height * f]);
+        }
+        batches.done(n).await;
+    }
+    let top = steps * n;
+    for t in base.indices.as_chunks::<3>().0 {
+        m.indices
+            .extend([t[2], t[1], t[0], t[0] + top, t[1] + top, t[2] + top]);
+    }
+    for ring in base.boundary_loops()? {
+        for row in 0..steps {
+            for i in 0..ring.len() - 1 {
+                let a = ring[i] + row * n;
+                let b = ring[i + 1] + row * n;
+                m.indices.extend([a, b, b + n, a, b + n, a + n]);
+            }
+            batches.done(ring.len()).await;
+        }
+    }
+    Ok(m)
 }
 
 #[cfg(test)]
@@ -502,7 +589,33 @@ mod tests {
         assert!(twisted.inspect().unwrap().closed && twisted.indices.len() / 3 > 80_000);
         assert!(revolve(&ring, 360., 360, true).unwrap().report.closed);
         assert!(revolve_rings(&vec![ring.clone()], 360., 360).unwrap().inspect().unwrap().closed);
-        assert!(extrude_rings(&vec![ring], 50., 513, 720., [1.; 2], false).is_err());
+        let beyond: Vec<[f64; 2]> = ring.iter().flat_map(|&p| [p; 3]).collect();
+        assert!(extrude_rings(&vec![beyond], 50., 513, 720., [1.; 2], false).is_err());
+    }
+    #[test]
+    fn a_long_outline_is_revolved_like_a_short_one() {
+        let ring = |n: usize| -> Vec<[f64; 2]> {
+            let at = |i: usize| i as f64 * std::f64::consts::TAU / n as f64;
+            (0..n).map(at).map(|a| [20. + 5. * a.cos(), 5. * a.sin()]).collect()
+        };
+        // A torus and a quarter of it: length of the middle circle times the section.
+        for (angle, outline) in [(360., ring(400)), (90., ring(400)), (-90., ring(129))] {
+            for reversed in [false, true] {
+                let mut outline = outline.clone();
+                if reversed {
+                    outline.reverse();
+                }
+                let built = revolve(&outline, angle, 240, true).unwrap();
+                let exact = f64::abs(angle).to_radians() * 20. * area(&outline).abs();
+                assert!(built.report.closed);
+                assert!((built.report.signed_volume_mm3 / exact - 1.).abs() < 1e-3);
+                let open = revolve(&outline, angle, 240, false).unwrap();
+                assert_eq!(open.report.closed, angle == 360.);
+            }
+        }
+        let mut crossed = ring(200);
+        crossed.swap(10, 60);
+        assert!(revolve(&crossed, 360., 100, true).is_err());
     }
     fn square() -> Vec<[f64; 2]> {
         vec![[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]

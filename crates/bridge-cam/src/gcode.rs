@@ -199,7 +199,7 @@ fn plan_beads(
     if mesh.indices.len() / 3 > MAX_SLICE_TRIANGLES {
         return Err(Error::new(
             "TOOLPATH_MESH_LIMIT",
-            "Slicing supports at most 100000 triangles",
+            format!("Slicing supports at most {MAX_SLICE_TRIANGLES} triangles"),
         ));
     }
     let index =

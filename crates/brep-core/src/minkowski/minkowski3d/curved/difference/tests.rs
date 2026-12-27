@@ -155,7 +155,8 @@ fn independent_curved_models_support_union_intersection_difference_and_xor() {
     let b = source(&cube([1, 1, 1], [3, 3, 3]), &k);
     let direct = certify_quadratic_boolean(&a, &b, "union", 1. / 64., 1).unwrap();
     let dispatched = crate::operations::boolean(&a, &b, "union").unwrap();
-    assert_eq!(direct.model(), &dispatched);
+    // The dispatcher also records which source every face descends from.
+    assert_eq!(direct.model().clone().with_sources(&[&a, &b]), dispatched);
 }
 #[test]
 fn independent_curved_boolean_crosses_seams_and_can_be_edited_again() {

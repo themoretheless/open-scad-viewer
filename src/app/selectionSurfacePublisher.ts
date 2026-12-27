@@ -1,4 +1,5 @@
 import type { MeshData } from '../core/mesh'
+import { MAX_MESH_TRIANGLES } from '../core/meshLimits'
 import { SurfaceGroupContentCache } from './surfaceGroupContentCache'
 
 export interface SelectionSurfacePublisherOptions {
@@ -15,7 +16,7 @@ export function createSelectionSurfacePublisher(
   const byVertices = new WeakMap<Float32Array, WeakMap<Uint32Array, Uint32Array>>()
   const cloneResult = options.cloneResult ?? true
   return (mesh: MeshData): MeshData => {
-    if (mesh.faceIdsAuthoritative || mesh.faceIdsInferred || mesh.indices.length / 3 > 100000) return mesh
+    if (mesh.faceIdsAuthoritative || mesh.faceIdsInferred || mesh.indices.length / 3 > MAX_MESH_TRIANGLES) return mesh
     const compute = () => infer(mesh.vertices, mesh.indices)
     let ids: Uint32Array
     if (mesh.geometryAssetId !== undefined) {

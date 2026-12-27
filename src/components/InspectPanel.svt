@@ -106,8 +106,9 @@ function updateOffset(rawValue: string | number) {
 }
 
 const MAX_NUMBER_FORMAT_CACHE_ENTRIES = 32
-const numberFormatCache = new Map<string, Intl.NumberFormat>()
-function getNumberFormatter(locale: string, digits: number): Intl.NumberFormat {
+type NumberText = { format: (value: number) => string }
+const numberFormatCache = new Map<string, NumberText>()
+function getNumberFormatter(locale: string, digits: number): NumberText {
   const key = `${locale}:${digits}`
   let formatter = numberFormatCache.get(key)
   if (!formatter) {
@@ -115,7 +116,15 @@ function getNumberFormatter(locale: string, digits: number): Intl.NumberFormat {
       const oldestKey = numberFormatCache.keys().next().value
       if (oldestKey !== undefined) numberFormatCache.delete(oldestKey)
     }
-    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: digits })
+    const numbers = new Intl.NumberFormat(locale, { maximumFractionDigits: digits })
+    const [zero, minusZero] = [numbers.format(0), numbers.format(-0)]
+    // A value that rounds to nothing has no sign.
+    formatter = {
+      format: value => {
+        const text = numbers.format(value)
+        return text === minusZero ? zero : text
+      },
+    }
     numberFormatCache.set(key, formatter)
   }
   return formatter
@@ -208,6 +217,20 @@ function sourceLocation(source: SourceProvenanceRow) {
               <dt>{{ text.volume }}</dt>
               <dd :title="formatSiUnit(selection.volume, 'volume')">{{ formatNumber(selection.volume) }}</dd>
             </div>
+            <div v-if="selection.part?.kind === 'edge'" data-inspect-property="edge">
+              <dt>{{ text.edge }}</dt>
+              <dd :title="formatSiUnit(selection.part.length, 'length')">{{ formatNumber(selection.part.length) }}</dd>
+            </div>
+            <template v-if="selection.part?.kind === 'control-point'">
+              <div v-if="selection.part.place" data-inspect-property="control-point">
+                <dt>{{ text.controlPoint }}</dt>
+                <dd>{{ text.rowAndColumn.replace('{row}', String(selection.part.place[0])).replace('{column}', String(selection.part.place[1])) }}</dd>
+              </div>
+              <div data-inspect-property="weight">
+                <dt>{{ text.weight }}</dt>
+                <dd>{{ formatNumber(selection.part.weight) }}</dd>
+              </div>
+            </template>
           </dl>
 
           <div v-if="selection.centroid" class="vector-property" data-inspect-property="centroid">
@@ -400,7 +423,7 @@ function sourceLocation(source: SourceProvenanceRow) {
             </button>
           </div>
 
-          <div class="clip-direction" :aria-label="text.clippedSide">
+          <div v-if="sectionEnabled" class="clip-direction" :aria-label="text.clippedSide">
             <span>{{ text.clippedSide }}</span>
             <strong>{{ sectionFlip ? text.negative : text.positive }} {{ sectionAxis.toUpperCase() }}</strong>
           </div>

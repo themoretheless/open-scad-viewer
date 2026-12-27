@@ -88,6 +88,11 @@ export function topoIdFromParts(high: bigint | number, low: bigint | number, kin
   return `${PREFIX[kind]}:${hi.toString(16).padStart(16, '0')}${lo.toString(16).padStart(16, '0')}`
 }
 
+/** A name for a part that has none of its own, made of the text that identifies it. */
+export function topoIdFromText(text: string, kind: TopoKind): TopoId {
+  return `${PREFIX[kind]}:${sha256Hex(text).slice(0, 32)}`
+}
+
 function requireId(id: TopoId, label: string, kind?: TopoKind): TopoId {
   if (!isTopoId(id)) throw new Error(`Invalid ${label} topology id`)
   if (kind && !id.startsWith(`${PREFIX[kind]}:`)) {

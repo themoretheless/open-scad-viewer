@@ -139,7 +139,7 @@ thread_local! {
     static JOBS: std::cell::RefCell<AnalysisJobs> = std::cell::RefCell::new(AnalysisJobs::default());
 }
 const MAX_ANALYSIS_JOBS: usize = 2;
-const MAX_ANALYSIS_TRIANGLES: usize = 750_000;
+const MAX_ANALYSIS_TRIANGLES: usize = polygon_core::MAX_SCENE_TRIANGLES;
 
 pub fn start_solid_analysis(
     id: u32,

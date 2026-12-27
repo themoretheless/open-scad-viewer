@@ -1,4 +1,4 @@
-use crate::{MAX_MESH_TRIANGLES, MAX_VERTICES, Result, check};
+use crate::{MAX_SCENE_TRIANGLES, Result, check};
 
 /// Borrowed binary64 xyz/triangle buffers. Methods validate before traversal.
 /// UVs are optional and validated, but do not participate in topology.
@@ -16,6 +16,7 @@ impl<'a> MeshView<'a> {
             uv: None,
         }
     }
+    /// A view may show a whole scene; whoever builds a solid limits it more tightly.
     pub fn validate(&self) -> Result<()> {
         check(
             self.positions.len().is_multiple_of(3)
@@ -25,8 +26,8 @@ impl<'a> MeshView<'a> {
             "Malformed triangle mesh.",
         )?;
         check(
-            self.indices.len() / 3 <= MAX_MESH_TRIANGLES
-                && self.positions.len() / 3 <= MAX_VERTICES,
+            self.indices.len() / 3 <= MAX_SCENE_TRIANGLES
+                && self.positions.len() / 3 <= 3 * MAX_SCENE_TRIANGLES,
             "Mesh exceeds the mesh resource budget.",
         )?;
         if let Some(uv) = &self.uv {

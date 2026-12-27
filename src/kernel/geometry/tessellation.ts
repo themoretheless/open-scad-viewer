@@ -46,13 +46,5 @@ export function thickenNurbsMesh(mesh: NurbsMesh, vector: number[]): NurbsMesh {
   }
 }
 export function exportNurbsStl(mesh: NurbsMesh): string {
-  try {
-    return exportPolygonStl(mesh)
-  } catch (error) {
-    // Preserve the requested ASCII encoding and original geometry. The
-    // binary writer checks the mesh again at its stored float32 precision.
-    if (error instanceof Error && error.message === 'STL export exceeds 4 MiB.')
-      error.message += ' Choose stl_binary for a compact mesh or lower the tessellation resolution.'
-    throw error
-  }
+  return exportPolygonStl(mesh)
 }

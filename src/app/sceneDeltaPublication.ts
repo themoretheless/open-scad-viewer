@@ -33,7 +33,7 @@ export interface CarriedSelectionTarget {
   readonly isIsolated: boolean
   selectMesh(index: number | null): void
   toggleIsolateSelection(): boolean
-  restoreNativeFaceSelection(previous: MeshData, hit: PickHit, index: number): boolean
+  restoreNativeSelection(previous: MeshData, hit: PickHit, index: number): boolean
 }
 
 export interface SelectionPlan {
@@ -51,7 +51,7 @@ export type CarriedSelectionOutcome = 'carried' | 'restored' | 'cleared' | 'none
 export function reconcileCarriedSelection(
   target: CarriedSelectionTarget,
   plan: SelectionPlan,
-  previousFace: { readonly mesh: MeshData; readonly hit: PickHit } | null,
+  previousPart: { readonly mesh: MeshData; readonly hit: PickHit } | null,
 ): CarriedSelectionOutcome {
   const planned = plan.nextSelectedIndex
   if (planned === null) {
@@ -61,10 +61,9 @@ export function reconcileCarriedSelection(
   }
   if (target.selectedIndex === planned && target.isIsolated === plan.nextIsolated) return 'carried'
   if (target.selectedIndex !== planned) {
-    const faceRestored = previousFace
-      ? target.restoreNativeFaceSelection(previousFace.mesh, previousFace.hit, planned)
-      : false
-    if (!faceRestored) target.selectMesh(planned)
+    // A part that is not found at once is searched further while its body stays selected.
+    const restored = previousPart ? target.restoreNativeSelection(previousPart.mesh, previousPart.hit, planned) : false
+    if (!restored) target.selectMesh(planned)
   }
   if (target.isIsolated !== plan.nextIsolated) target.toggleIsolateSelection()
   return 'restored'

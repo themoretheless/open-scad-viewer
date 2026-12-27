@@ -264,7 +264,7 @@ function takeResponse(packed: bigint): unknown {
 }
 function request(op: number, value: unknown): unknown {
   initialize()
-  const bytes = encodeBinary(value),
+  const bytes = encodeBinary(value, { denseArrays: true }),
     ptr = writeLinear(wasmMemory, len => wasm.abi_alloc(len), bytes)
   if (!ptr) throw new Error('WASM request allocation failed')
   try {

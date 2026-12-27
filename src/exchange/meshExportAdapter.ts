@@ -307,17 +307,51 @@ export function deriveExportPartMetadataForDisplay(
   return derivePartMetadataFromBounds(nonEmpty, nonEmpty.map(boundsFromDisplayMesh), traces)
 }
 
-function flattenGroup(meshes: readonly MeshData[]): NurbsMesh {
-  const { positions, indices } = flattenGroupGeometry(meshes)
-  const report = inspectNurbsMesh(positions, indices)
+type MeshDefect = 'boundaryEdges' | 'nonManifoldEdges' | 'orientationConflicts' | 'degenerateTriangles'
+
+function inspected({ positions, indices }: Pick<NurbsMesh, 'positions' | 'indices'>): NurbsMesh {
   return {
     positions,
     indices,
     report: {
-      ...report,
+      ...inspectNurbsMesh(positions, indices),
       construction: 'sampled_surface',
       errorBoundCertified: false,
       selfIntersectionStatus: 'not_checked',
+    },
+  }
+}
+
+/**
+ * All parts one after another. Bodies that touch keep their own vertices, so every one of
+ * them stays closed, and the report of the whole is the sum of theirs.
+ */
+function joined(parts: readonly NurbsMesh[]): NurbsMesh {
+  if (parts.length < 2) return parts[0] ?? inspected(flattenGroupGeometry([]))
+  const sum = (key: 'triangleCount' | 'vertexCount' | MeshDefect | 'signedVolumeMm3') =>
+    parts.reduce((total, part) => total + part.report[key], 0)
+  const positions = new Float64Array(3 * sum('vertexCount'))
+  const indices = new Uint32Array(3 * sum('triangleCount'))
+  let vertex = 0
+  let corner = 0
+  for (const part of parts) {
+    positions.set(part.positions, 3 * vertex)
+    for (let i = 0; i < part.indices.length; i++) indices[corner++] = vertex + part.indices[i]!
+    vertex += part.positions.length / 3
+  }
+  return {
+    positions,
+    indices,
+    report: {
+      ...parts[0]!.report,
+      triangleCount: sum('triangleCount'),
+      vertexCount: sum('vertexCount'),
+      boundaryEdges: sum('boundaryEdges'),
+      nonManifoldEdges: sum('nonManifoldEdges'),
+      orientationConflicts: sum('orientationConflicts'),
+      degenerateTriangles: sum('degenerateTriangles'),
+      closed: parts.every(part => part.report.closed),
+      signedVolumeMm3: sum('signedVolumeMm3'),
     },
   }
 }
@@ -328,12 +362,11 @@ export function flattenExportMeshes(
   traces?: readonly ExportScenePartTrace[],
   title?: string,
 ): ExportSceneMesh {
-  const combined = flattenGroup(meshes)
   const nonEmpty = meshes.filter(m => m.indices.length > 0)
-  const parts = nonEmpty.map(m => flattenGroup([m]))
+  const parts = nonEmpty.map(m => inspected(flattenGroupGeometry([m])))
   const partMeta = parts.length > 0 ? deriveExportPartMetadata(nonEmpty, parts, traces) : undefined
   return {
-    ...combined,
+    ...joined(parts),
     parts,
     ...(partMeta ? { partMeta } : {}),
     ...(title ? { title } : {}),

@@ -153,8 +153,8 @@ pub(crate) fn validate_nested(root: NestedProgram<'_>) -> crate::Result<()> {
         if nodes > 25_000
             || edges > 100_000
             || points > 100_000
-            || mesh_vertices > 300_000
-            || mesh_triangles > 100_000
+            || mesh_vertices > crate::MAX_VERTICES
+            || mesh_triangles > crate::MAX_MESH_TRIANGLES
         {
             return Err(crate::fail("Geometry program aggregate budget exceeded"));
         }

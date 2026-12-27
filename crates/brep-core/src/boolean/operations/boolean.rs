@@ -19,12 +19,11 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let result = boolean_keeping_coplanar_faces(a, b, operation)?;
     // Approximate coplanar cleanup: merge adjacent faces on one plane and drop
     // their shared edges and collinear vertices. Optional, like the seam pass.
-    Ok(
-        match super::coincident_faces::merge_coplanar_faces(&result) {
-            Ok((model, _)) => model,
-            Err(_) => result,
-        },
-    )
+    let result = match super::coincident_faces::merge_coplanar_faces(&result) {
+        Ok((model, _)) => model,
+        Err(_) => result,
+    };
+    Ok(result.with_sources(&[a, b]))
 }
 /// [`boolean`] without the final coplanar face merge: adjacent coplanar
 /// fragments produced by the Boolean are kept as separate faces.

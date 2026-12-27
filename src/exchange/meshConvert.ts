@@ -9,7 +9,7 @@ import type { MeshData } from '../core/mesh'
 import type { PolygonMesh } from '../kernel/geometry/polygon'
 import { inspectNurbsMesh, type NurbsMesh } from '../kernel/geometry/tessellation'
 import { flattenExportMeshes } from './meshExportAdapter'
-import { exportMeshFormat, exportMeshFormatCompressed } from './meshExportFormats'
+import { exportMeshFormat, exportMeshFormatCompressed, MAX_FILE_BYTES } from './meshExportFormats'
 import {
   isMeshExportFormat,
   MESH_EXPORT_FORMATS,
@@ -41,6 +41,8 @@ export interface MeshExportOptions {
   readonly triangleColors?: Uint32Array | undefined
   /** Unit of the written coordinates; default millimetres. 3MF and AMF always declare millimetres. */
   readonly unit?: DocumentLengthUnit | undefined
+  /** Largest file; the default is what the app saves to disk. */
+  readonly maxOutputBytes?: number | undefined
 }
 export interface MeshConvertOptions extends MeshImportOptions, Omit<MeshExportOptions, 'unit'> {}
 export type MeshExportArtifact = Awaited<ReturnType<typeof exportMeshFormatCompressed>>
@@ -106,10 +108,11 @@ export async function exportMesh(
 ): Promise<MeshExportArtifact> {
   if (!isMeshExportFormat(target)) throw new Error(`Unsupported target format ${JSON.stringify(target)}.`)
   onProgress?.({ phase: 'inspect', completed: 0, total: 2 })
+  const { unit, maxOutputBytes = MAX_FILE_BYTES } = options
   const serialize = (prepared: NurbsMesh) =>
     (options.compressed ?? true)
-      ? exportMeshFormatCompressed(prepared, target, options.unit)
-      : exportMeshFormat(prepared, target, options.unit)
+      ? exportMeshFormatCompressed(prepared, target, unit, maxOutputBytes)
+      : exportMeshFormat(prepared, target, unit, maxOutputBytes)
 
   const quality = options.quality ?? 'viewport'
   const source = typeof options.source === 'string' ? options.source.trim() : ''
@@ -159,12 +162,13 @@ export async function convertMeshFile(
 ): Promise<MeshConvertResult> {
   if (!isMeshExportFormat(target)) throw new Error(`Unsupported target format ${JSON.stringify(target)}.`)
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  const { compressed = true, ...importOptions } = options
+  const { compressed = true, maxOutputBytes, ...importOptions } = options
   const imported = await importMeshFile(fileName, bytes, importOptions, progress => {
     onProgress?.({ ...progress, total: 7 })
   })
   const { triangleColors } = imported
-  const artifact = await exportPolygonMesh(imported, target, { compressed, triangleColors }, progress => {
+  const exportOptions = { compressed, triangleColors, maxOutputBytes }
+  const artifact = await exportPolygonMesh(imported, target, exportOptions, progress => {
     onProgress?.({ phase: progress.phase, completed: progress.completed + 5, total: 7 })
   })
   return Object.freeze({

@@ -118,6 +118,18 @@ impl Plane {
     pub(super) fn flip(&mut self) {
         self.normal = self.normal.map(|v| -v);
     }
+    /// Where a line that reaches from `a` to `b` meets the plane, `t` of the way along. Across an
+    /// axis the coordinate is that of the plane, without the rounding of `t`: the faces of a box
+    /// stay in one plane to the last bit.
+    fn meets(self, a: Point, b: Point, t: f64) -> Point {
+        std::array::from_fn(|axis| {
+            if self.normal[(axis + 1) % 3] == 0. && self.normal[(axis + 2) % 3] == 0. {
+                self.origin[axis]
+            } else {
+                a[axis] + t * (b[axis] - a[axis])
+            }
+        })
+    }
 }
 #[derive(Clone)]
 pub(super) struct Polygon {
@@ -237,8 +249,7 @@ pub(super) fn split(plane: Plane, polygons: Vec<Polygon>, eps: f64, budget: &mut
                         if !t.is_finite() || !(0. ..=1.).contains(&t) {
                             return Err(numeric("Unstable plane intersection"));
                         }
-                        let point =
-                            std::array::from_fn(|axis| a[axis] + t * (next[axis] - a[axis]));
+                        let point = plane.meets(a, next, t);
                         f.push(point);
                         b.push(point);
                     }

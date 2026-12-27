@@ -62,7 +62,7 @@ function cancel(){version++;previewEpoch.value++;cancelMainSolid();busy.value=fa
 watch(()=>props.externalPreviewEpoch,cancel,{flush:'sync'})
 watch(()=>o.value.action,a=>{o.value.mode=a==='mirror'?'copy':a==='hole'?'plain':a==='thread'?'internal':a==='joint'?'revolute':'min'});
 watch(()=>props.source,cancel);watch(()=>props.selection,cancel,{deep:true});watch([jointMin,jointMax],cancel);watch(o,()=>{cancel();error.value='';info.value=''},{deep:true});onUnmounted(cancel)
-function picked(){if(props.hit){o.value.origin=[...props.hit.point];o.value.axis=props.hit.normal.map(v=>-v) as [number,number,number]}}
+function picked(){if(props.hit){o.value.origin=[...props.hit.point];if(!props.hit.native)o.value.axis=props.hit.normal.map(v=>-v) as [number,number,number]}}
 async function calculate(apply=false){
  previewEpoch.value++
  error.value='';if(!props.ready){error.value=label('Сначала соберите текущий код','Build the current source first');return}

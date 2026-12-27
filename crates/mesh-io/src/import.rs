@@ -1,8 +1,7 @@
 //! Bounded native mesh decoders and import welding.
 use crate::{Error, Result, color};
 use std::collections::BTreeMap;
-pub const MAX_TRIANGLES: usize = 250_000;
-pub const MAX_VERTICES: usize = 750_000;
+pub use mesh_topology::{MAX_MESH_TRIANGLES as MAX_TRIANGLES, MAX_VERTICES};
 #[derive(Clone, Debug)]
 pub struct RawMesh {
     pub positions: Vec<f64>,

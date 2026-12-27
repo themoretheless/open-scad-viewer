@@ -145,3 +145,14 @@ export function meshTransferables(meshes: readonly MeshData[]): ArrayBuffer[] {
 
   return [...buffers]
 }
+
+/** Positions-only (stride 3) copy of an interleaved position+normal vertex array. */
+export function extractPositions(vertices: Float32Array): Float32Array {
+  const positions = new Float32Array(vertices.length / 2)
+  for (let source = 0, target = 0; source < vertices.length; source += 6, target += 3) {
+    positions[target] = vertices[source]!
+    positions[target + 1] = vertices[source + 1]!
+    positions[target + 2] = vertices[source + 2]!
+  }
+  return positions
+}

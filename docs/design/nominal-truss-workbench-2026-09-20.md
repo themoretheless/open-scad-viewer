@@ -19,7 +19,7 @@ finished-solid model by attaching analysis results to it.
 The new `latticeGraph` request runs placement/welding and native graph generation
 inside the existing CAD worker. Only geometry arrays and scalar options cross
 the request boundary; scene buffers are cloned, not transferred. Admission is
-bounded at 100,000 source triangles/16 MiB, 125 distinct graph nodes/400 unique
+bounded at 250,000 source triangles/24 MiB, 125 distinct graph nodes/400 unique
 members and finite three-dimensional bounds. Planar/duplicate-node graphs fail
 with a recoverable operation error. Result validation binds the nominal model
 kind, coordinates, counts and edge indices before the UI receives the graph.

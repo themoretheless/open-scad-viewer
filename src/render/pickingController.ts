@@ -65,7 +65,7 @@ export function isSectionClipped(
 
 export function selectionCandidateKey(hit: PickHit, selectionMode: SelectionMode): string {
   if (selectionMode === 'object') return `o:${hit.meshIndex}`
-  if (selectionMode === 'face') {
+  if (selectionMode !== 'point') {
     return hit.faceId === null ? `f:${hit.meshIndex}:t${hit.triangleIndex}` : `f:${hit.meshIndex}:${hit.faceId}`
   }
   // Flat-shaded meshes may duplicate a geometric vertex for each face. A

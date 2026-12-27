@@ -99,7 +99,7 @@ export interface UseBuildAndRendererLifecycleOptions {
   syncSourceHighlightFromEditor: () => void
   syncCameraState: (camera: CameraState) => void
   isComponentActive: () => boolean
-  showNotice: (message: string) => void
+  showNotice: (message: string, milliseconds?: number) => void
   translate: (key: string) => string
 }
 

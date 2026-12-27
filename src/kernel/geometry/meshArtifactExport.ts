@@ -17,26 +17,19 @@ function copyArtifact(result: number): Uint8Array {
   }
 }
 
+const geometry = (part: Mesh) => ({ positions: part.positions, indices: part.indices })
+/** The parts are the objects of the document; the joined mesh is needed only without them. */
+const objects = (mesh: Mesh & { parts?: Mesh[] }) => ({
+  mesh: mesh.parts?.length ? { positions: [], indices: [] } : geometry(mesh),
+  parts: (mesh.parts ?? []).map(geometry),
+})
+
 export function export3mfModelInKernel(mesh: Mesh & { parts?: Mesh[] }): Uint8Array {
-  const geometry = (part: Mesh) => ({ positions: part.positions, indices: part.indices })
-  return copyArtifact(
-    callGeometryRust<number>('mesh_export_3mf_model', {
-      mesh: geometry(mesh),
-      parts: (mesh.parts ?? []).map(geometry),
-    }),
-  )
+  return copyArtifact(callGeometryRust<number>('mesh_export_3mf_model', objects(mesh)))
 }
 
 export function export3mfInKernel(mesh: PaintedMesh & { parts?: Mesh[] }, compressed: boolean): Uint8Array {
-  const geometry = (part: Mesh) => ({ positions: part.positions, indices: part.indices })
-  return copyArtifact(
-    callGeometryRust<number>('mesh_export_3mf', {
-      mesh: geometry(mesh),
-      parts: (mesh.parts ?? []).map(geometry),
-      compressed,
-      ...paint(mesh),
-    }),
-  )
+  return copyArtifact(callGeometryRust<number>('mesh_export_3mf', { ...objects(mesh), compressed, ...paint(mesh) }))
 }
 
 export function exportMeshArtifactInKernel(

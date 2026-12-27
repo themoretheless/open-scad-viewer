@@ -1,6 +1,10 @@
 //! Places where the triangles of one mesh cross or overlap each other.
 use super::*;
 
+/// Enough to search the largest mesh: a triangle of a dense sphere takes about
+/// sixty units, whatever the size of the mesh.
+pub const MAX_INTERSECTION_WORK: usize = 20_000_000;
+
 /// First disallowed contact at a relative tolerance, not an exact B-rep certificate.
 /// Triangle indices refer to the original input. Degenerate inputs are refused.
 #[derive(Clone, Debug)]
@@ -44,7 +48,9 @@ pub(super) fn intersection_mesh(
     max_work: usize,
 ) -> Result<(Mesh, Point, f64)> {
     mesh.validate()?;
-    if !(1e-12..=1e-5).contains(&relative_tolerance) || max_work == 0 || max_work > 8_000_000 {
+    if !(1e-12..=1e-5).contains(&relative_tolerance)
+        || !(1..=MAX_INTERSECTION_WORK).contains(&max_work)
+    {
         return Err(invalid("Invalid intersection tolerance or work budget"));
     }
     if mesh.indices.is_empty() {

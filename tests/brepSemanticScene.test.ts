@@ -159,7 +159,8 @@ describe('real B-rep SemanticProgram scene assembly', () => {
     const second = (await buildBrepSemanticScene(lower('module changed(){cube(1);}changed();'), policy)).result
       .meshes[0]
     expect(first.entityId).not.toBe(second.entityId)
-    expect(first.nativeGeometry!.revision).toBe(second.nativeGeometry!.revision)
+    const model = (mesh: typeof first) => JSON.parse(mesh.nativeGeometry!.geometryJson).geometry
+    expect(model(first)).toEqual(model(second))
     expect(() =>
       assertNativeReferenceCurrent(second.nativeGeometry!, nativeFaceReference(first.nativeGeometry!, 0)),
     ).toThrow(/stale/)

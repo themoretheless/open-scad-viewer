@@ -93,6 +93,22 @@ fn boxes_sharing_faces_edges_and_corners() {
     close(balanced(&a, &pocket), [0.125, 0.008, 0.117]);
 }
 
+#[test]
+fn faces_across_an_axis_stay_in_one_plane_to_the_last_bit() {
+    let a = cube([2.; 3], false).unwrap();
+    let b = moved(&a, [0.1, 0.2, 0.3]);
+    for (operation, expected) in [
+        (Operation::Union, 4),
+        (Operation::Intersection, 2),
+        (Operation::Difference, 3),
+    ] {
+        // Without the places where a diagonal of one box meets a face of the other.
+        let mesh = crate::solid::boolean::simplify(&run(&a, &b, operation)).unwrap();
+        let levels = crate::solid::boolean::tests::levels(&mesh);
+        assert_eq!(levels, [expected; 3], "{operation:?}");
+    }
+}
+
 fn turned(mesh: &Mesh, degrees: f64) -> Mesh {
     let (s, c) = degrees.to_radians().sin_cos();
     mesh.transform([

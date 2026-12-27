@@ -1,10 +1,11 @@
 //! 3MF model document admission and serialization, before OPC packaging.
 use crate::export_file::Number;
 use crate::{MeshView, Result, check, color, error};
+use mesh_topology::MAX_SCENE_TRIANGLES;
 use std::fmt::{self, Write};
-// The final compressed artifact has a separate 4 MiB limit. Bound the expanded
-// document without rejecting valid compressible models at that smaller limit.
-pub const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
+/// Bound of the document before it is packed: that of a file, so that it also
+/// fits the package when it is stored without compression.
+pub const MAX_MODEL_BYTES: usize = crate::mesh_export::MAX_BYTES;
 struct Document(Vec<u8>);
 impl Write for Document {
     fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -51,7 +52,7 @@ pub fn export_colored(
             .checked_add(part.positions.len() / 3)
             .ok_or_else(|| error("3MF resource budget exceeded."))?;
         check(
-            triangles <= 100_000 && vertices <= 300_000,
+            triangles <= MAX_SCENE_TRIANGLES && vertices <= 3 * MAX_SCENE_TRIANGLES,
             "3MF resource budget exceeded.",
         )?;
         let r = part.inspect()?;
@@ -119,7 +120,7 @@ pub fn export_colored(
         out.write_str("</build></model>")?;
         Ok(())
     })();
-    result.map_err(|_| error("3MF expanded model exceeds 64 MiB or allocation failed."))?;
+    result.map_err(|_| error("3MF expanded model exceeds 128 MiB or allocation failed."))?;
     Ok(out.0)
 }
 

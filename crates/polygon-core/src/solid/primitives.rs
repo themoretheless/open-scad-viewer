@@ -310,7 +310,7 @@ pub async fn hull_in_steps(meshes: &[&Mesh]) -> Result<Mesh> {
     })
 }
 /// Points of a hull: its cost is close to linear, so the bound is that of a mesh.
-const MAX_HULL_POINTS: usize = 100_000;
+const MAX_HULL_POINTS: usize = mesh_topology::MAX_MESH_TRIANGLES;
 
 /// Tests every face against every point; needs no simple outline around the visible faces.
 fn scan_hull(

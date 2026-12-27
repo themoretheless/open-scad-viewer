@@ -38,7 +38,7 @@ describe('reconcileCarriedSelection', () => {
     isIsolated,
     selectMesh: vi.fn(),
     toggleIsolateSelection: vi.fn(() => true),
-    restoreNativeFaceSelection: vi.fn(() => false),
+    restoreNativeSelection: vi.fn(() => false),
   })
 
   it('keeps a selection the renderer already carried', () => {

@@ -772,7 +772,7 @@ mod mesh_tests {
             use value_codec::{Deserialize, Serialize};
             assert_eq!(Program::from_value(valid.to_value()).unwrap(), valid);
         }
-        let huge = make(vec![0.; 300_001 * 3], vec![]);
+        let huge = make(vec![0.; (crate::MAX_VERTICES + 1) * 3], vec![]);
         assert!(huge.validate().is_err());
         let mut arena = huge.nodes;
         arena.push(Node::Empty);

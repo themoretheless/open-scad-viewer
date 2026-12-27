@@ -76,6 +76,8 @@ export interface SceneUniformParams {
   gridExtent: number
   gridFadeDistance: number
   theme: RenderTheme
+  /** Size of the viewport in CSS pixels; lines of a fixed width need it. */
+  viewport: readonly [number, number]
   /** Shadows sample the map only when enabled, a map exists, and bounds exist. */
   shadowActive: boolean
   bounds: ShadowBounds | null
@@ -83,7 +85,8 @@ export interface SceneUniformParams {
 
 /**
  * Fills the whole Scene uniform scratch (camera VP + inverse, eye, light,
- * ambient, section plane, grid options, theme tail, shadow tail). The shadow
+ * ambient, section plane, grid options, theme tail, shadow tail). The fourth
+ * components of light and ambient carry the viewport size. The shadow
  * tail carries the light VP plus (enabled, texel, bias, strength); enabled 0
  * keeps every sampling shader on the pixel-identical unshadowed path.
  */
@@ -106,12 +109,12 @@ export function fillSceneUniforms(sd: Float32Array, params: SceneUniformParams) 
   sd[lightOff] = 0.55
   sd[lightOff + 1] = 0.75
   sd[lightOff + 2] = 0.45
-  sd[lightOff + 3] = 0
+  sd[lightOff + 3] = params.viewport[0]
   const ambientOff = SCENE_UNIFORM_LAYOUT.ambientFloatOffset
   sd[ambientOff] = 0.22
   sd[ambientOff + 1] = 0.22
   sd[ambientOff + 2] = 0.24
-  sd[ambientOff + 3] = 1
+  sd[ambientOff + 3] = params.viewport[1]
   const sectionOff = SCENE_UNIFORM_LAYOUT.sectionFloatOffset
   sd[sectionOff] = params.sectionNormal[0]
   sd[sectionOff + 1] = params.sectionNormal[1]

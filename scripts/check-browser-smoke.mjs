@@ -19,6 +19,7 @@ import { runControlModels } from './browserSmokeControlModels.mjs'
 import { dimensionFieldKeys } from './browserSmokeDimensionEnter.mjs'
 import { solidActionLatency, timingTable } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
+import { everyChunkLoadsFirst } from './browserSmokeChunks.mjs'
 import { refusedChamferMarksItsEdge } from './browserSmokeRefusedEdge.mjs'
 import { linkedArrayEditing } from './browserSmokeLinkedArray.mjs'
 import { printJobForMachine } from './browserSmokePrintJob.mjs'
@@ -177,6 +178,10 @@ try {
     assert.equal(await page.evaluate(() => window.__osvTest?.renderSeam), 'recording')
     await ready()
   })
+
+  await step('every chunk of the build loads on its own', () =>
+    everyChunkLoadsFirst(browser, root, `http://127.0.0.1:${server.address().port}`),
+  )
 
   await step('main window passes the accessibility audit', async () => {
     assert.deepEqual(await page.evaluate(() => window.__osvTest.accessibility()), [])

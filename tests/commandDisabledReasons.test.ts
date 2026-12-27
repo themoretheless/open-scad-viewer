@@ -58,7 +58,7 @@ describe('disabled command reasons', () => {
         canPreviousView: ref(false),
         editorOpen: ref(false),
         mainTools: () => null,
-        viewport: { projection: ref('perspective') },
+        viewport: { projection: ref('perspective'), partModes: ref({ edge: false, controlPoint: false }) },
         section: { sectionAvailable: ref(false), sectionEnabled: ref(false) },
       } as unknown as Parameters<typeof usePaletteCommands>[0])
       const disabled = paletteCommands.value.filter(command => command.enabled === false)

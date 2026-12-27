@@ -10,6 +10,7 @@ component DockRail {
       role: "tablist";
       ariaLabel: state.sidebarLabel;
       ariaOrientation: "vertical";
+      ariaMultiselectable: state.paired;
       gap: tokens.gap;
       for tab in state.tabs key tab.id {
         IconButton {
@@ -17,15 +18,28 @@ component DockRail {
           role: "tab";
           ariaLabel: tab.label;
           title: tab.label;
-          active: state.dockTab === tab.id;
-          ariaSelected: state.dockTab === tab.id;
-          ariaControls: "dock-panel";
+          active: tab.shown;
+          ariaSelected: tab.shown;
+          ariaControls: tab.panelId;
           tabindex: state.dockTab === tab.id ? 0: - 1;
           clicked -> actions.selectDockTab(tab.id);
           keydown -> actions.dockTabKeydown();
           SvgIcon {
             path: tab.iconPath;
           }
+        }
+      }
+    }
+    if state.canPair {
+      IconButton {
+        class: "dock-pair";
+        ariaLabel: state.pairLabel;
+        title: state.pairLabel;
+        active: state.paired;
+        ariaPressed: state.paired;
+        clicked -> actions.toggleDockPair();
+        SvgIcon {
+          path: "M4 5h16v14H4zM12 5v14";
         }
       }
     }

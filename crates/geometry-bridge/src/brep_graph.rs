@@ -1,5 +1,6 @@
 //! Native execution and liveness for an ordered B-rep geometry DAG.
 //! This is not yet admission of the complete SemanticProgram envelope.
+use super::brep_construction::{Built, origins};
 use super::brep_session::{Committed, Outcome, Session};
 use super::{Result, Value, field, input};
 use value_codec::json;
@@ -54,10 +55,11 @@ pub(crate) struct PreparedGraph {
     selection: Option<super::brep_result::Selection>,
 }
 impl PreparedGraph {
-    pub fn finish(self) -> std::result::Result<Value, GraphFailure> {
+    pub fn finish(mut self) -> std::result::Result<Value, GraphFailure> {
         let completed_nodes = self.runner.completed_nodes();
+        let built = self.runner.take_built();
         let bundle = self.runner.commit()?;
-        serialize_bundle(bundle, self.selection, completed_nodes)
+        serialize_bundle(bundle, self.selection, completed_nodes, &built)
     }
 }
 
@@ -107,7 +109,15 @@ fn serialize_bundle(
     bundle: Committed,
     selection: Option<super::brep_result::Selection>,
     completed_nodes: usize,
+    built: &[Built],
 ) -> std::result::Result<Value, GraphFailure> {
+    let construction: Vec<_> = bundle
+        .outcomes()
+        .map(|outcome| match outcome {
+            Outcome::Empty { .. } => Vec::new(),
+            Outcome::Value { geometry, .. } => origins(built, geometry),
+        })
+        .collect();
     let outcomes: Vec<Value> = bundle
         .outcomes()
         .map(|outcome| match outcome {
@@ -118,8 +128,7 @@ fn serialize_bundle(
             } => json!({"tag":"value","valueType":value_type,"geometry":geometry}),
         })
         .collect();
-    let mut report =
-        json!({"tag":"committed","completedNodes":completed_nodes,"outcomes":outcomes});
+    let mut report = json!({"tag":"committed","completedNodes":completed_nodes,"outcomes":outcomes,"construction":construction});
     if let Some(selection) = selection {
         let items: Vec<Value> = selection
             .items

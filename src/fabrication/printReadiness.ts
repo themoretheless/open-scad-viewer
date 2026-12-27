@@ -105,8 +105,8 @@ export interface PrintReadinessReport {
   intersections: ReturnType<typeof inspectSolidIntersections>
 }
 
-/** The kernel's own cap: 100,000 triangles, the most that are sliced, need about 6.2 million units and 0.4 s. */
-const PRINT_CHECK_MAX_WORK = 8_000_000
+/** The kernel's own cap: 250,000 triangles, the most that are sliced, need about 16 million units and 1 s. */
+const PRINT_CHECK_MAX_WORK = 20_000_000
 
 /** Mandatory slicer gate. All geometric predicates and intersection work stay in Rust. */
 export function assertPrintReady(mesh: PolygonMesh, options: SolidIntersectionOptions = {}): PrintReadinessReport {

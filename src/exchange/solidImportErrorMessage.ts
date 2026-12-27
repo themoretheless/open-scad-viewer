@@ -1,3 +1,5 @@
+import { BODY_MESH_TOO_LARGE } from '../core/directDocumentLimits'
+
 /** Import-specific guidance; kernel errors outside import keep their own diagnostics. */
 export function solidImportErrorMessage(error: unknown, locale: 'ru' | 'en'): string {
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Error:\s*/, '')
@@ -5,6 +7,10 @@ export function solidImportErrorMessage(error: unknown, locale: 'ru' | 'en'): st
     'Invalid body mesh.': [
       'Сетка тела повреждена: проверьте координаты вершин и индексы треугольников в JSON или экспортируйте проект заново.',
       'The body mesh is invalid: check vertex coordinates and triangle indices in the JSON, or export the project again.',
+    ],
+    [BODY_MESH_TOO_LARGE]: [
+      'Сетка тела больше 100 000 треугольников или вершин. Выберите более грубую сетку.',
+      BODY_MESH_TOO_LARGE,
     ],
     'Invalid direct modeling document.': [
       'Неверная структура проекта Solid. Откройте JSON, экспортированный из Solid.',

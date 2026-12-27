@@ -98,8 +98,8 @@ initial machine positioning, acceleration, heating, cooling and firmware timing.
 
 ## Bounds and supported geometry
 
-The browser admits up to 100,000 triangles and 16 MiB of scene mesh data.
-The native adapter accepts up to 100,000 mesh triangles and limits cumulative section
+The browser admits up to 250,000 triangles and 24 MiB of scene mesh data.
+The native adapter accepts up to 250,000 mesh triangles and limits cumulative section
 triangle visits to 10,000,000. The planner additionally bounds section geometry,
 total plan geometry, scan lines, geometric work and the layer count. Both file
 input and output are bounded; see the current constants and numeric range in

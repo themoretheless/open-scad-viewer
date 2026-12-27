@@ -240,9 +240,21 @@ export function createOwnNurbsResolver(
   const transferredTrimLoops = new Map<string, NurbsCurve[][]>()
   const constructionReports: Record<string, object> = {}
   let meshTriangles = 0
+  /** Steps that were given a body, so their own body has a history in the kernel. */
+  const madeOfBodies = new Set<string>()
+  const open: string[] = []
   function get(key: string): Value {
-    const cached = cache.get(key)
-    if (cached) return cached
+    const known = cache.has(key)
+    const depth = known ? open.length : open.push(key) - 1
+    try {
+      const value = cache.get(key) ?? resolve(key)
+      if (value.kind === 'brep' && depth) madeOfBodies.add(open[depth - 1]!)
+      return value
+    } finally {
+      open.length = depth
+    }
+  }
+  function resolve(key: string): Value {
     const n = nodes.get(key)
     if (!n) throw new Error('Unknown node ' + key)
     let result: Value
@@ -4296,6 +4308,7 @@ export function createOwnNurbsResolver(
   return {
     get,
     cache,
+    madeOfBodies,
     directDocument: editDirect.document,
     constructionReports,
     reconstructionReports,

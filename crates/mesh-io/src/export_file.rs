@@ -1,6 +1,7 @@
 //! Transactional scene STL/OBJ serialization. No partial file may be committed.
 use super::export_prepare;
 use crate::{Result, error};
+use mesh_topology::MAX_SCENE_TRIANGLES;
 use std::fmt::{self, Write};
 pub const MAX_BYTES: usize = 256 * 1024 * 1024;
 pub struct Builder {
@@ -74,10 +75,10 @@ impl Builder {
         limit: usize,
     ) -> Result<()> {
         let count = indices.len() / 3;
-        if count > 750_000 - self.source_triangles {
+        if count > MAX_SCENE_TRIANGLES - self.source_triangles {
             return Err(math_core::Error::new(
                 "MESH_EXPORT_TOO_MANY_TRIANGLES",
-                "Export exceeds 750000 triangles",
+                format!("Export exceeds {MAX_SCENE_TRIANGLES} triangles"),
             ));
         }
         let mesh = export_prepare::prepare(vertices, indices, matrix, self.binary)?;

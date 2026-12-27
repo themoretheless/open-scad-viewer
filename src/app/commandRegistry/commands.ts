@@ -1,4 +1,5 @@
 import type { CommandDefinitionShape } from './commandBindings'
+import { SELECTION_COMMANDS } from './selectionCommands'
 
 /**
  * The single declarative inventory for palette actions and keyboard-only
@@ -273,36 +274,7 @@ export const COMMAND_REGISTRY = [
     scopes: ['viewport'],
     palette: true,
   },
-  {
-    id: 'select-point',
-    labelKey: 'point',
-    aliasKeys: ['point'],
-    shortcutDisplay: '1',
-    keywords: ['selection', 'vertex', 'snap'],
-    scopes: ['viewport'],
-    palette: true,
-    bindings: [{ code: 'Digit1', scope: 'viewport' }],
-  },
-  {
-    id: 'select-face',
-    labelKey: 'face',
-    aliasKeys: ['face'],
-    shortcutDisplay: '3',
-    keywords: ['selection', 'surface'],
-    scopes: ['viewport'],
-    palette: true,
-    bindings: [{ code: 'Digit3', scope: 'viewport' }],
-  },
-  {
-    id: 'select-object',
-    labelKey: 'body',
-    aliasKeys: ['body', 'object'],
-    shortcutDisplay: '4',
-    keywords: ['selection', 'body', 'solid'],
-    scopes: ['viewport'],
-    palette: true,
-    bindings: [{ code: 'Digit4', scope: 'viewport' }],
-  },
+  ...SELECTION_COMMANDS,
   {
     id: 'measure',
     labelKey: 'measure',
@@ -330,6 +302,14 @@ export const COMMAND_REGISTRY = [
     scopes: ['global'],
     palette: true,
     bindings: [{ key: 'b', primary: true, shift: true, scope: 'global', allowInEditable: true }],
+  },
+  {
+    id: 'dock-pair',
+    labelKey: 'dockPair',
+    aliasKeys: ['dockPair', 'scene', 'inspect'],
+    keywords: ['panel', 'outliner', 'properties', 'split', 'together'],
+    scopes: ['global'],
+    palette: true,
   },
   {
     id: 'iso',

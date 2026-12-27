@@ -16,6 +16,7 @@ component EdgeSelection {
     }
     if state.hasSelection {
       CommandText {
+        role: "status";
         text: state.countLabel;
         width: 66;
       }

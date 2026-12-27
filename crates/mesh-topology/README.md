@@ -4,7 +4,8 @@ Indexed edge incidence, directed boundary loops, binary64 mesh inspection and
 float32 display edge extraction. Uses `osv-math`; no polygon or host dependency.
 
 `MeshView` borrows xyz triples, triangle indices and optional UVs. Its validation
-limit is 100,000 triangles and 300,000 vertices. Inspection preserves the original
+limit is a whole scene: three meshes of 250,000 triangles, with three vertices
+for every triangle. Inspection preserves the original
 polygon kernel's relative area test and compensated signed volume calculation.
 `Inspection::closed` checks edge closure, winding and degeneracy. It does not
 check pinched vertex links, self intersections or shell nesting. Use

@@ -33,7 +33,6 @@ component EditorStats {
     }
     Text {
       class: state.statusClass;
-      role: "status";
       text: state.statusSummary;
     }
   }

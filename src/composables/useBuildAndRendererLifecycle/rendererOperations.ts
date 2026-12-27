@@ -109,6 +109,13 @@ export function createRendererOperations(context: RendererOperationsContext) {
       if (context.options.viewportController.isRecovering || context.mainPreviewActive) return
       context.options.sceneController.applyRendererMeasurement(value, active)
     }
+    instance.onNativeParts = event => {
+      const { translate, showNotice } = context.options
+      if (event.type === 'choice') showNotice(translate('partSplit').replace('{count}', String(event.count)), 6000)
+      else if (event.type === 'unreadable')
+        showNotice(translate('partsUnreadable').replace('{detail}', event.message), 6000)
+      else showNotice(translate('netTooLarge'))
+    }
     instance.onCameraHistoryChange = available => {
       context.options.viewportController.applyHistoryAvailability(available)
     }
@@ -279,7 +286,7 @@ export function createRendererOperations(context: RendererOperationsContext) {
         context.options.renderedSource.value !== '' &&
         context.options.renderedSource.value === source &&
         context.options.renderedProjectKey.value === projectKey
-      const previousFaceHit = context.renderer?.currentHit
+      const previousHit = context.renderer?.currentHit
       const previousMeshes = context.options.sceneMeshes.value
       const previousVisibility = context.options.meshVisibility.value
       const previousMeasurement = context.options.measurement.value
@@ -308,12 +315,12 @@ export function createRendererOperations(context: RendererOperationsContext) {
       })
       context.renderer?.setMeshVisibilityBatch(context.options.meshVisibility.value)
       context.options.sceneController.applyRendererHover(null)
-      const previousFaceMesh = previousFaceHit ? previousMeshes[previousFaceHit.meshIndex] : undefined
+      const previousMesh = previousHit ? previousMeshes[previousHit.meshIndex] : undefined
       if (context.renderer) {
         reconcileCarriedSelection(
           context.renderer,
           publication,
-          previousFaceHit && previousFaceMesh ? { mesh: previousFaceMesh, hit: previousFaceHit } : null,
+          previousHit && previousMesh ? { mesh: previousMesh, hit: previousHit } : null,
         )
       }
       if (publication.nextSelectedIndex === null)

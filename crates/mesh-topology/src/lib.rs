@@ -20,11 +20,10 @@ pub use inspection::{
     DihedralAngleStats, Inspection, connected_components_count, dihedral_angle_stats, genus,
     vertex_valence_stats,
 };
+pub use geometry_ops::{MAX_MESH_TRIANGLES, MAX_SCENE_TRIANGLES, MAX_VERTICES};
 pub use math_core::{Error, Result};
 pub use view::MeshView;
 
-pub const MAX_MESH_TRIANGLES: usize = 100_000;
-pub const MAX_VERTICES: usize = 300_000;
 fn error(message: impl Into<String>) -> Error {
     Error::new("MESH_INVALID_INPUT", message)
 }

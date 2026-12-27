@@ -1,5 +1,6 @@
 import type { MeshData } from '../core/mesh'
 import { fitsClonedBufferBudget } from '../core/clonedBufferBudget'
+import { MAX_MESH_BUFFER_BYTES, MAX_MESH_TRIANGLES } from '../core/meshLimits'
 import {
   GCODE_FLAVORS,
   type GcodePreviewResult,
@@ -9,7 +10,6 @@ import {
 import type { PrintReadinessErrorCode, PrintReadinessErrorDetails } from './printReadiness'
 
 export const GCODE_PREVIEW_MAX_BYTES = 4 * 1024 * 1024
-export const GCODE_PREVIEW_MAX_MESH_BYTES = 16 * 1024 * 1024
 export type GcodeSceneMesh = Pick<MeshData, 'vertices' | 'indices' | 'transform'>
 export type GcodePreviewJob =
   | { kind: 'slice'; mesh: GcodeSceneMesh; zMin: number; zMax: number; settings: ToolpathSettingsInput }
@@ -69,10 +69,12 @@ function checkMesh(mesh: GcodeSceneMesh, zMin: number, zMax: number): GcodeScene
   )
     throw new Error('Mesh transform must be finite and affine.')
   if (
-    mesh.indices.length > 300000 ||
-    !fitsClonedBufferBudget([mesh.vertices, mesh.indices, mesh.transform], GCODE_PREVIEW_MAX_MESH_BYTES)
+    mesh.indices.length > 3 * MAX_MESH_TRIANGLES ||
+    !fitsClonedBufferBudget([mesh.vertices, mesh.indices, mesh.transform], MAX_MESH_BUFFER_BYTES)
   ) {
-    throw new Error('G-code slicing is limited to 100000 triangles and 16 MiB of owned mesh buffers.')
+    throw new Error(
+      `G-code slicing is limited to ${MAX_MESH_TRIANGLES} triangles and ${MAX_MESH_BUFFER_BYTES >> 20} MiB of owned mesh buffers.`,
+    )
   }
   if (!Number.isFinite(zMin) || !Number.isFinite(zMax) || zMin >= zMax)
     throw new Error('Z max must be greater than Z min; both must be finite.')

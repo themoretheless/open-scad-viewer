@@ -1,7 +1,7 @@
 import { geometryTransformTransition } from '../kernel/geometryTransformTransition'
 import { invert, type Aabb3, type Mat4 } from '../kernel/geometry/math3d'
 import type { NativePickingCache } from './nativePickingCache'
-import type { MeshData } from '../core/mesh'
+import { extractPositions, type MeshData } from '../core/mesh'
 import type { GeometryAssetId } from '../core/scene'
 import type { DisplayMode, SceneUploadMetrics, ShadingModel } from './rendererContracts'
 import { buildSceneAabbIndex, type SceneAabbIndex } from './sceneAabbIndex'
@@ -11,7 +11,7 @@ import { OBJECT_UNIFORM_LAYOUT } from './shaders'
 import { fillObjectUniform } from './uniformFill'
 import type { GpuGeometryCache } from './gpuGeometryCache'
 import { MAX_EDGE_BUFFER_BYTES, type Bounds, type GMesh } from './types'
-import { blendMorphPositions, extractPositions, sameTypedArray } from './drawSorting'
+import { blendMorphPositions, sameTypedArray } from './drawSorting'
 
 export interface StageSceneMeshesContext {
   readonly dev: GPUDevice

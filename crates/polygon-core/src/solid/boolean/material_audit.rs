@@ -16,13 +16,13 @@ pub struct MaterialAudit {
 }
 
 pub fn audit_material(mesh: &Mesh) -> Result<MaterialAudit> {
-    audit_with_budget(mesh, 8_000_000)
+    audit_with_budget(mesh, MAX_INTERSECTION_WORK)
 }
 
 fn audit_with_budget(mesh: &Mesh, max_work: usize) -> Result<MaterialAudit> {
     mesh.validate()?;
-    if mesh.indices.is_empty() || mesh.indices.len() / 3 > 100_000 {
-        return Err(invalid("Material audit requires 1-100000 triangles"));
+    if mesh.indices.is_empty() {
+        return Err(invalid("Material audit requires triangles"));
     }
     let (lo, hi) = bounds(mesh).ok_or_else(|| invalid("Material audit requires bounds"))?;
     let extent = (0..3).map(|k| hi[k] - lo[k]).fold(0., f64::max);

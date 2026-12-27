@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { deepStrictEqual } from 'node:assert'
 import { parseDirectDocument, parseDirectDocumentAsync } from '../src/app/directModeling'
 import { sampleCurve } from '../src/app/directSketchGeometry'
-import { MAX_BODY_MESH_COMPONENTS } from '../src/core/directDocumentLimits'
+import { BODY_MESH_TOO_LARGE, MAX_BODY_MESH_COMPONENTS } from '../src/core/directDocumentLimits'
 
 it.each(['positions', 'indices'] as const)(
   'rejects a body exceeding the bounded %s display cache in both parsers',
@@ -14,8 +14,8 @@ it.each(['positions', 'indices'] as const)(
       sketches: [],
       bodies: [{ id: 'over-budget', name: 'Over budget', mesh }],
     })
-    expect(() => parseDirectDocument(text)).toThrow('Invalid body mesh.')
-    await expect(parseDirectDocumentAsync(text)).rejects.toThrow('Invalid body mesh.')
+    expect(() => parseDirectDocument(text)).toThrow(BODY_MESH_TOO_LARGE)
+    await expect(parseDirectDocumentAsync(text)).rejects.toThrow(BODY_MESH_TOO_LARGE)
   },
 )
 

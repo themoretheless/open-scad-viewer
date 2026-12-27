@@ -1,4 +1,6 @@
 // P5: pixel comparison of interface surfaces with the baselines of the running platform.
+// Linux pictures can also be taken without CI: in the image of the pinned Playwright release, once it
+// has the monospaced font of the runner, DejaVu Sans Mono.
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'

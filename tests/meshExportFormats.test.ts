@@ -17,6 +17,23 @@ function file(data: Uint8Array, extension: string) {
   })
   return p.read(`mesh.${extension}`)!
 }
+/** Closed ring of `rows * columns` cells, two triangles in each. */
+function torus(rows: number, columns: number) {
+  const positions = new Float64Array(3 * rows * columns),
+    indices = new Uint32Array(6 * rows * columns)
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < columns; j++) {
+      const cell = i * columns + j,
+        [u, v] = [(2 * Math.PI * i) / rows, (2 * Math.PI * j) / columns],
+        radius = 20 + 5 * Math.cos(v)
+      positions.set([radius * Math.cos(u), radius * Math.sin(u), 5 * Math.sin(v)], 3 * cell)
+      const [next, up] = [((i + 1) % rows) * columns + j, i * columns + ((j + 1) % columns)],
+        across = ((i + 1) % rows) * columns + ((j + 1) % columns)
+      indices.set([cell, next, across, cell, across, up], 6 * cell)
+    }
+  }
+  return { positions, indices }
+}
 it.each(['stl', 'stl_binary', '3mf', 'amf', 'off'] as const)(
   'roundtrips %s through the existing independent importer',
   async format => {
@@ -127,8 +144,10 @@ it('validates the actual exported 3MF parts and their cumulative resource budget
   const { export3mfModelInKernel } = await import('../src/kernel/geometry/meshArtifactExport')
   const invalid = { ...mesh, indices: [0, 1, 999999] }
   expect(() => export3mfModelInKernel({ ...mesh, parts: [mesh, invalid] })).toThrow('Malformed')
-  const oversized = { ...mesh, positions: [...mesh.positions, ...new Array<number>(899976).fill(0)] }
-  expect(() => export3mfModelInKernel({ ...mesh, parts: [oversized, oversized] })).toThrow('budget')
+  // Each part is admitted, four of them hold more triangles than a scene may have.
+  const part = torus(400, 250)
+  expect(part.indices).toHaveLength(3 * 200_000)
+  expect(() => export3mfModelInKernel({ ...mesh, parts: [part, part, part, part] })).toThrow('budget')
 })
 
 it.each([false, true])('writes consistent native ZIP headers and CRC with compression=%s', async compressed => {

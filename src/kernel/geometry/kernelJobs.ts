@@ -128,6 +128,18 @@ export async function booleanCooperativelyInKernel(
   return result
 }
 
+/** Extrusion or revolution of a retained profile. The kernel makes a job only of a dense one. */
+export async function sweepCooperativelyInKernel(
+  request: { readonly action: 'extrude' | 'revolve'; readonly id: number } & Record<string, unknown>,
+  checkpoint: KernelJobCheckpoint,
+  budget = 1,
+): Promise<number> {
+  await checkpoint(null)
+  const started = callGeometryRust<number | { job: number }>('cad', { ...request, job: true })
+  if (typeof started === 'number') return started
+  return (await driveKernelJob(() => started.job, checkpoint, budget)).result
+}
+
 /** Cooperative counterpart of `renderMeshInKernel`; output is bit-identical. */
 export async function renderMeshCooperativelyInKernel(
   id: number,

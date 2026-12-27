@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'svet'
 import type { MeshData } from '../core/mesh'
+import { MAX_MESH_TRIANGLES } from '../core/meshLimits'
 import { GCODE_FLAVORS, type GcodeFlavor, type JobSettingsInput, type ToolpathSettingsInput } from '../kernel/geometry/polygon'
 import { downloadCad } from '../kernel/cadDrawing'
 import { drawGcodeLayer, gcodeLayerRange, gcodeMeshBounds } from '../fabrication/gcodePreviewGeometry'
@@ -85,14 +86,14 @@ const selectedMesh = computed(() => props.selection.length === 1 ? props.meshes[
 const selectedBounds = computed(() => {
   if (!selectedMesh.value) return null
   try {
-    if (selectedMesh.value.indices.length > 300000) return null
+    if (selectedMesh.value.indices.length > 3 * MAX_MESH_TRIANGLES) return null
     return gcodeMeshBounds(selectedMesh.value)
   } catch { return null }
 })
 const unavailable = computed(() => !props.ready
   ? label('Сначала соберите текущий код.', 'Build the current source first.')
   : !selectedMesh.value ? label('Выберите ровно одно тело в сцене.', 'Select exactly one body in the scene.')
-  : !selectedBounds.value ? label('Нужна корректная сетка до 100000 треугольников.', 'A valid mesh with at most 100000 triangles is required.')
+  : !selectedBounds.value ? label(`Нужна корректная сетка до ${MAX_MESH_TRIANGLES} треугольников.`, `A valid mesh with at most ${MAX_MESH_TRIANGLES} triangles is required.`)
   : '')
 const bedProblem = computed(() => {
   const bounds = selectedBounds.value

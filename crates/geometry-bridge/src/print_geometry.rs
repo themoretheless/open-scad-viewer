@@ -1,7 +1,10 @@
 //! Geometric build-direction screening, not support generation or print certification.
 use crate::{Error, Result};
 use math_core::{cross, dot, sub};
-use polygon_core::Mesh;
+use polygon_core::{MAX_MESH_TRIANGLES, MAX_VERTICES, Mesh};
+
+const MAX_COORDINATES: usize = 3 * MAX_VERTICES;
+const MAX_CORNERS: usize = 3 * MAX_MESH_TRIANGLES;
 
 pub(crate) fn dispatch(mut value: value_codec::Value) -> Result<value_codec::Value> {
     use crate::{field, input, require_exact_fields, take_field};
@@ -27,7 +30,7 @@ pub(crate) fn dispatch(mut value: value_codec::Value) -> Result<value_codec::Val
     {
         return Err(input("Build surface mesh contains unauthorized fields"));
     }
-    for (name, limit) in [("positions", 2_000_000), ("indices", 300_000)] {
+    for (name, limit) in [("positions", MAX_COORDINATES), ("indices", MAX_CORNERS)] {
         let values = value["mesh"][name]
             .as_array()
             .ok_or_else(|| input(format!("Build surface {name} must be an array")))?;
@@ -83,8 +86,8 @@ pub fn inspect_build_surfaces(
         )
     };
     if mesh.indices.is_empty()
-        || mesh.indices.len() > 300_000
-        || mesh.positions.len() > 2_000_000
+        || mesh.indices.len() > MAX_CORNERS
+        || mesh.positions.len() > MAX_COORDINATES
         || !mesh
             .positions
             .iter()

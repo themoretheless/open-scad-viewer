@@ -119,6 +119,14 @@ pub(crate) fn start_boolean(ids: &[u32], op: crate::mesh::JobOp) -> Result<u32> 
     })
 }
 
+/// Start any other operation that stores a new shape when it is done.
+pub(crate) fn start_shape(work: impl Future<Output = Result<Value>> + 'static) -> Result<u32> {
+    admit(JobKind::MeshBoolean, |_token, progress| {
+        progress.set(0, 1);
+        Ok(Box::pin(work) as JobFuture)
+    })
+}
+
 /// Start cooperative render preparation (face ids, crease-split normals,
 /// merge pairs) of a retained solid. Completion yields an array-result handle
 /// with the same layout as `abi_render_mesh`.

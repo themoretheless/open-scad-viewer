@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { convertMeshFile, MESH_EXPORT_FORMATS, MESH_IMPORT_FORMATS } from '../exchange/meshConvert'
 import { MESH_IMPORT_MAX_BYTES, MeshImportError } from '../exchange/meshImport'
-import { meshExportBase64 } from '../exchange/meshExportFormats'
+import { MAX_ARTIFACT_BYTES, meshExportBase64 } from '../exchange/meshExportFormats'
 import { meshConvertOutputSchema } from './rushOutputSchemas'
 
 /** Base64 of the 20 MB import cap, rounded up to whole quads. */
@@ -21,7 +21,7 @@ export function registerMeshConvertTool(server: McpServer) {
     'mesh_convert',
     {
       title: 'Convert a mesh file between formats',
-      description: `Convert a mesh file (${MESH_IMPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}; ASCII or binary where applicable) to ${MESH_EXPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}. Triangle colours pass between OBJ (vertex colours), PLY and 3MF; textures, units metadata and object names are dropped; vertices are welded exactly and degenerate triangles removed. 3MF/AMF/STL writers require a closed, consistently oriented mesh. Input is capped at 20 MB and 250,000 triangles; output at 4 MiB and 100,000 triangles. Returns the artifact as an embedded base64 resource plus source statistics.`,
+      description: `Convert a mesh file (${MESH_IMPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}; ASCII or binary where applicable) to ${MESH_EXPORT_FORMATS.map(f => f.toUpperCase()).join(', ')}. Triangle colours pass between OBJ (vertex colours), PLY and 3MF; textures, units metadata and object names are dropped; vertices are welded exactly and degenerate triangles removed. 3MF/AMF/STL writers require a closed, consistently oriented mesh. Input is capped at 20 MB and 250,000 triangles; output at 4 MiB. Returns the artifact as an embedded base64 resource plus source statistics.`,
       inputSchema: z
         .object({
           file_name: z
@@ -53,6 +53,7 @@ export function registerMeshConvertTool(server: McpServer) {
           format: input.source_format,
           weld: input.weld,
           compressed: input.compressed,
+          maxOutputBytes: MAX_ARTIFACT_BYTES,
         })
         const structured = {
           format: result.format,

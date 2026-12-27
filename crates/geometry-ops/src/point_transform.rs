@@ -14,7 +14,7 @@ pub fn transform_points(
     scale: f64,
 ) -> Result<Vec<Vec<f64>>> {
     if points.is_empty()
-        || points.len() > 300000
+        || points.len() > crate::MAX_VERTICES
         || !(2..=3).contains(&delta.len())
         || !angle.is_finite()
         || !scale.is_finite()

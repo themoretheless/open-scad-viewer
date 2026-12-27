@@ -94,6 +94,50 @@ fn a_dense_hull_takes_several_steps() {
 }
 
 #[test]
+fn dense_sweeps_are_jobs_and_light_ones_are_made_at_once() {
+    let profile = |radius: f64, x: f64, segments: usize| {
+        let circle = id(call(
+            json!({"action":"circle","radius":radius,"segments":segments}),
+        ));
+        let moved = id(call(
+            json!({"action":"transform","id":circle,"operation":"translate","offset":[x,0.,0.]}),
+        ));
+        delete(&[circle]);
+        moved
+    };
+    let twist = json!({"action":"extrude","height":50.,"slices":200,"twist":360.,"scale":[1.,0.5],"center":true});
+    let turn = json!({"action":"revolve","angle":300.,"segments":200});
+    for request in [twist, turn] {
+        let with = |section: u32, job: bool| {
+            let mut request = request.clone();
+            request["id"] = json!(section);
+            request["job"] = json!(job);
+            call(request)
+        };
+        let dense = profile(5., 20., 96);
+        let expected = id(with(dense, false));
+        let started = with(dense, true);
+        // The job keeps the profile it was started with.
+        delete(&[dense]);
+        let (result, steps) = run(started["job"].as_u64().unwrap() as u32, 1);
+        assert!(steps > 3, "{steps} steps");
+        let got = id(result);
+        assert_eq!(mesh_of(got), mesh_of(expected));
+        let light = profile(5., 20., 24);
+        let at_once = id(with(light, true));
+        let same = id(with(light, false));
+        assert_eq!(mesh_of(at_once), mesh_of(same));
+        delete(&[expected, got, light, at_once, same]);
+    }
+    let dense = profile(5., -2., 96);
+    let refused = json!({"action":"revolve","id":dense,"angle":360.,"segments":300,"job":true});
+    let job = call(refused)["job"].as_u64().unwrap() as u32;
+    assert!(step(job, 1).is_err());
+    delete(&[dense]);
+    assert_eq!(live_jobs(), 0);
+}
+
+#[test]
 fn minkowski_steps_match_the_one_shot_sum_and_can_stop() {
     // An L-shaped bar is not convex, so the decomposition takes steps of its own.
     let ids = vec![cube(4., 0.), cube(4., 1.5)];

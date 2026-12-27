@@ -211,7 +211,7 @@
         </template>
         <template #feedback>
         <ParameterSuggestions :suggestions="editorParameterSuggestions" @apply="updateCustomizerBatch" />
-        <div v-if="error" class="message error" role="alert" aria-live="assertive">
+        <div v-if="error" class="message error">
           <button v-if="editorDiagnostic" type="button" class="diagnostic-link" @click="revealCurrentDiagnostic">
             {{ error }} · {{ editorDiagnostic.path ? `${editorDiagnostic.path}:` : '' }}{{ editorDiagnostic.line }}:{{ editorDiagnostic.column }}
           </button>
@@ -235,7 +235,7 @@
 
       <div class="splitter" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('resize')" :aria-valuenow="Math.round(editorWidth)" aria-valuemin="300" :aria-valuemax="editorMaxWidth" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="resizeEditorWithKeyboard"><span /></div>
 
-      <section ref="canvasPanelRef" class="canvas-panel" :class="{ 'with-dock': dockOpen }" :style="{ '--viewer-toolbar-offset': viewerToolbarOffset + 'px' }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
+      <section ref="canvasPanelRef" class="canvas-panel" :class="{ 'with-dock': dockOpen, 'with-dock-pair': dockOpen && dockLayout === 'columns' }" :style="{ '--viewer-toolbar-offset': viewerToolbarOffset + 'px' }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
         <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="canUndoMain" :can-redo="canRedoMain" @append="appendMainPrimitive" @apply="commitMainSource" @move-scene="commitSceneMove" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainOrScene(false)" @redo="undoMainOrScene(true)" />
         <FormaRegion :source="viewerToolbarUi" :locale="lang" :state="{ toolbarClass: dockOpen ? 'viewer-toolbar with-dock' : 'viewer-toolbar', fitLabel: t('fit'), resetLabel: t('reset'), canPreviousView, previousViewLabel: t('previousView'), previousViewTitle: canPreviousView ? `${t('previousView')} · [` : t('noPreviousView'), isOrthographic: projection === 'orthographic', projectionLabel: projection === 'perspective' ? t('perspective') : t('orthographic'), projectionTitle: `${projection === 'perspective' ? t('perspective') : t('orthographic')} → ${projection === 'perspective' ? t('orthographic') : t('perspective')}`, gridVisible, gridLabel: t('grid'), displayLabel: t('display'), displayMode, shadedLabel: t('shaded'), edgesLabel: t('edges'), xrayLabel: t('xray') }" @action="handleShellAction">
           <template #gridAndMaterial>
@@ -320,7 +320,7 @@
           @reset="resetSection" @close="closeScanPanel"
         />
 
-        <FormaRegion :source="selectionModesUi" :locale="lang" :state="{ selectionModeLabel: t('selectionMode'), selectionMode, pointLabel: t('point'), pointTitle: `${t('point')} · 1`, faceLabel: t('face'), faceTitle: `${t('face')} · 3`, bodyLabel: t('body'), bodyTitle: `${t('body')} · 4`, showHud: selectedMesh !== null || isolated, hasSelectedMesh: selectedMesh !== null, selectedSummary: selectedMesh !== null ? `${t('selected')}: ${t('object')} ${selectedMesh + 1} / ${meshCount}${(selectedHit?.cycleCount ?? 0) > 1 ? ` · ${t('depthCandidate')} ${(selectedHit?.cycleIndex ?? 0) + 1}/${selectedHit?.cycleCount}` : ''}` : '', isolateLabel: t('isolate'), focusLabel: t('focus'), isolated, isolateTitle: isolated ? t('unisolate') : t('isolate'), deselectLabel: t('deselect') }" @action="handleShellAction" />
+        <FormaRegion :source="selectionModesUi" :locale="lang" :state="{ selectionModeLabel: t('selectionMode'), selectionMode, pointLabel: t('point'), pointTitle: `${t('point')} · 1`, edgeLabel: t('edge'), edgeTitle: `${t('edge')} · 2${partModes.edge ? '' : `. ${t('needsNativeParts')}`}`, edgesAvailable: partModes.edge, faceLabel: t('face'), faceTitle: `${t('face')} · 3`, bodyLabel: t('body'), bodyTitle: `${t('body')} · 4`, controlPointLabel: t('controlPoint'), controlPointTitle: `${t('controlPoint')} · 6${partModes.controlPoint ? '' : `. ${t('needsNativeParts')}`}`, controlPointsAvailable: partModes.controlPoint, showHud: selectedMesh !== null || isolated, hasSelectedMesh: selectedMesh !== null, selectedSummary, isolateLabel: t('isolate'), focusLabel: t('focus'), isolated, isolateTitle: isolated ? t('unisolate') : t('isolate'), deselectLabel: t('deselect') }" @action="handleShellAction" />
 
         <canvas
           ref="canvasRef"
@@ -335,7 +335,8 @@
         <SweepEvidenceStatus :lang="lang" :meshes="sceneMeshes" :current="!rendering && !stale && renderedSource === code" :progress="sweepViewportProgress" :format-number="formatNumber" />
         <div v-if="!gpuOk" class="no-gpu" role="alert"><span>{{ rendererInitializing ? t('initializingViewport') : (rendererUnavailableMessage || t('noGpu')) }}</span><button v-if="!rendererInitializing" class="btn" type="button" @click="initializeViewportRenderer">{{ t('retryRenderer') }}</button></div>
         <div class="view-cube-wrap" :class="{ 'with-dock': dockOpen }"><ViewCube :active-view="activeView" :yaw="cameraYaw" :pitch="cameraPitch" @view="setStandardView" @orbit-step="angles => getRenderer()?.setOrbitAngles(angles.yaw, angles.pitch)" @orient="target => getRenderer()?.setOrbitAngles(target.yaw, target.pitch)" /></div>
-        <aside v-if="incomingCommands.length" class="bridge-command-hud" :class="{ 'with-dock': dockOpen }" aria-live="polite" :aria-label="lang === 'ru' ? 'Входящие команды' : 'Incoming commands'">
+        <span class="sr-only" role="status">{{ incomingCommands[0] ? `${lang === 'ru' ? 'Команда' : 'Command'}: ${incomingCommands[0].name}` : '' }}</span>
+        <aside v-if="incomingCommands.length" class="bridge-command-hud" :class="{ 'with-dock': dockOpen }" :aria-label="lang === 'ru' ? 'Входящие команды' : 'Incoming commands'">
           <div class="bridge-command-head">
             <span class="bridge-command-title"><i class="bridge-command-pulse" aria-hidden="true" />{{ lang === 'ru' ? 'Команды' : 'Commands' }}</span>
             <button type="button" class="bridge-command-clear" :aria-label="lang === 'ru' ? 'Очистить' : 'Clear'" :title="lang === 'ru' ? 'Очистить' : 'Clear'" @click="incomingCommands = []">×</button>
@@ -350,14 +351,18 @@
           </ul>
         </aside>
         <div v-if="dockOpen" id="cad-sidebar" class="cad-dock">
-          <div class="dock-body">
-          <div id="dock-panel" class="dock-panel" role="tabpanel" :aria-labelledby="`dock-tab-${dockTab}`">
-          <SceneOutliner v-if="dockTab === 'scene'" :meshes="sceneRows" :selected-mesh-id="selectedSceneMeshId" :hovered-mesh-id="hoveredMesh" :locale="lang" :busy="rendering" @select="selectSceneMesh" @clear-selection="clearSelection" @toggle-visibility="setSceneMeshVisibility" @preselect="preselectSceneMesh" @focus="focusSceneMesh" @isolate="isolateSceneMesh" @reveal-source="revealSource" @highlight-source="highlightSource" />
-          <div v-else-if="dockTab === 'inspect'" class="compute-inspector">
-          <FormaRegion :source="computeInspectorUi" :locale="lang" :state="{ panelTitle: lang === 'ru' ? 'Вычисление геометрии' : 'Geometry computation', canRunCompute: selectedMesh !== null && canExport && !computeBusy, computeButtonLabel: computeBusy ? (lang === 'ru' ? 'Вычисление…' : 'Computing…') : (lang === 'ru' ? 'Рассчитать площадь на GPU' : 'Compute surface area on GPU'), computeBusy, cancelLabel: lang === 'ru' ? 'Отменить' : 'Cancel', description: lang === 'ru' ? 'Выберите деталь актуальной полной сборки. Эксперимент: WebGPU Compute со сверкой каждого результата на CPU.' : 'Select a part from a current full build. Experimental WebGPU Compute with CPU verification of every result.', hasResult: computeResult !== null, areaPrefix: `${lang === 'ru' ? 'Площадь поверхности' : 'Surface area'}: `, areaValue: computeResult ? formatNumber(computeResult.area, 4) : '', backendSummary: computeResult?.backend === 'webgpu-compute' ? 'WebGPU Compute ✓' : (lang === 'ru' ? 'Результат CPU (запасной путь)' : 'CPU result (fallback)'), timingSummary: computeResult ? `CPU: ${formatNumber(computeResult.cpuMs, 1)} ms · GPU: ${computeResult.gpuMs === null ? '—' : formatNumber(computeResult.gpuMs, 1) + ' ms'}` : '', showFallback: Boolean(computeResult?.fallback), fallbackNote: lang === 'ru' ? 'GPU недоступен, завершился с ошибкой или не прошёл сверку. Показан расчёт CPU.' : 'GPU unavailable, failed, or did not pass verification. Showing CPU calculation.', verificationNote: lang === 'ru' ? 'GPU-время включает запуск, передачу и чтение результата. Этот режим проверяет корректность, а не обещает ускорение.' : 'GPU time includes setup, upload and readback. This mode verifies correctness; it does not promise acceleration.', computeError }" @action="handleShellAction" />
-          <InspectPanel :selection="currentInspection" :measurement="panelMeasurement" :measure-active="measureActive" :section-enabled="sectionEnabled" :section-axis="sectionAxis" :section-offset="sectionOffset" :section-min="sectionRange.min" :section-max="sectionRange.max" :section-step="sectionRange.step" :section-flip="sectionFlip" :section-meshes="visibleMeshes" :operation-tree="operationTree" :source-reveal-enabled="sourceMatchesEditor" :locale="lang" @start-measure="startMeasure" @cancel-measure="cancelMeasure" @clear-measurement="clearMeasurement" @copy-measurement="copyMeasurement" @reveal-source="revealSource" @update:section-enabled="setSectionEnabled" @update:section-axis="setSectionAxis" @update:section-offset="setSectionOffset" @update:section-flip="setSectionFlip" @reset-section="resetSection" />
+          <div class="dock-body" :class="`dock-${dockLayout}`">
+          <div v-if="dockShows('scene')" id="dock-panel-scene" class="dock-panel" role="tabpanel" aria-labelledby="dock-tab-scene">
+          <SceneOutliner :meshes="sceneRows" :selected-mesh-id="selectedSceneMeshId" :hovered-mesh-id="hoveredMesh" :locale="lang" :busy="rendering" @select="selectSceneMesh" @clear-selection="clearSelection" @toggle-visibility="setSceneMeshVisibility" @preselect="preselectSceneMesh" @focus="focusSceneMesh" @isolate="isolateSceneMesh" @reveal-source="revealSource" @highlight-source="highlightSource" />
           </div>
-          <div v-else-if="dockTab === 'svg'" class="dock-scroll" :ref="revealDockDetails">
+          <div v-if="dockShows('inspect')" id="dock-panel-inspect" class="dock-panel" role="tabpanel" aria-labelledby="dock-tab-inspect">
+          <div class="compute-inspector">
+          <InspectPanel :selection="currentInspection" :measurement="panelMeasurement" :measure-active="measureActive" :section-enabled="sectionEnabled" :section-axis="sectionAxis" :section-offset="sectionOffset" :section-min="sectionRange.min" :section-max="sectionRange.max" :section-step="sectionRange.step" :section-flip="sectionFlip" :section-meshes="visibleMeshes" :operation-tree="operationTree" :source-reveal-enabled="sourceMatchesEditor" :locale="lang" @start-measure="startMeasure" @cancel-measure="cancelMeasure" @clear-measurement="clearMeasurement" @copy-measurement="copyMeasurement" @reveal-source="revealSource" @update:section-enabled="setSectionEnabled" @update:section-axis="setSectionAxis" @update:section-offset="setSectionOffset" @update:section-flip="setSectionFlip" @reset-section="resetSection" />
+          <FormaRegion :source="computeInspectorUi" :locale="lang" :state="{ panelTitle: lang === 'ru' ? 'Вычисление геометрии' : 'Geometry computation', canRunCompute: selectedMesh !== null && canExport && !computeBusy, computeButtonLabel: computeBusy ? (lang === 'ru' ? 'Вычисление…' : 'Computing…') : (lang === 'ru' ? 'Рассчитать площадь на GPU' : 'Compute surface area on GPU'), computeBusy, cancelLabel: lang === 'ru' ? 'Отменить' : 'Cancel', description: lang === 'ru' ? 'Выберите деталь актуальной полной сборки. Эксперимент: WebGPU Compute со сверкой каждого результата на CPU.' : 'Select a part from a current full build. Experimental WebGPU Compute with CPU verification of every result.', hasResult: computeResult !== null, areaPrefix: `${lang === 'ru' ? 'Площадь поверхности' : 'Surface area'}: `, areaValue: computeResult ? formatNumber(computeResult.area, 4) : '', backendSummary: computeResult?.backend === 'webgpu-compute' ? 'WebGPU Compute ✓' : (lang === 'ru' ? 'Результат CPU (запасной путь)' : 'CPU result (fallback)'), timingSummary: computeResult ? `CPU: ${formatNumber(computeResult.cpuMs, 1)} ms · GPU: ${computeResult.gpuMs === null ? '—' : formatNumber(computeResult.gpuMs, 1) + ' ms'}` : '', showFallback: Boolean(computeResult?.fallback), fallbackNote: lang === 'ru' ? 'GPU недоступен, завершился с ошибкой или не прошёл сверку. Показан расчёт CPU.' : 'GPU unavailable, failed, or did not pass verification. Showing CPU calculation.', verificationNote: lang === 'ru' ? 'GPU-время включает запуск, передачу и чтение результата. Этот режим проверяет корректность, а не обещает ускорение.' : 'GPU time includes setup, upload and readback. This mode verifies correctness; it does not promise acceleration.', computeError }" @action="handleShellAction" />
+          </div>
+          </div>
+          <div v-if="!dockShows('scene') && !dockShows('inspect')" :id="`dock-panel-${dockTab}`" class="dock-panel" role="tabpanel" :aria-labelledby="`dock-tab-${dockTab}`">
+          <div v-if="dockTab === 'svg'" class="dock-scroll" :ref="revealDockDetails">
           <SvgPanel :meshes="sceneMeshes" :hit="selectedHit" :available="canExport" :locale="lang" :can-append="!isRushFrontend(code)" :remaining-source="MAX_WORKSPACE_SOURCE_LENGTH - code.length - 2" :append-revision="workspaceDocument.documentId + ':' + workspaceDocument.mutation" @append="source => { replacePresetSource(code + '\n\n' + source); nextTick(() => doRender('full')) }" />
           </div>
           <div v-else-if="dockTab === 'photo'" class="dock-scroll" :ref="revealDockDetails">
@@ -391,10 +396,11 @@
           </div>
           </div>
           </div>
-          <FormaRegion :source="dockRailUi" :locale="lang" :state="{ sidebarLabel: t('sidebar'), dockTab, tabs: dockTabs.map(tab => ({ id: tab, domId: `dock-tab-${tab}`, label: t(tab), iconPath: DOCK_ICONS[tab] })), closeSidebarLabel: t('closeSidebar') }" @action="handleShellAction" />
+          <FormaRegion :source="dockRailUi" :locale="lang" :state="{ sidebarLabel: t('sidebar'), dockTab, tabs: dockTabs.map(tab => ({ id: tab, domId: `dock-tab-${tab}`, panelId: `dock-panel-${tab}`, shown: dockShows(tab), label: t(tab), iconPath: DOCK_ICONS[tab] })), canPair: canPairDock, paired: dockLayout !== 'single', pairLabel: t('dockPair'), closeSidebarLabel: t('closeSidebar') }" @action="handleShellAction" />
         </div>
-        <div v-if="rendering" class="rendering-badge" role="status"><span class="spinner" />{{ t('compiling') }} · {{ t(renderingQuality) }}</div>
-        <div v-else-if="stale" class="stale-badge" role="status">{{ t('stale') }}</div>
+        <span class="sr-only" role="status">{{ buildSummary }}</span>
+        <div v-if="rendering" class="rendering-badge"><span class="spinner" />{{ t('compiling') }} · {{ t(renderingQuality) }}</div>
+        <div v-else-if="stale" class="stale-badge">{{ t('stale') }}</div>
       </section>
     </main>
 
@@ -410,6 +416,7 @@
     />
 
     <div v-if="notice" class="toast" role="status">{{ notice }}</div>
+    <LiveAnnouncements :locale="lang" />
     <CommandPalette :open="paletteOpen" :commands="visiblePaletteCommands" :restore-focus="!shortcutHelpOpen && !functionReferenceOpen" @close="paletteOpen = false" @execute="executeCommand" />
     <DirectModeler
       @backend="solidGpuActive = $event"

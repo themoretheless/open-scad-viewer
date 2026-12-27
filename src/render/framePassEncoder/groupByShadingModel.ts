@@ -24,6 +24,8 @@ import { GpuCsgRenderer, type GpuCsgTree } from '../gpuCsgPreview'
 import type { GpuWboitRenderer } from '../gpuWboit'
 import type { AntiAliasingMode, GpuAntiAliasingPass } from '../antiAliasing'
 
+import type { NativeParts } from '../nativeParts'
+
 import { type Bounds, type GMesh, type OverlaySlot } from '../types'
 
 /**
@@ -196,6 +198,8 @@ export interface EncodeFramePassContext {
   readonly meshes: readonly GMesh[]
   readonly geometryFade: { started: number; progress: number } | null
   readonly geometryGhosts: ReadonlyArray<{ meshes: GMesh[]; started: number; alphas: number[] }>
+  /** Named edges and control points of exact geometry. */
+  readonly parts?: Pick<NativeParts, 'draw'>
   readonly sceneUniformScratch: Float32Array
   readonly lastSceneUniforms: Float32Array
   readonly lastSceneUniformsValid: boolean

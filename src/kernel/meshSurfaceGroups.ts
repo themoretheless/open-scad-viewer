@@ -1,9 +1,10 @@
 import type { MeshData } from '../core/mesh'
+import { MAX_MESH_BUFFER_BYTES } from '../core/meshLimits'
 import { surfaceGroupsInKernel } from './geometry/meshAnalysis'
 import { createSelectionSurfacePublisher } from '../app/selectionSurfacePublisher'
 /** Connected smooth patches inferred by the native topology kernel. */
 export function inferSurfaceIds(vertices: Float32Array, indices: Uint32Array, angleDegrees = 30): Uint32Array {
-  if (vertices.byteLength > 16 * 1024 * 1024) {
+  if (vertices.byteLength > MAX_MESH_BUFFER_BYTES) {
     // Pack only referenced records to fit the bounded WASM transfer. Topology stays native.
     if (vertices.length % 6 || indices.length % 3) throw new Error('Invalid surface grouping input/budget')
     for (let i = 0; i < vertices.length; i += 6)

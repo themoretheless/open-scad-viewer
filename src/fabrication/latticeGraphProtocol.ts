@@ -2,6 +2,7 @@ import type { MeshData } from '../core/mesh'
 import type { LighteningOptions } from '../kernel/solidLightening'
 import type { TrussVector } from '../kernel/trussAnalysis'
 import { fitsClonedBufferBudget } from '../core/clonedBufferBudget'
+import { MAX_MESH_BUFFER_BYTES, MAX_MESH_TRIANGLES } from '../core/meshLimits'
 
 export type LatticeGraphMesh = Pick<MeshData, 'vertices' | 'indices' | 'transform'>
 export interface NominalLatticeGraph {
@@ -10,8 +11,7 @@ export interface NominalLatticeGraph {
   edges: [number, number][]
 }
 export function checkLatticeGraphMeshInput(mesh: LatticeGraphMesh): void {
-  const meshError =
-    'Nominal lattice analysis requires a triangle mesh within 100000 triangles and 16 MiB of owned buffers.'
+  const meshError = `Nominal lattice analysis requires a triangle mesh within ${MAX_MESH_TRIANGLES} triangles and ${MAX_MESH_BUFFER_BYTES >> 20} MiB of owned buffers.`
   if (
     !mesh ||
     !(mesh.vertices instanceof Float32Array) ||
@@ -22,11 +22,11 @@ export function checkLatticeGraphMeshInput(mesh: LatticeGraphMesh): void {
     !mesh.indices.length ||
     mesh.indices.length % 3 ||
     mesh.transform.length !== 16 ||
-    mesh.indices.length > 300_000
+    mesh.indices.length > 3 * MAX_MESH_TRIANGLES
   ) {
     throw new Error(meshError)
   }
-  if (!fitsClonedBufferBudget([mesh.vertices, mesh.indices, mesh.transform], 16 * 1024 * 1024))
+  if (!fitsClonedBufferBudget([mesh.vertices, mesh.indices, mesh.transform], MAX_MESH_BUFFER_BYTES))
     throw new Error(meshError)
   if (
     !mesh.transform.every(Number.isFinite) ||

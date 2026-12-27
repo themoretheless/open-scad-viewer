@@ -37,7 +37,7 @@ export interface UsePaletteCommandsOptions {
   editorOpen: Ref<boolean>
   sourceViewportVisible?: Ref<boolean>
   mainTools: () => MainToolsHandle | null
-  viewport: Pick<ReturnType<typeof useViewportDisplayControls>, 'projection'>
+  viewport: Pick<ReturnType<typeof useViewportDisplayControls>, 'projection' | 'partModes'>
   section: Pick<ReturnType<typeof useSectionPlaneControls>, 'sectionAvailable' | 'sectionEnabled'>
 }
 
@@ -52,6 +52,7 @@ export function usePaletteCommands(options: UsePaletteCommandsOptions) {
     const needsModel = { enabled: hasVisibleModel, disabledReason: t('needsModel') }
     const needsSelection = { enabled: hasSelection, disabledReason: t('needsSelection') }
     const needsFullBuild = { enabled: options.canExport(), disabledReason: t('needsFullBuild') }
+    const partModes = options.viewport.partModes.value
     const state: Partial<Record<PaletteCommandId, PaletteCommandRuntimeState>> = {
       render: { enabled: !options.rendering.value, disabledReason: t('buildInProgress') },
       'export-stl': needsFullBuild,
@@ -60,6 +61,8 @@ export function usePaletteCommands(options: UsePaletteCommandsOptions) {
       focus: { enabled: hasSelection || hasVisibleModel, disabledReason: t('needsModel') },
       isolate: { label: options.isolated.value ? t('unisolate') : t('isolate'), ...needsSelection },
       deselect: needsSelection,
+      'select-edge': { enabled: partModes.edge, disabledReason: t('needsNativeParts') },
+      'select-control-point': { enabled: partModes.controlPoint, disabledReason: t('needsNativeParts') },
       fit: needsModel,
       'previous-view': { enabled: options.canPreviousView.value, disabledReason: t('noPreviousView') },
       projection: {
@@ -126,6 +129,7 @@ export interface UseCommandDispatchOptions {
   renderFull: () => void
   toggleTheme: () => void
   dockOpen: Ref<boolean>
+  toggleDockPair: () => void
   measureActive: Ref<boolean>
   selectedMesh: Ref<number | null>
   meshVisibility: Ref<boolean[]>
@@ -139,7 +143,7 @@ export interface UseCommandDispatchOptions {
 }
 
 const STANDARD_VIEWS: readonly string[] = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom']
-const SELECTION_MODES: SelectionMode[] = ['point', 'face', 'object']
+const SELECTION_MODES = ['point', 'edge', 'face', 'object', 'control-point'] as const satisfies SelectionMode[]
 
 /** Runs palette and keyboard commands of the Source workspace. */
 export function useCommandDispatch(options: UseCommandDispatchOptions) {
@@ -176,14 +180,17 @@ export function useCommandDispatch(options: UseCommandDispatchOptions) {
     'render-theme-dark-contrast': () => v.setRenderTheme('dark-contrast'),
     'render-theme-light': () => v.setRenderTheme('light'),
     'select-point': () => v.setSelectionMode('point'),
+    'select-edge': () => v.setSelectionMode('edge'),
     'select-face': () => v.setSelectionMode('face'),
     'select-object': () => v.setSelectionMode('object'),
+    'select-control-point': () => v.setSelectionMode('control-point'),
     measure: () => (options.measureActive.value ? v.cancelMeasure() : v.startMeasure()),
     section: () => {
       section.scanPanelOpen.value = true
       section.setSectionEnabled(!section.sectionEnabled.value)
     },
     sidebar: () => (options.dockOpen.value = !options.dockOpen.value),
+    'dock-pair': options.toggleDockPair,
     'skadis-voronoi-box': options.openSkadisBox,
     theme: options.toggleTheme,
     'cancel-measure': v.cancelMeasure,
@@ -197,7 +204,8 @@ export function useCommandDispatch(options: UseCommandDispatchOptions) {
       options.mainTools()?.execute('toggle-move')
     },
     'cycle-selection-mode': () => {
-      const next = SELECTION_MODES[(SELECTION_MODES.indexOf(v.selectionMode.value) + 1) % SELECTION_MODES.length]
+      const modes = SELECTION_MODES.filter(mode => palette.isCommandEnabled(`select-${mode}`))
+      const next = modes[(modes.indexOf(v.selectionMode.value) + 1) % modes.length]
       if (next !== undefined) v.setSelectionMode(next)
     },
   }

@@ -1,6 +1,6 @@
 import exportQuality from '../../../forma-studio/project/export/export-quality.json'
 // geometryEvaluator: segments.
-import type { CadKernelHandle } from '../../kernel/cadKernelOps'
+import type { CadKernelHandle, CadKernelOps } from '../../kernel/cadKernelOps'
 
 import { resolveLegacyOpenScadSegments } from '../../language/openScadLegacySegments'
 
@@ -24,7 +24,7 @@ import { evaluationError, isStableProfile } from '../../language/openScadStableE
 
 import { nextColor } from '../../language/openscadColors'
 
-import { type EvalContext, type Shape, type Vec2 } from '.././types'
+import { type CooperativeCheckpoint, type EvalContext, type Shape, type Vec2 } from '.././types'
 
 import { finiteNumber, vectorValue } from '.././astDiscovery'
 
@@ -363,6 +363,34 @@ export async function booleanShapes(
   ]
 }
 
+/** Polls for an abort between the stages of a kernel job and yields to the host when due. */
+function jobCheckpoint(control: CooperativeCheckpoint) {
+  return async () => {
+    control.poll()
+    await control.yieldIfDue()
+  }
+}
+
+/** Extrusion of a section. When a host observes the evaluation, a dense one is made in steps. */
+export async function extrudeInKernel(
+  { control, kernel }: EvalContext,
+  ...sweep: Parameters<CadKernelOps['linearExtrude']>
+): Promise<CadKernelHandle> {
+  return control?.cooperative && kernel.linearExtrudeCooperatively
+    ? kernel.linearExtrudeCooperatively(jobCheckpoint(control), ...sweep)
+    : kernel.linearExtrude(...sweep)
+}
+
+/** Revolution of a section, in steps like {@link extrudeInKernel}. */
+export async function revolveInKernel(
+  { control, kernel }: EvalContext,
+  ...sweep: Parameters<CadKernelOps['rotateExtrude']>
+): Promise<CadKernelHandle> {
+  return control?.cooperative && kernel.rotateExtrudeCooperatively
+    ? kernel.rotateExtrudeCooperatively(jobCheckpoint(control), ...sweep)
+    : kernel.rotateExtrude(...sweep)
+}
+
 export type KernelCombination = 'union' | 'intersection' | 'difference' | 'hull' | 'minkowski'
 
 /**
@@ -381,10 +409,7 @@ export async function combineInKernel(
 ): Promise<CadKernelHandle> {
   const { control, kernel } = ctx
   if (control?.cooperative) {
-    const checkpoint = async () => {
-      control.poll()
-      await control.yieldIfDue()
-    }
+    const checkpoint = jobCheckpoint(control)
     if (dimension === 3 && kernel.boolean3Cooperatively !== undefined) {
       return kernel.boolean3Cooperatively(operation, inputs, checkpoint)
     }
