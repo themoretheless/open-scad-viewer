@@ -3,16 +3,18 @@ use super::*;
 /// Re-pairs the edges meeting at a touching point so that every occurrence
 /// owns exactly one material wedge: rays sorted CCW must alternate outgoing,
 /// incoming; each outgoing ray is joined to the next incoming ray. A
-/// non-alternating fan means the rings overlap at that point.
+/// non-alternating fan means the rings overlap at that point. An occurrence
+/// keeps its outgoing edge, so rings that already turn within one wedge stay
+/// as they are.
 pub(super) fn relink_pinch(poly: &mut Poly, members: &[u32]) -> Result<()> {
     let q = poly.p(members[0]);
-    // (target or source vertex, outgoing)
-    let mut rays: Vec<(u32, bool)> = members
+    // (target or source vertex, outgoing, occurrence)
+    let mut rays: Vec<(u32, bool, u32)> = members
         .iter()
         .flat_map(|&v| {
             [
-                (poly.next[v as usize], true),
-                (poly.prev[v as usize], false),
+                (poly.next[v as usize], true, v),
+                (poly.prev[v as usize], false, v),
             ]
         })
         .collect();
@@ -40,13 +42,13 @@ pub(super) fn relink_pinch(poly: &mut Poly, members: &[u32]) -> Result<()> {
         .position(|r| r.1)
         .ok_or_else(|| error("Profile rings overlap"))?;
     rays.rotate_left(first_out);
-    for (k, pair) in rays.chunks(2).enumerate() {
+    for pair in rays.chunks(2) {
         check(
             pair[0].1 && !pair[1].1,
             "Profile rings overlap at a shared vertex",
         )?;
-        let v = members[k];
-        let (target, source) = (pair[0].0, pair[1].0);
+        let (target, _, v) = pair[0];
+        let source = pair[1].0;
         poly.next[v as usize] = target;
         poly.prev[target as usize] = v;
         poly.prev[v as usize] = source;

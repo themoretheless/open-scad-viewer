@@ -1,6 +1,6 @@
 #[path = "support/profile.rs"]
 mod profile;
-use planar_geometry::triangulation::triangulate_profile;
+use planar_geometry::triangulation::{triangulate_mesh_profile, triangulate_profile};
 
 fn square(x: f64, y: f64, size: f64) -> Vec<[f64; 2]> {
     vec![[x, y], [x + size, y], [x + size, y + size], [x, y + size]]
@@ -82,6 +82,16 @@ fn oversized_square_grid_refuses_at_profile_budget() {
         .map(|i| square((i % 32) as f64 * 2. + 1., (i / 32) as f64 * 2. + 1., 0.5))
         .collect();
     let error = triangulate_profile(&square(0., 0., 64.), &holes).unwrap_err();
+    assert_eq!(error.message, "Profile triangulation budget exceeded");
+}
+
+#[test]
+fn a_mesh_plate_fills_with_two_thousand_holes_and_refuses_more() {
+    let (outer, holes) = profile::grid(45, 32);
+    let mesh = triangulate_mesh_profile(&outer, &holes).unwrap();
+    profile::validate(&mesh, &outer, &holes);
+    let (outer, holes) = profile::grid(46, 32);
+    let error = triangulate_mesh_profile(&outer, &holes).unwrap_err();
     assert_eq!(error.message, "Profile triangulation budget exceeded");
 }
 

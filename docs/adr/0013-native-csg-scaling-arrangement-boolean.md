@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-11-15
 - Decision: proposed (needs repository-owner acceptance)
+- Implementation: `polygon-core` `solid::boolean::arrangement`, 2026-12-27
 - Evidence: `crates/polygon-core/examples/csg_ladder.rs`,
   `crates/polygon-core/examples/bench_csg_fixtures.rs` (rbench baseline in
   `tools/manifold-bench/rbench-baseline.macos-aarch64.json`),
@@ -85,16 +86,104 @@ depend on `manifold-rust`.
 
 ## Consequences
 
-- Implementation is large and is not part of this change. It is recorded as
-  a follow-up: ROADMAP row S1 keeps "arrangement Boolean" as its remaining
-  scope, with acceptance `dense-sphere/overlapping-*-fn32` at or below
-  Manifold-order time and `$fn=64` overlapping spheres passing.
-- `bench_csg_fixtures` gates `medium-csg` and the re-scoped `dense-sphere`
-  cases at the 15% budget of `rbench-regression.mjs`. When the arrangement
-  Boolean lands, add `$fn=64` and `$fn=128` overlapping cases and re-record.
+- Implemented on 2026-12-27; see "What was built" below.
+- `bench_csg_fixtures` gates `medium-csg` and the `dense-sphere` cases at the
+  15% budget of `rbench-regression.mjs`, now with `$fn=64` and `$fn=128`
+  overlapping spheres.
 - `dense-sphere` as defined by `bench:cpu` (three `$fn=256` spheres in one
   mesh, 195k triangles) stays refused by `MAX_MESH_TRIANGLES`; raising that
   cap is tied to the 32 MiB transport limit and is a separate decision.
 - If the owner later prefers `manifold-rust`, the prerequisite is an ADR
   under ADR 0010 (upstream hash, notice, licence) and a differential run of
   `tools/manifold-bench/differential.mjs` against it.
+
+## What was built
+
+`crates/polygon-core/src/solid/boolean` (own code, no foreign source). In
+`arrangement`:
+
+- `exact`: signs of 3×3 determinants of point differences. A rounding filter
+  decides almost all of them; the rest are summed exactly. The second operand
+  is displaced symbolically along its vertex normals by an infinitesimal, so
+  coplanar, touching and coincident faces are decided like any other pair.
+  It grows for union and difference (contact joins, coincident faces leave no
+  film) and shrinks for intersection (contact is no volume).
+- `crossings`: edges of each operand against the faces of the other, found
+  through the box tree, and the winding of one vertex per component spread
+  along the edges. An edge whose ends disagree gives the pair back.
+- `fill`: the kept part of a cut face, first with zero-width strips resolved,
+  then by the monotone sweep of `planar-geometry`. Constrained Delaunay flips
+  turned out not to be needed. Its work is charged per point.
+- `clean`: coincident vertices, opposite pairs, faces without a height and
+  separate films left by contact.
+
+Around it:
+
+- **Rounding.** 0.1 + 0.2 is not 0.3, and such solids are meant to touch.
+  Vertices, and then values along one axis, that differ by at most 1e-12 of
+  the size of the pair become one. The value that most vertices of the first
+  operand have stands for all of them, so a solid that grows step by step
+  does not drift.
+- **Contacts** (`contacts`). Solids that touch along an edge or at a corner
+  are a valid result: every pass of the surface gets vertices of its own.
+  Operands are admitted in the same way, so voxel models and cubes that meet
+  at a corner take part in further operations. The audit counts vertices as
+  common when they are at one place within its tolerance.
+- **Joining faces** (`simplify`). Coplanar faces with the same tag are joined
+  over common edges, their outlines followed by topology and filled again.
+  Vertices are never moved or merged. A point stays only if some face needs
+  it, and that is decided once for the whole surface, so neighbours always
+  agree. A face whose outline does not work keeps its own triangles. The
+  result no longer depends on the order in which many solids were added.
+- **Two ways** (`intersecting`). Up to 1,500 input triangles the clipping tree
+  goes first and the arrangement covers for it; from there to 10,000 it is the
+  other way round. The second one starts with a fresh budget. Above 10,000
+  there is only the arrangement, the tolerance audits are skipped and the
+  report says `not_checked`, as for separated solids of that size. It says the
+  same when a result of the arrangement passes every other check and only the
+  budget of the audit has run out. A result is always a closed, oriented
+  manifold.
+- **Many solids** (`many`). Solids with separate bounds are one operand
+  together, however many there are: a hundred holes, or every second sphere of
+  a row. If such an operand is refused, its members come one by one.
+- **Pauses** (`pause`). Every operation of the kernel jobs (Booleans of solids
+  and profiles, hulls, Minkowski sums, render preparation) hands control back
+  between its stages, so a host can show progress and cancel. One call and a
+  job in steps run the same code.
+- **Flat Minkowski sums** (`planar_geometry::rings::minkowski`). They went
+  through solids of height one and refused every outline that bends inwards.
+  Now each profile is split into convex pieces, triangles joined over their
+  longest edges, and one planar arrangement joins the sums of all pairs.
+
+| Case (`csg_ladder`, shared machine) | Before | Now |
+| --- | --- | --- |
+| panel minus 64 cylinders, `$fn=32`, bridge policy | 33 ms | 5.9 ms |
+| same, without the prism arrangement | refused | 81 ms |
+| two overlapping spheres, `$fn=32`, union | 46 ms | 8 ms |
+| same, `$fn=48` / `$fn=64` | refused | 17 / 31 ms |
+| same, `$fn=96` / `$fn=128` | refused | 26 / 48 ms |
+
+| Many solids (native, shared machine) | One by one | Together |
+| --- | --- | --- |
+| plate minus 100 leaning holes, `$fn=24` | 2.8 s | 106 ms |
+| sphere minus 100 leaning holes, `$fn=24` | 3.9 s | 18 ms |
+| two crossed layers of 20 bars | 1.2 s | 121 ms |
+| plate and 100 posts, `$fn=24` | 2.7 s | 88 ms |
+| row of 100 overlapping spheres, `$fn=16` | 2.2 s | 60 ms |
+| 400 overlapping cubes | 3.4 s | 104 ms |
+
+Longest time between two pauses, measured in the browser's WebAssembly build:
+112 ms for two spheres of `$fn=200` (430 ms in all), 100 ms for the crossed
+bars (362 ms), 85 ms for a profile of 1,600 circles (854 ms), 58 ms for a hull
+of `$fn=300` spheres (452 ms). Extrusion, revolution and the grouping of faces
+for selection stay single calls: at the size limit of a mesh they take about
+30 ms, less than the 50 ms after which the compiler looks at its messages.
+
+Most of the time below 10,000 triangles is the audit of the operands and of
+the result; the arrangement itself takes 7 ms at `$fn=64` and 80 ms at
+`$fn=200`.
+
+Checked against the clipping tree on 6,000 pairs of boxes on a common grid
+(two orientations, all three operations, no refusals), by the balance of
+volumes for spheres, drilled plates, coaxial cylinders and a chain of 24 cuts,
+and by random groups of cubes joined, simplified and cut again.

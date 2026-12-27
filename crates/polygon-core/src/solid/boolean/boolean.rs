@@ -1,7 +1,107 @@
 use super::*;
+use crate::pause::pause;
+
+/// A mesh and the tag of the face behind each of its triangles.
+pub(super) type Tagged = (Mesh, Vec<u32>);
+
+/// All vertices on the edge between two of them, in order along it.
+fn points_on_edge(
+    key: (usize, usize),
+    points: &[Point],
+    grid: &FxHashMap<[i64; 3], Vec<usize>>,
+    span: f64,
+    eps: f64,
+    budget: &mut Budget,
+) -> Result<Vec<usize>> {
+    let p = points[key.0];
+    let q = points[key.1];
+    let direction = sub(q, p);
+    let length = norm(direction);
+    if length <= eps {
+        return Err(numeric("Collapsed Boolean edge"));
+    }
+    let mut along = vec![(0., key.0), (1., key.1)];
+    // Cells overlapping the eps-expanded edge bbox: with a
+    // cell size of at least the longest edge span this is a
+    // constant number of cells per axis. Every point passing
+    // the precise filter below lies in one of these cells.
+    let low: [f64; 3] = std::array::from_fn(|axis| (p[axis].min(q[axis]) - eps) / span);
+    let high: [f64; 3] = std::array::from_fn(|axis| (p[axis].max(q[axis]) + eps) / span);
+    for cx in low[0].floor() as i64..=high[0].floor() as i64 {
+        for cy in low[1].floor() as i64..=high[1].floor() as i64 {
+            for cz in low[2].floor() as i64..=high[2].floor() as i64 {
+                let Some(cell) = grid.get(&[cx, cy, cz]) else {
+                    continue;
+                };
+                for &id in cell {
+                    budget.tick(1)?;
+                    if id == key.0 || id == key.1 {
+                        continue;
+                    }
+                    let delta = sub(points[id], p);
+                    let t = dot(delta, direction) / (length * length);
+                    if t > eps / length
+                        && t < 1. - eps / length
+                        && norm(sub(delta, scale(direction, t))) <= eps
+                    {
+                        along.push((t, id));
+                    }
+                }
+            }
+        }
+    }
+    // Parameter order along the edge; the index tiebreak keeps
+    // the sequence deterministic when two candidates share a
+    // bitwise-equal parameter.
+    along.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    Ok(along.into_iter().map(|(_, i)| i).collect())
+}
+
+/// Canonical triangle accounting removes coincident zero-thickness faces.
+fn without_films(points: &[Point], indices: &[usize], tags: &[u32]) -> Tagged {
+    let mut unique = BTreeMap::<[usize; 3], ([usize; 3], i32, [u32; 2])>::new();
+    for (t, &tag) in indices.as_chunks::<3>().0.iter().zip(tags) {
+        let t = [t[0], t[1], t[2]];
+        let mut key = t;
+        key.sort();
+        let inversions =
+            usize::from(t[0] > t[1]) + usize::from(t[0] > t[2]) + usize::from(t[1] > t[2]);
+        let sign = if inversions % 2 == 0 { 1 } else { -1 };
+        let entry = unique.entry(key).or_insert((t, 0, [tag; 2]));
+        entry.1 += sign;
+        entry.2[usize::from(sign < 0)] = tag;
+    }
+    let mut out = Mesh {
+        positions: vec![],
+        indices: vec![],
+        uv: None,
+    };
+    let mut out_tags = Vec::new();
+    let mut remap = BTreeMap::new();
+    for (_, (mut t, count, sides)) in unique {
+        if count == 0 {
+            continue;
+        }
+        let inversions =
+            usize::from(t[0] > t[1]) + usize::from(t[0] > t[2]) + usize::from(t[1] > t[2]);
+        if (inversions % 2 == 0) != (count > 0) {
+            t.swap(1, 2);
+        }
+        out_tags.push(sides[usize::from(count < 0)]);
+        for old in t {
+            let id = *remap.entry(old).or_insert_with(|| {
+                let id = out.positions.len() / 3;
+                out.positions.extend(points[old]);
+                id
+            });
+            out.indices.push(id);
+        }
+    }
+    (out, out_tags)
+}
 
 /// The mesh and the tag of the polygon behind each of its triangles.
-pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Result<(Mesh, Vec<u32>)> {
+pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Result<Tagged> {
     let mut vertices = Vertices::new(eps);
     let mut faces = Vec::new();
     for p in polys {
@@ -59,55 +159,13 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
                 continue;
             }
             let key = (a.min(b), a.max(b));
-            let sequence = match edges.entry(key) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    let p = vertices.points[key.0];
-                    let q = vertices.points[key.1];
-                    let direction = sub(q, p);
-                    let length = norm(direction);
-                    if length <= eps {
-                        return Err(numeric("Collapsed Boolean edge"));
-                    }
-                    let mut along = vec![(0., key.0), (1., key.1)];
-                    // Cells overlapping the eps-expanded edge bbox: with a
-                    // cell size of at least the longest edge span this is a
-                    // constant number of cells per axis. Every point passing
-                    // the precise filter below lies in one of these cells.
-                    let low: [f64; 3] =
-                        std::array::from_fn(|axis| (p[axis].min(q[axis]) - eps) / span);
-                    let high: [f64; 3] =
-                        std::array::from_fn(|axis| (p[axis].max(q[axis]) + eps) / span);
-                    for cx in low[0].floor() as i64..=high[0].floor() as i64 {
-                        for cy in low[1].floor() as i64..=high[1].floor() as i64 {
-                            for cz in low[2].floor() as i64..=high[2].floor() as i64 {
-                                let Some(cell) = grid.get(&[cx, cy, cz]) else {
-                                    continue;
-                                };
-                                for &id in cell {
-                                    budget.tick(1)?;
-                                    if id == key.0 || id == key.1 {
-                                        continue;
-                                    }
-                                    let delta = sub(vertices.points[id], p);
-                                    let t = dot(delta, direction) / (length * length);
-                                    if t > eps / length
-                                        && t < 1. - eps / length
-                                        && norm(sub(delta, scale(direction, t))) <= eps
-                                    {
-                                        along.push((t, id));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // Parameter order along the edge; the index tiebreak keeps
-                    // the sequence deterministic when two candidates share a
-                    // bitwise-equal parameter.
-                    along.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                    entry.insert(along.into_iter().map(|(_, i)| i).collect())
-                }
-            };
+            let sequence =
+                match edges.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
+                        points_on_edge(key, &vertices.points, &grid, span, eps, budget)?,
+                    ),
+                };
             if a == key.0 {
                 boundary.extend_from_slice(&sequence[..sequence.len() - 1]);
             } else {
@@ -135,130 +193,257 @@ pub(super) fn stitch(polys: Vec<Polygon>, eps: f64, budget: &mut Budget) -> Resu
             return Err(limit());
         }
     }
-    // Canonical triangle accounting removes coincident zero-thickness faces.
-    let mut unique = BTreeMap::<[usize; 3], ([usize; 3], i32, [u32; 2])>::new();
-    for (t, &tag) in indices.as_chunks::<3>().0.iter().zip(&tags) {
-        let t = [t[0], t[1], t[2]];
-        let mut key = t;
-        key.sort();
-        let inversions =
-            usize::from(t[0] > t[1]) + usize::from(t[0] > t[2]) + usize::from(t[1] > t[2]);
-        let sign = if inversions % 2 == 0 { 1 } else { -1 };
-        let entry = unique.entry(key).or_insert((t, 0, [tag; 2]));
-        entry.1 += sign;
-        entry.2[usize::from(sign < 0)] = tag;
-    }
-    let mut out = Mesh {
-        positions: vec![],
-        indices: vec![],
-        uv: None,
+    Ok(without_films(&vertices.points, &indices, &tags))
+}
+/// A closed surface as a valid solid: where it only touches itself, along an edge or at a corner,
+/// every pass gets vertices of its own.
+pub fn apart(mesh: Mesh) -> Result<Mesh> {
+    let tags = vec![0; mesh.indices.len() / 3];
+    Ok(separated(mesh, tags)?.0)
+}
+fn separated(mesh: Mesh, tags: Vec<u32>) -> Result<Tagged> {
+    let Err(refusal) = validate_solid(&mesh) else {
+        return Ok((mesh, tags));
     };
-    let mut out_tags = Vec::new();
-    let mut remap = BTreeMap::new();
-    for (_, (mut t, count, sides)) in unique {
-        if count == 0 {
-            continue;
-        }
-        let inversions =
-            usize::from(t[0] > t[1]) + usize::from(t[0] > t[2]) + usize::from(t[1] > t[2]);
-        if (inversions % 2 == 0) != (count > 0) {
-            t.swap(1, 2);
-        }
-        out_tags.push(sides[usize::from(count < 0)]);
-        for old in t {
-            let id = *remap.entry(old).or_insert_with(|| {
-                let id = out.positions.len() / 3;
-                out.positions.extend(vertices.points[old]);
-                id
-            });
-            out.indices.push(id);
-        }
-    }
-    Ok((out, out_tags))
+    contacts::separate(mesh, tags)
+        .filter(|(mesh, _)| validate_solid(mesh).is_ok())
+        .ok_or(refusal)
 }
-/// Union, intersection or A-minus-B of closed oriented solid meshes. Empty
-/// meshes are valid identities. UVs are dropped because CSG creates new faces.
-pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> Result<BuiltMesh> {
-    let tags = [a, b].map(|m| vec![0; m.indices.len() / 3]);
-    Ok(boolean_tagged(a, b, [&tags[0], &tags[1]], operation, options)?.0)
+/// The same for the raw result of an operation.
+pub(super) fn solid(mesh: Mesh, tags: Vec<u32>) -> Result<Tagged> {
+    separated(mesh, tags).map_err(|refusal| {
+        error(
+            "POLYGON_BOOLEAN_NON_MANIFOLD_RESULT",
+            format!(
+                "Boolean result is not a valid solid at this tolerance: {}",
+                refusal.message
+            ),
+        )
+    })
 }
-/// [`boolean`] that also returns, for every output triangle, the tag of the input triangle it lies on.
-/// `tags` holds one id per triangle of each operand; faces with different ids are never joined.
-pub fn boolean_tagged(
-    a: &Mesh,
-    b: &Mesh,
+/// Combined input above which the arrangement is tried first: the clipping tree is quadratic on
+/// curved surfaces and refuses two overlapping spheres of a hundred segments.
+const ARRANGEMENT_TRIANGLES: usize = 1_500;
+
+/// The pair by arrangement, as a checked solid.
+async fn arranged(
+    solids: [&Mesh; 2],
     tags: [&[u32]; 2],
     operation: Operation,
-    options: &Options,
-) -> Result<(BuiltMesh, Vec<u32>)> {
-    a.validate()?;
-    b.validate()?;
-    if tags[0].len() != a.indices.len() / 3 || tags[1].len() != b.indices.len() / 3 {
-        return Err(invalid("Boolean face tags must match the operand triangles"));
+    eps: f64,
+    budget: &mut Budget,
+) -> Result<Tagged> {
+    budget.stage = "arrangement";
+    let (mesh, tags) = arrangement::boolean(solids[0], solids[1], tags, operation, eps, budget)
+        .await?
+        .map_err(|broken| {
+            error(
+                "POLYGON_BOOLEAN_NON_MANIFOLD_RESULT",
+                format!(
+                    "The surfaces cannot be joined at this tolerance: {}",
+                    broken.0
+                ),
+            )
+        })?;
+    pause().await;
+    if mesh.indices.len() / 3 > mesh_topology::MAX_MESH_TRIANGLES {
+        return Err(limit());
     }
-    if !(1e-12..=1e-5).contains(&options.relative_tolerance)
-        || options.max_work == 0
-        || options.max_work > 8_000_000
-        || options.max_fragments == 0
-        || options.max_fragments > 100_000
-        || options.max_output_triangles == 0
-        || options.max_output_triangles > MAX_TRIANGLES
-    {
-        return Err(error(
-            "POLYGON_BOOLEAN_INVALID_OPTIONS",
-            "Invalid Boolean tolerance or work/fragment/output limits",
-        ));
+    let result = solid(mesh, tags)?;
+    budget.arranged = true;
+    Ok(result)
+}
+/// Solids whose surfaces meet. Small ones go through the clipping trees first and larger ones
+/// through the arrangement; each covers for the other.
+async fn intersecting(
+    solids: [&Mesh; 2],
+    tags: [&[u32]; 2],
+    operation: Operation,
+    eps: f64,
+    audited: bool,
+    budget: &mut Budget,
+) -> Result<Finished> {
+    let count = solids.iter().map(|m| m.indices.len() / 3).sum::<usize>();
+    let by_arrangement: &[bool] = if count <= ARRANGEMENT_TRIANGLES {
+        &[false, true]
+    } else if count <= BSP_INPUT_TRIANGLES {
+        &[true, false]
+    } else {
+        &[true]
+    };
+    let limited = |e: &Error| e.code == "POLYGON_BOOLEAN_RESOURCE_LIMIT";
+    let mut refusal: Option<Error> = None;
+    for &by_arrangement in by_arrangement {
+        if refusal.is_some() {
+            // What the first way spent says nothing about the second one.
+            let options = budget.options.clone();
+            *budget = Budget {
+                stage: "",
+                work: 0,
+                fragments: 0,
+                options,
+                arranged: false,
+            };
+        }
+        let raw = if by_arrangement {
+            arranged(solids, tags, operation, eps, budget).await
+        } else {
+            clip(solids, tags, operation, eps, budget).await
+        };
+        let done = match raw {
+            Ok(raw) => finished(raw, eps, audited, false, budget).await,
+            Err(e) => Err(e),
+        };
+        match done {
+            // A place that cannot be part of a solid says more than a spent budget.
+            Err(e)
+                if refusal
+                    .as_ref()
+                    .is_none_or(|first| limited(first) && !limited(&e)) =>
+            {
+                refusal = Some(e);
+            }
+            Err(_) => {}
+            done => return done,
+        }
     }
-    let input_triangles = [a.indices.len() / 3, b.indices.len() / 3];
-    // Inputs above the BSP admission cap can still take an exact fast path
-    // (separated, nested, identical or empty operands). Those results are
-    // bounded by their inputs, so only the BSP path keeps the cap; the
-    // tolerance-budgeted intersection audits are skipped above it and the
-    // report says so through `self_intersection_status`.
-    let audited = input_triangles.iter().sum::<usize>() <= BSP_INPUT_TRIANGLES;
-    let mut min = [f64::INFINITY; 3];
-    let mut max = [f64::NEG_INFINITY; 3];
-    for mesh in [a, b] {
-        for i in &mesh.indices {
-            let p = mesh.point(*i)?;
-            for axis in 0..3 {
-                min[axis] = min[axis].min(p[axis]);
-                max[axis] = max[axis].max(p[axis]);
+    Err(refusal.unwrap_or_else(limit))
+}
+/// A result, the tags of its triangles and whether the audit went over it.
+type Finished = (Mesh, Vec<u32>, bool);
+/// Joins coplanar triangles of a raw result and audits it. `fast` results consist of whole
+/// input surfaces.
+async fn finished(
+    raw: Tagged,
+    eps: f64,
+    audited: bool,
+    fast: bool,
+    budget: &mut Budget,
+) -> Result<Finished> {
+    // The arrangement adds only the faces along the seam, so the mesh size bounds its output
+    // unless the caller asked for less than the default.
+    let most = if budget.arranged && budget.options.max_output_triangles == default_output() {
+        mesh_topology::MAX_MESH_TRIANGLES
+    } else {
+        budget.options.max_output_triangles
+    };
+    if !fast && raw.0.indices.len() / 3 > most {
+        return Err(limit());
+    }
+    // The arrangement has already checked its own.
+    let (mesh, tags) = if budget.arranged {
+        raw
+    } else {
+        solid(raw.0, raw.1)?
+    };
+    pause().await;
+    // Remove internal triangulation seams before the expensive intersection
+    // audit. The audit still checks the final surface, including its topology.
+    // Whole input surfaces that are too large for the audit stay as they are.
+    if (!fast || audited) && !mesh.indices.is_empty() {
+        // Joining faces is an optimization: without it they keep their pieces.
+        if let Ok((mesh, tags)) = super::simplify::simplify_tagged(&mesh, &tags).await {
+            pause().await;
+            match audit(&mesh, eps, audited, budget) {
+                Err(e) if e.code != "POLYGON_BOOLEAN_RESOURCE_LIMIT" => {}
+                checked => return Ok((mesh, tags, checked?)),
             }
         }
     }
-    let empty = a.indices.is_empty() && b.indices.is_empty();
-    let origin = if empty {
-        [0.; 3]
-    } else {
-        std::array::from_fn(|i| min[i] / 2. + max[i] / 2.)
-    };
-    let extent = if empty {
-        1.
-    } else {
-        (0..3).map(|i| max[i] - min[i]).fold(0., f64::max)
-    };
-    if !extent.is_finite() || extent <= 0. {
-        return Err(numeric("Solid bounds cannot be normalized"));
+    pause().await;
+    let checked = audit(&mesh, eps, audited, budget)?;
+    Ok((mesh, tags, checked))
+}
+/// Looks for surfaces that cross or face the wrong way. Tells whether it went over the whole result.
+fn audit(result: &Mesh, eps: f64, audited: bool, budget: &mut Budget) -> Result<bool> {
+    if !audited {
+        return Ok(false);
     }
-    let a = normalized(a, origin, extent)?;
-    let b = normalized(b, origin, extent)?;
-    validate_solid(&a)?;
-    validate_solid(&b)?;
-    let eps = options.relative_tolerance;
-    let mut budget = Budget {
-        stage: "input validation",
-        work: 0,
-        fragments: 0,
-        options: options.clone(),
-    };
-    if audited {
-        for (index, mesh) in [&a, &b].into_iter().enumerate() {
-            validation::geometry(mesh, eps, &mut budget)
-                .map_err(|e| error(e.code, format!("Input {index}: {}", e.message)))?;
-            validation::orientation(mesh, eps, &mut budget)?;
+    budget.stage = "result validation";
+    let audit = validation::touching_geometry(result, eps, budget)
+        .map_err(|e| {
+            if e.code == "POLYGON_BOOLEAN_RESOURCE_LIMIT" {
+                e
+            } else {
+                error("POLYGON_BOOLEAN_NON_MANIFOLD_RESULT", e.message)
+            }
+        })
+        .and_then(|()| validation::orientation(result, eps, budget));
+    match audit {
+        // The audit covers for the clipping trees. The pieces of an arrangement meet by
+        // construction, so without budget for the audit the report only says it did not run.
+        Err(e) if budget.arranged && e.code == "POLYGON_BOOLEAN_RESOURCE_LIMIT" => Ok(false),
+        audit => audit.map(|()| true),
+    }
+}
+/// Regularized Boolean by oriented polygon clipping trees.
+async fn clip(
+    solids: [&Mesh; 2],
+    tags: [&[u32]; 2],
+    operation: Operation,
+    eps: f64,
+    budget: &mut Budget,
+) -> Result<Tagged> {
+    budget.stage = "BSP construction";
+    let mut a = Bsp::build(polygons(solids[0], tags[0], eps, budget)?, eps, budget)
+        .map_err(|e| error(e.code, format!("Build A: {}", e.message)))?;
+    pause().await;
+    let mut b = Bsp::build(polygons(solids[1], tags[1], eps, budget)?, eps, budget)
+        .map_err(|e| error(e.code, format!("Build B: {}", e.message)))?;
+    pause().await;
+    budget.stage = "clipping";
+    match operation {
+        Operation::Union => {
+            a.clip_to(&b, eps, budget)?;
+            pause().await;
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
+            b.invert();
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
+            b.invert();
+        }
+        Operation::Difference => {
+            a.invert();
+            a.clip_to(&b, eps, budget)?;
+            pause().await;
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
+            b.invert();
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
+            b.invert();
+        }
+        Operation::Intersection => {
+            a.invert();
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
+            b.invert();
+            a.clip_to(&b, eps, budget)?;
+            pause().await;
+            b.clip_to(&a, eps, budget)?;
+            pause().await;
         }
     }
+    let mut polys = a.polygons();
+    polys.extend(b.polygons());
+    if operation != Operation::Union {
+        for p in &mut polys {
+            p.flip();
+        }
+    }
+    budget.stage = "stitch";
+    stitch(polys, eps, budget).map_err(|e| error(e.code, format!("Stitch: {}", e.message)))
+}
+/// The result when it consists of whole input surfaces: the solids are apart, one lies inside
+/// the other, they are the same or one is empty. Gives the solids back when their surfaces meet.
+fn unclipped(
+    a: Mesh,
+    b: Mesh,
+    tags: [&[u32]; 2],
+    operation: Operation,
+    eps: f64,
+) -> Result<std::result::Result<Tagged, [Mesh; 2]>> {
     // Exact mesh identity avoids unnecessary splitting of densely sampled surfaces.
     // Validation above still applies: identity cannot admit malformed solids.
     let contains = |outer: &Mesh, inner: &Mesh| -> Result<bool> {
@@ -314,12 +499,15 @@ pub fn boolean_tagged(
                 .iter()
                 .map(|p| dot(axis, [p[0], p[1], p[2]]))
                 .fold(f64::INFINITY, f64::min);
-    // `fast` marks results assembled from whole input surfaces without BSP
-    // clipping; their size is bounded by the inputs and they carry no new
-    // seams, so the output cap and coplanar simplification do not apply.
-    let mut fast = true;
-    let owned = |sides: &[usize]| sides.iter().flat_map(|&s| tags[s].iter().copied()).collect::<Vec<_>>();
-    let (mut result, mut face_tags) = if separated {
+    // Results assembled from whole input surfaces without clipping are bounded by the inputs
+    // and carry no new seams, so the output cap does not apply to them.
+    let owned = |sides: &[usize]| {
+        sides
+            .iter()
+            .flat_map(|&s| tags[s].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let whole = if separated {
         match operation {
             Operation::Union => (crate::solid::primitives::join(&[a, b])?, owned(&[0, 1])),
             Operation::Difference => (a, owned(&[0])),
@@ -332,7 +520,10 @@ pub fn boolean_tagged(
             Operation::Difference => {
                 let mut cavity = b;
                 cavity.reverse_winding();
-                (crate::solid::primitives::join(&[a, cavity])?, owned(&[0, 1]))
+                (
+                    crate::solid::primitives::join(&[a, cavity])?,
+                    owned(&[0, 1]),
+                )
             }
         }
     } else if contains(&b, &a)? {
@@ -347,7 +538,6 @@ pub fn boolean_tagged(
             Operation::Difference => (crate::solid::primitives::empty(), vec![]),
         }
     } else if a.indices.is_empty() || b.indices.is_empty() {
-        budget.stage = "clipping";
         match operation {
             Operation::Union => {
                 if a.indices.is_empty() {
@@ -360,92 +550,121 @@ pub fn boolean_tagged(
             Operation::Intersection => (crate::solid::primitives::empty(), vec![]),
         }
     } else {
-        if !audited {
-            return Err(limit());
-        }
-        fast = false;
-        budget.stage = "BSP construction";
-        let mut a = Bsp::build(polygons(&a, tags[0], eps, &mut budget)?, eps, &mut budget)
-            .map_err(|e| error(e.code, format!("Build A: {}", e.message)))?;
-        let mut b = Bsp::build(polygons(&b, tags[1], eps, &mut budget)?, eps, &mut budget)
-            .map_err(|e| error(e.code, format!("Build B: {}", e.message)))?;
-        budget.stage = "clipping";
-        match operation {
-            Operation::Union => {
-                a.clip_to(&b, eps, &mut budget)?;
-                b.clip_to(&a, eps, &mut budget)?;
-                b.invert();
-                b.clip_to(&a, eps, &mut budget)?;
-                b.invert();
-            }
-            Operation::Difference => {
-                a.invert();
-                a.clip_to(&b, eps, &mut budget)?;
-                b.clip_to(&a, eps, &mut budget)?;
-                b.invert();
-                b.clip_to(&a, eps, &mut budget)?;
-                b.invert();
-            }
-            Operation::Intersection => {
-                a.invert();
-                b.clip_to(&a, eps, &mut budget)?;
-                b.invert();
-                a.clip_to(&b, eps, &mut budget)?;
-                b.clip_to(&a, eps, &mut budget)?;
-            }
-        }
-        let mut polys = a.polygons();
-        polys.extend(b.polygons());
-        if operation != Operation::Union {
-            for p in &mut polys {
-                p.flip();
-            }
-        }
-        budget.stage = "stitch";
-        stitch(polys, eps, &mut budget)
-            .map_err(|e| error(e.code, format!("Stitch: {}", e.message)))?
+        return Ok(Err([a, b]));
     };
-    if !fast && result.indices.len() / 3 > options.max_output_triangles {
-        return Err(limit());
+    Ok(Ok(whole))
+}
+/// Union, intersection or A-minus-B of closed oriented solid meshes. Empty
+/// meshes are valid identities. UVs are dropped because CSG creates new faces.
+pub fn boolean(a: &Mesh, b: &Mesh, operation: Operation, options: &Options) -> Result<BuiltMesh> {
+    let tags = [a, b].map(|m| vec![0; m.indices.len() / 3]);
+    Ok(boolean_tagged(a, b, [&tags[0], &tags[1]], operation, options)?.0)
+}
+/// [`boolean`] that also returns, for every output triangle, the tag of the input triangle it lies on.
+/// `tags` holds one id per triangle of each operand; faces with different ids are never joined.
+pub fn boolean_tagged(
+    a: &Mesh,
+    b: &Mesh,
+    tags: [&[u32]; 2],
+    operation: Operation,
+    options: &Options,
+) -> Result<(BuiltMesh, Vec<u32>)> {
+    crate::pause::complete(boolean_tagged_in_steps(a, b, tags, operation, options))
+}
+/// [`boolean_tagged`] that hands control back between its stages; see [`crate::pause`].
+pub async fn boolean_tagged_in_steps(
+    a: &Mesh,
+    b: &Mesh,
+    tags: [&[u32]; 2],
+    operation: Operation,
+    options: &Options,
+) -> Result<(BuiltMesh, Vec<u32>)> {
+    a.validate()?;
+    b.validate()?;
+    if tags[0].len() != a.indices.len() / 3 || tags[1].len() != b.indices.len() / 3 {
+        return Err(invalid(
+            "Boolean face tags must match the operand triangles",
+        ));
     }
-    // Remove internal triangulation seams before the expensive intersection
-    // audit. The audit still checks the final surface, including its topology.
-    // Audited fast-path results keep the simplification so their bytes match
-    // the pre-fast-path output; above the cap it is skipped because it groups
-    // faces per plane and a large curved surface has one plane per triangle.
-    if (!fast || audited) && !result.indices.is_empty() {
-        // Coplanar retriangulation is an optimization; difficult multi-hole caps
-        // may fail its polygon bridge heuristic. Keep the stitched triangles in
-        // that case and run the same topology/intersection/orientation audits.
-        if let Ok(simplified) = crate::solid::primitives::simplify_tagged(&result, &face_tags) {
-            (result, face_tags) = simplified;
+    if !(1e-12..=1e-5).contains(&options.relative_tolerance)
+        || options.max_work == 0
+        || options.max_work > 8_000_000
+        || options.max_fragments == 0
+        || options.max_fragments > 100_000
+        || options.max_output_triangles == 0
+        || options.max_output_triangles > MAX_TRIANGLES
+    {
+        return Err(error(
+            "POLYGON_BOOLEAN_INVALID_OPTIONS",
+            "Invalid Boolean tolerance or work/fragment/output limits",
+        ));
+    }
+    let input_triangles = [a.indices.len() / 3, b.indices.len() / 3];
+    // Inputs above the BSP admission cap can still take an exact fast path
+    // (separated, nested, identical or empty operands). Those results are
+    // bounded by their inputs, so only the BSP path keeps the cap; the
+    // tolerance-budgeted intersection audits are skipped above it and the
+    // report says so through `self_intersection_status`.
+    let audited = input_triangles.iter().sum::<usize>() <= BSP_INPUT_TRIANGLES;
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for mesh in [a, b] {
+        for i in &mesh.indices {
+            let p = mesh.point(*i)?;
+            for axis in 0..3 {
+                min[axis] = min[axis].min(p[axis]);
+                max[axis] = max[axis].max(p[axis]);
+            }
         }
     }
-    validate_solid(&result).map_err(|e| {
-        error(
-            "POLYGON_BOOLEAN_NON_MANIFOLD_RESULT",
-            format!(
-                "Boolean result is not a valid solid at this tolerance: {}",
-                e.message
-            ),
-        )
-    })?;
-    if audited {
-        budget.stage = "result validation";
-        validation::geometry(&result, eps, &mut budget).map_err(|e| {
-            if e.code == "POLYGON_BOOLEAN_RESOURCE_LIMIT" {
-                e
-            } else {
-                error("POLYGON_BOOLEAN_NON_MANIFOLD_RESULT", e.message)
-            }
-        })?;
-        validation::orientation(&result, eps, &mut budget)?;
+    let empty = a.indices.is_empty() && b.indices.is_empty();
+    let origin = if empty {
+        [0.; 3]
+    } else {
+        std::array::from_fn(|i| min[i] / 2. + max[i] / 2.)
+    };
+    let extent = if empty {
+        1.
+    } else {
+        (0..3).map(|i| max[i] - min[i]).fold(0., f64::max)
+    };
+    if !extent.is_finite() || extent <= 0. {
+        return Err(numeric("Solid bounds cannot be normalized"));
     }
+    let a = normalized(a, origin, extent)?;
+    let b = normalized(b, origin, extent)?;
+    pause().await;
+    let (a, a_tags) = separated(a, tags[0].to_vec())?;
+    pause().await;
+    let (b, b_tags) = separated(b, tags[1].to_vec())?;
+    pause().await;
+    let tags: [&[u32]; 2] = [&a_tags, &b_tags];
+    let eps = options.relative_tolerance;
+    let mut budget = Budget {
+        stage: "input validation",
+        work: 0,
+        fragments: 0,
+        options: options.clone(),
+        arranged: false,
+    };
+    if audited {
+        for (index, mesh) in [&a, &b].into_iter().enumerate() {
+            validation::touching_geometry(mesh, eps, &mut budget)
+                .map_err(|e| error(e.code, format!("Input {index}: {}", e.message)))?;
+            validation::orientation(mesh, eps, &mut budget)?;
+            pause().await;
+        }
+    }
+    let (mut result, face_tags, checked) = match unclipped(a, b, tags, operation, eps)? {
+        Ok(result) => finished(result, eps, audited, true, &mut budget).await?,
+        Err([a, b]) => intersecting([&a, &b], tags, operation, eps, audited, &mut budget).await?,
+    };
     for p in result.positions.as_chunks_mut::<3>().0 {
         for axis in 0..3 {
             p[axis] = origin[axis] + p[axis] * extent;
         }
     }
+    pause().await;
     let mut report = result.inspect()?;
     if !result.indices.is_empty() && !report.closed {
         return Err(numeric(
@@ -453,7 +672,7 @@ pub fn boolean_tagged(
         ));
     }
     report.construction = Construction::Boolean;
-    report.self_intersection_status = if audited {
+    report.self_intersection_status = if checked {
         "checked_with_tolerance".into()
     } else {
         "not_checked".into()
@@ -495,103 +714,4 @@ pub(super) fn bounds_touch(a: Option<(Point, Point)>, b: Option<(Point, Point)>,
         }
         _ => false,
     }
-}
-/// Connectivity tolerance for operand bounds: relative to the overall extent
-/// like the BSP tolerance, so a scaled model behaves like the original.
-pub(super) fn bounds_pad(boxes: &[Option<(Point, Point)>]) -> f64 {
-    let extent = boxes
-        .iter()
-        .flatten()
-        .flat_map(|(lo, hi)| (0..3).map(move |k| hi[k] - lo[k]))
-        .fold(0., f64::max);
-    default_tolerance() * 8. * extent.max(1.)
-}
-/// Groups of operands whose bounds are transitively connected, in first-index
-/// order; every operand appears in exactly one group.
-pub(super) fn connected_groups(boxes: &[Option<(Point, Point)>], pad: f64) -> Vec<Vec<usize>> {
-    let mut parent: Vec<usize> = (0..boxes.len()).collect();
-    pub(super) fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    for i in 0..boxes.len() {
-        for j in i + 1..boxes.len() {
-            if bounds_touch(boxes[i], boxes[j], pad) {
-                let (ri, rj) = (root(&mut parent, i), root(&mut parent, j));
-                if ri != rj {
-                    parent[rj.max(ri)] = rj.min(ri);
-                }
-            }
-        }
-    }
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut slot = vec![usize::MAX; boxes.len()];
-    for i in 0..boxes.len() {
-        let r = root(&mut parent, i);
-        if slot[r] == usize::MAX {
-            slot[r] = groups.len();
-            groups.push(Vec::new());
-        }
-        groups[slot[r]].push(i);
-    }
-    groups
-}
-/// Fold plan of [`union_many_refs`]: bound-connected operand groups, each
-/// folded pairwise in operand order. Exposed so cooperative drivers execute
-/// exactly the same sequence of pairwise operations as the one-shot fold.
-pub fn union_groups(meshes: &[&Mesh]) -> Vec<Vec<usize>> {
-    let boxes: Vec<_> = meshes.iter().map(|m| bounds(m)).collect();
-    let pad = bounds_pad(&boxes);
-    connected_groups(&boxes, pad)
-}
-/// Union of many solids. Operands whose bounds are separated never meet in
-/// CSG: each bound-connected group is folded through `pairwise` in operand
-/// order and the group results are joined, which is exact for disjoint
-/// surfaces. A single operand is returned unchanged.
-pub fn union_many(
-    meshes: &[Mesh],
-    pairwise: &mut dyn FnMut(&Mesh, &Mesh) -> Result<Mesh>,
-) -> Result<Mesh> {
-    union_many_refs(&meshes.iter().collect::<Vec<_>>(), pairwise)
-}
-/// Borrowing variant of [`union_many`]: call sites that only hold references
-/// avoid deep-cloning every operand's positions/indices at the boundary.
-pub fn union_many_refs(
-    meshes: &[&Mesh],
-    pairwise: &mut dyn FnMut(&Mesh, &Mesh) -> Result<Mesh>,
-) -> Result<Mesh> {
-    let mut parts = Vec::new();
-    for group in union_groups(meshes) {
-        let mut folded: Option<Mesh> = None;
-        for i in group {
-            folded = Some(match folded {
-                None => (*meshes[i]).clone(),
-                Some(m) => pairwise(&m, meshes[i])?,
-            });
-        }
-        if let Some(m) = folded {
-            parts.push(m);
-        }
-    }
-    match parts.len() {
-        0 => Ok(crate::solid::primitives::empty()),
-        1 => Ok(parts.pop().unwrap()),
-        _ => crate::solid::primitives::join(&parts),
-    }
-}
-/// `base` minus every cutter, as A \ (B1 ∪ B2 …) = ((A \ B1) \ B2) …. Cutters
-/// whose bounds miss the base are skipped; the rest are subtracted in batches
-/// of at most `batch` mutually separated cutters, joined without CSG. Small
-/// batches keep every BSP step local instead of clipping the whole base
-/// against one large joined cutter.
-pub fn difference_many(
-    base: &Mesh,
-    cutters: &[Mesh],
-    pairwise: &mut dyn FnMut(&Mesh, &Mesh) -> Result<Mesh>,
-    batch: usize,
-) -> Result<Mesh> {
-    difference_many_refs(base, &cutters.iter().collect::<Vec<_>>(), pairwise, batch)
 }

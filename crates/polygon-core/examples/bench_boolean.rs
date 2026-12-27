@@ -10,7 +10,7 @@
 //! separated bodies, and dense separated spheres above the BSP admission cap.
 //! Every case validates the result volume so a faster wrong answer fails.
 use polygon_core::Mesh;
-use polygon_core::solid::boolean::{Operation, Options, boolean, difference_many, union_many};
+use polygon_core::solid::boolean::{Operation, Options, boolean, boolean_many};
 use polygon_core::solid::primitives::{cube, cylinder, prism_boolean, sphere};
 use rbench::{DropPolicy, Suite};
 
@@ -84,34 +84,35 @@ fn main() -> rbench::Result<()> {
     let b = translated(&a, [1., 1., 1.]);
 
     let mut suite = Suite::new("polygon-core/boolean");
-    // One cutter per step is not benchmarked: when the prism arrangement
-    // refuses a cap, the BSP fallback re-fragments the whole cap on every step
-    // and the stitch budget is exhausted long before 36 steps.
-    for (batch, name) in [
-        (8_usize, "difference_many/plate-36-holes/batch-8"),
-        (36, "difference_many/plate-36-holes/batch-36"),
-    ] {
-        suite
-            .bench_with_input(
-                name,
-                || (plate.clone(), holes.clone()),
-                move |(plate, holes)| {
-                    let out =
-                        difference_many(plate, holes, &mut pairwise(Operation::Difference), batch)
-                            .unwrap();
-                    assert_close(volume(&out), drilled_volume, "drilled plate");
-                    out.indices.len()
-                },
-                DropPolicy::InsideTiming,
-            )
-            .parameter("cutters", 36.);
-    }
+    suite
+        .bench_with_input(
+            "difference_many/plate-36-holes/batch-36",
+            || (plate.clone(), holes.clone()),
+            move |(plate, holes)| {
+                let solids: Vec<&Mesh> = [&*plate].into_iter().chain(&*holes).collect();
+                let out = boolean_many(
+                    &solids,
+                    Operation::Difference,
+                    &mut pairwise(Operation::Difference),
+                )
+                .unwrap();
+                assert_close(volume(&out), drilled_volume, "drilled plate");
+                out.indices.len()
+            },
+            DropPolicy::InsideTiming,
+        )
+        .parameter("cutters", 36.);
     suite
         .bench_with_input(
             "union_many/36-separated-cylinders",
             || holes.clone(),
             |holes| {
-                let out = union_many(holes, &mut pairwise(Operation::Union)).unwrap();
+                let out = boolean_many(
+                    &holes.iter().collect::<Vec<_>>(),
+                    Operation::Union,
+                    &mut pairwise(Operation::Union),
+                )
+                .unwrap();
                 assert_close(volume(&out), 36. * hole_area * 12., "joined cylinders");
                 out.indices.len()
             },
@@ -124,7 +125,12 @@ fn main() -> rbench::Result<()> {
             "union_many/3-separated-spheres-above-bsp-cap",
             || balls.clone(),
             |balls| {
-                let out = union_many(balls, &mut pairwise(Operation::Union)).unwrap();
+                let out = boolean_many(
+                    &balls.iter().collect::<Vec<_>>(),
+                    Operation::Union,
+                    &mut pairwise(Operation::Union),
+                )
+                .unwrap();
                 assert_close(volume(&out), 3. * ball_volume, "separated spheres");
                 out.indices.len()
             },

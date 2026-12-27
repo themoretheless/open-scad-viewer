@@ -19,6 +19,7 @@ mod monotone;
 pub mod path;
 pub mod path_offset;
 pub mod pathfinder;
+pub mod pause;
 pub mod primitives;
 pub mod render;
 pub mod rings;

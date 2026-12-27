@@ -129,6 +129,10 @@ pub fn exclude(a: &Rings, b: &Rings) -> Result<Rings> {
 
 fn fold_op(shapes: &[Rings], op: &str) -> Result<Rings> {
     check(!shapes.is_empty(), "No shapes to combine")?;
+    if op == "union" && shapes.len() > 2 {
+        shapes.iter().try_for_each(validate_closed)?;
+        return crate::rings::planar_many(&shapes.iter().collect::<Vec<_>>(), op);
+    }
     let mut acc = shapes[0].clone();
     for s in &shapes[1..] {
         acc = combine(&acc, s, op)?;

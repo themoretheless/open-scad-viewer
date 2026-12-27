@@ -6,15 +6,15 @@
 //!
 //! Native counterparts of the `bench:cpu` fixture ids of the same names
 //! (`tools/manifold-bench/fixtures.mjs`), evaluated with the bridge policy:
-//! prism arrangement first, BSP Boolean otherwise, difference batches of 8.
+//! prism arrangement first, the general Boolean otherwise, difference batches of 8.
 //! `dense-sphere` is re-scoped to what the kernel accepts today (see ADR
-//! 0013): overlapping sphere booleans at `$fn=32` (BSP construction refuses
-//! `$fn>=48`) and three separated `$fn=128` spheres (`$fn=192+` exceeds
+//! 0013): overlapping sphere booleans at `$fn=32`, 64 and 128 through the
+//! surface arrangement and three separated `$fn=128` spheres (`$fn=192+` exceeds
 //! `MAX_MESH_TRIANGLES`). `csg_ladder` prints the full scaling ladder.
 //! Every case checks its result volume so a faster wrong answer fails.
 //! `tools/manifold-bench/rbench-regression.mjs` gates this suite at 15%.
 use polygon_core::Mesh;
-use polygon_core::solid::boolean::{Operation, Options, boolean, difference_many, union_many};
+use polygon_core::solid::boolean::{Operation, Options, boolean, boolean_many};
 use polygon_core::solid::primitives::{cube, cylinder, prism_boolean, sphere};
 use rbench::{DropPolicy, Suite};
 
@@ -69,19 +69,16 @@ fn main() -> rbench::Result<()> {
     let hole_area = 144. * (std::f64::consts::PI / 16.).sin();
     let drilled = 86. * 86. * 8. - 64. * hole_area * 8.;
 
-    let ball32 = sphere(30., 32).unwrap();
-    let shifted32 = moved(&ball32, [20., 0., 0.]);
-    let reference = |op| {
-        volume(
-            &boolean(&ball32, &shifted32, op, &Options::default())
-                .unwrap()
-                .mesh,
-        )
-    };
-    let (union_volume, difference_volume) = (
-        reference(Operation::Union),
-        reference(Operation::Difference),
-    );
+    // Union and intersection, difference and intersection add up to the operands.
+    let overlapping: Vec<(usize, Mesh, Mesh, f64)> = [32, 64, 128]
+        .into_iter()
+        .map(|segments| {
+            let a = sphere(30., segments).unwrap();
+            let b = moved(&a, [20., 0., 0.]);
+            let common = boolean(&a, &b, Operation::Intersection, &Options::default()).unwrap();
+            (segments, a, b, volume(&common.mesh))
+        })
+        .collect();
     let ball128 = sphere(30., 128).unwrap();
     let balls: Vec<Mesh> = (0..3)
         .map(|i| moved(&ball128, [70. * i as f64, 0., 0.]))
@@ -94,45 +91,52 @@ fn main() -> rbench::Result<()> {
             "medium-csg/panel-minus-64-cylinders-fn32",
             || (panel.clone(), holes.clone()),
             |(panel, holes)| {
-                let out =
-                    difference_many(panel, holes, &mut pairwise(Operation::Difference), 8).unwrap();
+                let solids: Vec<&Mesh> = [&*panel].into_iter().chain(&*holes).collect();
+                let out = boolean_many(
+                    &solids,
+                    Operation::Difference,
+                    &mut pairwise(Operation::Difference),
+                )
+                .unwrap();
                 assert_close(volume(&out), drilled, "medium-csg");
                 out.indices.len()
             },
             DropPolicy::InsideTiming,
         )
         .parameter("booleans", 64.);
-    for (name, op, expected) in [
-        (
-            "dense-sphere/overlapping-union-fn32",
-            Operation::Union,
-            union_volume,
-        ),
-        (
-            "dense-sphere/overlapping-difference-fn32",
-            Operation::Difference,
-            difference_volume,
-        ),
-    ] {
-        suite
-            .bench_with_input(
-                name,
-                || (ball32.clone(), shifted32.clone()),
-                move |(a, b)| {
-                    let out = boolean(a, b, op, &Options::default()).unwrap().mesh;
-                    assert_close(volume(&out), expected, name);
-                    out.indices.len()
-                },
-                DropPolicy::InsideTiming,
-            )
-            .parameter("triangles", (2 * ball32.indices.len() / 3) as f64);
+    for (segments, a, b, common) in &overlapping {
+        for (name, op, operands) in [
+            ("union", Operation::Union, 2.),
+            ("difference", Operation::Difference, 1.),
+        ] {
+            let name = format!("dense-sphere/overlapping-{name}-fn{segments}");
+            let expected = operands * volume(a) - common;
+            let label = name.clone();
+            suite
+                .bench_with_input(
+                    &name,
+                    || (a.clone(), b.clone()),
+                    move |(a, b)| {
+                        let out = boolean(a, b, op, &Options::default()).unwrap().mesh;
+                        assert_close(volume(&out), expected, &label);
+                        out.indices.len()
+                    },
+                    DropPolicy::InsideTiming,
+                )
+                .parameter("triangles", (2 * a.indices.len() / 3) as f64);
+        }
     }
     suite
         .bench_with_input(
             "dense-sphere/separated-union-3x-fn128",
             || balls.clone(),
             |balls| {
-                let out = union_many(balls, &mut pairwise(Operation::Union)).unwrap();
+                let out = boolean_many(
+                    &balls.iter().collect::<Vec<_>>(),
+                    Operation::Union,
+                    &mut pairwise(Operation::Union),
+                )
+                .unwrap();
                 assert_close(volume(&out), 3. * ball128_volume, "separated spheres");
                 out.indices.len()
             },

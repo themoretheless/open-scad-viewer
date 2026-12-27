@@ -367,11 +367,8 @@
     "crates/photogrammetry-core/src/gpu/sweep.rs::encode@1": 174,
     "crates/photogrammetry-core/src/pipeline/grow.rs::grow@1": 267,
     "crates/planar-geometry/src/curve_boolean/binary_op_2.rs::binary_op@1": 357,
-    "crates/planar-geometry/src/rings/area.rs::planar_rule@1": 283,
     "crates/polygon-core/src/lattice_tools/decimation.rs::decimate@1": 220,
     "crates/polygon-core/src/lattice_tools/lightening.rs::lighten@1": 231,
-    "crates/polygon-core/src/solid/boolean/boolean.rs::boolean@1": 284,
-    "crates/polygon-core/src/solid/boolean/boolean.rs::stitch@1": 170,
     "crates/polygon-core/src/solid/brep.rs::from_mesh@1": 177,
     "crates/polygon-core/src/solid/profile_program.rs::execute_report@1": 214,
     "crates/polygon-core/src/solid/program.rs::execute_report@1": 284,
@@ -495,7 +492,7 @@
   "clippyUnwrap": {
     "brep-core": 1374,
     "cad-predicates": 120,
-    "geometry-bridge": 46,
+    "geometry-bridge": 45,
     "nurbs-core": 1069,
     "nurbs-foundation": 75
   },

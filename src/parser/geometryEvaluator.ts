@@ -31,7 +31,6 @@ export {
   transformByMatrix,
   homogeneousShapes,
   booleanShapes,
-  booleanShapesCooperative,
 } from './geometryEvaluator/segments'
 export {
   differenceChildren,

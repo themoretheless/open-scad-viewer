@@ -82,7 +82,23 @@ fn intersections(a: [Point; 3], b: [Point; 3], eps: f64) -> Vec<Point> {
 /// Bounded sweep checks crossings and coplanar overlaps, allowing only contact
 /// represented by shared vertex/edge indices. All predicates use the CSG tolerance.
 pub(super) fn geometry(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<()> {
-    if let Some((a,b,p,shared))=first_geometry_failure(mesh,eps,budget)? {
+    refuse(geometry_failures(mesh, eps, budget, None)?)
+}
+/// [`geometry`] of a solid that may touch itself along edges and at corners, where every pass
+/// of the surface has vertices of its own: vertices are shared when they are at one place.
+pub(super) fn touching_geometry(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<()> {
+    let mut corners = Vertices::new(eps);
+    let places: Vec<usize> = mesh
+        .positions
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&p| corners.insert(p))
+        .collect();
+    refuse(contacts(mesh, &places, eps, budget, None)?)
+}
+fn refuse(report: GeometryFailures) -> Result<()> {
+    if let Some((a, b, p, shared)) = report.contacts.first() {
         return Err(invalid(&format!(
             "Solid contains intersecting, overlapping or unstitched triangles at the Boolean tolerance: triangles {a}/{b}, shared={shared}, point={p:?}"
         )));
@@ -90,15 +106,86 @@ pub(super) fn geometry(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<()>
     Ok(())
 }
 pub(super) struct GeometryFailures {
-    pub contacts: Vec<(usize,usize,Point,usize)>,
+    pub contacts: Vec<(usize, usize, Point, usize)>,
     pub complete: bool,
     pub stop_reason: Option<&'static str>,
 }
-pub(super) fn first_geometry_failure(mesh: &Mesh, eps: f64, budget: &mut Budget) -> Result<Option<(usize,usize,Point,usize)>> {
-    Ok(geometry_failures(mesh,eps,budget,None)?.contacts.into_iter().next())
+pub(super) fn first_geometry_failure(
+    mesh: &Mesh,
+    eps: f64,
+    budget: &mut Budget,
+) -> Result<Option<(usize, usize, Point, usize)>> {
+    Ok(geometry_failures(mesh, eps, budget, None)?
+        .contacts
+        .into_iter()
+        .next())
 }
-pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_contacts: Option<usize>) -> Result<GeometryFailures> {
-    let mut report=GeometryFailures {contacts:vec![],complete:false,stop_reason:None};
+/// Contacts other than along edges and at vertices that the triangles share by index.
+pub(super) fn geometry_failures(
+    mesh: &Mesh,
+    eps: f64,
+    budget: &mut Budget,
+    max_contacts: Option<usize>,
+) -> Result<GeometryFailures> {
+    let own: Vec<usize> = (0..mesh.positions.len() / 3).collect();
+    contacts(mesh, &own, eps, budget, max_contacts)
+}
+/// AABB hierarchy avoids quadratic scans for thin fragments whose x
+/// intervals overlap but which are separated on another axis.
+struct Node {
+    lo: Point,
+    hi: Point,
+    children: Option<(usize, usize)>,
+    triangles: Vec<usize>,
+}
+fn build(ids: &mut [usize], bounds: &[(Point, Point)], nodes: &mut Vec<Node>) -> usize {
+    let lo = std::array::from_fn(|k| {
+        ids.iter()
+            .map(|&i| bounds[i].0[k])
+            .fold(f64::INFINITY, f64::min)
+    });
+    let hi = std::array::from_fn(|k| {
+        ids.iter()
+            .map(|&i| bounds[i].1[k])
+            .fold(f64::NEG_INFINITY, f64::max)
+    });
+    let at = nodes.len();
+    nodes.push(Node {
+        lo,
+        hi,
+        children: None,
+        triangles: vec![],
+    });
+    if ids.len() <= 8 {
+        nodes[at].triangles = ids.to_vec()
+    } else {
+        let axis = (0..3)
+            .max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b])))
+            .unwrap();
+        ids.sort_by(|&a, &b| {
+            (bounds[a].0[axis] + bounds[a].1[axis])
+                .total_cmp(&(bounds[b].0[axis] + bounds[b].1[axis]))
+        });
+        let (left, right) = ids.split_at_mut(ids.len() / 2);
+        let l = build(left, bounds, nodes);
+        let r = build(right, bounds, nodes);
+        nodes[at].children = Some((l, r));
+    }
+    at
+}
+/// `places` names the place of each vertex; triangles share the vertices at one place.
+fn contacts(
+    mesh: &Mesh,
+    places: &[usize],
+    eps: f64,
+    budget: &mut Budget,
+    max_contacts: Option<usize>,
+) -> Result<GeometryFailures> {
+    let mut report = GeometryFailures {
+        contacts: vec![],
+        complete: false,
+        stop_reason: None,
+    };
     let triangles: Vec<[Point; 3]> = mesh
         .indices
         .as_chunks::<3>()
@@ -121,53 +208,11 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
             )
         })
         .collect();
-    // AABB hierarchy avoids quadratic scans for thin fragments whose x
-    // intervals overlap but which are separated on another axis.
-    struct Node {
-        lo: Point,
-        hi: Point,
-        children: Option<(usize, usize)>,
-        triangles: Vec<usize>,
-    }
-    fn build(ids: &mut [usize], bounds: &[(Point, Point)], nodes: &mut Vec<Node>) -> usize {
-        let lo = std::array::from_fn(|k| {
-            ids.iter()
-                .map(|&i| bounds[i].0[k])
-                .fold(f64::INFINITY, f64::min)
-        });
-        let hi = std::array::from_fn(|k| {
-            ids.iter()
-                .map(|&i| bounds[i].1[k])
-                .fold(f64::NEG_INFINITY, f64::max)
-        });
-        let at = nodes.len();
-        nodes.push(Node {
-            lo,
-            hi,
-            children: None,
-            triangles: vec![],
-        });
-        if ids.len() <= 8 {
-            nodes[at].triangles = ids.to_vec()
-        } else {
-            let axis = (0..3)
-                .max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b])))
-                .unwrap();
-            ids.sort_by(|&a, &b| {
-                (bounds[a].0[axis] + bounds[a].1[axis])
-                    .total_cmp(&(bounds[b].0[axis] + bounds[b].1[axis]))
-            });
-            let (left, right) = ids.split_at_mut(ids.len() / 2);
-            let l = build(left, bounds, nodes);
-            let r = build(right, bounds, nodes);
-            nodes[at].children = Some((l, r));
-        }
-        at
-    }
     let mut ids: Vec<_> = (0..triangles.len()).collect();
     let mut nodes = vec![];
     if ids.is_empty() {
-        report.complete=true;return Ok(report);
+        report.complete = true;
+        return Ok(report);
     }
     let root = build(&mut ids, &bounds, &mut nodes);
     // Traversal buffers are reused across triangles: allocating both per
@@ -179,9 +224,12 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
         stack.push(root);
         candidates.clear();
         while let Some(i) = stack.pop() {
-            if let Err(error)=budget.tick(1) {
-                if max_contacts.is_none(){return Err(error);}
-                report.stop_reason=Some("work-limit");return Ok(report);
+            if let Err(error) = budget.tick(1) {
+                if max_contacts.is_none() {
+                    return Err(error);
+                }
+                report.stop_reason = Some("work-limit");
+                return Ok(report);
             }
             let node = &nodes[i];
             if (0..3)
@@ -202,9 +250,12 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
         // sorting every triangle's list.
         let mut failure: Option<(usize, Point, usize)> = None;
         for &b in &candidates {
-            if let Err(error)=budget.tick(1) {
-                if max_contacts.is_none(){return Err(error);}
-                report.stop_reason=Some("work-limit");return Ok(report);
+            if let Err(error) = budget.tick(1) {
+                if max_contacts.is_none() {
+                    return Err(error);
+                }
+                report.stop_reason = Some("work-limit");
+                return Ok(report);
             }
             if max_contacts.is_none() && failure.as_ref().is_some_and(|(fb, _, _)| b >= *fb) {
                 continue;
@@ -214,12 +265,11 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
             }) {
                 continue;
             }
-            let ta = &mesh.indices[3 * a..3 * a + 3];
-            let tb = &mesh.indices[3 * b..3 * b + 3];
-            let shared: Vec<Point> = ta
-                .iter()
-                .filter(|i| tb.contains(i))
-                .map(|i| mesh.point(*i).unwrap())
+            let corners = |t: usize| [0, 1, 2].map(|k| places[mesh.indices[3 * t + k]]);
+            let (ta, tb) = (corners(a), corners(b));
+            let shared: Vec<Point> = (0..3)
+                .filter(|&k| tb.contains(&ta[k]))
+                .map(|k| triangles[a][k])
                 .collect();
             for p in intersections(triangles[a], triangles[b], eps) {
                 let allowed = match shared.as_slice() {
@@ -228,21 +278,26 @@ pub(super) fn geometry_failures(mesh: &Mesh, eps: f64, budget: &mut Budget, max_
                     _ => false,
                 };
                 if !allowed {
-                    if let Some(limit)=max_contacts {
-                        report.contacts.push((a,b,p,shared.len()));
-                        if report.contacts.len()>=limit {
-                            report.stop_reason=Some("contact-limit");return Ok(report);
+                    if let Some(limit) = max_contacts {
+                        report.contacts.push((a, b, p, shared.len()));
+                        if report.contacts.len() >= limit {
+                            report.stop_reason = Some("contact-limit");
+                            return Ok(report);
                         }
-                    } else {failure = Some((b, p, shared.len()));}
+                    } else {
+                        failure = Some((b, p, shared.len()));
+                    }
                     break;
                 }
             }
         }
         if let Some((b, p, shared)) = failure {
-            report.contacts.push((a,b,p,shared));return Ok(report);
+            report.contacts.push((a, b, p, shared));
+            return Ok(report);
         }
     }
-    report.complete=true;Ok(report)
+    report.complete = true;
+    Ok(report)
 }
 fn winding(mesh: &Mesh, p: Point, budget: &mut Budget) -> Result<f64> {
     winding_triangles(mesh, p, 0..mesh.indices.len() / 3, budget)

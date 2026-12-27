@@ -2,9 +2,10 @@
 //!
 //! `start_*` admits a job and returns its handle without doing the heavy
 //! work. `step(handle, budget)` polls the job's owned future at most `budget`
-//! times; every poll ends at a cooperative checkpoint (one pairwise Boolean,
-//! one render batch), so a step is bounded work. It returns progress while
-//! pending and the result once complete; completion consumes the handle.
+//! times; every poll ends at a cooperative checkpoint (a stage of one pairwise
+//! Boolean, a part of a hull or of a planar arrangement, one render batch), so
+//! a step is bounded work. It returns progress while pending and the result
+//! once complete; completion consumes the handle.
 //! `cancel(handle)` trips the job's [`CancellationToken`] and drops all of its
 //! scratch. Handles are never recycled, so cancelling a stale handle can never
 //! drop a newer job. There are no threads: the host drives every step and
@@ -95,18 +96,25 @@ fn admit(
     JOBS.with(|jobs| {
         let mut jobs = jobs.borrow_mut();
         jobs.next = id;
-        jobs.live.push(Job { id, kind, future, progress, token, steps: 0 });
+        jobs.live.push(Job {
+            id,
+            kind,
+            future,
+            progress,
+            token,
+            steps: 0,
+        });
     });
     Ok(id)
 }
 
-/// Start a cooperative n-ary mesh Boolean over retained solid handles.
-pub(crate) fn start_boolean(ids: &[u32], op: crate::mesh::BooleanJobOp) -> Result<u32> {
+/// Start a cooperative operation over any number of retained solids or profiles.
+pub(crate) fn start_boolean(ids: &[u32], op: crate::mesh::JobOp) -> Result<u32> {
     if ids.is_empty() || ids.len() > 20_000 {
         return Err(crate::input("Invalid Boolean operand count"));
     }
     admit(JobKind::MeshBoolean, |token, progress| {
-        let future = crate::mesh::boolean_job(ids, op, token, progress)?;
+        let future = crate::mesh::shape_job(ids, op, token, progress)?;
         Ok(Box::pin(future) as JobFuture)
     })
 }

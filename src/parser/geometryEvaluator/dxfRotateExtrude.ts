@@ -87,7 +87,7 @@ export async function dxfRotateExtrude(node: CallNode, ctx: EvalContext, evalNod
     file.length > 0
       ? compatibilityDxfProfile(node, ctx, values, file, importScale)
       : await evalNodes(node.children, ctx)
-  const sections = booleanShapes(sourceSections, 'union', ctx, node.p, node.name)
+  const sections = await booleanShapes(sourceSections, 'union', ctx, node.p, node.name)
   return stableRotateExtrudeSections(node, ctx, values, sections)
 }
 
@@ -95,7 +95,7 @@ export async function rotateExtrude(node: CallNode, ctx: EvalContext, evalNodes:
   const evaluated = isStableProfile(ctx)
     ? evaluateStableBuiltinModuleArguments(node, ['angle', 'convexity'], ['$fn', '$fa', '$fs'], ctx)
     : null
-  const sections = booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p)
+  const sections = await booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p)
   if (evaluated !== null) {
     return stableRotateExtrudeSections(node, ctx, evaluated, sections)
   }

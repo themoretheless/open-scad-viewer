@@ -10,7 +10,7 @@
 //! the bridge does (prism arrangement first, BSP fallback, batches of 8) and
 //! with the BSP path only. `dense-sphere` steps sphere booleans up in `$fn`.
 use polygon_core::Mesh;
-use polygon_core::solid::boolean::{Operation, Options, boolean, difference_many, union_many};
+use polygon_core::solid::boolean::{Operation, Options, boolean, boolean_many};
 use polygon_core::solid::primitives::{cube, cylinder, prism_boolean, sphere};
 use std::time::Instant;
 
@@ -102,11 +102,11 @@ fn main() {
                 &format!("medium-csg/panel-minus-{count}-cylinders-fn32/{label}"),
                 input,
                 || {
-                    difference_many(
-                        &panel,
-                        &holes,
+                    let solids: Vec<&Mesh> = [&panel].into_iter().chain(&holes).collect();
+                    boolean_many(
+                        &solids,
+                        Operation::Difference,
                         &mut pairwise(Operation::Difference, prism),
-                        8,
                     )
                 },
             );
@@ -136,7 +136,13 @@ fn main() {
         run(
             &format!("dense-sphere/separated-union-3x-fn{fn_}"),
             input,
-            || union_many(&balls, &mut pairwise(Operation::Union, true)),
+            || {
+                boolean_many(
+                    &balls.iter().collect::<Vec<_>>(),
+                    Operation::Union,
+                    &mut pairwise(Operation::Union, true),
+                )
+            },
         );
     }
 }

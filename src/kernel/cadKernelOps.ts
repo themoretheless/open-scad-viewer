@@ -5,6 +5,7 @@ import {
   analyzeSolidInKernel,
   type KernelSolidAnalysis,
 } from './geometry/meshAnalysis'
+import type { KernelBooleanOperation, KernelJobCheckpoint } from './geometry/kernelJobs'
 import Module, {
   type CrossSection,
   type ErrorStatus,
@@ -24,6 +25,13 @@ export interface CadKernelHandle {
   readonly dimension: 2 | 3
   readonly [CAD_KERNEL_HANDLE]: true
 }
+
+/** One operation over several shapes as a kernel start/step/cancel job that awaits `checkpoint` between bounded stages. */
+type CooperativeOperation<Operation> = (
+  operation: Operation,
+  inputs: readonly CadKernelHandle[],
+  checkpoint: KernelJobCheckpoint,
+) => Promise<CadKernelHandle>
 
 interface OwnedCadKernelHandle extends CadKernelHandle {
   readonly geometry: CadSolid | CrossSection
@@ -85,16 +93,9 @@ export interface CadKernelOps {
   bend3?(input: CadKernelHandle, radius: number, center: number, reverse: boolean, step: number): CadKernelHandle
   boolean2(operation: 'union' | 'intersection' | 'difference', inputs: readonly CadKernelHandle[]): CadKernelHandle
   boolean3(operation: 'union' | 'intersection' | 'difference', inputs: readonly CadKernelHandle[]): CadKernelHandle
-  /**
-   * Optional cooperative Boolean: the same result as `boolean3`, evaluated as a
-   * kernel start/step/cancel job that awaits `checkpoint` between pairwise
-   * operations. Wrappers that must observe every Boolean (recorders) omit it.
-   */
-  boolean3Cooperatively?(
-    operation: 'union' | 'intersection' | 'difference',
-    inputs: readonly CadKernelHandle[],
-    checkpoint: () => Promise<void>,
-  ): Promise<CadKernelHandle>
+  /** Optional: the same results as of the single calls. Wrappers that must observe every Boolean (recorders) omit them. */
+  boolean2Cooperatively?: CooperativeOperation<Exclude<KernelBooleanOperation, 'hull'>>
+  boolean3Cooperatively?: CooperativeOperation<KernelBooleanOperation>
   hull2(inputs: readonly CadKernelHandle[]): CadKernelHandle
   hull3(inputs: readonly CadKernelHandle[]): CadKernelHandle
   linearExtrude(
@@ -363,20 +364,16 @@ export function createCadKernelOps(wasm: CadToplevel, rawCadSolidConstructor: ty
       return ops.ofMesh(bent.positions, bent.indices)
     },
     boolean2(operation, inputs) {
-      const sections = geometries2(inputs)
-      if (operation === 'union') return handle(2, wasm.CrossSection.union(sections))
-      if (operation === 'intersection') return handle(2, wasm.CrossSection.intersection(sections))
-      return handle(2, wasm.CrossSection.difference(sections))
+      return handle(2, wasm.CrossSection[operation](geometries2(inputs)))
     },
     boolean3(operation, inputs) {
-      const solids = geometries3(inputs)
-      if (operation === 'union') return handle(3, wasm.CadSolid.union(solids))
-      if (operation === 'intersection') return handle(3, wasm.CadSolid.intersection(solids))
-      return handle(3, wasm.CadSolid.difference(solids))
+      return handle(3, wasm.CadSolid[operation](geometries3(inputs)))
+    },
+    async boolean2Cooperatively(operation, inputs, checkpoint) {
+      return handle(2, await wasm.CrossSection.combineCooperatively(geometries2(inputs), operation, checkpoint))
     },
     async boolean3Cooperatively(operation, inputs, checkpoint) {
-      const solids = geometries3(inputs)
-      return handle(3, await wasm.CadSolid.combineCooperatively(solids, operation, checkpoint))
+      return handle(3, await wasm.CadSolid.combineCooperatively(geometries3(inputs), operation, checkpoint))
     },
     hull2(inputs) {
       return handle(2, wasm.CrossSection.hull(geometries2(inputs)))

@@ -6,6 +6,7 @@ import {
   type GeometryWorkerRequest,
 } from '../src/kernel/geometryWorkerProtocol'
 import { sha256Hex } from '../src/core/sha256'
+import { YIELD_EVERY_MS } from '../src/parser/types'
 
 // Count every kernel job step that crosses the ABI, from any caller.
 const jobSteps = vi.hoisted(() => ({ calls: 0, onStep: null as null | (() => void) }))
@@ -48,7 +49,7 @@ function cancelledAfter(checks: number) {
 
 describe('kernel start/step/cancel jobs', () => {
   it('cooperative Booleans and render preparation match the one-shot kernel paths', async () => {
-    const { CadSolid } = await cad()
+    const { CadSolid, CrossSection } = await cad()
     const { renderMeshInKernel } = await import('../src/kernel/geometry/meshAnalysis')
     const { renderMeshCooperativelyInKernel } = await import('../src/kernel/geometry/kernelJobs')
     const operands = [
@@ -68,6 +69,19 @@ describe('kernel start/step/cancel jobs', () => {
       expected.delete()
       got.delete()
     }
+    const profiles = [
+      CrossSection.square([8, 8], true),
+      CrossSection.circle(2, 32),
+      CrossSection.circle(1, 24).translate([3.5, 0]),
+    ]
+    for (const operation of ['union', 'difference', 'intersection', 'minkowski'] as const) {
+      const expected = CrossSection[operation](profiles)
+      const got = await CrossSection.combineCooperatively(profiles, operation, async () => {})
+      expect(got.toPolygons()).toEqual(expected.toPolygons())
+      expected.delete()
+      got.delete()
+    }
+    for (const profile of profiles) profile.delete()
     const sphere = CadSolid.sphere(3, 160)
     const crease = Math.cos((52.5 * Math.PI) / 180)
     const oneShot = renderMeshInKernel(sphere.handle, crease)
@@ -140,16 +154,18 @@ const terminal = (scope: FakeWorkerScope, jobId: number) =>
   )
 
 describe('geometry Worker kernel job cancellation', () => {
-  it('cancels a Boolean job within a bounded number of steps and keeps serving builds', async () => {
+  it('cancels a Boolean job at the next look at its messages and keeps serving builds', async () => {
     const scope = new FakeWorkerScope()
     vi.stubGlobal('self', scope)
     vi.resetModules()
     await import('../src/workers/geometry.worker')
-    const heavy = 'union() { for (i = [0:23]) translate([i * 0.7, 0, 0]) sphere(1, $fn = 24); }'
-    let stepsAtCancel = -1
+    const heavy = 'union() { for (i = [0:23]) translate([i * 0.7, 0, 0]) sphere(1, $fn = 96); }'
+    let cancelledAt = 0
+    let lateSteps = 0
     jobSteps.onStep = () => {
-      if (stepsAtCancel >= 0 || jobSteps.calls < 2) return
-      stepsAtCancel = jobSteps.calls
+      if (cancelledAt && performance.now() - cancelledAt > YIELD_EVERY_MS) lateSteps++
+      if (cancelledAt || jobSteps.calls < 2) return
+      cancelledAt = performance.now()
       // Delivered on the next macrotask, exactly like a MessagePort message.
       setTimeout(
         () =>
@@ -166,10 +182,10 @@ describe('geometry Worker kernel job cancellation', () => {
     scope.dispatchMessage(build(1, 1, heavy))
     await vi.waitFor(() => expect(terminal(scope, 1)).toBeDefined(), { timeout: 60_000 })
     expect(terminal(scope, 1)).toMatchObject({ status: 'cancelled', reason: 'user' })
-    expect(stepsAtCancel).toBeGreaterThan(0)
-    // The cancel is a macrotask; at most the step in flight plus the one whose
-    // checkpoint yielded to deliver it can run after it was queued.
-    expect(jobSteps.calls - stepsAtCancel).toBeLessThanOrEqual(2)
+    expect(cancelledAt).toBeGreaterThan(0)
+    // Steps are short, so the Worker looks at its messages by the clock and not after each of
+    // them. One step may still follow the look that delivers the cancel.
+    expect(lateSteps).toBeLessThanOrEqual(1)
     expect(scope.events.every(event => isGeometryWorkerEvent(event))).toBe(true)
 
     // Same Worker scope and module instance: the next build runs to success.

@@ -56,9 +56,10 @@ The mesh engine is the workspace CAD kernel (`own-rust-cad-v1`) with an exact
 WASM SHA-256 fingerprint. A foreign Manifold comparison bench, if needed, lives
 only in `tools/manifold-bench` and is not a product dependency.
 
-The CAD implementation includes planar arrangements, offsets, ear-clipped caps,
-extrusion/revolution, hulls, bounded BSP booleans, slicing/projection and convex
-decomposition for Minkowski sums. It uses floating-point predicates and explicit
+The CAD implementation includes planar arrangements, offsets, extrusion/revolution,
+hulls, mesh Booleans (an arrangement with exact signs next to a clipping tree),
+slicing/projection and convex decomposition for Minkowski sums. Decisions are exact
+where `cad-predicates` makes them, coordinates are binary64, and work has explicit
 budgets; it is not an exact-arithmetic geometry kernel. The UI, serialization,
 WASM bindings and build tooling still have dependencies (see `THIRD_PARTY_NOTICES.md`).
 

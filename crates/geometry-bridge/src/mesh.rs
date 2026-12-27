@@ -3,7 +3,7 @@ pub(crate) use crate::mesh_render::RenderMesh;
 use crate::{Result, encode, field, input};
 use planar_geometry::rings::{self as planar, Rings};
 use polygon_core::Mesh;
-use polygon_core::solid::{boolean, modeling, primitives as solid};
+use polygon_core::solid::{boolean::Operation, modeling, primitives as solid};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use value_codec::{Value, json};
 #[derive(Clone, Copy)]
@@ -82,86 +82,6 @@ fn profile(s: &Shape) -> Result<&Rings> {
         _ => Err(input("Expected profile")),
     }
 }
-/// One pairwise Boolean step with the product policy: touching join, the exact
-/// planar arrangement shortcut, then the general Boolean.
-pub(crate) fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Mesh> {
-    if op == "union"
-        && let Some(m) = solid::join_touching(a, b)?
-    {
-        return Ok(m);
-    }
-    // The prism arrangement is an exact shortcut, not the operation itself: when
-    // its planar triangulation refuses a profile (many holes, bridge budget),
-    // the general Boolean still owns the result.
-    if let Ok(Some(m)) = solid::prism_boolean(a, b, op) {
-        return Ok(m);
-    }
-    Ok(boolean::boolean(
-        a,
-        b,
-        match op {
-            "difference" => boolean::Operation::Difference,
-            "intersection" => boolean::Operation::Intersection,
-            _ => boolean::Operation::Union,
-        },
-        &Default::default(),
-    )?
-    .mesh)
-}
-/// Cutters subtracted per BSP step. Measured on a plate with 64 drilled holes:
-/// one joined cutter fragments every plate face against every hole, while
-/// small batches keep each clip local (see docs/design/csg-scaling-2026-09-19.md).
-pub(crate) const DIFFERENCE_BATCH: usize = 8;
-/// One joined cutter lets the exact planar arrangement cut every separated
-/// hole in a single pass. Measured on drilled plates: 36 holes 24.3 -> 5.9 ms,
-/// 64 holes 54.5 -> 16.5 ms, against the batch-of-8 fold. The general Boolean
-/// keeps the locality-preserving size: its budgets exhaust on one large cutter
-/// (36 holes fail from 24 cutters up), so the shortcut is only taken when the
-/// arrangement accepts the joined cutter, and the fallback is unchanged.
-pub(crate) fn difference_solids(
-    base: &Mesh,
-    cutters: &[&Mesh],
-    pairwise: &mut dyn FnMut(&Mesh, &Mesh) -> Result<Mesh>,
-) -> Result<Mesh> {
-    if cutters.len() > DIFFERENCE_BATCH {
-        let groups =
-            boolean::difference_batches(base, cutters, cutters.len()).unwrap_or_default();
-        if let [members] = groups.as_slice() {
-            let parts: Vec<&Mesh> = members.iter().map(|&index| cutters[index]).collect();
-            if let Ok(joined) = solid::join_refs(&parts)
-                && let Ok(Some(mesh)) = solid::prism_boolean(base, &joined, "difference")
-            {
-                return Ok(mesh);
-            }
-        }
-    }
-    boolean::difference_many_refs(base, cutters, pairwise, DIFFERENCE_BATCH)
-}
-/// Ordered n-ary Boolean over solid operands. Union and difference route
-/// through the bound-aware folds in `polygon_core::solid::boolean`, so
-/// separated operands are joined without CSG; intersection folds pairwise.
-pub(crate) fn combine_solids(meshes: &[&Mesh], op: &str) -> Result<Mesh> {
-    let mut pairwise = |a: &Mesh, b: &Mesh| boolean(a, b, op);
-    match (op, meshes.split_first()) {
-        (_, None) => Ok(solid::empty()),
-        ("union", _) => boolean::union_many_refs(meshes, &mut pairwise),
-        ("difference", Some((base, cutters))) => {
-            difference_solids(base, cutters, &mut pairwise)
-        }
-        // Intersection folds pairwise. The first pair's result seeds the fold,
-        // so a single operand is the only case that needs an owned copy.
-        (_, Some((first, rest))) => match rest.split_first() {
-            None => Ok((*first).clone()),
-            Some((second, tail)) => {
-                let mut m = pairwise(first, second)?;
-                for b in tail {
-                    m = pairwise(&m, b)?;
-                }
-                Ok(m)
-            }
-        },
-    }
-}
 pub fn dispatch(v: Value) -> Result<Value> {
     let action = v["action"].as_str().unwrap_or("");
     if action == "delete" {
@@ -181,7 +101,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
             .iter()
             .map(|shape| profile(shape))
             .collect::<Result<Vec<_>>>()?;
-        return put(Shape::Profile(modeling::minkowski_profiles(&profiles)?));
+        return put(Shape::Profile(planar::minkowski(&profiles)?));
     }
     if action == "cube" {
         return put_solid(solid::cube(
@@ -280,14 +200,8 @@ pub fn dispatch(v: Value) -> Result<Value> {
                     "difference" | "subtract" => "difference",
                     _ => "union",
                 };
-                for (i, s) in shapes.iter().enumerate() {
-                    let r = profile(s)?;
-                    rings = if i == 0 {
-                        r.clone()
-                    } else {
-                        planar::planar(&rings, r, planar_op)?
-                    };
-                }
+                let regions = shapes.iter().map(|s| profile(s)).collect::<Result<Vec<_>>>()?;
+                rings = planar::planar_many(&regions, planar_op)?;
             }
             return put(Shape::Profile(rings));
         }
@@ -300,7 +214,12 @@ pub fn dispatch(v: Value) -> Result<Value> {
         } else if op == "compose" {
             solid::join_refs(&solids)?
         } else {
-            combine_solids(&solids, op)?
+            let operation = match op {
+                "difference" => Operation::Difference,
+                "intersection" => Operation::Intersection,
+                _ => Operation::Union,
+            };
+            combine_solids(&solids, operation)?
         };
         return put_solid(m);
     }
@@ -371,23 +290,17 @@ pub fn dispatch(v: Value) -> Result<Value> {
         "split" => {
             let mesh = solid(&shape)?;
             let cutter = solid::halfspace(mesh, field(&v, "normal")?, field(&v, "offset")?)?;
-            let left = boolean(mesh, &cutter, "intersection")?;
-            let right = boolean(mesh, &cutter, "difference")?;
+            let left = combine_solids(&[mesh, &cutter], Operation::Intersection)?;
+            let right = combine_solids(&[mesh, &cutter], Operation::Difference)?;
             let a = put_solid(left)?;
             let b = put_solid(right)?;
             Ok(json!([a, b]))
         }
         "decompose" => {
-            let rings = profile(&shape)?;
             let mut ids = vec![];
-            for outer in rings.iter().filter(|r| planar::area(r) > 0.) {
-                let mut piece = vec![outer.clone()];
-                piece.extend(
-                    rings
-                        .iter()
-                        .filter(|r| planar::area(r) < 0. && planar::contains_point(r[0], outer))
-                        .cloned(),
-                );
+            for region in planar::regions(profile(&shape)?) {
+                let mut piece = vec![region.outer.clone()];
+                piece.extend(region.holes.into_iter().cloned());
                 ids.push(put(Shape::Profile(piece))?)
             }
             Ok(json!(ids))
@@ -507,27 +420,12 @@ pub fn dispatch(v: Value) -> Result<Value> {
             field(&v, "center")?,
         )?),
         "revolve" => {
-            let rings = profile(&shape)?;
-            let mut m = solid::empty();
-            for r in rings {
-                let mut ring = r.clone();
-                if planar::area(&ring) < 0. {
-                    ring.reverse()
-                }
-                let part =
-                    modeling::revolve(&ring, field(&v, "angle")?, field(&v, "segments")?, true)?
-                        .mesh;
-                m = boolean(
-                    &m,
-                    &part,
-                    if planar::area(r) < 0. {
-                        "difference"
-                    } else {
-                        "union"
-                    },
-                )?;
-            }
-            put_solid(m)
+            let (angle, segments) = (field(&v, "angle")?, field(&v, "segments")?);
+            put_solid(match &profile(&shape)?[..] {
+                [] => solid::empty(),
+                [ring] => modeling::revolve(ring, angle, segments, true)?.mesh,
+                _ => modeling::revolve_rings(profile(&shape)?, angle, segments)?,
+            })
         }
         "project" => put(Shape::Profile(
             mesh_section::project(&solid(&shape)?.view()).map_err(crate::legacy_mesh_error)?,
@@ -590,6 +488,8 @@ pub fn dispatch(v: Value) -> Result<Value> {
     }
 }
 
+mod combine;
+pub(crate) use combine::{JobOp, combine_solids, shape_job};
 mod minkowski;
 use minkowski::minkowski;
 
@@ -684,129 +584,6 @@ pub(crate) fn render_buffers_job(
         Ok(crate::mesh_render::render_parts_cooperative(&m.positions, &m.indices, ids, crease_cosine).await)
     })
 }
-/// Operation of a cooperative mesh Boolean job.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BooleanJobOp {
-    Union,
-    Difference,
-    Intersection,
-}
-impl BooleanJobOp {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Union => "union",
-            Self::Difference => "difference",
-            Self::Intersection => "intersection",
-        }
-    }
-}
-/// Pairwise steps of the n-ary fold, known before the job runs (progress total).
-fn boolean_plan(meshes: &[&Mesh], op: BooleanJobOp) -> (Vec<Vec<usize>>, usize) {
-    match op {
-        BooleanJobOp::Union => {
-            let groups = boolean::union_groups(meshes);
-            let steps = groups.iter().map(|g| g.len().saturating_sub(1)).sum();
-            (groups, steps)
-        }
-        BooleanJobOp::Difference => match meshes.split_first() {
-            Some((base, cutters)) => {
-                let batches = boolean::difference_batches(base, cutters, DIFFERENCE_BATCH).unwrap_or_default();
-                let steps = batches.len();
-                (batches, steps)
-            }
-            None => (vec![], 0),
-        },
-        BooleanJobOp::Intersection => (vec![], meshes.len().saturating_sub(1)),
-    }
-}
-/// Cooperative n-ary Boolean over retained solids. Replays exactly the fold
-/// plan of [`combine_solids`] (bound groups for union, separated cutter
-/// batches for difference, a pairwise chain for intersection) and yields to
-/// the host after every pairwise operation, checking `token` there. The job
-/// owns its operand shapes. Completion stores the result and returns its id.
-pub(crate) fn boolean_job(
-    ids: &[u32],
-    op: BooleanJobOp,
-    token: nurbs_numerics::progress::CancellationToken,
-    progress: Rc<crate::kernel_jobs::JobProgress>,
-) -> Result<impl std::future::Future<Output = Result<Value>> + 'static> {
-    let shapes: Vec<Rc<Shape>> = ids.iter().map(|&id| get(id)).collect::<Result<_>>()?;
-    for s in &shapes {
-        solid(s)?;
-    }
-    Ok(async move {
-        let meshes: Vec<&Mesh> = shapes.iter().map(|s| solid(s)).collect::<Result<_>>()?;
-        let (plan, total) = boolean_plan(&meshes, op);
-        progress.set(0, total as u64);
-        let mut done = 0_u64;
-        let mut checkpoint = || -> Result<()> {
-            done += 1;
-            progress.set(done, total as u64);
-            token.check("mesh boolean").map_err(|c| input(c.to_string()))
-        };
-        let pairwise = |a: &Mesh, b: &Mesh| boolean(a, b, op.name());
-        let result = match (op, meshes.split_first()) {
-            (_, None) => solid::empty(),
-            (BooleanJobOp::Union, _) => {
-                let mut parts = Vec::new();
-                for group in plan {
-                    let mut folded: Option<Mesh> = None;
-                    for i in group {
-                        folded = Some(match folded {
-                            None => meshes[i].clone(),
-                            Some(m) => {
-                                let m = pairwise(&m, meshes[i])?;
-                                checkpoint()?;
-                                crate::mesh_render::yield_once().await;
-                                m
-                            }
-                        });
-                    }
-                    if let Some(m) = folded {
-                        parts.push(m);
-                    }
-                }
-                match parts.len() {
-                    0 => solid::empty(),
-                    1 => parts.pop().expect("one part"),
-                    _ => solid::join(&parts)?,
-                }
-            }
-            (BooleanJobOp::Difference, Some((base, cutters))) => {
-                if boolean::bounds(base).is_none() {
-                    solid::empty()
-                } else {
-                    let mut result = (*base).clone();
-                    for members in plan {
-                        let cutter = if members.len() == 1 {
-                            cutters[members[0]].clone()
-                        } else {
-                            let parts: Vec<Mesh> = members.iter().map(|&j| cutters[j].clone()).collect();
-                            solid::join(&parts)?
-                        };
-                        result = pairwise(&result, &cutter)?;
-                        checkpoint()?;
-                        crate::mesh_render::yield_once().await;
-                        if result.indices.is_empty() {
-                            break;
-                        }
-                    }
-                    result
-                }
-            }
-            (BooleanJobOp::Intersection, Some((first, rest))) => {
-                let mut m = (*first).clone();
-                for b in rest {
-                    m = pairwise(&m, b)?;
-                    checkpoint()?;
-                    crate::mesh_render::yield_once().await;
-                }
-                m
-            }
-        };
-        put_solid(result)
-    })
-}
 /// Numeric contract: positions arrive as f64 (legacy f32 uploads are widened
 /// by the ABI before this call), so authored coordinates enter the kernel
 /// without an f32 round-trip.
@@ -821,66 +598,4 @@ pub(crate) fn import_buffers(stride: usize, vertices: &[f64], indices: &[u32]) -
     };
     let id = put_solid(solid::clean(mesh)?)?;
     Ok(id.as_u64().expect("put() returns the numeric registry id") as u32)
-}
-
-#[cfg(test)]
-mod difference_shortcut_tests {
-    use super::*;
-
-    fn translated(mesh: &Mesh, offset: [f64; 3]) -> Mesh {
-        mesh.transform([
-            [1., 0., 0., offset[0]],
-            [0., 1., 0., offset[1]],
-            [0., 0., 1., offset[2]],
-            [0., 0., 0., 1.],
-        ])
-        .unwrap()
-    }
-
-    fn volume(mesh: &Mesh) -> f64 {
-        let mut total = 0.;
-        for triangle in mesh.indices.as_chunks::<3>().0 {
-            let p = |i: usize| {
-                [
-                    mesh.positions[3 * i],
-                    mesh.positions[3 * i + 1],
-                    mesh.positions[3 * i + 2],
-                ]
-            };
-            let (a, b, c) = (p(triangle[0]), p(triangle[1]), p(triangle[2]));
-            total += a[0] * (b[1] * c[2] - b[2] * c[1])
-                - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0]);
-        }
-        total / 6.
-    }
-
-    #[test]
-    fn one_joined_cutter_shortcut_matches_the_batched_fold() {
-        let plate = polygon_core::solid::primitives::cube([86., 86., 8.], true).unwrap();
-        let hole = polygon_core::solid::primitives::cylinder(12., 3., 3., 32, true).unwrap();
-        let side = 6u32;
-        let step = 80. / side as f64;
-        let holes: Vec<Mesh> = (0..36)
-            .map(|i| {
-                let x = -40. + step / 2. + (i % side) as f64 * step;
-                let y = -40. + step / 2. + (i / side) as f64 * step;
-                translated(&hole, [x, y, 0.])
-            })
-            .collect();
-        let hole_area = 16. * (std::f64::consts::PI / 16.).sin() * 9.;
-        let expected = 86. * 86. * 8. - 36. * hole_area * 8.;
-        let mut solids: Vec<&Mesh> = vec![&plate];
-        solids.extend(holes.iter());
-        let joined = combine_solids(&solids, "difference").unwrap();
-        assert!((volume(&joined) - expected).abs() < 1e-6 * expected.abs());
-        let mut solids: Vec<&Mesh> = vec![&plate];
-        solids.extend(holes.iter());
-        let batched = boolean::difference_many_refs(&plate, &holes.iter().collect::<Vec<_>>(), &mut |a, b| {
-            boolean(a, b, "difference")
-        }, DIFFERENCE_BATCH)
-        .unwrap();
-        assert!((volume(&batched) - expected).abs() < 1e-6 * expected.abs());
-        assert_eq!(joined.indices.len(), batched.indices.len());
-    }
 }

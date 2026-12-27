@@ -174,7 +174,7 @@ pub fn execute_report(program: &Program, max_retained_points: usize) -> Result<E
                 }
                 result
             }
-            Node::Minkowski { inputs } => super::modeling::minkowski_profiles(
+            Node::Minkowski { inputs } => rings::minkowski(
                 &inputs
                     .iter()
                     .map(|&input| results[input].as_ref().unwrap())

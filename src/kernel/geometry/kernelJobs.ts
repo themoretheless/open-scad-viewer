@@ -2,9 +2,9 @@
  * Host driver for the kernel's unified long-job protocol.
  *
  * `start` returns a job handle without doing the heavy work, `step(handle,
- * budget)` advances at most `budget` cooperative units (one pairwise Boolean,
- * one render batch) and returns progress or the result, and `cancel(handle)`
- * frees every unfinished allocation. The driver awaits `checkpoint` before
+ * budget)` advances at most `budget` cooperative units (one stage of a pairwise
+ * Boolean, sum or hull, one render batch) and returns progress or the result,
+ * and `cancel(handle)` frees every unfinished allocation. The driver awaits `checkpoint` before
  * every step; in the geometry Worker that checkpoint yields to the message
  * loop and throws once a cancel message has arrived, so cancellation is
  * observed within one step and the Worker itself is never replaced.
@@ -29,7 +29,13 @@ type KernelJobStep =
   | { state: 'pending'; kind: KernelJobKind; done: number; total: number; steps: number }
   | { state: 'complete'; kind: KernelJobKind; result: number; steps: number }
 
-export const KERNEL_BOOLEAN_OPERATIONS = Object.freeze({ union: 0, difference: 1, intersection: 2 } as const)
+export const KERNEL_BOOLEAN_OPERATIONS = Object.freeze({
+  union: 0,
+  difference: 1,
+  intersection: 2,
+  minkowski: 3,
+  hull: 4,
+} as const)
 export type KernelBooleanOperation = keyof typeof KERNEL_BOOLEAN_OPERATIONS
 
 let latestProgress: KernelJobProgress | null = null
@@ -85,8 +91,9 @@ export async function driveKernelJob(
   }
 }
 
-/** Cooperative n-ary mesh Boolean; resolves to the new retained solid handle. */
-export async function booleanSolidsCooperativelyInKernel(
+/** Cooperative n-ary Boolean over profiles or solids; resolves to the new retained handle. */
+export async function booleanCooperativelyInKernel(
+  dimension: 2 | 3,
   ids: readonly number[],
   operation: KernelBooleanOperation,
   checkpoint: KernelJobCheckpoint,
@@ -100,7 +107,10 @@ export async function booleanSolidsCooperativelyInKernel(
   const { exports: wasm, takeResponse } = kernelRuntime()
   if (typeof wasm.abi_job_boolean_start !== 'function') {
     await checkpoint(null)
-    return callGeometryRust<number>('cad', { action: 'combine', ids: [...ids], dimension: 3, operation })
+    if (operation === 'hull') return callGeometryRust<number>('cad', { action: 'hull', ids: [...ids], dimension })
+    if (operation === 'minkowski')
+      return callGeometryRust<number>('cad', { action: 'minkowski', id: ids[0], other: ids[1] })
+    return callGeometryRust<number>('cad', { action: 'combine', ids: [...ids], dimension, operation })
   }
   const handles = new Uint32Array(ids)
   const { result } = await driveKernelJob(

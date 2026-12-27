@@ -219,3 +219,60 @@ fn oriented_bounding_box_2d_rotated_rectangle() {
     assert!((area(&corners) - 12.0).abs() < 1e-9);
     assert!(oriented_bounding_box_2d(&vec![]).is_none());
 }
+
+#[test]
+fn many_regions_join_at_once_and_by_halves() {
+    let circle = |x: f64, y: f64, points: usize| -> Rings {
+        let turn = std::f64::consts::TAU / points as f64;
+        vec![
+            (0..points)
+                .map(|i| (turn * i as f64).sin_cos())
+                .map(|(sin, cos)| [x + 2. * cos, y + 2. * sin])
+                .collect(),
+        ]
+    };
+    // 576 circles of 120 points are 69,120 edges: more than one arrangement takes.
+    for (side, points) in [(6, 24), (24, 120)] {
+        let circles: Vec<Rings> = (0..side * side)
+            .map(|i| circle((i % side) as f64 * 3., (i / side) as f64 * 3., points))
+            .collect();
+        let all: Vec<&Rings> = circles.iter().collect();
+        let joined = planar_many(&all, "union").unwrap();
+        let fold = |parts: &[&Rings]| {
+            parts[1..].iter().fold(parts[0].clone(), |sum, next| {
+                planar(&sum, next, "union").unwrap()
+            })
+        };
+        let rows: Vec<Rings> = all.chunks(side).map(fold).collect();
+        let stepped = fold(&rows.iter().collect::<Vec<_>>());
+        assert_eq!(joined.len(), stepped.len());
+        assert!((region_area(&joined) - region_area(&stepped)).abs() < 1e-6);
+
+        let end = side as f64 * 3. + 5.;
+        let plate = vec![rectangle([-5., -5.], [end, end])];
+        let parts: Vec<&Rings> = std::iter::once(&plate).chain(all).collect();
+        let cut = planar_many(&parts, "difference").unwrap();
+        assert!((region_area(&cut) + region_area(&joined) - region_area(&plate)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_hole_belongs_to_the_outline_directly_around_it() {
+    let square = |half: f64| rectangle([-half, -half], [half, half]);
+    let hole = |half: f64| -> Vec<Point> { square(half).into_iter().rev().collect() };
+    let rings = vec![square(8.), hole(1.), hole(5.), square(4.), square(20.).iter().map(|p| [p[0] + 40., p[1]]).collect()];
+    let found: Vec<_> = regions(&rings)
+        .iter()
+        .map(|region| (area(region.outer), region.holes.iter().map(|h| area(h)).collect::<Vec<_>>()))
+        .collect();
+    assert_eq!(found, [(256., vec![-100.]), (64., vec![-4.]), (1600., vec![])]);
+
+    // A diamond that touches the middles of the sides of its outline, next to an outline
+    // whose box covers both.
+    let diamond = vec![[0., -4.], [-4., 0.], [0., 4.], [4., 0.]];
+    let corner = vec![[-9., -9.], [9., -9.], [9., -8.], [-8., -8.], [-8., 9.], [-9., 9.]];
+    let rings = vec![corner, diamond, square(4.)];
+    let found = regions(&rings);
+    assert!(found[0].holes.is_empty());
+    assert_eq!(found[1].holes, [&rings[1]]);
+}

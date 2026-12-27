@@ -85,7 +85,11 @@ npm run test:geometry
 
 `boolean(a, b, Operation::Difference, &Options::default())` is A minus B. Inputs must be closed, consistently oriented solids. Host: `booleanPolygonMeshes`; RushGraph: `mesh_boolean`.
 
-Separated, nested, identical or empty operands take exact fast paths that are not subject to the 10,000-triangle BSP admission cap (`BSP_INPUT_TRIANGLES`); above the cap their result is bounded by the inputs and reported as `self_intersection_status: "not_checked"`. N-ary operations go through `union_many` (bound-connected groups are folded, separated groups are joined without CSG) and `difference_many` (cutters subtracted in batches of mutually separated bodies). The bridge tries `prism_boolean` first: for a difference it now also accepts a vertical cutter that spans the base, the usual drilled-hole idiom. Scaling measurements and the remaining limits (BSP on curved bodies, multi-hole cap triangulation) are in `docs/design/csg-scaling-2026-09-19.md`; `cargo run --release -p polygon-core --example bench_boolean` reproduces them natively.
+Separated, nested, identical or empty operands take exact fast paths. The rest is cut in one of two ways (`solid/boolean/boolean.rs`): a clipping tree (BSP) and an arrangement of the crossing faces with exact signs. Up to 1,500 input triangles the tree goes first and the arrangement covers for it; up to 10,000 it is the other way round; above that only the arrangement is left, the tolerance audits are skipped and the report says `self_intersection_status: "not_checked"`. Solids that touch along an edge or at a corner are valid operands and results: `apart` gives every pass of the surface vertices of its own.
+
+`boolean_many` folds any number of solids and joins those with separate bounds into one operand; `Plan` is the same in steps for a host that shows progress. The bridge (`geometry-bridge/src/mesh/combine.rs`) first tries the join of touching faces and `prism_boolean`, which for a difference also accepts vertical cutters that span the base, the usual drilled-hole idiom. The decision and measurements are in `docs/adr/0013-native-csg-scaling-arrangement-boolean.md`; `cargo run --release -p polygon-core --example bench_boolean` and `--example csg_ladder` reproduce them natively.
+
+Flat Minkowski sums (`planar_geometry::rings::minkowski`) take outlines with inward corners and holes; solids still go through their convex pieces.
 
 ### B-rep
 

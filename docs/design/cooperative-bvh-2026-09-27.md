@@ -80,3 +80,8 @@ CUDA, MLX, tensor backends, or the entire release.
 [Cooperative semantic-edge extraction](cooperative-edges-2026-09-27.md) removes
 the synchronous edge stage described above. The qualification linked here
 remains evidence for the earlier BVH-only artifact.
+
+Booleans of solids and profiles, hulls, Minkowski sums and render preparation
+hand control back between their stages since 2026-12-27, see
+[ADR 0013](../adr/0013-native-csg-scaling-arrangement-boolean.md), "What was
+built".

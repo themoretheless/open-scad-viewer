@@ -44,7 +44,7 @@ self-intersection and mass-properties diagnostics, `hull_mesh`, and
 decimation from 5,120 to 1,280 triangles, all on 5,120-triangle spheres. The
 `polygon-core` suite (`-p polygon-core --example bench_csg_fixtures`) holds
 the native `medium-csg` (panel minus 64 cylinders through the bridge policy)
-and `dense-sphere` cases (overlapping `$fn=32` spheres through the BSP,
+and `dense-sphere` cases (overlapping `$fn=32`, 64 and 128 spheres through the arrangement,
 three separated `$fn=128` spheres); `--example csg_ladder` prints the wider
 scaling ladder used by ADR 0013. Each measured operation
 asserts properties of its result, so returning a faster invalid answer fails

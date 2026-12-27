@@ -142,6 +142,8 @@ export const REFRESH_EXECUTORS = Object.freeze([
   'tests/fixtures/own-rust-cad-oracle-v3.json',
   'tests/fixtures/own-rust-cad-oracle-v4.json',
   'docs/qualification/own-rust-cad-oracle-v4-review.md',
+  'tests/fixtures/own-rust-cad-oracle-v5.json',
+  'docs/qualification/own-rust-cad-oracle-v5-review.md',
   '.gitattributes',
   'scripts/qualificationFrozenArchives.mjs',
   'scripts/qualificationLegacyArchives.mjs',

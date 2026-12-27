@@ -4,7 +4,7 @@
 mod serialization;
 use crate::solid::tessellation::{self, Options, ParametricSurface, Trim};
 use crate::{BuiltMesh, Mesh, Result, check, cross, dot, norm, sub};
-use planar_geometry::rings::{Rings, area, inside};
+use planar_geometry::rings::{Region, Rings, regions};
 pub type Point = math_core::V3;
 fn unit(a: Point) -> Result<Point> {
     let l = norm(a);
@@ -17,6 +17,14 @@ pub struct Profile {
     pub holes: Vec<Vec<[f64; 2]>>,
 }
 
+impl From<Region<'_>> for Profile {
+    fn from(region: Region<'_>) -> Self {
+        Self {
+            outer: region.outer.clone(),
+            holes: region.holes.into_iter().cloned().collect(),
+        }
+    }
+}
 
 struct Plane {
     min: [f64; 2],
@@ -248,7 +256,7 @@ pub fn revolve(
     let full = angle_degrees.abs() == 360.;
     let n = profile.len();
     check(
-        (3..=128).contains(&n) && n * segments * 2 <= 20_000,
+        (3..=4_096).contains(&n) && n * segments * 2 <= crate::MAX_MESH_TRIANGLES,
         "Revolve profile/budget exceeded",
     )?;
     let mut sections = Vec::new();
@@ -308,15 +316,14 @@ pub fn revolve_rings(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh>
         && (1..=512).contains(&segments), "Invalid revolve angle or segments")?;
     check(rings.iter().flatten().all(|p| p[0] >= 0. && p.iter().all(|v| v.is_finite())),
         "Revolve requires nonnegative radii")?;
-    check(rings.iter().map(Vec::len).sum::<usize>().saturating_mul(segments).saturating_mul(2) <= 20_000,
+    check(rings.iter().map(Vec::len).sum::<usize>().saturating_mul(segments).saturating_mul(2) <= crate::MAX_MESH_TRIANGLES,
         "Revolve profile/budget exceeded")?;
     let full = angle.abs() == 360.;
     check(!full || segments >= 3, "Full revolution requires at least three segments")?;
     let rows = if full { segments } else { segments + 1 };
     let mut pieces = Vec::new();
-    for outer in rings.iter().filter(|ring| area(ring) > 0.) {
-        let holes = rings.iter().filter(|ring| area(ring) < 0. && inside(ring[0], &vec![outer.clone()])).cloned().collect();
-        let base = crate::solid::primitives::triangulate(&Profile { outer: outer.clone(), holes })?;
+    for region in regions(rings) {
+        let base = crate::solid::primitives::triangulate(&region.into())?;
         let count = base.positions.len() / 3;
         let mut mesh = crate::solid::primitives::empty();
         for row in 0..rows {
@@ -355,29 +362,6 @@ pub fn revolve_rings(rings: &Rings, angle: f64, segments: usize) -> Result<Mesh>
     crate::solid::primitives::join(&pieces)
 }
 
-/// Planar Minkowski via the product identity, with the 3D kernel's convexity limits.
-pub fn minkowski_profiles(profiles: &[&Rings]) -> Result<Rings> {
-    if profiles.is_empty() { return Ok(vec![]); }
-    if profiles.len() == 1 { return Ok(profiles[0].clone()); }
-    let mut offset = [0.; 2];
-    let mut product = None;
-    for profile in profiles {
-        let anchor = profile.first().and_then(|ring| ring.first()).copied().unwrap_or([0.; 2]);
-        for axis in 0..2 { offset[axis] += anchor[axis]; }
-        let normalized = profile.iter().map(|ring| ring.iter().map(|point| [point[0]-anchor[0],point[1]-anchor[1]]).collect()).collect();
-        let prism = extrude_rings(&normalized, 1., 0, 0., [1.; 2], false)?;
-        product = Some(match product {
-            None => prism,
-            Some(previous) => crate::solid::primitives::minkowski(&previous, &prism)?,
-        });
-    }
-    let mut rings = mesh_section::project(&product.unwrap().view()).map_err(crate::mesh_error)?;
-    for point in rings.iter_mut().flatten() {
-        for axis in 0..2 { point[axis] += offset[axis]; }
-    }
-    Ok(rings)
-}
-
 /// Linear extrude of closed rings (OpenSCAD-style height / twist / scale).
 pub fn extrude_rings(
     rings: &Rings,
@@ -402,20 +386,12 @@ pub fn extrude_rings(
                 1
             })
             .saturating_mul(2)
-            <= 20000,
+            <= crate::MAX_MESH_TRIANGLES,
         "Extrusion triangle budget exceeded",
     )?;
     let mut pieces = Vec::new();
-    for outer in rings.iter().filter(|r| area(r) > 0.) {
-        let holes = rings
-            .iter()
-            .filter(|h| area(h) < 0. && inside(h[0], &vec![outer.clone()]))
-            .cloned()
-            .collect();
-        let profile = Profile {
-            outer: outer.clone(),
-            holes,
-        };
+    for region in regions(rings) {
+        let profile = Profile::from(region);
         let mut m = crate::solid::primitives::triangulate(&profile)?
             .thicken([0., 0., height])?
             .mesh;
@@ -472,6 +448,31 @@ pub fn extrude_rings(
 mod tests {
     use super::*;
     #[test]
+    fn a_ring_inside_a_ring_keeps_both_holes() {
+        // Four squares around one center: a ring, a gap and a smaller ring.
+        let square = |half: f64, hole: bool| -> Vec<[f64; 2]> {
+            let mut ring = vec![[10. - half, -half], [10. + half, -half], [10. + half, half], [10. - half, half]];
+            if hole {
+                ring.reverse();
+            }
+            ring
+        };
+        let rings = vec![square(4., false), square(1., true), square(3., true), square(2., false)];
+        let area = 64. - 36. + 16. - 4.;
+        let volume = |mesh: Mesh| mesh.inspect().unwrap().signed_volume_mm3;
+        let straight = extrude_rings(&rings, 3., 0, 0., [1.; 2], false).unwrap();
+        assert!((volume(straight) - 3. * area).abs() < 1e-9);
+        let twisted = extrude_rings(&rings, 3., 90, 5., [1.; 2], false).unwrap();
+        // The flat triangles of a twisted side miss it a little.
+        assert!((volume(twisted) / (3. * area) - 1.).abs() < 5e-3);
+        for angle in [360., 90.] {
+            let turned = revolve_rings(&rings, angle, 90).unwrap();
+            let exact = (angle / 360.) * std::f64::consts::TAU * 10. * area;
+            assert!((volume(turned) / exact - 1.).abs() < 1e-3);
+        }
+    }
+
+    #[test]
     fn revolve_rings_preserves_holes_caps_and_axis_poles() {
         let rings = vec![
             vec![[1., 0.], [4., 0.], [4., 3.], [1., 3.]],
@@ -492,6 +493,16 @@ mod tests {
         }
         assert!(revolve_rings(&vec![], 360., 16).unwrap().indices.is_empty());
         assert!(revolve_rings(&rings, 0., 16).is_err());
+    }
+    #[test]
+    fn dense_twists_and_revolutions_fit_the_mesh_limit() {
+        let ring: Vec<[f64; 2]> =
+            (0..100).map(|i| f64::from(i) * std::f64::consts::TAU / 100.).map(|a| [9. + a.cos(), a.sin()]).collect();
+        let twisted = extrude_rings(&vec![ring.clone()], 50., 400, 720., [1.; 2], false).unwrap();
+        assert!(twisted.inspect().unwrap().closed && twisted.indices.len() / 3 > 80_000);
+        assert!(revolve(&ring, 360., 360, true).unwrap().report.closed);
+        assert!(revolve_rings(&vec![ring.clone()], 360., 360).unwrap().inspect().unwrap().closed);
+        assert!(extrude_rings(&vec![ring], 50., 513, 720., [1.; 2], false).is_err());
     }
     fn square() -> Vec<[f64; 2]> {
         vec![[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
@@ -544,24 +555,5 @@ mod tests {
         assert!(full.report.closed);
         assert!((full.report.signed_volume_mm3 - 9. * std::f64::consts::PI).abs() < 0.2);
         assert!(revolve(&p, 90., 8, true).unwrap().report.closed);
-    }
-}
-
-#[cfg(test)]
-mod minkowski_profile_tests {
-    use super::*;
-    #[test]
-    fn planar_product_restores_anchors_and_empty_identity() {
-        let a = vec![vec![[5.,-3.],[7.,-3.],[7.,0.],[5.,0.]]];
-        let b = vec![vec![[-2.,4.],[-1.,4.],[-1.,6.],[-2.,6.]]];
-        let result = minkowski_profiles(&[&a,&b]).unwrap();
-        assert!((result.iter().map(|ring| area(ring)).sum::<f64>() - 15.).abs() < 1e-10);
-        assert_eq!(result.iter().flatten().map(|p| p[0]).fold(f64::INFINITY,f64::min),3.);
-        assert_eq!(result.iter().flatten().map(|p| p[1]).fold(f64::INFINITY,f64::min),1.);
-        assert_eq!(minkowski_profiles(&[&a]).unwrap(),a);
-        assert!(minkowski_profiles(&[]).unwrap().is_empty());
-        assert!(minkowski_profiles(&[&vec![],&b]).unwrap().is_empty());
-        let concave = vec![vec![[0.,0.],[2.,0.],[2.,1.],[1.,1.],[1.,2.],[0.,2.]]];
-        assert!(minkowski_profiles(&[&concave,&b]).is_err());
     }
 }

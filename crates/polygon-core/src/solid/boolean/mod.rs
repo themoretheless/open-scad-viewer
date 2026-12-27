@@ -20,7 +20,13 @@ mod tests;
 
 mod operation;
 mod boolean;
-mod difference_many_refs;
+mod arrangement;
+mod contacts;
+mod intersections;
+mod many;
+mod simplify;
 pub use operation::*;
 pub use boolean::*;
-pub use difference_many_refs::*;
+pub use intersections::*;
+pub use many::{Plan, boolean_many};
+pub use simplify::simplify;

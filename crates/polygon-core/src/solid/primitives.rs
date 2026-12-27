@@ -1,8 +1,9 @@
 //! Mesh primitives: cube / cylinder / sphere, join, hull, clean.
 //! Closed-ring boolean lives in `planar_geometry::rings`.
 use crate::{Mesh, Result, check, cross, dot, norm, sub};
-use planar_geometry::rings::{Rings, area, cross2, inside, planar, sub2};
+use planar_geometry::rings::planar;
 use std::collections::{BTreeSet, HashMap};
+pub use super::boolean::simplify;
 
 pub fn empty() -> Mesh {
     Mesh {
@@ -235,6 +236,10 @@ pub fn hull3(meshes: &[Mesh]) -> Result<Mesh> {
 /// Borrowing variant of [`hull3`]: avoids deep-cloning operands at call sites
 /// that only hold references.
 pub fn hull3_refs(meshes: &[&Mesh]) -> Result<Mesh> {
+    crate::pause::complete(hull_in_steps(meshes))
+}
+/// [`hull3_refs`] that hands control back while the hull grows; see [`crate::pause`].
+pub async fn hull_in_steps(meshes: &[&Mesh]) -> Result<Mesh> {
     let mut p: Vec<[f64; 3]> = meshes
         .iter()
         .flat_map(|m| {
@@ -251,7 +256,7 @@ pub fn hull3_refs(meshes: &[&Mesh]) -> Result<Mesh> {
             .then(a[2].total_cmp(&b[2]))
     });
     p.dedup();
-    check(p.len() <= 20000, "Hull point budget exceeded")?;
+    check(p.len() <= MAX_HULL_POINTS, "Hull point budget exceeded")?;
     if p.len() < 4 {
         return Ok(empty());
     }
@@ -285,13 +290,37 @@ pub fn hull3_refs(meshes: &[&Mesh]) -> Result<Mesh> {
         }
         f
     };
-    let mut faces = vec![
+    let start = [
         orient([a, b, c]),
         orient([a, d, b]),
         orient([a, c, d]),
         orient([b, d, c]),
     ];
     let eps = norm(sub(p[b], p[a])) * 1e-10;
+    let grown = super::hull::grow(&p, start, center, eps, mesh_topology::MAX_MESH_TRIANGLES).await;
+    let faces = match grown {
+        Some(faces) => faces,
+        None => scan_hull(&p, start, orient, eps)?,
+    };
+    crate::pause::pause().await;
+    clean(Mesh {
+        positions: p.into_iter().flatten().collect(),
+        indices: faces.into_iter().flatten().collect(),
+        uv: None,
+    })
+}
+/// Points of a hull: its cost is close to linear, so the bound is that of a mesh.
+const MAX_HULL_POINTS: usize = 100_000;
+
+/// Tests every face against every point; needs no simple outline around the visible faces.
+fn scan_hull(
+    p: &[[f64; 3]],
+    start: [[usize; 3]; 4],
+    orient: impl Fn([usize; 3]) -> [usize; 3],
+    eps: f64,
+) -> Result<Vec<[usize; 3]>> {
+    check(p.len() <= 20000, "Hull point budget exceeded")?;
+    let mut faces = start.to_vec();
     for i in 0..p.len() {
         let mut edge = BTreeSet::new();
         faces.retain(|f| {
@@ -314,14 +343,11 @@ pub fn hull3_refs(meshes: &[&Mesh]) -> Result<Mesh> {
         }
         check(faces.len() <= 20000, "Hull face budget exceeded")?;
     }
-    clean(Mesh {
-        positions: p.into_iter().flatten().collect(),
-        indices: faces.into_iter().flatten().collect(),
-        uv: None,
-    })
+    Ok(faces)
 }
 
-pub fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
+/// Sum of two convex solids; hands control back like [`hull_in_steps`].
+pub async fn minkowski_in_steps(a: &Mesh, b: &Mesh) -> Result<Mesh> {
     fn vertices(m: &Mesh) -> Vec<[f64; 3]> {
         let ids: BTreeSet<_> = m.indices.iter().copied().collect();
         ids.into_iter().map(|i| m.point(i).unwrap()).collect()
@@ -329,7 +355,7 @@ pub fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
     let a_points = vertices(a);
     let b_points = vertices(b);
     check(
-        a_points.len().saturating_mul(b_points.len()) <= 20000,
+        a_points.len().saturating_mul(b_points.len()) <= MAX_HULL_POINTS,
         "Minkowski vertex budget exceeded",
     )?;
     for (m, p) in [(a, &a_points), (b, &b_points)] {
@@ -349,158 +375,17 @@ pub fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
                 .extend([a[0] + b[0], a[1] + b[1], a[2] + b[2]])
         }
     }
-    hull3(&[mesh])
+    hull_in_steps(&[&mesh]).await
 }
-
-/// Collapse coplanar triangulation introduced by successive CSG operations.
-/// Boundary rings (including holes) remain authoritative; no shape approximation.
-pub fn simplify(mesh: &Mesh) -> Result<Mesh> {
-    Ok(simplify_tagged(mesh, &vec![0; mesh.indices.len() / 3])?.0)
-}
-
-/// [`simplify`] that joins only triangles with one tag and returns the tags of the result.
-pub(crate) fn simplify_tagged(mesh: &Mesh, tags: &[u32]) -> Result<(Mesh, Vec<u32>)> {
-    let mut groups: Vec<([f64; 3], f64, u32, Vec<usize>)> = vec![];
-    let extent = mesh.positions.iter().fold(1_f64, |a, b| a.max(b.abs()));
-    let eps = extent * 1e-9;
-    for (t, &tag) in mesh.indices.as_chunks::<3>().0.iter().zip(tags) {
-        let a = mesh.point(t[0])?;
-        let normal = cross(sub(mesh.point(t[1])?, a), sub(mesh.point(t[2])?, a));
-        let len = norm(normal);
-        if len < 1e-16 {
-            continue;
-        }
-        let n = normal.map(|v| v / len);
-        let d = dot(n, a);
-        if let Some(g) = groups
-            .iter_mut()
-            .find(|(m, k, at, _)| *at == tag && dot(n, *m) > 1. - 1e-12 && (d - k).abs() < eps)
-        {
-            g.3.extend(t)
-        } else {
-            groups.push((n, d, tag, t.to_vec()))
-        }
-    }
-    let mut pieces = vec![];
-    let mut piece_tags = vec![];
-    for (n, _, tag, indices) in groups {
-        let part = Mesh {
-            positions: mesh.positions.clone(),
-            indices,
-            uv: None,
-        };
-        let loops = match part.boundary_loops() {
-            Ok(loops) => loops,
-            Err(_) => {
-                piece_tags.extend(std::iter::repeat_n(tag, part.indices.len() / 3));
-                pieces.push(part);
-                continue;
-            }
-        };
-        if loops.is_empty() {
-            continue;
-        }
-        let origin = part.point(loops[0][0])?;
-        let delta = sub(part.point(loops[0][1])?, origin);
-        let len = norm(delta);
-        let u = delta.map(|v| v / len);
-        let v = cross(n, u);
-        let mut rings: Rings = loops
-            .into_iter()
-            .map(|ring| {
-                ring[..ring.len() - 1]
-                    .iter()
-                    .map(|&i| {
-                        let p = sub(part.point(i).unwrap(), origin);
-                        [dot(p, u), dot(p, v)]
-                    })
-                    .collect()
-            })
-            .collect();
-        for r in &mut rings {
-            loop {
-                if r.len() <= 3 {
-                    break;
-                }
-                let count = r.len();
-                let at = (0..count).find(|&i| {
-                    let a = sub2(r[i], r[(i + count - 1) % count]);
-                    let b = sub2(r[(i + 1) % count], r[i]);
-                    cross2(a, b).abs() < eps * (a[0].hypot(a[1]) + b[0].hypot(b[1]))
-                });
-                if let Some(i) = at {
-                    r.remove(i);
-                } else {
-                    break;
-                }
-            }
-        }
-        for outer in rings.iter().filter(|r| area(r) > 0.) {
-            let holes = rings
-                .iter()
-                .filter(|r| area(r) < 0. && inside(r[0], &vec![outer.clone()]))
-                .cloned()
-                .collect();
-            let mut cap = triangulate(&crate::solid::modeling::Profile {
-                outer: outer.clone(),
-                holes,
-            })?;
-            for p in cap.positions.as_chunks_mut::<3>().0 {
-                let point =
-                    std::array::from_fn::<_, 3, _>(|k| origin[k] + p[0] * u[k] + p[1] * v[k]);
-                p.copy_from_slice(&point)
-            }
-            piece_tags.extend(std::iter::repeat_n(tag, cap.indices.len() / 3));
-            pieces.push(cap);
-        }
-    }
-    let mut out = join(&pieces)?;
-    let mut cells = HashMap::<[i64; 3], Vec<usize>>::new();
-    let mut positions = vec![];
-    let mut remap = vec![];
-    for p in out.positions.as_chunks::<3>().0 {
-        let p = [p[0], p[1], p[2]];
-        let cell = p.map(|x| (x / eps).floor() as i64);
-        let mut found = None;
-        'near: for x in -1..=1 {
-            for y in -1..=1 {
-                for z in -1..=1 {
-                    if let Some(ids) = cells.get(&[cell[0] + x, cell[1] + y, cell[2] + z]) {
-                        for &i in ids {
-                            let q = [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
-                            if norm(sub(p, q)) < eps {
-                                found = Some(i);
-                                break 'near;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let i = found.unwrap_or_else(|| {
-            let i = positions.len() / 3;
-            positions.extend(p);
-            cells.entry(cell).or_default().push(i);
-            i
-        });
-        remap.push(i)
-    }
-    for i in &mut out.indices {
-        *i = remap[*i]
-    }
-    out.positions = positions;
-    if out.inspect()?.closed {
-        Ok((out, piece_tags))
-    } else {
-        crate::solid::boolean::stitch_mesh(&out, &piece_tags, eps)
-    }
+pub fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
+    crate::pause::complete(minkowski_in_steps(a, b))
 }
 
 /// Monotone-sweep triangulation of a profile with holes (exact predicates,
 /// constrained Delaunay flips). It reuses all input boundary coordinates, so
 /// neighboring solid faces acquire no extra T junctions.
 pub fn triangulate(profile: &crate::solid::modeling::Profile) -> Result<Mesh> {
-    let fill = planar_geometry::triangulation::triangulate_profile(&profile.outer, &profile.holes)?;
+    let fill = planar_geometry::triangulation::triangulate_mesh_profile(&profile.outer, &profile.holes)?;
     let mesh = Mesh {
         positions: fill
             .positions

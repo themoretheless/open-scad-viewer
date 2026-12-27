@@ -24,7 +24,7 @@ import { evaluationError, isStableProfile } from '../../language/openScadStableE
 
 import { nextColor } from '../../language/openscadColors'
 
-import { type EvalContext, type Shape, type Shape2D, type Shape3D, type Vec2 } from '.././types'
+import { type EvalContext, type Shape, type Vec2 } from '.././types'
 
 import { finiteNumber, vectorValue } from '.././astDiscovery'
 
@@ -32,7 +32,6 @@ import {
   arg,
   currentEntityId,
   evaluateStableBuiltinModuleArguments,
-  kernelCall,
   kernelCallAsync,
   trackedSolid,
   warn,
@@ -207,7 +206,7 @@ export async function transformStableChildren(
 ): Promise<Shape[]> {
   // Argument binding and expression effects happen before child instantiation.
   const plan = stableTransformPlan(node, ctx)
-  const shapes = booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p, node.name)
+  const shapes = await booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p, node.name)
   const [shape] = shapes
   if (!shape) return []
 
@@ -334,97 +333,79 @@ export function homogeneousShapes(
   return shapes.filter(shape => shape.dimension === dimension)
 }
 
-export function booleanShapes(
-  sourceShapes: Shape[],
-  operation: 'union' | 'intersection',
-  ctx: EvalContext,
-  p: number,
-  diagnosticName: string = operation,
-): Shape[] {
-  const shapes = homogeneousShapes(sourceShapes, operation, ctx, p, diagnosticName)
-  const [firstShape] = shapes
-  if (shapes.length <= 1 || !firstShape) return shapes
-  ctx.control?.poll()
-  if (firstShape.dimension === 3) {
-    const firstSolid = firstShape as Shape3D
-    const solids = shapes.map(shape => (shape as Shape3D).geometry)
-    const geometry = kernelCall(ctx, p, () => ctx.kernel.boolean3(operation, solids))
-    return [
-      {
-        dimension: 3,
-        geometry,
-        color: firstSolid.color,
-        entityId: currentEntityId(ctx),
-        moduleStack: ctx.moduleStack.length > 0 ? [...ctx.moduleStack] : firstSolid.moduleStack,
-        topModuleInstancePath: ctx.topModuleInstancePath ?? firstSolid.topModuleInstancePath,
-        callName: firstSolid.callName ?? operation,
-      },
-    ]
-  }
-  const sections = shapes.map(shape => (shape as Shape2D).geometry)
-  const geometry = kernelCall(ctx, p, () => ctx.kernel.boolean2(operation, sections))
-  return [{ dimension: 2, geometry, color: firstShape.color, entityId: currentEntityId(ctx) }]
-}
-
-/**
- * `booleanShapes` with 3D Booleans evaluated as a kernel start/step/cancel
- * job when a host observes the evaluation: the job yields to the host's
- * message loop between pairwise operations, so a cancel arrives within one
- * step instead of after the whole fold. Results are identical to the
- * synchronous path, which remains in use for unobserved evaluations and for
- * kernels (recorders) that do not offer the cooperative operation.
- */
-export async function booleanShapesCooperative(
+/** The union, or the common part, of several shapes as one shape. */
+export async function booleanShapes(
   sourceShapes: Shape[],
   operation: 'union' | 'intersection',
   ctx: EvalContext,
   p: number,
   diagnosticName: string = operation,
 ): Promise<Shape[]> {
-  const control = ctx.control
-  if (
-    !control?.cooperative ||
-    ctx.kernel.boolean3Cooperatively === undefined ||
-    sourceShapes.length <= 1 ||
-    sourceShapes[0]!.dimension !== 3
-  ) {
-    return booleanShapes(sourceShapes, operation, ctx, p, diagnosticName)
-  }
   const shapes = homogeneousShapes(sourceShapes, operation, ctx, p, diagnosticName)
-  if (shapes.length <= 1 || shapes[0]!.dimension !== 3) return booleanShapes(shapes, operation, ctx, p, diagnosticName)
-  control.poll()
-  const firstSolid = shapes[0] as Shape3D
-  const geometry = await cooperativeBoolean3(
-    ctx,
-    p,
-    operation,
-    shapes.map(shape => (shape as Shape3D).geometry),
-  )
+  const [firstShape] = shapes
+  if (shapes.length <= 1 || !firstShape) return shapes
+  ctx.control?.poll()
+  const inputs = shapes.map(shape => shape.geometry)
+  const geometry = await kernelBoolean(ctx, p, firstShape.dimension, operation, inputs)
+  if (firstShape.dimension === 2) {
+    return [{ dimension: 2, geometry, color: firstShape.color, entityId: currentEntityId(ctx) }]
+  }
   return [
     {
       dimension: 3,
       geometry,
-      color: firstSolid.color,
+      color: firstShape.color,
       entityId: currentEntityId(ctx),
-      moduleStack: ctx.moduleStack.length > 0 ? [...ctx.moduleStack] : firstSolid.moduleStack,
-      topModuleInstancePath: ctx.topModuleInstancePath ?? firstSolid.topModuleInstancePath,
-      callName: firstSolid.callName ?? operation,
+      moduleStack: ctx.moduleStack.length > 0 ? [...ctx.moduleStack] : firstShape.moduleStack,
+      topModuleInstancePath: ctx.topModuleInstancePath ?? firstShape.topModuleInstancePath,
+      callName: firstShape.callName ?? operation,
     },
   ]
 }
 
-/** One cooperative 3D Boolean; the checkpoint polls abort and yields when due. */
-export function cooperativeBoolean3(
+export type KernelCombination = 'union' | 'intersection' | 'difference' | 'hull' | 'minkowski'
+
+/**
+ * One kernel operation over several shapes. When a host observes the evaluation
+ * it runs as a start/step/cancel job: the checkpoint between its bounded stages
+ * polls for an abort and yields to the host's message loop when due, so a cancel
+ * arrives within one stage instead of after the whole fold. The result is the
+ * same as of the single call, which serves unobserved evaluations and kernels
+ * (recorders) that do not offer the jobs.
+ */
+export async function combineInKernel(
   ctx: EvalContext,
-  p: number,
-  operation: 'union' | 'intersection' | 'difference',
-  solids: readonly CadKernelHandle[],
+  dimension: 2 | 3,
+  operation: KernelCombination,
+  inputs: readonly CadKernelHandle[],
 ): Promise<CadKernelHandle> {
-  const control = ctx.control!
-  return kernelCallAsync(ctx, p, () =>
-    ctx.kernel.boolean3Cooperatively!(operation, solids, async () => {
+  const { control, kernel } = ctx
+  if (control?.cooperative) {
+    const checkpoint = async () => {
       control.poll()
       await control.yieldIfDue()
-    }),
-  )
+    }
+    if (dimension === 3 && kernel.boolean3Cooperatively !== undefined) {
+      return kernel.boolean3Cooperatively(operation, inputs, checkpoint)
+    }
+    if (dimension === 2 && operation !== 'hull' && kernel.boolean2Cooperatively !== undefined) {
+      return kernel.boolean2Cooperatively(operation, inputs, checkpoint)
+    }
+  }
+  if (operation === 'hull') return dimension === 3 ? kernel.hull3(inputs) : kernel.hull2(inputs)
+  if (operation === 'minkowski') {
+    return dimension === 3 ? kernel.minkowskiSum3(inputs[0]!, inputs[1]!) : kernel.minkowskiSum2([...inputs])
+  }
+  return dimension === 3 ? kernel.boolean3(operation, inputs) : kernel.boolean2(operation, inputs)
+}
+
+/** {@link combineInKernel} that reports a refusal at `p`. */
+export function kernelBoolean(
+  ctx: EvalContext,
+  p: number,
+  dimension: 2 | 3,
+  operation: KernelCombination,
+  inputs: readonly CadKernelHandle[],
+): Promise<CadKernelHandle> {
+  return kernelCallAsync(ctx, p, () => combineInKernel(ctx, dimension, operation, inputs))
 }

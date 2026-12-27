@@ -11,10 +11,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pathFor = path => join(root, path)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const hashFile = path => digest(readFileSync(pathFor(path)))
-export const PREVIOUS_ORACLE = 'tests/fixtures/own-rust-cad-oracle-v3.json'
-export const PREVIOUS_ORACLE_SHA256 = '77cf5638929d2f99f420a74ee7677b3f685b0f1d95c01eaec3bb7385336d1bfe'
-export const ORACLE_REVIEW = 'docs/qualification/own-rust-cad-oracle-v4-review.md'
-export const ORACLE_OUTPUT = 'tests/fixtures/own-rust-cad-oracle-v4.json'
+export const PREVIOUS_ORACLE = 'tests/fixtures/own-rust-cad-oracle-v4.json'
+export const PREVIOUS_ORACLE_SHA256 = '6d12b8a28d811393b91e548f30250c6ed1a3331db55134d07cc18e97f35be15b'
+export const ORACLE_REVIEW = 'docs/qualification/own-rust-cad-oracle-v5-review.md'
+export const ORACLE_OUTPUT = 'tests/fixtures/own-rust-cad-oracle-v5.json'
 export const ORACLE_CASES = Object.freeze([
   { id: 'colored-transform', source: 'color("#336699cc") translate([1,2,3]) cube([2,3,4]);', quality: 'full' },
   { id: 'boolean-difference', source: 'difference(){ cube([4,4,4], center=true); sphere(r=1,$fn=16); }', quality: 'full' },
@@ -31,7 +31,7 @@ const sphereOperation = 'op:root/call%3Asphere%230'
 const repeatedOperation = 'op:root/module%3Apeg%230/body/call%3Atranslate%230/children/call%3Asphere%230'
 
 function previousOracle() {
-  assert.equal(hashFile(PREVIOUS_ORACLE), PREVIOUS_ORACLE_SHA256, 'The v3 oracle must remain byte-immutable')
+  assert.equal(hashFile(PREVIOUS_ORACLE), PREVIOUS_ORACLE_SHA256, 'The v4 oracle must remain byte-immutable')
   const doc = JSON.parse(readFileSync(pathFor(PREVIOUS_ORACLE), 'utf8'))
   return doc.cases ?? doc // v1 is a flat snapshot map; v2+ wrap snapshots under `cases`
 }
@@ -256,10 +256,10 @@ function record() {
     assert.deepEqual(artifactFingerprint(), artifacts, 'WASM/decoder changed during capture; no oracle was written')
   }
   assert.deepEqual(outputs[0], outputs[1], 'Fresh-process captures were not deterministic; no oracle was written')
-  const artifact = { id: 'own-rust-cad-oracle-v4', generatedAt: new Date().toISOString(),
+  const artifact = { id: 'own-rust-cad-oracle-v5', generatedAt: new Date().toISOString(),
     previous: { path: PREVIOUS_ORACLE, sha256: PREVIOUS_ORACLE_SHA256 }, review: ORACLE_REVIEW,
     scope: 'Five fixed own-Rust direct evaluator cases; current LME1/LSE1 bytes, independently checked geometry and retained semantic metadata. Not Manifold binary compatibility or whole-application qualification.',
-    source, artifacts, verification: { freshProcesses: 2, deterministic: true, semanticContract: 'own-rust-cad-oracle-v4' },
+    source, artifacts, verification: { freshProcesses: 2, deterministic: true, semanticContract: 'own-rust-cad-oracle-v5' },
     environment: { platform: process.platform, architecture: process.arch, node: process.version, ...toolchain }, cases: outputs[0] }
   publishOracleExclusive(pathFor(ORACLE_OUTPUT), artifact, () => {
     assert.deepEqual(oracleSourceFingerprint(), source, 'Sources changed before publication; no oracle was written')
@@ -271,6 +271,6 @@ function record() {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === '--capture') console.log(JSON.stringify(await capture()))
-  else if (args.length === 2 && args[0] === '--version' && args[1] === '4') record()
-  else throw new Error('Usage: node scripts/record-own-cad-oracle.mjs --version 4')
+  else if (args.length === 2 && args[0] === '--version' && args[1] === '5') record()
+  else throw new Error('Usage: node scripts/record-own-cad-oracle.mjs --version 5')
 }

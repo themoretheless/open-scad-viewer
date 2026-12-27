@@ -22,6 +22,7 @@ pub mod mesh_shell;
 mod mesh_topology;
 pub mod model_3mf;
 pub mod package_3mf;
+pub use planar_geometry::pause;
 pub mod profile_tools;
 pub mod scene_flatten;
 #[cfg(feature = "codec")]
@@ -268,8 +269,8 @@ impl Mesh {
             "Thickening requires a consistently oriented open surface mesh with a boundary.",
         )?;
         check(
-            source.triangle_count * 2 + source.boundary_edges * 2 <= MAX_TRIANGLES,
-            "Thickened mesh exceeds 20000 triangles; reduce surface segment counts.",
+            source.triangle_count * 2 + source.boundary_edges * 2 <= MAX_MESH_TRIANGLES,
+            "Thickened mesh exceeds 100000 triangles; reduce surface segment counts.",
         )?;
         let count = self.positions.len() / 3;
         let mut positions = self.positions.clone();

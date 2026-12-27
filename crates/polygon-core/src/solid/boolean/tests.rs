@@ -1,5 +1,5 @@
 use super::*;
-fn cube(low: Point, high: Point) -> Mesh {
+pub(super) fn cube(low: Point, high: Point) -> Mesh {
     let mut positions = Vec::new();
     for [x, y, z] in [
         [0, 0, 0],
@@ -25,6 +25,34 @@ fn cube(low: Point, high: Point) -> Mesh {
         ],
         uv: None,
     }
+}
+/// The surface of unit cubes at the given places, welded at common corners.
+pub(super) fn cubes(cells: &[[i32; 3]]) -> Mesh {
+    let mut mesh = crate::solid::primitives::empty();
+    let mut ids = BTreeMap::new();
+    for cell in cells {
+        for (axis, side) in (0..3).flat_map(|axis| [(axis, 0), (axis, 1)]) {
+            let mut beside = *cell;
+            beside[axis] += 2 * side - 1;
+            if cells.contains(&beside) {
+                continue;
+            }
+            let mut corner = |u: i32, v: i32| {
+                let mut at = *cell;
+                at[axis] += side;
+                at[(axis + 1) % 3] += u;
+                at[(axis + 2) % 3] += v;
+                let fresh = ids.len();
+                *ids.entry(at).or_insert_with(|| {
+                    mesh.positions.extend(at.map(f64::from));
+                    fresh
+                })
+            };
+            let [a, b, c, d] = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+            mesh.indices.extend(if side == 1 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] });
+        }
+    }
+    mesh
 }
 fn run(a: &Mesh, b: &Mesh, op: Operation, volume: f64) -> BuiltMesh {
     let out = boolean(a, b, op, &Options::default()).unwrap_or_else(|e| panic!("{op:?}: {e:?}"));
@@ -89,20 +117,25 @@ fn disjoint_and_nested_solids_with_cavity() {
     run(&shell.mesh, &b, Operation::Intersection, 0.);
 }
 #[test]
-fn face_contact_is_regularized_and_edge_contact_fails_closed() {
+fn face_contact_is_regularized_and_lesser_contact_keeps_both_surfaces() {
     let a = cube([0.; 3], [1.; 3]);
     let face = cube([1., 0., 0.], [2., 1., 1.]);
     run(&a, &face, Operation::Union, 2.);
     run(&a, &face, Operation::Intersection, 0.);
     run(&a, &face, Operation::Difference, 1.);
-    let edge = cube([1., 1., 0.], [2., 2., 1.]);
-    run(&a, &edge, Operation::Intersection, 0.);
-    assert_eq!(
-        boolean(&a, &edge, Operation::Union, &Options::default())
-            .unwrap_err()
-            .code,
-        "POLYGON_BOOLEAN_NON_MANIFOLD_RESULT"
-    );
+    let small = cube([0.25, 0.25, 0.75], [0.75, 0.75, 1.5]);
+    for corner in [[1., 1., 0.], [1.; 3]] {
+        let b = cube(corner, corner.map(|x| x + 1.));
+        run(&a, &b, Operation::Intersection, 0.);
+        run(&a, &b, Operation::Difference, 1.);
+        let both = run(&a, &b, Operation::Union, 2.);
+        assert_eq!(both.report.self_intersection_status, "checked_with_tolerance");
+        // Such a solid takes part in further operations.
+        run(&both.mesh, &small, Operation::Union, 2. + 0.25 * 0.5);
+        run(&both.mesh, &small, Operation::Difference, 2. - 0.25 * 0.25);
+        run(&both.mesh, &a, Operation::Difference, 1.);
+        run(&small, &both.mesh, Operation::Intersection, 0.25 * 0.25);
+    }
 }
 #[test]
 fn coplanar_partial_overlap_and_rotated_boxes() {
@@ -330,14 +363,13 @@ fn separated_operands_above_the_bsp_cap_take_the_exact_fast_path() {
     assert_eq!(kept.mesh.indices.len(), a.indices.len());
     let none = boolean(&a, &far, Operation::Intersection, &Options::default()).unwrap();
     assert!(none.mesh.indices.is_empty());
-    // Overlapping operands above the cap still need BSP clipping and are refused.
+    // Overlapping operands above the cap go through the arrangement.
     let near = translated(&a, [5., 0., 0.]);
-    assert_eq!(
-        boolean(&a, &near, Operation::Union, &Options::default())
-            .unwrap_err()
-            .code,
-        "POLYGON_BOOLEAN_RESOURCE_LIMIT"
-    );
+    let joined = boolean(&a, &near, Operation::Union, &Options::default()).unwrap();
+    let common = boolean(&a, &near, Operation::Intersection, &Options::default()).unwrap();
+    let volume = |r: &BuiltMesh| r.report.signed_volume_mm3;
+    let both = 2. * a.inspect().unwrap().signed_volume_mm3;
+    assert!((volume(&joined) + volume(&common) - both).abs() < 1e-6);
     // Below the cap the fast path is still audited, as before.
     let small = cube([0.; 3], [1.; 3]);
     let apart = cube([3.; 3], [4.; 3]);
@@ -349,110 +381,21 @@ fn separated_operands_above_the_bsp_cap_take_the_exact_fast_path() {
 }
 
 #[test]
-fn union_many_joins_separated_groups_and_folds_touching_ones() {
-    let a = cube([0.; 3], [1.; 3]);
-    let overlapping = cube([0.5, 0., 0.], [1.5, 1., 1.]);
-    let apart = cube([5.; 3], [6.; 3]);
-    let calls = std::cell::Cell::new(0);
-    let mut pairwise = |x: &Mesh, y: &Mesh| {
-        calls.set(calls.get() + 1);
-        Ok(boolean(x, y, Operation::Union, &Options::default())?.mesh)
-    };
-    let out = union_many(
-        &[a.clone(), apart.clone(), overlapping.clone()],
-        &mut pairwise,
-    )
-    .unwrap();
-    assert_eq!(calls.get(), 1, "only the overlapping pair needs CSG");
-    let report = out.inspect().unwrap();
-    assert!(report.closed);
-    assert!((report.signed_volume_mm3 - 2.5).abs() < 1e-8);
-    vertex_manifold(&out).unwrap();
-
-    // Face contact is connectivity, never separation.
-    let touching = cube([1., 0., 0.], [2., 1., 1.]);
-    calls.set(0);
-    let fused = union_many(&[a.clone(), touching], &mut pairwise).unwrap();
-    assert_eq!(calls.get(), 1);
-    assert!((fused.inspect().unwrap().signed_volume_mm3 - 2.).abs() < 1e-8);
-
-    calls.set(0);
-    assert_eq!(
-        union_many(std::slice::from_ref(&a), &mut pairwise).unwrap().indices,
-        a.indices
-    );
-    assert!(union_many(&[], &mut pairwise).unwrap().indices.is_empty());
-    assert_eq!(calls.get(), 0);
+fn an_operand_may_touch_itself() {
+    // Imported voxels: four faces meet on the common edge of the first two cubes and two rings
+    // of faces at the common corner of the last two.
+    let voxels = cubes(&[[0, 0, 0], [1, 1, 0], [2, 2, 1]]);
+    assert!(validate_solid(&voxels).is_err());
+    let bite = cube([-0.5; 3], [0.5; 3]);
+    let made = boolean(&voxels, &bite, Operation::Difference, &Options::default()).unwrap().mesh;
+    validate_solid(&made).unwrap();
+    assert!((made.volume() - 2.875).abs() < 1e-9);
+    // An open surface is still no solid.
+    let mut open = cube([0.; 3], [1.; 3]);
+    open.indices.truncate(33);
+    let refused = boolean(&open, &bite, Operation::Union, &Options::default()).unwrap_err();
+    assert_eq!(refused.code, "POLYGON_BOOLEAN_INVALID_SOLID");
 }
-
-#[test]
-fn difference_many_subtracts_separated_cutters_in_batches() {
-    let plate = cube([0., 0., 0.], [8., 8., 1.]);
-    let mut cutters: Vec<Mesh> = (0..4)
-        .flat_map(|i| {
-            (0..4).map(move |j| {
-                let (x, y) = (1. + 2. * i as f64, 1. + 2. * j as f64);
-                cube([x, y, -1.], [x + 1., y + 1., 2.])
-            })
-        })
-        .collect();
-    cutters.push(cube([20.; 3], [21.; 3]));
-    let calls = std::cell::Cell::new(0);
-    let mut pairwise = |x: &Mesh, y: &Mesh| {
-        calls.set(calls.get() + 1);
-        Ok(boolean(x, y, Operation::Difference, &Options::default())?.mesh)
-    };
-    let out = difference_many(&plate, &cutters, &mut pairwise, 8).unwrap();
-    assert_eq!(
-        calls.get(),
-        2,
-        "16 separated cutters in batches of 8; the far cube is skipped"
-    );
-    let report = out.inspect().unwrap();
-    assert!(report.closed);
-    assert!((report.signed_volume_mm3 - 48.).abs() < 1e-8);
-    vertex_manifold(&out).unwrap();
-
-    // One cutter per step gives the same volume. It is kept short on purpose:
-    // BSP clipping planes are infinite, so every step re-splits the whole cap
-    // and the intermediate triangle count grows quadratically when coplanar
-    // simplification cannot retriangulate a multi-hole cap (measured: 14,700
-    // triangles after 14 single-cutter steps on this plate). Batching is the
-    // mitigation until simplification handles such caps.
-    calls.set(0);
-    let sequential = difference_many(&plate, &cutters[..8], &mut pairwise, 1).unwrap();
-    assert_eq!(calls.get(), 8);
-    assert!((sequential.inspect().unwrap().signed_volume_mm3 - 56.).abs() < 1e-8);
-
-    // Overlapping cutters never share a batch, so the join stays exact.
-    let stacked = [
-        cube([1., 1., -1.], [3., 3., 2.]),
-        cube([2., 2., -1.], [4., 4., 2.]),
-    ];
-    calls.set(0);
-    let pocketed = difference_many(&plate, &stacked, &mut pairwise, 8).unwrap();
-    assert_eq!(calls.get(), 2);
-    assert!((pocketed.inspect().unwrap().signed_volume_mm3 - 57.).abs() < 1e-8);
-
-    assert!(
-        difference_many(
-            &crate::solid::primitives::empty(),
-            &cutters,
-            &mut pairwise,
-            8
-        )
-        .unwrap()
-        .indices
-        .is_empty()
-    );
-    assert_eq!(
-        difference_many(&plate, &[], &mut pairwise, 8)
-            .unwrap()
-            .indices,
-        plate.indices
-    );
-}
-
 #[test]
 fn diagnostic_intersection_returns_original_pair_and_world_point() {
     let mut mesh=cube([0.,0.,0.],[1.,1.,1.]);
@@ -517,4 +460,61 @@ fn diagnostic_intersections_matches_pairwise_checks_and_keeps_valid_adjacency() 
         if first_mesh_intersection(&pair,1e-9,1000).unwrap().is_some(){expected.push([a,b]);}
     }}
     assert_eq!(all.contacts.iter().map(|c|c.triangles).collect::<Vec<_>>(),expected);
+}
+
+/// Each floor of the lattice is one face with hundreds of holes; the optional merging of its
+/// triangles must not cost the result.
+#[test]
+fn a_lattice_of_forty_bars_joins() {
+    let bar = |at: Point, size: Point| {
+        let mut mesh = crate::solid::primitives::cube(size, false).unwrap();
+        mesh.positions.as_chunks_mut::<3>().0.iter_mut().for_each(|p| *p = std::array::from_fn(|k| p[k] + at[k]));
+        mesh
+    };
+    let mut lattice = crate::solid::primitives::empty();
+    for i in 0..20 {
+        let t = 5. * f64::from(i);
+        for next in [bar([t, 0., 0.], [2., 100., 2.]), bar([0., t, 1.], [100., 2., 2.])] {
+            lattice = boolean(&lattice, &next, Operation::Union, &Options::default()).unwrap().mesh;
+        }
+    }
+    let volume = lattice.inspect().unwrap().signed_volume_mm3;
+    assert!((volume - (2. * 20. * 400. - 400. * 4.)).abs() < 1e-6, "{volume}");
+}
+
+/// Bars along x and bars along y, `up` higher, as two solids of separate bars.
+fn crossing_bars(count: u32, up: f64) -> [Mesh; 2] {
+    let long = f64::from(count) * 4. + 4.;
+    let bars = |bar: &dyn Fn(f64) -> (Point, Point)| {
+        let bars: Vec<_> = (0..count)
+            .map(|i| {
+                let (at, size) = bar(2. + 4. * f64::from(i));
+                let mut mesh = crate::solid::primitives::cube(size, false).unwrap();
+                mesh.positions.as_chunks_mut::<3>().0.iter_mut().for_each(|p| *p = std::array::from_fn(|k| p[k] + at[k]));
+                mesh
+            })
+            .collect();
+        crate::solid::primitives::join(&bars).unwrap()
+    };
+    [bars(&|t| ([0., t, 0.], [long, 1., 2.])), bars(&|t| ([t, 0., up], [1., long, 2.]))]
+}
+
+#[test]
+fn grids_of_bars_join_when_the_clipping_trees_or_the_audit_run_out_of_budget() {
+    for (count, up) in [(20, 0.5), (20, 0.), (30, 0.)] {
+        let [along, across] = crossing_bars(count, up);
+        let grid = boolean(&along, &across, Operation::Union, &Options::default()).unwrap();
+        let n = f64::from(count);
+        let volume = n * 2. * 2. * (4. * n + 4.) - n * n * (2. - up);
+        assert!((grid.report.signed_volume_mm3 - volume).abs() < 1e-6 * volume);
+        // Flush bars share their top and bottom faces: one outline with a hole per cell.
+        assert!(up > 0. || grid.mesh.indices.len() / 3 == triangles_of_a_flush_grid(count as usize));
+    }
+}
+
+fn triangles_of_a_flush_grid(n: usize) -> usize {
+    let (vertices, holes) = (4 * n * n + 8 * n, (n - 1) * (n - 1));
+    let face = vertices + 2 * holes - 2;
+    let walls = 2 * 2 * n * (n + 1) + 2 * 2 * n;
+    2 * face + 2 * walls
 }

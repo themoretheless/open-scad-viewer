@@ -7,6 +7,7 @@ import {
   resolveOpenScadResize,
 } from '../../language/semantic/openScadStableGeometrySemantics'
 
+import { AbortedError } from '../../language/openscadErrors'
 import { evaluationError, isStableProfile } from '../../language/openScadStableExpressionEval'
 
 import { compatibilityDxfProfile } from '.././assetEvaluator'
@@ -29,7 +30,6 @@ import {
   enterStableStatementScope,
   evaluateStableBuiltinModuleArguments,
   evaluateStableCompatibilityArguments,
-  kernelCall,
   trackedSolid,
   warn,
 } from '.././expressionEvaluator'
@@ -39,7 +39,7 @@ import {
   stableGeometrySemanticsContext,
   stableFragmentInputFromEvaluated,
 } from './EvalNodesFn'
-import { booleanShapes, booleanShapesCooperative, cooperativeBoolean3, homogeneousShapes } from './segments'
+import { booleanShapes, combineInKernel, homogeneousShapes, kernelBoolean } from './segments'
 
 export async function differenceChildren(
   node: CallNode,
@@ -50,7 +50,7 @@ export async function differenceChildren(
   const [firstChild] = node.children
   if (firstChild === undefined) return []
   const childContext = isStableProfile(ctx) ? enterStableStatementScope(node.children, ctx) : null
-  const base = await booleanShapesCooperative(
+  const base = await booleanShapes(
     childContext === null ? await evalNodes([firstChild], ctx) : await evalPreparedNodes([firstChild], childContext),
     'union',
     ctx,
@@ -65,7 +65,7 @@ export async function differenceChildren(
   for (const child of node.children.slice(1)) {
     const shapes =
       childContext === null ? await evalNodes([child], ctx) : await evalPreparedNodes([child], childContext)
-    cutterOperands.push(...(await booleanShapesCooperative(shapes, 'union', ctx, node.p)))
+    cutterOperands.push(...(await booleanShapes(shapes, 'union', ctx, node.p)))
   }
   const cutters = homogeneousShapes(cutterOperands, 'union', ctx, node.p)
   const [baseShape] = base
@@ -85,10 +85,7 @@ export async function differenceChildren(
     return [
       {
         dimension: 3,
-        geometry:
-          ctx.control?.cooperative && ctx.kernel.boolean3Cooperatively !== undefined
-            ? await cooperativeBoolean3(ctx, node.p, 'difference', operands)
-            : kernelCall(ctx, node.p, () => ctx.kernel.boolean3('difference', operands)),
+        geometry: await kernelBoolean(ctx, node.p, 3, 'difference', operands),
         color: baseSolid.color,
         entityId: currentEntityId(ctx),
         moduleStack:
@@ -106,14 +103,14 @@ export async function differenceChildren(
   return [
     {
       dimension: 2,
-      geometry: kernelCall(ctx, node.p, () => ctx.kernel.boolean2('difference', operands)),
+      geometry: await kernelBoolean(ctx, node.p, 2, 'difference', operands),
       color: baseShape.color,
       entityId: currentEntityId(ctx),
     },
   ]
 }
 
-export function hullShapes(shapes: Shape[], node: CallNode, ctx: EvalContext): Shape[] {
+export async function hullShapes(shapes: Shape[], node: CallNode, ctx: EvalContext): Promise<Shape[]> {
   const [firstShape] = shapes
   if (!firstShape) return []
   const dimension = firstShape.dimension
@@ -123,18 +120,10 @@ export function hullShapes(shapes: Shape[], node: CallNode, ctx: EvalContext): S
     shapes = shapes.filter(shape => shape.dimension === dimension)
   }
   ctx.control?.poll()
-  if (dimension === 3) {
-    const geometry = kernelCall(ctx, node.p, () => ctx.kernel.hull3(shapes.map(shape => (shape as Shape3D).geometry)))
-    return [trackedSolid(geometry, firstShape.color, node, ctx)]
-  }
-  return [
-    {
-      dimension: 2,
-      geometry: kernelCall(ctx, node.p, () => ctx.kernel.hull2(shapes.map(shape => (shape as Shape2D).geometry))),
-      color: firstShape.color,
-      entityId: currentEntityId(ctx),
-    },
-  ]
+  const inputs = shapes.map(shape => shape.geometry)
+  const geometry = await kernelBoolean(ctx, node.p, dimension, 'hull', inputs)
+  if (dimension === 3) return [trackedSolid(geometry, firstShape.color, node, ctx)]
+  return [{ dimension: 2, geometry, color: firstShape.color, entityId: currentEntityId(ctx) }]
 }
 
 export async function resizeChildren(node: CallNode, ctx: EvalContext, evalNodes: EvalNodesFn): Promise<Shape[]> {
@@ -179,7 +168,7 @@ export async function resizeChildren(node: CallNode, ctx: EvalContext, evalNodes
   }))
 }
 
-export function minkowskiShapes(shapes: Shape[], node: CallNode, ctx: EvalContext): Shape[] {
+export async function minkowskiShapes(shapes: Shape[], node: CallNode, ctx: EvalContext): Promise<Shape[]> {
   const [firstShape] = shapes
   if (!firstShape) return []
   const dimension = firstShape.dimension
@@ -190,7 +179,12 @@ export function minkowskiShapes(shapes: Shape[], node: CallNode, ctx: EvalContex
 
   try {
     if (dimension === 2) {
-      const geometry = ctx.kernel.minkowskiSum2(shapes.map(shape => (shape as Shape2D).geometry))
+      const geometry = await combineInKernel(
+        ctx,
+        2,
+        'minkowski',
+        shapes.map(shape => shape.geometry),
+      )
       return [
         {
           dimension: 2,
@@ -212,13 +206,13 @@ export function minkowskiShapes(shapes: Shape[], node: CallNode, ctx: EvalContex
       const vertex = ctx.kernel.firstVertex3(right)
       if (vertex === null) return []
       const anchor: Vec3 = [vertex[0], vertex[1], vertex[2]]
-      geometry = ctx.kernel.translate(
-        ctx.kernel.minkowskiSum3(geometry, ctx.kernel.translate(right, [-anchor[0], -anchor[1], -anchor[2]])),
-        anchor,
-      )
+      const centred = ctx.kernel.translate(right, [-anchor[0], -anchor[1], -anchor[2]])
+      const sum = await combineInKernel(ctx, 3, 'minkowski', [geometry, centred])
+      geometry = ctx.kernel.translate(sum, anchor)
     }
     return [trackedSolid(geometry, firstShape.color, node, ctx)]
   } catch (error) {
+    if (error instanceof AbortedError) throw error
     evaluationError(ctx, node.p, `minkowski() failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
@@ -277,7 +271,7 @@ export async function linearExtrude(node: CallNode, ctx: EvalContext, evalNodes:
         ctx,
       )
     : null
-  const sections = booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p)
+  const sections = await booleanShapes(await evalNodes(node.children, ctx), 'union', ctx, node.p)
 
   if (evaluated !== null) {
     return stableLinearExtrudeSections(node, ctx, evaluated, sections)
@@ -351,6 +345,6 @@ export async function dxfLinearExtrude(node: CallNode, ctx: EvalContext, evalNod
     typeof file === 'string' && file.length > 0
       ? compatibilityDxfProfile(node, ctx, values, file, importScale)
       : await evalNodes(node.children, ctx)
-  const sections = booleanShapes(sourceSections, 'union', ctx, node.p, node.name)
+  const sections = await booleanShapes(sourceSections, 'union', ctx, node.p, node.name)
   return stableLinearExtrudeSections(node, ctx, values, sections)
 }

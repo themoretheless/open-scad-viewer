@@ -1,7 +1,7 @@
 /** Legacy-call adapter to our handle-based Rust CAD kernel. No foreign CAD runtime. */
 import { callGeometryRust, withCadMesh, importCadMesh } from './kernel'
 import { renderMeshInKernel, type KernelRenderMesh } from './meshAnalysis'
-import { booleanSolidsCooperativelyInKernel, type KernelBooleanOperation, type KernelJobCheckpoint } from './kernelJobs'
+import { booleanCooperativelyInKernel, type KernelBooleanOperation, type KernelJobCheckpoint } from './kernelJobs'
 export type Vec2 = [number, number]
 export type Vec3 = [number, number, number]
 export type Mat3 = [number, number, number, number, number, number, number, number, number]
@@ -139,14 +139,15 @@ export class CadSolid extends Handle {
   private static combine(values: CadSolid[], operation: string) {
     return new CadSolid(call('combine', { ids: values.map(v => v.handle), dimension: 3, operation }))
   }
-  /** Same result as union/difference/intersection, driven as a start/step/cancel kernel job. */
+  /** Same result as the single calls, driven as a start/step/cancel kernel job. */
   static async combineCooperatively(
     values: CadSolid[],
     operation: KernelBooleanOperation,
     checkpoint: KernelJobCheckpoint,
   ) {
     return new CadSolid(
-      await booleanSolidsCooperativelyInKernel(
+      await booleanCooperativelyInKernel(
+        3,
         values.map(v => v.handle),
         operation,
         checkpoint,
@@ -293,6 +294,21 @@ export class CrossSection extends Handle {
   }
   private static combine(values: CrossSection[], operation: string) {
     return new CrossSection(call<number>('combine', { ids: values.map(v => v.handle), dimension: 2, operation }))
+  }
+  /** Same result as union/difference/intersection/minkowski, driven as a start/step/cancel kernel job. */
+  static async combineCooperatively(
+    values: CrossSection[],
+    operation: Exclude<KernelBooleanOperation, 'hull'>,
+    checkpoint: KernelJobCheckpoint,
+  ) {
+    return new CrossSection(
+      await booleanCooperativelyInKernel(
+        2,
+        values.map(v => v.handle),
+        operation,
+        checkpoint,
+      ),
+    )
   }
   static union(values: CrossSection[]) {
     return this.combine(values, 'union')

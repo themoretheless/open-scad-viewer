@@ -41,6 +41,7 @@ fn audit_with_budget(mesh: &Mesh, max_work: usize) -> Result<MaterialAudit> {
             max_work,
             ..Options::default()
         },
+        arranged: false,
     };
     validation::geometry(&mesh, eps, &mut budget)?;
     validation::orientation(&mesh, eps, &mut budget)?;

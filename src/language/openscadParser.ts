@@ -95,7 +95,6 @@ import {
 } from '../parser/expressionEvaluator'
 import {
   booleanShapes,
-  booleanShapesCooperative,
   differenceChildren,
   dxfLinearExtrude,
   dxfRotateExtrude,
@@ -271,7 +270,7 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
         if (argument.name === undefined) continue
         env.set(argument.name, evalExpression(argument.value, ctx))
       }
-      return booleanShapes(
+      return await booleanShapes(
         await evalNodes(node.children, stableOverlayContext(ctx, env), false),
         'union',
         ctx,
@@ -513,11 +512,11 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
     case 'viewer_voronoi':
       return evalViewerVoronoi(node, ctx, nextColor())
     case 'union':
-      return await booleanShapesCooperative(await childShapes(), 'union', ctx, node.p)
+      return await booleanShapes(await childShapes(), 'union', ctx, node.p)
     case 'difference':
       return await differenceChildren(node, ctx, evalNodes, evalPreparedNodes)
     case 'intersection':
-      return await booleanShapesCooperative(await childShapes(), 'intersection', ctx, node.p)
+      return await booleanShapes(await childShapes(), 'intersection', ctx, node.p)
     case 'minkowski': {
       requireStableProfile(ctx, node)
       return minkowskiShapes(await childShapes(), node, ctx)
@@ -630,12 +629,12 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
     }
     case 'group': {
       const shapes = await childShapes()
-      return isStableProfile(ctx) ? booleanShapes(shapes, 'union', ctx, node.p, 'group') : shapes
+      return isStableProfile(ctx) ? await booleanShapes(shapes, 'union', ctx, node.p, 'group') : shapes
     }
     case 'render': {
       if (isStableProfile(ctx)) {
         evaluateStableBuiltinModuleArguments(node, ['convexity'], [], ctx)
-        return await booleanShapesCooperative(await childShapes(), 'union', ctx, node.p, 'render')
+        return await booleanShapes(await childShapes(), 'union', ctx, node.p, 'render')
       }
       return await childShapes()
     }
@@ -658,7 +657,7 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
       return await evalFor(node, ctx, 'for')
     case 'intersection_for': {
       requireStableProfile(ctx, node)
-      return booleanShapes(
+      return await booleanShapes(
         await evalFor(node, ctx, 'intersection_for'),
         'intersection',
         ctx,
@@ -883,7 +882,7 @@ async function evalUserModule(
     }
     env = new Map(definitionEnv)
     for (const [name, value] of parameterValues) env.set(name, value)
-    return await booleanShapesCooperative(
+    return await booleanShapes(
       await evalNodes(
         module.children,
         {
@@ -1145,7 +1144,7 @@ async function parseInternal(
 
   try {
     let shapes = await evalTopLevel(ast, ctx, control)
-    if (isStableProfile(ctx)) shapes = booleanShapes(shapes, 'union', ctx, 0, 'union')
+    if (isStableProfile(ctx)) shapes = await booleanShapes(shapes, 'union', ctx, 0, 'union')
     // A single giant statement may occupy a whole macrotask. Always yield
     // before post-processing so a queued cancel can skip mesh extraction.
     await control.yieldIfDue(true)

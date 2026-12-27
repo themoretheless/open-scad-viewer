@@ -105,6 +105,20 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v257: raw 24,980,806 bytes; arrangement Booleans of dense and touching solids, pauses inside every kernel job, flat Minkowski sums of any outline
+  // Raised over v256: raw +134,000, geometry chunk +42,000 and total +45,000.
+  fd1f075615fcb8692f3fa564405cd8da4d283ce62ebb182ab0d9f3bdec5d6339: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 273,
+    geometryChunkBytes: 8_870_000,
+    totalAssetBytes: 17_668_000,
+    rawGeometryBytes: 24_982_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 367_000,
+    }),
+  }),
   // Runtime v256: raw 24,846,679 bytes; screw motion with proven clearance, open shell meshes, ellipse arcs and large assembly tolerances
   // Raised over v255: raw +22,000, geometry chunk +8,000, total +61,000 and DirectModeler +4,000.
   b644864bf70c0ec327695f8c4c9255683d5ae96296abd7c7cc6a9b7985b43b89: Object.freeze({

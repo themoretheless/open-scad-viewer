@@ -568,19 +568,23 @@ pub fn abi_solid_analysis_cancel(job: u32) {
     mesh_analysis::cancel_solid_analysis(job);
 }
 
-/// Unified long-job protocol (start/step/cancel). Start a cooperative n-ary
-/// mesh Boolean over `ids_len` retained solid handles; `op` is 0 union,
-/// 1 difference, 2 intersection. Returns a job handle; no Boolean work runs yet.
+/// Unified long-job protocol (start/step/cancel). Start a cooperative
+/// operation over `ids_len` retained handles, all of solids or, but for hulls,
+/// all of profiles; `op` is 0 union, 1 difference, 2 intersection,
+/// 3 Minkowski sum, 4 convex hull. Returns a job handle; no work runs yet.
 /// # Safety
 /// `ids_ptr..ids_ptr + 4 * ids_len` must be a live caller-owned allocation.
 pub unsafe fn abi_job_boolean_start(ids_ptr: usize, ids_len: usize, op: u32) -> u64 {
     if ids_len == 0 || ids_len > 20_000 {
         return packed(geometry(Err(input("Invalid Boolean operand count"))));
     }
+    use polygon_core::solid::boolean::Operation;
     let op = match op {
-        0 => mesh::BooleanJobOp::Union,
-        1 => mesh::BooleanJobOp::Difference,
-        2 => mesh::BooleanJobOp::Intersection,
+        0 => mesh::JobOp::Boolean(Operation::Union),
+        1 => mesh::JobOp::Boolean(Operation::Difference),
+        2 => mesh::JobOp::Boolean(Operation::Intersection),
+        3 => mesh::JobOp::Minkowski,
+        4 => mesh::JobOp::Hull,
         _ => return packed(geometry(Err(input("Invalid Boolean operation")))),
     };
     let ids = unsafe { read_u32(ids_ptr, ids_len) };

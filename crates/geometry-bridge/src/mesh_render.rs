@@ -208,17 +208,7 @@ pub(crate) async fn render_parts_cooperative<I: RenderIndex>(
     .await
 }
 
-pub(crate) async fn yield_once() {
-    let mut yielded = false;
-    std::future::poll_fn(|_| {
-        if std::mem::replace(&mut yielded, true) {
-            std::task::Poll::Ready(())
-        } else {
-            std::task::Poll::Pending
-        }
-    })
-    .await
-}
+pub(crate) use polygon_core::pause::pause as yield_once;
 
 async fn render_input_impl<const COOPERATIVE: bool, I: RenderIndex>(
     input: RenderInput<'_, I>,

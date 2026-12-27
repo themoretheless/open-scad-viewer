@@ -79,6 +79,8 @@ pub(super) struct Budget {
     pub(super) work: usize,
     pub(super) fragments: usize,
     pub(super) options: Options,
+    /// The result comes from the arrangement, whose pieces meet by construction.
+    pub(super) arranged: bool,
 }
 impl Budget {
     pub(super) fn tick(&mut self, amount: usize) -> Result<()> {

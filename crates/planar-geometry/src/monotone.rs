@@ -18,7 +18,6 @@ use crate::tessellation::FillMesh;
 use crate::{Result, check, error};
 use rustc_hash::FxHashMap;
 
-pub(crate) const MAX_VERTICES: usize = 4096;
 pub(crate) const MAX_WORK: usize = 64_000_000;
 
 type P = [f64; 2];
@@ -208,19 +207,15 @@ impl Poly {
 
 /// Triangulates `rings[0]` minus `rings[1..]`. Positions are the cleaned ring
 /// vertices in input order; indices form CCW triangles.
-pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>], authored: Option<usize>) -> Result<FillMesh> {
+pub(crate) fn triangulate(outer: &[P], holes: &[Vec<P>], max_vertices: usize) -> Result<FillMesh> {
     check(
         outer.len() >= 3 && holes.iter().all(|h| h.len() >= 3),
         "Profile rings need at least three vertices",
     )?;
     let vertex_count = holes.iter().fold(outer.len(), |n,h| n.saturating_add(h.len()));
-    // Higher sample density does not grant any extra predicate work.
-    let fits = match authored {
-        Some(n) => n > holes.len() && n <= MAX_VERTICES && vertex_count <= 4 * MAX_VERTICES,
-        None => vertex_count <= MAX_VERTICES,
-    };
+    // A higher vertex limit does not grant any extra predicate work.
     check(
-        fits,
+        vertex_count <= max_vertices,
         "Profile triangulation budget exceeded",
     )?;
     check(

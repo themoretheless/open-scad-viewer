@@ -13,7 +13,14 @@ const MAX_WORK: usize = 8_000_000;
 /// exact predicates (see `monotone.rs`). Output positions are the input ring
 /// vertices (consecutive duplicates and zero-width spikes dropped).
 pub fn triangulate_profile(outer: &[[f64; 2]], holes: &[Vec<[f64; 2]>]) -> Result<FillMesh> {
-    crate::monotone::triangulate(outer, holes, None)
+    crate::monotone::triangulate(outer, holes, MAX_VERTICES)
+}
+
+/// The same for the outline of a mesh: as many vertices as one arrangement
+/// hands out. Exact bodies keep the smaller limit of [`triangulate_profile`],
+/// because the naming of their faces depends on what it refuses.
+pub fn triangulate_mesh_profile(outer: &[[f64; 2]], holes: &[Vec<[f64; 2]>]) -> Result<FillMesh> {
+    crate::monotone::triangulate(outer, holes, crate::limits::ARRANGEMENT_EDGES)
 }
 
 /// Triangulate a B-rep trim after analytic edge sampling. The original
@@ -24,7 +31,8 @@ pub fn triangulate_sampled_profile(
     holes: &[Vec<[f64; 2]>],
     coedges: usize,
 ) -> Result<FillMesh> {
-    crate::monotone::triangulate(outer, holes, Some(coedges))
+    let authored = coedges > holes.len() && coedges <= MAX_VERTICES;
+    crate::monotone::triangulate(outer, holes, if authored { 4 * MAX_VERTICES } else { 0 })
 }
 
 /// Previous bridged ear-clipping triangulator, kept for differential tests

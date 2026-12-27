@@ -1,4 +1,4 @@
-use super::*;
+use super::{combine::pairwise, *};
 
 /// Vertex AABB hierarchy for the convex-decomposition plane scan. The exact
 /// linear scan it replaces costs O(vertices) per triangle; a support query
@@ -109,51 +109,116 @@ impl VertexTree {
         false
     }
 }
-fn convex_parts(mesh: &Mesh, depth: usize, parts: &mut Vec<Mesh>) -> Result<()> {
-    if mesh.indices.is_empty() { return Ok(()); }
-    if depth > 32 || parts.len() >= 64 { return Err(input("Minkowski convex decomposition budget exceeded")); }
-    let mut split = None;
+/// A plane of the mesh with material on both sides, if the mesh is not convex.
+fn splitting_plane(mesh: &Mesh) -> Result<Option<([f64; 3], f64)>> {
     let vertices = mesh.positions.as_chunks::<3>().0;
     let tree = VertexTree::build(vertices);
     for t in mesh.indices.as_chunks::<3>().0 {
         let [a, b, c] = [mesh.point(t[0])?, mesh.point(t[1])?, mesh.point(t[2])?];
         let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
         let l = n[0].hypot(n[1]).hypot(n[2]);
-        if l < 1e-16 { continue; }
+        if l < 1e-16 {
+            continue;
+        }
         let n = n.map(|x| x / l);
         let d = n[0] * a[0] + n[1] * a[1] + n[2] * a[2];
-        if tree.any_above(vertices, n, d, 1e-8) { split = Some((n, d)); break; }
+        if tree.any_above(vertices, n, d, 1e-8) {
+            return Ok(Some((n, d)));
+        }
     }
-    if let Some((n, d)) = split {
-        let cutter = solid::halfspace(mesh, n, d)?;
-        let a = boolean(mesh, &cutter, "intersection")?;
-        let b = boolean(mesh, &cutter, "difference")?;
-        if a.indices.is_empty() || b.indices.is_empty() {
+    Ok(None)
+}
+/// Convex parts of one operand; every step looks at one piece and cuts it at most once.
+struct Parts {
+    pending: Vec<(Mesh, usize)>,
+    done: Vec<Mesh>,
+}
+impl Parts {
+    fn new(mesh: &Mesh) -> Self {
+        Self {
+            pending: vec![(mesh.clone(), 0)],
+            done: vec![],
+        }
+    }
+    async fn step(&mut self) -> Result<bool> {
+        let Some((mesh, depth)) = self.pending.pop() else {
+            return Ok(false);
+        };
+        if mesh.indices.is_empty() {
+            return Ok(true);
+        }
+        if depth > 32 || self.done.len() >= 64 {
+            return Err(input("Minkowski convex decomposition budget exceeded"));
+        }
+        let Some((n, d)) = splitting_plane(&mesh)? else {
+            self.done.push(mesh);
+            return Ok(true);
+        };
+        let cutter = solid::halfspace(&mesh, n, d)?;
+        let inner = pairwise(&mesh, &cutter, Operation::Intersection).await?;
+        let outer = pairwise(&mesh, &cutter, Operation::Difference).await?;
+        if inner.indices.is_empty() || outer.indices.is_empty() {
             return Err(input("Minkowski decomposition reached numerical tolerance"));
         }
-        convex_parts(&a, depth + 1, parts)?;
-        convex_parts(&b, depth + 1, parts)?
-    } else {
-        parts.push(mesh.clone())
+        self.pending.push((outer, depth + 1));
+        self.pending.push((inner, depth + 1));
+        Ok(true)
     }
-    Ok(())
 }
-pub(super) fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
-    let mut left = vec![];
-    let mut right = vec![];
-    convex_parts(a, 0, &mut left)?;
-    convex_parts(b, 0, &mut right)?;
-    if left.len() * right.len() > 256 {
-        return Err(input("Minkowski pair budget exceeded"));
-    }
-    let mut result = solid::empty();
-    for a in &left {
-        for b in &right {
-            let sum = solid::minkowski(a, b)?;
-            result = boolean(&result, &sum, "union")?;
+/// Minkowski sum in steps: the convex parts of both operands, then the union of their sums.
+pub(super) struct Minkowski {
+    operands: [Parts; 2],
+    next: usize,
+    result: Mesh,
+}
+impl Minkowski {
+    pub(super) fn new(a: &Mesh, b: &Mesh) -> Self {
+        Self {
+            operands: [Parts::new(a), Parts::new(b)],
+            next: 0,
+            result: solid::empty(),
         }
     }
-    Ok(result)
+    fn pairs(&self) -> usize {
+        self.operands[0].done.len() * self.operands[1].done.len()
+    }
+    /// One bounded piece of work; `false` when nothing is left.
+    pub(super) async fn step(&mut self) -> Result<bool> {
+        for operand in &mut self.operands {
+            if operand.step().await? {
+                return Ok(true);
+            }
+        }
+        if self.pairs() > 256 {
+            return Err(input("Minkowski pair budget exceeded"));
+        }
+        if self.next == self.pairs() {
+            return Ok(false);
+        }
+        let [left, right] = &self.operands;
+        let (i, j) = (self.next / right.done.len(), self.next % right.done.len());
+        let sum = solid::minkowski_in_steps(&left.done[i], &right.done[j]).await?;
+        polygon_core::pause::pause().await;
+        self.result = pairwise(&self.result, &sum, Operation::Union).await?;
+        self.next += 1;
+        Ok(true)
+    }
+    /// Pairs joined so far and in all; the number of pairs is known after the decomposition.
+    pub(super) fn progress(&self) -> (u64, u64) {
+        (self.next as u64, self.pairs().max(1) as u64)
+    }
+    pub(super) fn finish(self) -> Mesh {
+        self.result
+    }
+}
+pub(super) fn minkowski(a: &Mesh, b: &Mesh) -> Result<Mesh> {
+    let mut sum = Minkowski::new(a, b);
+    while polygon_core::pause::complete(sum.step())? {}
+    Ok(sum.finish())
 }
