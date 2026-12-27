@@ -121,6 +121,7 @@ export interface GeometryBuildSuccess extends GeometryJobEnvelope {
   execution: GeometryExecutionDescriptor
   meshes: MeshData[]
   measurements?: import('../core/build').GeometryMeasurement[]
+  operations?: import('../core/operationTree').OperationTree
   warnings: string[]
   warningCodes?: (string | null)[]
   volume: number

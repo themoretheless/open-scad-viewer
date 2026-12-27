@@ -46,7 +46,7 @@ import {
 } from './solidMeasurements'
 import { booleanMeshObjectsDetailed, repairMeshObject } from './meshEditing'
 import { runMeshTool } from './meshTools'
-import { sectionScene } from './sceneSection'
+import { sectionScene, silhouetteScene } from './sceneSection'
 import { inspectMeshManifoldObjects } from './meshManifoldDefects'
 import { addSolidPrimitive } from './solidPrimitive'
 import { prepareSolidDisplay } from './solidDisplayPreparation'
@@ -282,7 +282,7 @@ async function execute(
     case 'meshTool':
       return runMeshTool(job.mesh, job.request, job.other)
     case 'sceneSection':
-      return sectionScene(job.meshes, job.axis, job.at)
+      return job.at === null ? silhouetteScene(job.meshes, job.axis) : sectionScene(job.meshes, job.axis, job.at)
     case 'meshBoolean':
       return booleanMeshObjectsDetailed(job.a, job.b, job.operation, onProgress, job.options)
     case 'meshImport':

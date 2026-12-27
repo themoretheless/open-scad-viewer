@@ -1,3 +1,4 @@
+import type { OperationRecorder } from '../core/operationTree'
 import type { OpenScadProjectLayout } from '../language/openScadProjectLayout'
 import type { GeometryEvaluationResult, GeometryQuality } from '../core/build'
 import type { MeshSourceReference, SceneEntityId } from '../core/mesh'
@@ -36,6 +37,8 @@ export interface ParseOptions {
    * result keys, so the field must not appear on the ordinary display route.
    */
   recordExactSolids?: boolean
+  /** Return the tree of evaluated calls. */
+  recordOperations?: boolean
   /** Lightweight metadata-only pass skipping mesh extraction and heavy Voronoi lattices. */
   traceHierarchyOnly?: boolean | undefined
   /** Versioned frontend profile. The legacy public route remains subset@1. */
@@ -153,6 +156,9 @@ export interface EvalContext {
   quality: GeometryQuality
   exportQuality?: ExportMeshQuality | undefined
   sourceReferences: Map<number, MeshSourceReference>
+  operations?: OperationRecorder | undefined
+  /** Entry of the call being evaluated in `operations`; -1 at the top level. */
+  operation: number
   callChildren?: Statement[] | PassedCallChildren | undefined
   functionStack: string[]
   moduleStack: string[]

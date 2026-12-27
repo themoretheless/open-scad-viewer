@@ -1,3 +1,4 @@
+import { OperationRecorder } from '../core/operationTree'
 import type { OpenScadProjectLayout } from './openScadProjectLayout'
 import { isRushFrontend } from './rushFrontendDetect'
 import { brepGearFaceCount, gearDisplaySegments } from '../kernel/geometry/brep'
@@ -256,6 +257,7 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
     ...parent,
     depth: parent.depth + 1,
     instancePath: `${parent.instancePath}>${operationId}`,
+    operation: parent.operations?.enter(parent.operation, node.name, node.p, node.end) ?? -1,
   }
   const childShapes = async () => await evalNodes(node.children, ctx)
 
@@ -1103,6 +1105,7 @@ async function parseInternal(
           ['$fs', 2],
         ])
   const sourceReferences = new Map<number, MeshSourceReference>()
+  const operations = options.recordOperations ? new OperationRecorder(source.length) : undefined
   const reduced = { value: false }
   let ctx: EvalContext = {
     kernel: exactRecorder?.ops ?? traceOps ?? kernelSession!.kernel,
@@ -1123,6 +1126,8 @@ async function parseInternal(
     exportQuality: options.exportQuality,
     traceHierarchyOnly: options.traceHierarchyOnly,
     sourceReferences,
+    operations,
+    operation: -1,
     depth: 0,
     functionStack: [],
     moduleStack: [],
@@ -1271,6 +1276,7 @@ async function parseInternal(
       surfaceArea,
       quality,
       reduced: reduced.value,
+      ...(operations ? { operations: operations.tree } : {}),
       ...(exactRecorder ? { exactSolids: { nodes: exactRecorder.recording.nodes, roots: exactRoots } } : {}),
       timings: {
         parseMs,

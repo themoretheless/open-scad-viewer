@@ -72,6 +72,7 @@ export interface UseBuildAndRendererLifecycleOptions {
   error: Ref<string>
   editorDiagnostic: Ref<EditorDiagnostic | null>
   measurements?: Ref<import('../core/build').GeometryMeasurement[]>
+  operationTree?: Ref<import('../core/operationTree').OperationTree | null>
   warnings: Ref<string[]>
   warningCodes: Ref<(string | null)[]>
   meshCount: Ref<number>
@@ -433,6 +434,7 @@ export function useBuildAndRendererLifecycle(options: UseBuildAndRendererLifecyc
     options.warnings.value = []
     options.warningCodes.value = []
     if (options.measurements) options.measurements.value = []
+    if (options.operationTree) options.operationTree.value = null
   }
 
   function handleBuildState(state: BuildCoordinatorState) {

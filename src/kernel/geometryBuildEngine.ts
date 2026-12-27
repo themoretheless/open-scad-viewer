@@ -137,6 +137,7 @@ class MeshBackendProvider implements GeometryBackendProvider {
     if (request.project !== undefined) {
       return parseOpenScadProject(geometryProjectSnapshot(source, request.project), {
         quality: request.quality,
+        recordOperations: true,
         shouldAbort: control.shouldAbort,
         onYield: control.onYield,
         onSweepPreview: control.onSweepPreview,
@@ -145,6 +146,7 @@ class MeshBackendProvider implements GeometryBackendProvider {
     }
     return parseOpenSCAD(source, {
       quality: request.quality,
+      recordOperations: true,
       shouldAbort: control.shouldAbort,
       onYield: control.onYield,
       onSweepPreview: control.onSweepPreview,

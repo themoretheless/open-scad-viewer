@@ -1,4 +1,5 @@
 import type { MeshData } from './mesh'
+import type { OperationTree } from './operationTree'
 
 /** Tessellation level requested from the geometry build pipeline. */
 export type GeometryQuality = 'preview' | 'full'
@@ -47,6 +48,8 @@ export interface GeometryEvaluationResult {
   warnings: string[]
   /** Code of each entry of `warnings`, or null for text without one; absent when none has a code. */
   warningCodes?: (string | null)[]
+  /** The evaluated calls; absent for languages and evaluators that do not record them. */
+  operations?: OperationTree
   volume: number
   surfaceArea: number
   quality: GeometryQuality

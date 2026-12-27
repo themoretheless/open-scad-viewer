@@ -2,17 +2,17 @@
 import { computed, onUnmounted, shallowRef, watch } from 'svet'
 import type { MeshData } from '../core/mesh'
 import type { SceneSection } from '../kernel/sceneSection'
-import { SECTION_LETTERS, sectionSvg, summarizeSection } from '../app/sectionOutline'
+import { SECTION_LETTERS, sectionSvg, snapToOutline, summarizeSection, type OutlineSnap } from '../app/sectionOutline'
 import { createPooledSolidWorkerClient } from '../kernel/solidWorkerPool'
 import { downloadBlob } from '../appHelpers'
 import type { PanelLocale, SectionAxis } from './cadPanels.types'
 
-const props = defineProps<{ meshes: readonly MeshData[]; axis: SectionAxis; offset: number; locale: PanelLocale }>()
+const props = defineProps<{ meshes: readonly MeshData[]; axis: SectionAxis; /** Null draws the silhouette along the axis. */ offset: number | null; locale: PanelLocale }>()
 const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
 const number = (value: number) => Number(value.toPrecision(6)).toLocaleString(props.locale)
 
 const client = createPooledSolidWorkerClient()
-const section = shallowRef<{ axis: SectionAxis; offset: number; value: SceneSection } | null>(null)
+const section = shallowRef<{ axis: SectionAxis; offset: number | null; value: SceneSection } | null>(null)
 const failure = shallowRef('')
 let busy = false
 let stale = false
@@ -61,22 +61,59 @@ onUnmounted(() => {
 const summary = computed(() => (section.value ? summarizeSection(section.value.value) : null))
 const letters = computed(() => SECTION_LETTERS[section.value?.axis ?? props.axis])
 
+/** Ends of the distance measured on the drawing; a third click starts over. */
+const measured = shallowRef<OutlineSnap[]>([])
+const hovered = shallowRef<OutlineSnap | null>(null)
+watch(section, () => {
+  measured.value = []
+  hovered.value = null
+})
+const distance = computed(() => {
+  const [a, b] = measured.value
+  if (!a || !b) return null
+  const [dx, dy] = [b.point[0] - a.point[0], b.point[1] - a.point[1]]
+  return { length: Math.hypot(dx, dy), dx: Math.abs(dx), dy: Math.abs(dy) }
+})
+/** Pixels between the pointer and the outline that still snap. */
+const REACH_PX = 10
+function snapAt(event: MouseEvent): OutlineSnap | null {
+  const drawing = event.currentTarget as SVGSVGElement
+  const toDrawing = drawing.getScreenCTM()?.inverse()
+  if (!toDrawing || !section.value) return null
+  const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(toDrawing)
+  return snapToOutline(section.value.value, [at.x, -at.y], REACH_PX * toDrawing.a)
+}
+function measure(event: MouseEvent) {
+  const snap = snapAt(event)
+  if (snap) measured.value = measured.value.length === 1 ? [...measured.value, snap] : [snap]
+}
+const marks = computed(() => (hovered.value ? [...measured.value, hovered.value] : measured.value))
+/** A mark of constant size: a zero-length line drawn with a round cap. */
+const markPath = ({ point: [x, y] }: OutlineSnap) => `M${x} ${-y}h0`
+
 function save() {
   const drawn = section.value
   if (!drawn) return
   downloadBlob(
     new Blob([sectionSvg(drawn.value)], { type: 'image/svg+xml' }),
-    `section-${drawn.axis}-${Number(drawn.offset.toFixed(3))}.svg`,
+    drawn.offset === null ? `silhouette-${drawn.axis}.svg` : `section-${drawn.axis}-${Number(drawn.offset.toFixed(3))}.svg`,
   )
 }
 </script>
 
 <template>
-  <div class="section-outline" data-testid="section-outline" aria-live="polite">
+  <div class="section-outline" :data-testid="offset === null ? 'silhouette-outline' : 'section-outline'" aria-live="polite">
     <template v-if="summary?.path">
-      <svg :viewBox="summary.viewBox" role="img" :aria-label="label('Контур сечения', 'Section outline')">
+      <svg :viewBox="summary.viewBox" role="img" @mousemove="hovered = snapAt($event)" @mouseleave="hovered = null" @click="measure" :aria-label="offset === null ? label('Силуэт', 'Silhouette') : label('Контур сечения', 'Section outline')">
         <path :d="summary.path" fill-rule="evenodd" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+        <path v-if="distance" class="measured" :d="measured.map(({ point: [x, y] }, index) => `${index ? 'L' : 'M'}${x} ${-y}`).join('')" vector-effect="non-scaling-stroke" />
+        <path v-for="(mark, index) in marks" :key="index" class="mark" :class="mark.kind" :d="markPath(mark)" vector-effect="non-scaling-stroke" />
       </svg>
+      <p data-testid="outline-distance">
+        <template v-if="distance">{{ label('Расстояние', 'Distance') }}: <strong>{{ number(distance.length) }} mm</strong> ({{ letters[0] }} {{ number(distance.dx) }}, {{ letters[1] }} {{ number(distance.dy) }})</template>
+        <template v-else-if="measured.length">{{ label('Укажите вторую точку на контуре.', 'Pick the second point on the outline.') }}</template>
+        <template v-else>{{ label('Чтобы измерить, укажите две точки на контуре.', 'To measure, pick two points on the outline.') }}</template>
+      </p>
       <dl>
         <div><dt>{{ label('Площадь', 'Area') }}</dt><dd>{{ number(summary.areaMm2) }} mm²</dd></div>
         <div><dt>{{ label('Периметр', 'Perimeter') }}</dt><dd>{{ number(summary.perimeterMm) }} mm</dd></div>
@@ -95,6 +132,10 @@ function save() {
 <style scoped>
 .section-outline { display: grid; gap: 6px; margin-top: 8px; }
 .section-outline svg { width: 100%; max-height: 180px; color: var(--accent, #6ea8fe); }
+.section-outline svg { cursor: crosshair; }
+.measured { fill: none; stroke: var(--text, #222); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.mark { fill: none; stroke: var(--text, #222); stroke-width: 7; stroke-linecap: round; }
+.mark.corner { stroke-linecap: square; }
 .section-outline dl { display: grid; gap: 2px; margin: 0; }
 .section-outline dl > div { display: flex; justify-content: space-between; gap: 8px; }
 .section-outline dd { margin: 0; font-variant-numeric: tabular-nums; }

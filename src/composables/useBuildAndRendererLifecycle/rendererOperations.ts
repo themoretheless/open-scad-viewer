@@ -344,6 +344,7 @@ export function createRendererOperations(context: RendererOperationsContext) {
       context.options.warnings.value = response.warnings
       context.options.warningCodes.value = response.warningCodes ?? []
       if (context.options.measurements) context.options.measurements.value = response.measurements ?? []
+      if (context.options.operationTree) context.options.operationTree.value = response.operations ?? null
       context.options.renderedProjectKey.value = projectKey
       context.options.renderedSource.value = source
       context.options.renderedQuality.value = effectiveQuality

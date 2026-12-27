@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { inspectPanelStrings } from '../i18n/inspectPanel'
-import { computed, useId } from 'svet'
+import { computed, ref, useId } from 'svet'
 import type { MeshData } from '../core/mesh'
+import type { OperationTree } from '../core/operationTree'
+import OperationTreePanel from './OperationTreePanel.svt'
 import SectionOutline from './SectionOutline.svt'
 import type {
   DistanceMeasurement,
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{
   sectionStep?: number
   sectionFlip?: boolean
   sectionMeshes?: readonly MeshData[]
+  operationTree?: OperationTree | null
   sourceRevealEnabled?: boolean
   locale?: PanelLocale
 }>(), {
@@ -38,6 +41,7 @@ const props = withDefaults(defineProps<{
   sectionStep: 0.1,
   sectionFlip: false,
   sectionMeshes: () => [],
+  operationTree: null,
   sourceRevealEnabled: true,
   locale: 'en',
 })
@@ -57,6 +61,8 @@ const emit = defineEmits<{
 
 const text = computed(() => inspectPanelStrings[props.locale])
 const instanceId = useId()
+const silhouetteOpen = ref(false)
+const silhouetteAxis = ref<SectionAxis>('z')
 const sectionToggleId = `${instanceId}-section-toggle`
 const sectionOffsetId = `${instanceId}-section-offset`
 const sectionNumberId = `${instanceId}-section-number`
@@ -247,6 +253,19 @@ function sourceLocation(source: SourceProvenanceRow) {
         <p v-else class="empty-selection">{{ text.noSelection }}</p>
       </details>
 
+      <details v-if="operationTree?.operations.length" class="inspect-section">
+        <summary><span>{{ text.construction }}</span></summary>
+        <div class="section-content">
+          <OperationTreePanel
+            :tree="operationTree"
+            :selected-start="selection?.source?.sourceStart ?? null"
+            :reveal-enabled="sourceRevealEnabled"
+            :locale="locale"
+            @reveal-source="emit('reveal-source', $event)"
+          />
+        </div>
+      </details>
+
       <details class="inspect-section" open>
         <summary>
           <span>{{ text.measurement }}</span>
@@ -386,6 +405,26 @@ function sourceLocation(source: SourceProvenanceRow) {
             <strong>{{ sectionFlip ? text.negative : text.positive }} {{ sectionAxis.toUpperCase() }}</strong>
           </div>
           <SectionOutline v-if="sectionEnabled && sectionMeshes.length" :meshes="sectionMeshes" :axis="sectionAxis" :offset="sectionOffset" :locale="locale" />
+        </div>
+      </details>
+
+      <details v-if="sectionMeshes.length" class="inspect-section" @toggle="silhouetteOpen = ($event.target as HTMLDetailsElement).open">
+        <summary><span>{{ text.silhouette }}</span></summary>
+        <div v-if="silhouetteOpen" class="section-content">
+          <fieldset>
+            <legend>{{ text.viewAlong }}</legend>
+            <div class="axis-picker">
+              <button
+                v-for="axis in (['x', 'y', 'z'] as const)"
+                :key="axis"
+                type="button"
+                :class="[`axis-${axis}`, { active: silhouetteAxis === axis }]"
+                :aria-pressed="silhouetteAxis === axis"
+                @click="silhouetteAxis = axis"
+              >{{ axis.toUpperCase() }}</button>
+            </div>
+          </fieldset>
+          <SectionOutline :meshes="sectionMeshes" :axis="silhouetteAxis" :offset="null" :locale="locale" />
         </div>
       </details>
     </div>

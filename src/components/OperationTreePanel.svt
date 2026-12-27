@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'svet'
+import type { OperationTree } from '../core/operationTree'
+import type { PanelLocale, SourceProvenanceRow } from './cadPanels.types'
+
+const props = defineProps<{
+  tree: OperationTree
+  /** Start of the operation that made the selected surface. */
+  selectedStart: number | null
+  revealEnabled: boolean
+  locale: PanelLocale
+}>()
+const emit = defineEmits<{ 'reveal-source': [source: SourceProvenanceRow] }>()
+const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
+
+const children = computed(() => {
+  const result = new Map<number, number[]>()
+  props.tree.operations.forEach(({ parent }, index) => {
+    const siblings = result.get(parent)
+    if (siblings) siblings.push(index)
+    else result.set(parent, [index])
+  })
+  return result
+})
+/** Indexes are stable while the program keeps its shape, so a rebuild after a changed number keeps the view. */
+const open = ref(new Set<number>())
+watch(
+  () => props.selectedStart,
+  start => {
+    if (start === null) return
+    const next = new Set(open.value)
+    const { operations } = props.tree
+    operations.forEach((operation, index) => {
+      if (operation.span?.[0] !== start) return
+      for (let parent = operations[index]!.parent; parent >= 0; parent = operations[parent]!.parent) next.add(parent)
+    })
+    open.value = next
+  },
+  { immediate: true },
+)
+function toggle(index: number) {
+  const next = new Set(open.value)
+  if (!next.delete(index)) next.add(index)
+  open.value = next
+}
+
+const rows = computed(() => {
+  const result: { index: number; level: number; name: string; count: number; span: [number, number] | null; parent: boolean }[] = []
+  const visit = (parent: number, level: number) => {
+    for (const index of children.value.get(parent) ?? []) {
+      const { name, count, span } = props.tree.operations[index]!
+      result.push({ index, level, name, count, span, parent: children.value.has(index) })
+      if (open.value.has(index)) visit(index, level + 1)
+    }
+  }
+  visit(-1, 1)
+  return result
+})
+function reveal({ name, span }: { name: string; span: [number, number] | null }) {
+  if (span) emit('reveal-source', { id: span[0], sourceId: span[0], label: `${name}()`, sourceStart: span[0], sourceEnd: span[1] })
+}
+</script>
+
+<template>
+  <div data-testid="operation-tree">
+    <ul class="operation-tree" :aria-label="label('Дерево построения', 'Construction tree')">
+      <li v-for="row in rows" :key="row.index" :style="{ paddingInlineStart: `${(row.level - 1) * 14}px` }">
+        <button
+          v-if="row.parent"
+          type="button"
+          class="expander"
+          :aria-expanded="open.has(row.index)"
+          :aria-label="`${open.has(row.index) ? label('Свернуть', 'Collapse') : label('Развернуть', 'Expand')} ${row.name}`"
+          @click="toggle(row.index)"
+        >{{ open.has(row.index) ? '▾' : '▸' }}</button>
+        <span v-else class="expander" aria-hidden="true" />
+        <button
+          type="button"
+          class="operation"
+          :class="{ active: selectedStart !== null && row.span?.[0] === selectedStart }"
+          :disabled="!revealEnabled || !row.span"
+          :title="row.span ? label('Показать в исходнике', 'Reveal in source') : label('Вызов из другого файла проекта', 'Called in another project file')"
+          @click="reveal(row)"
+        >{{ row.name }}<small v-if="row.count > 1"> ×{{ row.count }}</small></button>
+      </li>
+    </ul>
+    <small v-if="tree.truncated">{{ label('Показаны первые', 'Showing the first') }} {{ tree.operations.length }} {{ label('операций.', 'operations.') }}</small>
+  </div>
+</template>
+
+<style scoped>
+.operation-tree { max-height: 260px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.operation-tree li { display: flex; align-items: center; }
+.operation-tree button { border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.expander { flex: none; width: 20px; padding: 0; }
+.operation { flex: 1; padding: 2px 4px; }
+.operation:disabled { opacity: 0.6; }
+.operation.active { background: var(--accent-soft, rgb(110 168 254 / 0.2)); }
+</style>

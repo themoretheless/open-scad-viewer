@@ -46,6 +46,35 @@ export function summarizeSection({ bodies }: SceneSection): SectionSummary {
   }
 }
 
+export interface OutlineSnap {
+  point: [number, number]
+  kind: 'corner' | 'side'
+}
+
+/** The nearest place of the outlines within reach; a corner wins over the sides that meet in it. */
+export function snapToOutline({ bodies }: SceneSection, [x, y]: [number, number], reach: number): OutlineSnap | null {
+  let corner = { distance: reach, point: null as [number, number] | null }
+  let side = { distance: reach, point: null as [number, number] | null }
+  for (const body of bodies)
+    for (const { points } of body?.outlines ?? [])
+      points.forEach((from, index) => {
+        const to = points[(index + 1) % points.length]!
+        const before = points[(index + points.length - 1) % points.length]!
+        const [dx, dy] = [to[0] - from[0], to[1] - from[1]]
+        const [bx, by] = [from[0] - before[0], from[1] - before[1]]
+        // Triangles of the mesh leave points inside straight sides; those are not corners.
+        const straight = Math.abs(bx * dy - by * dx) <= 1e-6 * Math.hypot(bx, by) * Math.hypot(dx, dy)
+        const toCorner = Math.hypot(x - from[0], y - from[1])
+        if (!straight && toCorner <= corner.distance) corner = { distance: toCorner, point: from }
+        const share = Math.max(0, Math.min(1, ((x - from[0]) * dx + (y - from[1]) * dy) / (dx * dx + dy * dy || 1)))
+        const point: [number, number] = [from[0] + share * dx, from[1] + share * dy]
+        const toSide = Math.hypot(x - point[0], y - point[1])
+        if (toSide <= side.distance) side = { distance: toSide, point }
+      })
+  if (corner.point) return { point: corner.point, kind: 'corner' }
+  return side.point && { point: side.point, kind: 'side' }
+}
+
 /** The section at full scale, one path per body, so that an even-odd fill never cancels touching bodies. */
 export function sectionSvg(section: SceneSection): string {
   const { viewBox } = summarizeSection(section)

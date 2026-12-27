@@ -24,6 +24,41 @@ interface PlaneSection {
 /** The two axes of the drawing for each normal: a view against the normal, right-handed. */
 export const SECTION_AXES = { x: [1, 2], y: [2, 0], z: [0, 1] } as const
 
+/** Drawing coordinates from those of the kernel's plane with the same normal. */
+const FROM_PLANE = {
+  x: ([a, b]) => [-b, a],
+  y: ([a, b]) => [-a, -b],
+  z: ([a, b]) => [-b, a],
+} satisfies Record<string, (point: [number, number]) => [number, number]>
+
+/** Outlines of the bodies seen along an axis: the exact union of the projected triangles. */
+export function silhouetteScene(meshes: readonly SectionSource[], axis: 'x' | 'y' | 'z'): SceneSection {
+  return {
+    bodies: meshes.map(source => {
+      const { positions, indices } = flattenGroupGeometry([source])
+      const rings = callGeometryRust<[number, number][][]>('mesh_tool', {
+        tool: 'projection',
+        mesh: { positions, indices },
+        origin: [0, 0, 0],
+        normal: [0, 1, 2].map(index => ('xyz'[index] === axis ? 1 : 0)),
+      })
+      let areaMm2 = 0
+      let perimeterMm = 0
+      const outlines = rings.map(ring => {
+        let area = 0
+        ring.forEach(([x, y], index) => {
+          const [nextX, nextY] = ring[(index + 1) % ring.length]!
+          area += (x * nextY - nextX * y) / 2
+          perimeterMm += Math.hypot(nextX - x, nextY - y)
+        })
+        areaMm2 += area
+        return { points: ring.map(FROM_PLANE[axis]), hole: area < 0 }
+      })
+      return { outlines, areaMm2, perimeterMm }
+    }),
+  }
+}
+
 /** Exact outlines of the visible bodies in an axis plane, computed on their display meshes. */
 export function sectionScene(meshes: readonly SectionSource[], axis: 'x' | 'y' | 'z', at: number): SceneSection {
   const normal = [0, 1, 2].map(index => ('xyz'[index] === axis ? 1 : 0))

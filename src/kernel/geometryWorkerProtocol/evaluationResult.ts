@@ -1,3 +1,4 @@
+import { validOperationTree } from '../../core/operationTree'
 import type { GeometryEvaluationResult } from '../../core/build'
 import { MAX_NATIVE_GEOMETRY_CHARACTERS } from '../../core/nativeGeometry'
 import {
@@ -69,6 +70,7 @@ export function hasSafeSuccessPayload(
   }
 
   if (value.measurements !== undefined && !validMeasurements(value.measurements)) return false
+  if (value.operations !== undefined && !validOperationTree(value.operations)) return false
   let nativeCharacters = 0
   let triangles = 0
   let bytes = 0
@@ -296,7 +298,7 @@ export function isGeometryEvaluationResultPayload(value: unknown): value is Geom
     !hasExactKeys(
       value,
       ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'],
-      ['measurements', 'warningCodes'],
+      ['measurements', 'operations', 'warningCodes'],
     ) ||
     !hasSafeSuccessPayload(value) ||
     !isDenseExactArray(value.meshes, GEOMETRY_WORKER_PAYLOAD_LIMITS.meshes) ||

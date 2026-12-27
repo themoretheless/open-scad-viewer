@@ -1,8 +1,8 @@
 import { beforeAll, expect, it } from 'vitest'
-import { sectionSvg, summarizeSection } from '../src/app/sectionOutline'
+import { sectionSvg, snapToOutline, summarizeSection } from '../src/app/sectionOutline'
 import type { MeshData } from '../src/core/mesh'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
-import { sectionScene, type SceneSection, type SectionSource } from '../src/kernel/sceneSection'
+import { sectionScene, silhouetteScene, type SceneSection, type SectionSource } from '../src/kernel/sceneSection'
 import { mainSolidExpectation, mainSolidResult, type MainSolidResponse } from '../src/kernel/mainSolidProtocol'
 import { createMainSolidWorkerHandler } from '../src/kernel/mainSolidWorkerRuntime'
 
@@ -83,4 +83,26 @@ it('passes through the worker and rejects a result of another size', async () =>
   expect(result.bodies[0]!.areaMm2).toBeCloseTo(8, 9)
   expect(mainSolidResult(mainSolidExpectation(job), result)).toBe(true)
   expect(mainSolidResult(mainSolidExpectation({ ...job, meshes: [] }), result)).toBe(false)
+})
+
+it('draws the silhouette along each axis in the same coordinates as the section', () => {
+  const body = box([1, 2, 3], [5, 9, 20])
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const section = summarizeSection(sectionScene([body], axis, 4))
+    const silhouette = summarizeSection(silhouetteScene([body], axis))
+    expect(silhouette.viewBox).toBe(section.viewBox)
+    expect(silhouette.areaMm2).toBeCloseTo(section.areaMm2, 9)
+    expect(silhouette.perimeterMm).toBeCloseTo(section.perimeterMm, 9)
+    expect(silhouette).toMatchObject({ outlines: 1, holes: 0, open: 0 })
+  }
+})
+
+it('snaps to the corners and sides of an outline, not to the points of the mesh between them', () => {
+  const section = sectionScene([box([0, 0, 0], [12, 6, 9])], 'z', 3)
+  expect(section.bodies[0]!.outlines[0]!.points.length).toBeGreaterThan(4)
+  expect(snapToOutline(section, [11.8, 6.1], 0.5)).toMatchObject({ kind: 'corner', point: [12, 6] })
+  for (const [x, y] of section.bodies[0]!.outlines[0]!.points)
+    if (x > 0 && x < 12) expect(snapToOutline(section, [x, y], 0.5)).toEqual({ kind: 'side', point: [x, y] })
+  expect(snapToOutline(section, [5, -0.3], 0.5)).toEqual({ kind: 'side', point: [5, 0] })
+  expect(snapToOutline(section, [5, 3], 0.5)).toBeNull()
 })

@@ -125,7 +125,12 @@ export type MainSolidJob =
       request: import('../meshToolOptions').MeshToolRequest
       other?: PolygonMesh
     }
-  | { kind: 'sceneSection'; meshes: import('../sceneSection').SectionSource[]; axis: 'x' | 'y' | 'z'; at: number }
+  | {
+      kind: 'sceneSection'
+      meshes: import('../sceneSection').SectionSource[]
+      axis: 'x' | 'y' | 'z'
+      at: number | null
+    }
   | {
       kind: 'meshBoolean'
       a: PolygonMesh
