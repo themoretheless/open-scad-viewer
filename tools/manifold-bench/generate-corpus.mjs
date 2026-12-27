@@ -154,11 +154,10 @@ add('coplanar-offset-same-height', box([0, 0, 0], [2, 2, 1]), box([1, 1, 0], [2,
 
 // Touching faces, edges and vertices (zero-volume intersection). Policy
 // (plan item 35): a face-touching intersection is empty, never a flat
-// zero-volume sheet (manifold-3d returns one on some axes); a union touching
-// only along an edge or at a vertex is not a 2-manifold and is refused
-// (manifold-3d returns it with duplicated seam vertices).
+// zero-volume sheet (manifold-3d returns one on some axes). A union touching
+// only along an edge or at a vertex is two solids with vertices of their own
+// there, as in manifold-3d.
 const emptyIntersection = { expect: { ops: { intersection: 'empty' } } }
-const refusedUnion = { expect: { ops: { union: 'refused' } } }
 for (const [axis, name] of axes) {
   add(
     `touching-face-full-${name}`,
@@ -172,10 +171,10 @@ for (const [axis, name] of axes) {
     box(withAxis([0.5, 0.5, 0.5], axis, 1), [1, 1, 1]),
     emptyIntersection,
   )
-  add(`touching-edge-${name}`, box([0, 0, 0], [1, 1, 1]), box(withAxis([1, 1, 1], axis, 0), [1, 1, 1]), refusedUnion)
+  add(`touching-edge-${name}`, box([0, 0, 0], [1, 1, 1]), box(withAxis([1, 1, 1], axis, 0), [1, 1, 1]))
 }
-add('touching-vertex', box([0, 0, 0], [1, 1, 1]), box([1, 1, 1], [1, 1, 1]), refusedUnion)
-add('touching-vertex-negative', box([0, 0, 0], [1, 1, 1]), box([-1, -1, -1], [1, 1, 1]), refusedUnion)
+add('touching-vertex', box([0, 0, 0], [1, 1, 1]), box([1, 1, 1], [1, 1, 1]))
+add('touching-vertex-negative', box([0, 0, 0], [1, 1, 1]), box([-1, -1, -1], [1, 1, 1]))
 
 // Nested solids.
 for (const [i, [offset, size]] of [
@@ -233,12 +232,10 @@ add('l-prism-notch-fill', { mesh: prism(L, 0, 1) }, box([1, 1, 0], [3, 3, 1]))
 add('l-prism-self-shifted', { mesh: prism(L, 0, 2) }, { mesh: shift(prism(L, 0, 2), [0.5, 0.5, 0.5]) })
 add('u-prism-bridge', { mesh: prism(U, 0, 2) }, box([-1, 2, 0.5], [7, 1, 1]))
 add('u-prism-inside-gap', { mesh: prism(U, 0, 2) }, box([1.5, 1.5, 0.5], [2, 2, 1]))
-// The box faces pass exactly through the star's reflex vertices (±1, 0); the
-// kernel refuses that difference instead of returning a non-manifold result,
-// while manifold-3d returns one. The clear variant avoids the vertex contact.
-add('star-prism-box', { mesh: prism(STAR, 0, 1) }, box([-1, 0, -0.5], [2, 2, 2]), {
-  expect: { ops: { difference: 'refused' } },
-})
+// The box faces pass exactly through the star's reflex vertices (±1, 0): the
+// difference is three solids that touch along two edges. The clear variant
+// avoids that contact.
+add('star-prism-box', { mesh: prism(STAR, 0, 1) }, box([-1, 0, -0.5], [2, 2, 2]))
 add('star-prism-box-clear', { mesh: prism(STAR, 0, 1) }, box([-0.5, -0.5, -0.5], [1, 3, 2]))
 add('star-prism-shifted-copy', { mesh: prism(STAR, 0, 1) }, { mesh: shift(prism(STAR, 0, 1), [0.25, 0.5, 0.25]) })
 add('t-prism-crossbar-cut', { mesh: prism(T, 0, 1) }, box([-2, 1.5, -1], [5, 1, 3]))
@@ -247,7 +244,8 @@ add('t-prism-l-prism', { mesh: prism(T, 0, 1) }, { mesh: shift(prism(L, 0, 2), [
 // Defective meshes. `expect.repaired` is the pre-repair outcome every
 // operation must report and `reference` the clean solid manifold-3d receives
 // in place of the defective operand; `expect.refused` cases must be rejected
-// by every operation rather than returned non-manifold.
+// by every operation rather than returned non-manifold. Two shells that share
+// a corner are no defect: they are two solids.
 const cube = boxMesh([0, 0, 0], [2, 2, 2])
 const other = box([1, 1, 1], [2, 2, 2])
 const repairedA = { expect: { repaired: [true, false] }, reference: { a: { mesh: cube } } }
@@ -287,7 +285,7 @@ add(
 )
 const far = boxMesh([2, 2, 2], [2, 2, 2])
 add(
-  'defect-vertex-pinched-cubes',
+  'vertex-pinched-cubes',
   {
     mesh: {
       positions: [...cube.positions, ...far.positions],
@@ -295,7 +293,6 @@ add(
     },
   },
   box([10, 0, 0], [1, 1, 1]),
-  refused,
 )
 
 const text = `${JSON.stringify({ schemaVersion: 1, cases }, null, 2)}\n`
