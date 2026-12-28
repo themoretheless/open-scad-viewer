@@ -313,8 +313,12 @@ class ManifoldPlanSession implements SemanticBackendSession<ManifoldPlanPayloadF
         )
       case 'projection':
         return this.kernel.projection(requirePayload(inputs[0], 3, node).handle, node.cut)
-      case 'offset':
-        return this.kernel.offset(requirePayload(inputs[0], 2, node).handle, node.distance)
+      case 'offset': {
+        const { handle } = requirePayload(inputs[0], 2, node)
+        return node.corners === 'sharp'
+          ? this.kernel.offset(handle, node.distance, 'Miter', 1_000_000_000)
+          : this.kernel.offset(handle, node.distance)
+      }
       case 'full-round-exact':
       case 'sphere-analytic':
       case 'cylinder-analytic':

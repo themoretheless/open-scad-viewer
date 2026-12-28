@@ -9,6 +9,7 @@ pub mod planar;
 mod indexed;
 mod inspection;
 pub mod measure;
+pub mod regions;
 pub mod weld;
 mod view;
 pub use edges::{

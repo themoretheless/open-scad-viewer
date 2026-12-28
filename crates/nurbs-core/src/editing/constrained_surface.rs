@@ -133,6 +133,7 @@ fn cholesky(a: &[Vec<f64>]) -> Result<Vec<Vec<f64>>> {
     let n = a.len();
     let mut l = vec![vec![0.; n]; n];
     for i in 0..n {
+        crate::numerics::progress::solver_step(i)?;
         for j in 0..=i {
             let sum = a[i][j] - (0..j).map(|k| l[i][k] * l[j][k]).sum::<f64>();
             if i == j {

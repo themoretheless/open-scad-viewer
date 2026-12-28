@@ -22,6 +22,7 @@ const OPS: &[&str] = &[
     "mesh_tool",
     "mesh_world_area",
     "mesh_inspect",
+    "mesh_regions",
     "mesh_build_surfaces",
     "mesh_thicken",
     "mesh_transform",
@@ -137,6 +138,7 @@ fn handle(v: Value) -> Result<Value> {
             encode([area.sum, area.correction])
         }
         "mesh_inspect" => encode(field::<Mesh>(&v, "mesh")?.inspect()?),
+        "mesh_regions" => super::mesh_regions::dispatch(&v),
         "mesh_build_surfaces" => print_geometry::dispatch(v),
         "mesh_thicken" => encode(field::<Mesh>(&v, "mesh")?.thicken(field(&v, "vector")?)?),
         "mesh_transform" => {

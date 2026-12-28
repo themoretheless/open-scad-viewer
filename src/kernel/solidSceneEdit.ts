@@ -1,3 +1,4 @@
+import { applyBlenderReturn, type BlenderReturn } from './blenderReturn'
 import { moveSceneGroup, validateNewGroup } from '../forma/paletteKernel.mjs'
 import type { SolidInstanceBatchCache } from './solidInstanceBatchCache'
 import { DirectInputError } from '../i18n/kernelErrors'
@@ -34,6 +35,7 @@ export type SolidSceneEditOperation =
   | 'group-move'
   | 'group-transform'
   | 'loft'
+  | 'blender-return'
 export interface SolidSceneEditOptions {
   operation: SolidSceneEditOperation
   id: string
@@ -50,6 +52,8 @@ export interface SolidSceneEditOptions {
   array?: SolidSceneInstanceArray
   /** `live-pattern`: parameters stored on the source body `id`; `null` removes the live array. */
   livePattern?: LiveBodyPattern | null
+  /** `blender-return`: what `planBlenderReturn` found applicable. */
+  returned?: BlenderReturn
 }
 /** Linked-instance array of `id`: `step`/`extent` run along `axis` with `distance` as the spacing or the total span; `path` follows the sketch or NURBS curve `pathId` (a curve is sampled within `toleranceMm`, default 0.01 mm). Copies get ids `${createdId}:n`. */
 export interface SolidSceneInstanceArray {
@@ -75,6 +79,7 @@ export function isSolidSceneEdit(operation: unknown): operation is SolidSceneEdi
     'group-move',
     'group-transform',
     'loft',
+    'blender-return',
   ].includes(String(operation))
 }
 export function applySolidSceneEdit(
@@ -82,6 +87,10 @@ export function applySolidSceneEdit(
   p: SolidSceneEditOptions,
   instanceCache?: SolidInstanceBatchCache,
 ): DirectDocument {
+  if (p.operation === 'blender-return') {
+    if (!p.returned) throw Error('Nothing was returned from Blender.')
+    return applyBlenderReturn(document, p.returned, instanceCache)
+  }
   if (p.operation === 'duplicate') {
     const originals = [...document.bodies, ...document.sketches],
       selected = originals.filter(object => p.ids.includes(object.id))

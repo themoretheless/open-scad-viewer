@@ -4,8 +4,10 @@ import { z } from 'zod/v4'
 import type { McpGeometryService } from './geometryService'
 import { compileRushGraph, rushGraphSchema } from '../language/rushGraph'
 import { sourceMapEntry } from '../language/rushSourceMap'
-import { renderRushGraphPreviews } from './rushGraphPreview'
+import { renderRushGraphPreviews, type PreviewMarks } from './rushGraphPreview'
 import { rushReportOutputSchema } from './rushOutputSchemas'
+import { describeRegions, type RegionReport } from './rushGraphRegions'
+import { DEFAULT_REGION_LIMIT, MAX_HIGHLIGHTS, MAX_REGION_LIMIT, regionIdSchema } from './rushRegionSchemas'
 
 function buildLineStarts(source: string): number[] {
   const starts = [0]
@@ -31,8 +33,18 @@ export function registerRushGraphReport(server: McpServer, geometry: McpGeometry
     'rush_report',
     {
       description:
-        'Build actual geometry and return measurements, source-to-node provenance and front/top/isometric PNG images. Preview limits may produce images_status=unavailable while measurements remain available. Does not certify printability.',
-      inputSchema: z.object({ document: rushGraphSchema }),
+        'Build actual geometry and return measurements, source-to-node provenance, faces and edges with their shape and size, and front/top/isometric PNG images. Pass ids of faces or edges as highlight to see them marked in the images. Preview limits may produce images_status=unavailable while measurements remain available. Does not certify printability.',
+      inputSchema: z.object({
+        document: rushGraphSchema,
+        highlight: z.array(regionIdSchema).max(MAX_HIGHLIGHTS).default([]),
+        region_limit: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_REGION_LIMIT)
+          .default(DEFAULT_REGION_LIMIT)
+          .describe('How many of the largest faces and longest edges of every mesh to list'),
+      }),
       outputSchema: rushReportOutputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -75,10 +87,19 @@ export function registerRushGraphReport(server: McpServer, geometry: McpGeometry
             })
           }
         }
+        let regions: RegionReport | null = null,
+          marks: PreviewMarks | undefined
+        try {
+          const described = describeRegions(built.meshes, references, input.region_limit, input.highlight)
+          regions = described.report
+          marks = described.marks
+        } catch {
+          // The rest of the report does not depend on faces and edges; the status below says they are missing.
+        }
         let previews: ReturnType<typeof renderRushGraphPreviews> = [],
           imageError: string | null = null
         try {
-          previews = renderRushGraphPreviews(built.meshes)
+          previews = renderRushGraphPreviews(built.meshes, marks)
         } catch (error) {
           imageError = error instanceof Error ? error.message : 'Preview unavailable'
         }
@@ -96,10 +117,17 @@ export function registerRushGraphReport(server: McpServer, geometry: McpGeometry
           constraints: compiled.constraint_report,
           sketch_solutions: compiled.sketch_solutions,
           assembly_components: compiled.assembly_components,
+          mechanisms: compiled.mechanisms ?? [],
           mechanical_reports: compiled.mechanical_reports,
           mechanical_parts: compiled.mechanical_parts,
           references,
           references_truncated: totalReferences > 2048,
+          regions_status: regions ? 'found' : 'unavailable',
+          faces: regions?.faces ?? [],
+          edges: regions?.edges ?? [],
+          face_count: regions?.face_count ?? 0,
+          edge_count: regions?.edge_count ?? 0,
+          unknown_highlights: regions?.unknown_highlights ?? input.highlight,
           reference_scope: 'generated-operation provenance; not persistent face identifiers',
           images_status: imageError ? 'unavailable' : 'rendered',
           image_error: imageError,

@@ -36,6 +36,34 @@ export const cuttingSheet = {
   bodies: [],
   toleranceMm: 1e-7,
 }
+/** A sheet on a bilinear patch, given by its corners along U and V. */
+export function flatSheet(net: number[][][]) {
+  const ring = [net[0][0], net[1][0], net[1][1], net[0][1]]
+  return {
+    ...cuttingSheet,
+    vertices: ring.map(point => ({ point })),
+    edges: ring.map((p, i) => ({ vertices: [i, (i + 1) % 4], curve: line(p, ring[(i + 1) % 4]) })),
+    faces: [{ surface: { ...xySurface, controlPoints: net }, outer: 0, holes: [] }],
+  }
+}
+/** Six unsewn sides of a box, each short of its edges by `short` mm and looking outwards. */
+export function separateBoxSides(corner: number[], short: number) {
+  const side = (axis: number, high: boolean) => {
+    const [p, q] = high ? [(axis + 1) % 3, (axis + 2) % 3] : [(axis + 2) % 3, (axis + 1) % 3]
+    const at = (a: number, b: number) => {
+      const point = [0, 0, 0]
+      point[axis] = high ? corner[axis]! : 0
+      point[p!] = a ? corner[p!]! - short : short
+      point[q!] = b ? corner[q!]! - short : short
+      return point
+    }
+    return flatSheet([
+      [at(0, 0), at(0, 1)],
+      [at(1, 0), at(1, 1)],
+    ])
+  }
+  return [0, 1, 2].flatMap(axis => [side(axis, false), side(axis, true)])
+}
 const dividedVertices = [...outer, [0.5, 0], [0.5, 1]]
 const dividedPoles = dividedVertices.map(([u, v]) => [u, v, 0.25])
 const dividedEdges = [
@@ -176,6 +204,7 @@ export const cadKernelFixtures: Record<string, ToolMatrixFixture> = {
   brep_free_edges: fixture({ model: cuttingSheet }),
   brep_split_edge: fixture({ model: cuttingSheet, edge: 1, parameter: 0.5 }),
   brep_sew_free_edges: fixture({ model: cuttingSheet, userCapMm: 1e-7, cumulativeCapMm: 0 }),
+  brep_close_gaps: fixture({ model: cuttingSheet, maxGapMm: 0.1, maxMoveMm: 0.4 }),
   brep_verify_sewn_chain: {
     get validArgs() {
       return JSON.parse(readFileSync(new URL('../fixtures/cad-kernel/adjacent-sheets.json', import.meta.url), 'utf8'))

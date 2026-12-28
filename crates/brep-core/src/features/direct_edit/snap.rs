@@ -11,6 +11,7 @@ use nurbs_core::surface::{Surface, SurfaceRefSampler};
 
 const FIT_SAMPLES: usize = 9;
 const BOUNDARY_WEIGHT: usize = 16;
+const EDGE_SAMPLES: usize = 16;
 const WATERTIGHT_CELLS: usize = 10_000;
 
 /// Result of simplifying one freeform face without changing its neighbours.
@@ -39,7 +40,10 @@ pub struct SnapReport {
 struct BoundaryFit {
     plane: PlaneEq,
     origin: [f64; 3],
+    /// Points of the edges, those of the outer contour first.
     points: Vec<[f64; 3]>,
+    /// Control points of the edges: the patch covers them all.
+    controls: Vec<[f64; 3]>,
     max_deviation: f64,
 }
 
@@ -78,31 +82,51 @@ fn sample_grid(surface: &Surface, guard: &mut BudgetGuard) -> Result<Vec<[f64; 3
 
 /// Fit the shared contour independently of the freeform interior. The target
 /// is constrained to this plane, rather than allowing an interior-only LS fit
-/// to move the contour away from the adjacent faces.
+/// to move the contour away from the adjacent faces. The control points of
+/// every edge, straight or curved, outer or of a hole, lie within the model
+/// tolerance of the plane, and so do the edges.
 fn boundary_fit(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<BoundaryFit> {
     let boundary = &source.faces[face];
-    let wire = &source.loops[boundary.outer];
-    if !boundary.holes.is_empty() || wire.coedges.len() < 3 {
-        return Err(error(
-            SNAP_UNSUPPORTED,
-            "Snap/1 needs one outer straight-edge loop with at least three edges and no holes",
-        ));
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut controls: Vec<[f64; 3]> = Vec::new();
+    let mut outer = 0;
+    for ring in std::iter::once(boundary.outer).chain(boundary.holes.iter().copied()) {
+        for coedge in &source.loops[ring].coedges {
+            guard.tick()?;
+            let edge = &source.edges[coedge.edge];
+            if edge.degenerate {
+                return Err(error(
+                    SNAP_UNSUPPORTED,
+                    format!("Edge {} is a pole", coedge.edge),
+                ));
+            }
+            controls.extend(edge.curve.control_points.iter().map(|p| [p[0], p[1], p[2]]));
+            let sampler = CurveSampler::new(&edge.curve)?;
+            let steps = if edge.curve.degree == 1 {
+                1
+            } else {
+                EDGE_SAMPLES
+            };
+            for i in 0..steps {
+                let share = i as f64 / steps as f64;
+                let along = if coedge.reversed { 1. - share } else { share };
+                points.push(sampler.point_at_fraction3(along)?);
+            }
+        }
+        if ring == boundary.outer {
+            outer = points.len();
+        }
     }
-    let points: Vec<[f64; 3]> = loop_vertices(source, boundary.outer)?
-        .into_iter()
-        .map(|v| source.vertices[v].point)
-        .collect();
     let mut origin = [0.; 3];
     let mut newell = [0.; 3];
-    for i in 0..points.len() {
-        let p = points[i];
-        let q = points[(i + 1) % points.len()];
+    for i in 0..outer {
+        let (p, q) = (points[i], points[(i + 1) % outer]);
         origin = add(origin, p);
         newell[0] += (p[1] - q[1]) * (p[2] + q[2]);
         newell[1] += (p[2] - q[2]) * (p[0] + q[0]);
         newell[2] += (p[0] - q[0]) * (p[1] + q[1]);
     }
-    origin = mul(origin, 1. / points.len() as f64);
+    origin = mul(origin, 1. / outer as f64);
     let length = norm(newell);
     if !length.is_finite() || length <= 1e-12 {
         return Err(error(SNAP_UNSUPPORTED, "Snap boundary has no stable plane"));
@@ -112,30 +136,8 @@ fn boundary_fit(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<
         normal,
         offset: dot(normal, origin),
     };
-    let distance_to_plane = |p: [f64; 3]| dot(sub(p, origin), normal).abs();
-    let mut max_deviation = points
-        .iter()
-        .map(|&p| distance_to_plane(p))
-        .fold(0., f64::max);
-    for coedge in &wire.coedges {
-        guard.tick()?;
-        let edge = &source.edges[coedge.edge];
-        if edge.degenerate || edge.curve.degree != 1 {
-            return Err(error(
-                SNAP_UNSUPPORTED,
-                format!(
-                    "Edge {} is not a non-degenerate straight boundary edge",
-                    coedge.edge
-                ),
-            ));
-        }
-        for point in &edge.curve.control_points {
-            if point.len() != 3 {
-                return Err(error(SNAP_UNSUPPORTED, "Snap edge curves must be 3D"));
-            }
-            max_deviation = max_deviation.max(distance_to_plane([point[0], point[1], point[2]]));
-        }
-    }
+    let distance_to_plane = |p: &[f64; 3]| dot(sub(*p, origin), normal).abs();
+    let max_deviation = controls.iter().map(distance_to_plane).fold(0., f64::max);
     let boundary_tolerance = source.tolerance_mm.max(1e-7);
     if max_deviation > boundary_tolerance {
         return Err(error(
@@ -149,6 +151,7 @@ fn boundary_fit(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<
         plane,
         origin,
         points,
+        controls,
         max_deviation,
     })
 }
@@ -157,7 +160,7 @@ fn target_patch(boundary: &BoundaryFit) -> Result<Surface> {
     let (u, v) = super::rims::plane_basis(boundary.plane.normal);
     let mut min = [f64::INFINITY; 2];
     let mut max = [f64::NEG_INFINITY; 2];
-    for p in &boundary.points {
+    for p in &boundary.controls {
         let d = sub(*p, boundary.origin);
         let uv = [dot(d, u), dot(d, v)];
         for axis in 0..2 {
@@ -189,6 +192,29 @@ fn target_patch(boundary: &BoundaryFit) -> Result<Surface> {
         periodic_u: false,
         periodic_v: false,
     })
+}
+
+/// Give every use of an edge on the face the coordinates of the flat patch;
+/// the edges themselves stay.
+fn flatten_uses(staged: &mut Model, face: usize, patch: &Surface) -> Result<()> {
+    let frame = super::replace::plane_frame(patch)
+        .ok_or_else(|| error(SNAP_UNSUPPORTED, "Snap boundary has a degenerate UV extent"))?;
+    let record = staged.faces[face].clone();
+    for ring in std::iter::once(record.outer).chain(record.holes) {
+        for slot in 0..staged.loops[ring].coedges.len() {
+            let coedge = &staged.loops[ring].coedges[slot];
+            let (edge, reversed) = (coedge.edge, coedge.reversed);
+            let mut curve = staged.edges[edge].curve.clone();
+            if reversed {
+                curve = curve.reverse()?;
+            }
+            let pcurve = super::replace::frame_pcurve(&curve, &frame, |uv| {
+                format!("Edge {edge} projection leaves the snapped plane (uv {uv:?})")
+            })?;
+            staged.loops[ring].coedges[slot] = crate::Coedge::new(edge, reversed, pcurve);
+        }
+    }
+    Ok(())
 }
 
 fn rotational_boundary(
@@ -232,6 +258,51 @@ fn rotational_boundary(
     Ok(max_boundary_deviation)
 }
 
+/// The plane of the shared contour, if the whole surface is near it: the flat
+/// patch, the largest sampled deviation and that of the contour.
+fn plane_target(
+    source: &Model,
+    face: usize,
+    tolerance: f64,
+    guard: &mut BudgetGuard,
+) -> Result<(Surface, f64, f64)> {
+    let grid = sample_grid(&source.faces[face].surface, guard)?;
+    let boundary = boundary_fit(source, face, guard)?;
+    let mut weighted = grid.clone();
+    for &point in &boundary.points {
+        weighted.extend(std::iter::repeat_n(point, BOUNDARY_WEIGHT));
+    }
+    let zone = min_zone_flatness(&weighted).map_err(|e| {
+        error(
+            SNAP_UNSUPPORTED,
+            format!("Boundary-weighted plane fit failed: {}", e.message),
+        )
+    })?;
+    if zone.report.zone_width > 2. * tolerance
+        || 1. - dot(zone.plane_normal, boundary.plane.normal).abs() > 0.05
+    {
+        return Err(error(
+            SNAP_NO_FIT,
+            format!("Face {face} has no boundary-compatible plane within tolerance {tolerance}"),
+        ));
+    }
+    let max_deviation = grid
+        .iter()
+        .map(|&p| (dot(boundary.plane.normal, p) - boundary.plane.offset).abs())
+        .fold(0., f64::max);
+    if max_deviation > tolerance {
+        return Err(error(
+            SNAP_NO_FIT,
+            format!("Face {face} plane deviation {max_deviation} exceeds tolerance {tolerance}"),
+        ));
+    }
+    Ok((
+        target_patch(&boundary)?,
+        max_deviation,
+        boundary.max_deviation,
+    ))
+}
+
 /// Constrain a plane to the shared contour or reduce the carrier along
 /// its linear ruling. The latter keeps both native clocks so every pcurve,
 /// including a reversed seam or subcurve, retains its original parameters.
@@ -256,50 +327,19 @@ pub fn snap_face_to_analytic(
     guard.check()?;
     let class = classify_surface(&source.faces[face].surface, tolerance, budget)?;
     let (mut analytic_residual_mm, mut axial_direction, mut removed_poles) = (None, None, 0);
-    let (target, target_kind, max_deviation, max_boundary_deviation) = match class.class {
-        SurfaceClass::Plane => {
-            let grid = sample_grid(&source.faces[face].surface, &mut guard)?;
-            let boundary = boundary_fit(source, face, &mut guard)?;
-            let mut weighted = grid.clone();
-            for &point in &boundary.points {
-                weighted.extend(std::iter::repeat_n(point, BOUNDARY_WEIGHT));
-            }
-            let zone = min_zone_flatness(&weighted).map_err(|e| {
-                error(
-                    SNAP_UNSUPPORTED,
-                    format!("Boundary-weighted plane fit failed: {}", e.message),
-                )
-            })?;
-            if zone.report.zone_width > 2. * tolerance
-                || 1. - dot(zone.plane_normal, boundary.plane.normal).abs() > 0.05
-            {
-                return Err(error(
-                    SNAP_NO_FIT,
-                    format!(
-                        "Face {face} has no boundary-compatible plane within tolerance {tolerance}"
-                    ),
-                ));
-            }
-            let max_deviation = grid
-                .iter()
-                .map(|&p| (dot(boundary.plane.normal, p) - boundary.plane.offset).abs())
-                .fold(0., f64::max);
-            if max_deviation > tolerance {
-                return Err(error(
-                    SNAP_NO_FIT,
-                    format!(
-                        "Face {face} plane deviation {max_deviation} exceeds tolerance {tolerance}"
-                    ),
-                ));
-            }
-            (
-                target_patch(&boundary)?,
-                "plane",
-                max_deviation,
-                boundary.max_deviation,
-            )
-        }
-        _ => {
+    let flat = match (
+        class.class,
+        plane_target(source, face, tolerance, &mut guard),
+    ) {
+        (SurfaceClass::Cylinder | SurfaceClass::Cone, _) => None,
+        (SurfaceClass::Plane, found) => Some(found?),
+        // A slight bulge can look like a part of a huge sphere.
+        (_, Err(e)) if e.code == SNAP_NO_FIT || e.code == SNAP_UNSUPPORTED => None,
+        (_, found) => Some(found?),
+    };
+    let (target, target_kind, max_deviation, max_boundary_deviation) = match flat {
+        Some((target, deviation, boundary)) => (target, "plane", deviation, boundary),
+        None => {
             let fit = reduce_revolved_surface(
                 &source.faces[face].surface,
                 tolerance,
@@ -336,23 +376,20 @@ pub fn snap_face_to_analytic(
         ));
     }
     let analytic_faces_before = analytic_face_count(source, budget)?;
-    let (staged, audit) = if target_kind == "plane" {
-        let replaced = replace_face(source, face, &target, budget)?;
-        (replaced.model, replaced.audit)
-    } else {
-        let mut staged = source.clone();
-        staged.faces[face].surface = target;
-        // The sampled diagnostic above cannot admit an inconsistent
-        // boundary. Check every lifted edge on its entire active window.
-        staged.validate_continuous(200_000)?;
-        let rebuilt = complete_incremental_rebuild(source, staged, &[face], budget)?;
-        let audit = rebuilt
-            .validation
-            .full_audit
-            .clone()
-            .unwrap_or(crate::solid_audit::audit_solid(&rebuilt.model)?);
-        (rebuilt.model, audit)
+    let mut staged = source.clone();
+    if target_kind == "plane" {
+        flatten_uses(&mut staged, face, &target)?;
+    }
+    staged.faces[face].surface = target;
+    // The sampled diagnostic above cannot admit an inconsistent
+    // boundary. Check every lifted edge on its entire active window.
+    staged.validate_continuous(200_000)?;
+    let rebuilt = complete_incremental_rebuild(source, staged, &[face], budget)?;
+    let audit = match &rebuilt.validation.full_audit {
+        Some(audit) => audit.clone(),
+        None => crate::solid_audit::audit_solid(&rebuilt.model)?,
     };
+    let staged = rebuilt.model;
     let watertight_after = crate::watertight::inspect(&staged, WATERTIGHT_CELLS)?;
     if watertight_after.status != Closure::WithinTolerance {
         return Err(error(

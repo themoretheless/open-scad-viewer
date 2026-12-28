@@ -38,12 +38,17 @@ const errors = []
 const webLocks = process.argv.includes('--web-locks')
 try {
   const { playwright } = await loadQualificationPlaywrightPackage()
-  browser = await playwright.chromium.launch({...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}), headless: true, channel: 'chromium' })
+  browser = await playwright.chromium.launch({
+    ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
+    headless: true,
+    channel: 'chromium',
+  })
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1100 } })
   // Every page runs as a browser without Web Locks, so draft writes take the IndexedDB lease path.
-  if (!webLocks) await context.addInitScript(() => {
-    Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get: () => undefined })
-  })
+  if (!webLocks)
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get: () => undefined })
+    })
   const origin = `http://127.0.0.1:${server.address().port}`
   const open = async () => {
     const p = await context.newPage()
@@ -126,12 +131,16 @@ try {
   async function holdBrowserLock() {
     const holder = await context.newPage()
     await holder.goto(origin)
-    await holder.evaluate(name => new Promise(resolve => {
-      navigator.locks.request(name, () => {
-        resolve(true)
-        return new Promise(() => {})
-      })
-    }), 'solid-draft:' + key)
+    await holder.evaluate(
+      name =>
+        new Promise(resolve => {
+          navigator.locks.request(name, () => {
+            resolve(true)
+            return new Promise(() => {})
+          })
+        }),
+      'solid-draft:' + key,
+    )
     return holder
   }
   const holder = webLocks ? await holdBrowserLock() : null
@@ -224,7 +233,10 @@ try {
     }
   })
   await command(stale, 'Sphere')
-  await stale.getByText(/Не удалось сохранить копию ваших правок/).first().waitFor()
+  await stale
+    .getByText(/Не удалось сохранить копию ваших правок/)
+    .first()
+    .waitFor()
   await stale.evaluate(key => {
     window.followupDraftPublication = new Promise(resolve => {
       function published(event) {
@@ -238,7 +250,10 @@ try {
   await command(winner, 'Cylinder')
   await saved(winner)
   await stale.waitForFunction(() => window.followupDraftPublication)
-  await stale.getByText(/Не удалось сохранить копию ваших правок/).first().waitFor({ timeout: 3000 })
+  await stale
+    .getByText(/Не удалось сохранить копию ваших правок/)
+    .first()
+    .waitFor({ timeout: 3000 })
   const committed = await exportDoc(winner, 'winning-revision.json')
   const rescued = await exportDoc(stale, 'rescued-local.json')
   assert.deepEqual(rescued.bodies.slice(0, original.bodies.length), original.bodies)

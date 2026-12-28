@@ -5,7 +5,13 @@ import { runCadKernel } from '../src/mcp/cadKernel/runtime'
 import { CodeModeBackendBridge } from '../src/mcp/codeMode/backendBridge'
 import { executeCodeModeScript } from '../src/mcp/codeMode/executeSandbox'
 import { generateOpenCliSpec } from '../src/mcp/openCli/openCliSpec'
-import { cadKernelFixtures, cuttingSheet, ruledModelCache, xySurface } from './helpers/cadKernelFixtures'
+import {
+  separateBoxSides,
+  cadKernelFixtures,
+  cuttingSheet,
+  ruledModelCache,
+  xySurface,
+} from './helpers/cadKernelFixtures'
 import { saddle, section } from './helpers/ruledFixtures'
 
 let bridge: CodeModeBackendBridge
@@ -188,6 +194,15 @@ describe('native CAD tools', () => {
       validated: 'continuous_with_tolerance',
       remaps: [0, 3],
     })
+  }, 45000)
+  it('closes the gaps between six separate sides of a box and qualifies the solid', async () => {
+    const definitions = separateBoxSides([10, 8, 6], 0.05)
+    const source = await bridge.invokeTool('brep_sheet_compound', { definitions })
+    const { model } = source.value as { model: unknown }
+    const narrow = await bridge.invokeTool('brep_close_gaps', { model, maxGapMm: 0.01, maxMoveMm: 0.1 })
+    expect(narrow.value).toMatchObject({ closed: false, met: [], movedMm: 0 })
+    const closed = await bridge.invokeTool('brep_close_gaps', { model, maxGapMm: 0.1, maxMoveMm: 0.4 })
+    expect(closed.value).toMatchObject({ closed: true, freeEdges: [], skipped: [], sewnEdges: 12, solid: true })
   }, 45000)
   it('rejects forged sewing evidence, closure requests for an open patch and invalid edge clocks', async () => {
     const replay = cadKernelFixtures.brep_verify_sewn_chain.validArgs

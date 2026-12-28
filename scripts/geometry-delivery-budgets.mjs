@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v260: raw 25,139,518 bytes; replacing faces by any surface, wide gaps, face regions of meshes, stops in solvers
+  // Raised over v259: raw +27,000, geometry chunk +31,000 and total +68,000: the build is 17,859,905 bytes.
+  a3ceeb724ea5283d8b408c76fb34e8f3a1853bc6dfa05e6974cb2c738dde17c8: Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 276,
+    geometryChunkBytes: 8_943_000,
+    // Linux Node 20 packs about 5,600 bytes more than macOS.
+    totalAssetBytes: 17_868_000,
+    rawGeometryBytes: 25_141_000,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 374_500,
+    }),
+  }),
   // Runtime v259: raw 25,112,934 bytes; progress and cancelling of long exact work, hidden lines of drawings by surfaces, snapping in the kernel
   // Raised over v258: raw +69,000, geometry chunk +27,000, index +500 (the percentage of a long calculation) and total
   // +55,000: the build is 17,786,682 bytes.
@@ -112,7 +127,8 @@ const profiles = Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
     version: 275,
     geometryChunkBytes: 8_912_000,
-    totalAssetBytes: 17_788_000,
+    // Linux Node 20 packs 17,792,280 bytes where macOS packs 17,786,682.
+    totalAssetBytes: 17_800_000,
     rawGeometryBytes: 25_114_000,
     namedJsChunkBytes: Object.freeze({
       ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,

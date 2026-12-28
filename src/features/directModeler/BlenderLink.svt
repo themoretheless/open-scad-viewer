@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,watch} from 'svet'
+import type {DirectDocument} from '../../app/directModeling'
+import {createBlenderLink,type PickFile} from './blenderLink'
+const props=defineProps<{ru:boolean;document:DirectDocument;disabled:boolean;projectId:()=>string;take:(text:string)=>Promise<void>}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const {file,status,omitted,error,start,push,stop}=createBlenderLink({projectId:()=>props.projectId()})
+/** Only Chromium browsers let a page rewrite a file. */
+const pick=(globalThis as {showSaveFilePicker?:PickFile}).showSaveFilePicker
+watch(()=>props.document,push)
+onUnmounted(stop)
+const chooser=ref<HTMLInputElement>(),taking=ref(false),refusal=ref('')
+async function take(event:Event){
+ const input=event.target as HTMLInputElement,chosen=input.files?.[0]
+ if(!chosen)return
+ taking.value=true;refusal.value=''
+ try{
+  if(chosen.size>64_000_000)throw Error(label('Файл больше 64 МБ.','The file exceeds 64 MB.'))
+  await props.take(await chosen.text())
+ }catch(reason){refusal.value=reason instanceof Error?reason.message:String(reason)}
+ finally{taking.value=false;input.value=''}
+}
+const said=computed(()=>status.value==='writing'?label('Сохраняю…','Saving…'):status.value==='saved'?label('Файл совпадает со сценой.','The file matches the scene.'):'')
+</script>
+<template>
+<div class="blender-link">
+ <button v-if="!file" type="button" data-testid="blender-link-start" :disabled="disabled||!pick" @click="start(pick!,()=>document)">{{label('Живая связь с Blender…','Live link to Blender…')}}</button>
+ <small v-if="!pick">{{label('Живая связь работает в Chrome и Edge. Здесь подойдёт «Экспорт для Blender».','The live link works in Chrome and Edge. Here, use “Export for Blender”.')}}</small>
+ <template v-if="file">
+  <span role="status">Blender: {{file.name}}. {{said}}</span>
+  <small v-if="omitted">{{label('Эскизы, кривые и поверхности не передаются: ','Sketches, curves and surfaces are not sent: ')}}{{omitted}}.</small>
+  <small>{{label('В Blender: боковая панель N → Solid → Follow Solid File.','In Blender: side panel N → Solid → Follow Solid File.')}}</small>
+  <button type="button" data-testid="blender-link-stop" @click="stop">{{label('Прервать связь с Blender','Stop the Blender link')}}</button>
+ </template>
+ <button type="button" data-testid="blender-take" :disabled="disabled||taking" @click="chooser?.click()">{{label('Принять правки из Blender…','Take changes from Blender…')}}</button>
+ <input ref="chooser" data-testid="blender-take-input" type="file" accept=".json,application/json" hidden @change="take" />
+ <p v-if="refusal" role="alert">{{refusal}}</p>
+ <p v-if="error" role="alert">{{label('Файл не записан: ','The file was not written: ')}}{{error}}</p>
+</div>
+</template>
+<style scoped>
+.blender-link{display:grid;gap:4px;justify-items:start;overflow-wrap:anywhere}p{margin:0}
+</style>

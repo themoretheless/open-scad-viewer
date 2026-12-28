@@ -177,6 +177,7 @@ pub(super) struct Emitter<'a> {
     pub(super) source_map: Vec<Value>,
     pub(super) sketch_solutions: Vec<Value>,
     pub(super) assembly_components: Vec<Value>,
+    pub(super) mechanisms: Vec<Value>,
     pub(super) mechanical_reports: Vec<Value>,
     pub(super) mechanical_parts: Vec<Value>,
     pub(super) expanded: usize,

@@ -39,7 +39,7 @@ type ExportMesh = NurbsMesh & {
   colors?: Uint32Array
 }
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -188,11 +188,12 @@ async function deflateRawBytes(input: Uint8Array, maxBytes: number): Promise<Uin
 }
 
 function build3mfZip(
-  rawFiles: readonly [Uint8Array, Uint8Array, Uint8Array],
-  payloads: readonly [Uint8Array, Uint8Array, Uint8Array],
+  rawFiles: readonly Uint8Array[],
+  payloads: readonly Uint8Array[],
   compressed: boolean,
+  paths: readonly Uint8Array[] = OPC_PATHS,
 ): Uint8Array {
-  const overhead = 22 + OPC_PATHS.reduce((sum, name) => sum + 76 + 2 * name.byteLength, 0)
+  const overhead = 22 + paths.reduce((sum, name) => sum + 76 + 2 * name.byteLength, 0)
   const totalPayload = payloads.reduce((sum, p) => sum + p.byteLength, 0)
   const totalBytes = overhead + totalPayload
 
@@ -203,8 +204,8 @@ function build3mfZip(
   const offsets: number[] = []
   const crcs: number[] = []
 
-  for (let i = 0; i < 3; i++) {
-    const name = OPC_PATHS[i]!
+  for (let i = 0; i < paths.length; i++) {
+    const name = paths[i]!
     const raw = rawFiles[i]!
     const payload = payloads[i]!
     const crc = crc32(raw)
@@ -227,8 +228,8 @@ function build3mfZip(
   }
 
   const dirOffset = cursor
-  for (let i = 0; i < 3; i++) {
-    const name = OPC_PATHS[i]!
+  for (let i = 0; i < paths.length; i++) {
+    const name = paths[i]!
     const raw = rawFiles[i]!
     const payload = payloads[i]!
     view.setUint32(cursor, 0x02014b50, true)
@@ -248,8 +249,8 @@ function build3mfZip(
 
   const dirSize = cursor - dirOffset
   view.setUint32(cursor, 0x06054b50, true)
-  view.setUint16(cursor + 8, 3, true)
-  view.setUint16(cursor + 10, 3, true)
+  view.setUint16(cursor + 8, paths.length, true)
+  view.setUint16(cursor + 10, paths.length, true)
   view.setUint32(cursor + 12, dirSize, true)
   view.setUint32(cursor + 16, dirOffset, true)
   return out
@@ -409,4 +410,30 @@ export async function exportMeshFormatCompressed(
   ]
   const data = build3mfZip(rawFiles, payloads, true)
   return checkArtifact({ data, mimeType: 'model/3mf', extension: '3mf' }, maxBytes)
+}
+
+/** A 3MF of one mesh with further files beside the model, such as the settings of a slicer. */
+export async function export3mfWithFiles(
+  mesh: Parameters<typeof export3mfModelInKernel>[0],
+  /** Gets the number of the object in the model. */
+  filesOf: (objectId: number) => readonly { path: string; text: string }[],
+  maxBytes = MAX_FILE_BYTES,
+) {
+  const model = export3mfModelInKernel(mesh)
+  const files = filesOf(Number(/<object id="(\d+)"/.exec(UTF8_DECODER.decode(model.subarray(0, 4096)))![1]))
+  const types = UTF8_DECODER.decode(OPC_TYPES_BYTES)
+  const extensions = new Set(files.map(file => file.path.split('.').pop()!))
+  const added = [...extensions].map(name => `<Default Extension="${name}" ContentType="text/xml"/>`)
+  const rawFiles = [
+    UTF8_ENCODER.encode(types.replace('</Types>', `${added.join('')}</Types>`)),
+    OPC_RELS_BYTES,
+    model,
+    ...files.map(file => UTF8_ENCODER.encode(file.text)),
+  ]
+  const payloads = await Promise.all(rawFiles.map(raw => deflateRawBytes(raw, maxBytes)))
+  const paths = [...OPC_PATHS, ...files.map(file => UTF8_ENCODER.encode(file.path))]
+  return checkArtifact(
+    { data: build3mfZip(rawFiles, payloads, true, paths), mimeType: 'model/3mf', extension: '3mf' },
+    maxBytes,
+  )
 }

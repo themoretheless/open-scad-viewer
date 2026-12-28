@@ -70,6 +70,7 @@ impl<'a> Emitter<'a> {
             self.assembly_components.len(),
             self.mechanical_reports.len(),
             self.mechanical_parts.len(),
+            self.mechanisms.len(),
         );
         // Hidden targets execute their embedded checks on first use. A previously
         // evaluated target is only rendered again when the bounded cache was full.
@@ -96,6 +97,7 @@ impl<'a> Emitter<'a> {
         self.assembly_components.truncate(lengths.1);
         self.mechanical_reports.truncate(lengths.2);
         self.mechanical_parts.truncate(lengths.3);
+        self.mechanisms.truncate(lengths.4);
         result?;
         Ok(source)
     }
@@ -140,6 +142,7 @@ pub fn compile(document: &Value) -> Result<Value> {
         source_map: vec![],
         sketch_solutions: vec![],
         assembly_components: vec![],
+        mechanisms: vec![],
         mechanical_reports: vec![],
         mechanical_parts: vec![],
         expanded: 0,
@@ -279,7 +282,9 @@ pub fn compile(document: &Value) -> Result<Value> {
         geometry_assertions.push(pending.check);
     }
     constraint_report.append(&mut emitter.eval.constraint_report);
-    Ok(
-        json!({"geometry_assertions":geometry_assertions,"constraint_report":constraint_report,"sketch_solutions":emitter.sketch_solutions,"assembly_components":emitter.assembly_components,"mechanical_reports":emitter.mechanical_reports,"mechanical_parts":emitter.mechanical_parts,"source":emitter.lines.join("\n"),"source_map":emitter.source_map,"execution_target":"legacy/current+own-rust-cad"}),
-    )
+    let mut compiled = json!({"geometry_assertions":geometry_assertions,"constraint_report":constraint_report,"sketch_solutions":emitter.sketch_solutions,"assembly_components":emitter.assembly_components,"mechanical_reports":emitter.mechanical_reports,"mechanical_parts":emitter.mechanical_parts,"source":emitter.lines.join("\n"),"source_map":emitter.source_map,"execution_target":"legacy/current+own-rust-cad"});
+    if !emitter.mechanisms.is_empty() {
+        compiled["mechanisms"] = json!(emitter.mechanisms);
+    }
+    Ok(compiled)
 }

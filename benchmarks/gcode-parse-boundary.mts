@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
-import {performance} from 'node:perf_hooks'
-import {warmGeometryKernel} from '../src/kernel/geometry/kernel'
-import {parseGcodePreview, type GcodePreviewResult} from '../src/kernel/geometry/polygon'
-import {setOptionalWasmCompiler} from '../src/kernel/wasmCompilation'
-import {compileWasmArtifact} from '../src/kernel/wasmArtifact'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { performance } from 'node:perf_hooks'
+import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import { parseGcodePreview, type GcodePreviewResult } from '../src/kernel/geometry/polygon'
+import { setOptionalWasmCompiler } from '../src/kernel/wasmCompilation'
+import { compileWasmArtifact } from '../src/kernel/wasmArtifact'
 
 const artifact = readFileSync(process.env.GCODE_WASM_PATH ?? 'public/wasm/geometry-kernel.wasm')
 let loaded = false
@@ -43,10 +43,24 @@ for (const moves of [100, 10_000, 80_000]) {
     verify(result, moves)
   }
   const ordered = [...samplesMs].sort((a, b) => a - b)
-  results.push({moves, inputBytes: Buffer.byteLength(gcode), p50Ms: ordered[15], p95Ms: ordered[29], samplesMs})
+  results.push({ moves, inputBytes: Buffer.byteLength(gcode), p50Ms: ordered[15], p95Ms: ordered[29], samplesMs })
 }
-console.log(JSON.stringify({node: process.version, arch: process.arch, platform: process.platform,
-  execArgv: process.execArgv, artifactBytes: artifact.length,
-  artifactSha256: createHash('sha256').update(artifact).digest('hex'), coldCompileAndInstantiateMs,
-  scope: 'complete warm gcode_preview WASM call including value transport, not UI or file IO',
-  warmups: 50, samples: 31, results}, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      node: process.version,
+      arch: process.arch,
+      platform: process.platform,
+      execArgv: process.execArgv,
+      artifactBytes: artifact.length,
+      artifactSha256: createHash('sha256').update(artifact).digest('hex'),
+      coldCompileAndInstantiateMs,
+      scope: 'complete warm gcode_preview WASM call including value transport, not UI or file IO',
+      warmups: 50,
+      samples: 31,
+      results,
+    },
+    null,
+    2,
+  ),
+)

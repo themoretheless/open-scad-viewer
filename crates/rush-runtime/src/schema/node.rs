@@ -80,7 +80,7 @@ pub(super) fn node(value: &mut Value, path: &str) -> Result<()> {
             OP,
             required("distance", Rule::Expr),
             INPUT,
-            optional("mode", Rule::Enum(&["radius", "delta"])),
+            optional("mode", Rule::Enum(&["radius", "delta", "chamfer"])),
         ],
         "projection" => &[ID, OP, INPUT],
         "section" => &[ID, OP, HEIGHT, INPUT],
@@ -132,6 +132,7 @@ pub(super) fn node(value: &mut Value, path: &str) -> Result<()> {
             ID,
             OP,
             required("components", Rule::Array(&Rule::Component, 1, 32)),
+            optional("closures", Rule::Array(&Rule::Closure, 0, 16)),
         ],
         "sketch" => &[
             ID,

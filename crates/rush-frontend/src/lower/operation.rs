@@ -1,5 +1,6 @@
 use super::*;
 
+mod assemblies;
 mod booleans;
 mod lofts;
 mod signature_ops;
@@ -61,6 +62,9 @@ impl Compiler {
             "rect" => "rectangle",
             _ => name,
         };
+        if assemblies::OPS.contains(&name) {
+            return self.assembly_operation(name, input, args);
+        }
         if periodic_assembly::OPS.contains(&name) {
             return self.periodic_assembly_operation(name, input, args);
         }

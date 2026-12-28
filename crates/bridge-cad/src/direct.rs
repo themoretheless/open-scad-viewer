@@ -21,7 +21,7 @@ pub(super) fn journal(v: Value) -> Result<Value> {
     history::run(v)
 }
 
-fn budget() -> Budget {
+pub(super) fn budget() -> Budget {
     Budget {
         max_iterations: 20_000_000,
         max_depth: 32,
@@ -416,7 +416,8 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
             )?;
             Ok((
                 r.model,
-                json!({"strategy":format!("{:?}",r.strategy),"boundaryEdges":r.boundary_edge_count,
+                json!({"strategy":format!("{:?}",r.strategy),"deletedWithFaceIds":ids(m,&r.deleted_with),
+                "boundaryEdges":r.boundary_edge_count,
                 "eulerCharacteristic":r.euler_characteristic,"maxG0GapMm":r.max_g0_gap_mm}),
             ))
         }

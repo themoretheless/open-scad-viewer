@@ -12,6 +12,27 @@ Keep the same explicit project ID for every update of that project. Use a differ
 
 Install `solid_bridge.py` as a Blender Python add-on, enable it, and use **File → Import → Solid Snapshot**. Reimport the exported file to update the existing objects. The file operator supports Blender Undo. Tested in a separate factory scene using Blender 5.3.0 Alpha, build `870477355736`; other versions are not yet qualified.
 
+## Live link
+
+1. In Solid, choose **File → Live link to Blender…** and pick a file. The application rewrites it after every change of the scene, Undo included. This needs Chrome or Edge: other browsers do not let a page rewrite a file.
+2. In Blender, open the sidebar (N) of the 3D view, tab **Solid**, press **Follow Solid File** and pick the same file.
+
+Blender looks at the file four times a second and takes a version once it has stopped changing. Only bodies whose geometry changed are replaced, everything else in the scene stays. Updates wait while Blender is in another mode than Object Mode, in another scene, or renders. An object with UVs, vertex groups, smooth shading or other edits that a new mesh would lose keeps its mesh, and the panel names it; the others are updated. Each update is an Undo step in Blender. Opening another .blend file ends the link; start it again there.
+
+Sketches, curves, surfaces and exact source bodies are not sent, and the menu says how many there are. The timer itself is not covered by the background check below, which calls the same update step directly.
+
+## Changes made in Blender
+
+1. In Blender, select the objects and press **Send Selected to Solid** in the same sidebar tab. The add-on saves an `.osv-return.json` file.
+2. In Solid, choose **File → Take changes from Blender…** and open that file. Everything taken is one Undo step.
+
+- An object that was only moved, turned or scaled uniformly sends its place. An exact body stays exact: the application moves it. A linked copy moves on its own.
+- An edited mesh replaces a body that is a mesh in Solid. An exact body cannot take a mesh, so the edited one arrives as a new body beside it.
+- A new object of the scene becomes a new mesh body with its Principled material. Non-uniform scale and mirroring are sent as a mesh.
+- What was sent becomes the object's own mesh with the transform cleared. The scene looks the same, and the next version from Solid does not move the object twice.
+- Solid refuses, by name, a body that has changed since it was sent, that is gone or that belongs to a live array. The same file cannot move a body twice.
+- Objects with modifiers, shape keys, a parent, constraints or animation are refused in Blender: apply or clear those first. UVs and vertex groups stay in Blender.
+
 ## Supported behavior
 
 - Exports current tessellated body geometry, including resolved linked instances.
@@ -24,11 +45,11 @@ Install `solid_bridge.py` as a Blender Python add-on, enable it, and use **File 
 
 ## Limits
 
-This is a body-only mesh exchange. Sketches, curves and surfaces cause an explicit export error. STEP/NURBS, live synchronization, linked Blender mesh instances, C4D and Sub-D reconstruction are not implemented here.
+This is a body-only mesh exchange. Sketches, curves and surfaces cause an explicit export error. The exported file is refused then, a live link leaves them out. STEP/NURBS, linked Blender mesh instances, C4D and Sub-D reconstruction are not implemented here.
 
 Object animation is preserved: qualified location keyframes at frames 1 and 10 still evaluate to their original values after a geometry update. Mesh-data animation is refused because its topology-dependent channels cannot be safely remapped.
 
-Updates refuse vertex groups, shape keys, UVs, color/custom attributes, mesh custom properties, custom normals, smooth shading, and multiple material slots. Make an independent copy for those Blender edits. Modifiers remain attached, but topology-dependent modifier results are not guaranteed after source topology changes. Local meshes in Object Mode are required. Payload limits: 1,200 bodies, 50,000 vertices and 50,000 triangles per body; file operator limit 64 MB.
+Updates refuse vertex groups, shape keys, UVs, color/custom attributes, mesh custom properties, custom normals, smooth shading, and multiple material slots. Make an independent copy for those Blender edits. Modifiers remain attached, but topology-dependent modifier results are not guaranteed after source topology changes. Local meshes in Object Mode are required. Payload limits: 1,200 bodies, 750,000 vertices and 250,000 triangles per body; file operator limit 64 MB.
 
 Mesh construction uses [`Mesh.from_pydata` and `Mesh.validate`](https://docs.blender.org/api/5.3/bpy.types.Mesh.html). If Blender repairs invalid geometry, the update is refused.
 

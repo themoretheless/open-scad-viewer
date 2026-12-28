@@ -13,8 +13,17 @@ const original = source.bodies.find(b => b.id === bodyId)
 assert.ok(original?.brep)
 const snapshot = JSON.stringify(source)
 const options: SolidBodyEditOptions = {
-  operation: 'edge-fillet', filletMode: 'open-rim-g2-body', id: bodyId, edges: [Number(edgeIndex)],
-  radius: 1, endRadius: 1.5, face: 0, openings: [], segments: 12, distance: 0, axis: 'z',
+  operation: 'edge-fillet',
+  filletMode: 'open-rim-g2-body',
+  id: bodyId,
+  edges: [Number(edgeIndex)],
+  radius: 1,
+  endRadius: 1.5,
+  face: 0,
+  openings: [],
+  segments: 12,
+  distance: 0,
+  axis: 'z',
 }
 const result = applySolidBodyEdit(source, options)
 const edited = result.bodies.find(b => b.id === bodyId)

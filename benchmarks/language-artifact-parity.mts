@@ -25,15 +25,24 @@ function request(wasm: Exports, op: number, value: unknown) {
   assert.ok(pointer, 'Request allocation refused')
   try {
     return decodePacked(wasm.memory, (p, size) => wasm.abi_free(p, size), wasm.abi_request(op, pointer, bytes.length))
-  } finally { wasm.abi_free(pointer, bytes.length) }
+  } finally {
+    wasm.abi_free(pointer, bytes.length)
+  }
 }
 const cases: { name: string; op: number; value: unknown }[] = []
-for (const name of readdirSync('examples/rush-frontend').filter(name => name.endsWith('.r')).sort()) {
+for (const name of readdirSync('examples/rush-frontend')
+  .filter(name => name.endsWith('.r'))
+  .sort()) {
   const source = readFileSync(`examples/rush-frontend/${name}`, 'utf8')
   for (const op of [1, 4]) cases.push({ name, op, value: source })
 }
-for (const source of ['cube([1,2,3]);', 'for(i=[0:3]) translate([i*2,0,0]) sphere(1);',
-  'module box(s=2){cube(s);} box();', 'assert(false,"invalid model"); cube(1);', 'cube(;']) {
+for (const source of [
+  'cube([1,2,3]);',
+  'for(i=[0:3]) translate([i*2,0,0]) sphere(1);',
+  'module box(s=2){cube(s);} box();',
+  'assert(false,"invalid model"); cube(1);',
+  'cube(;',
+]) {
   for (const profile of ['openscad-viewer-subset@1', 'openscad/stable-2021.01']) {
     for (const op of [10, 11]) cases.push({ name: `${profile}:${source}`, op, value: { source, profile } })
   }
@@ -42,8 +51,27 @@ const results = cases.map(({ name, op, value }) => {
   const expected = request(artifacts[0].wasm, op, value)
   const actual = request(artifacts[1].wasm, op, value)
   assert.deepEqual(actual, expected, `${name}, ABI op ${op}`)
-  return { name, op, ok: (actual as { ok: boolean }).ok, inputSha256: hash(encodeBinary(value)), outputSha256: hash(encodeBinary(actual)) }
+  return {
+    name,
+    op,
+    ok: (actual as { ok: boolean }).ok,
+    inputSha256: hash(encodeBinary(value)),
+    outputSha256: hash(encodeBinary(actual)),
+  }
 })
-for (const op of [1, 4, 10, 11]) assert.ok(results.some(result => result.op === op && result.ok), `No successful ABI op ${op}`)
-assert.ok(results.some(result => result.ok === false), 'No refusal coverage')
-console.log(JSON.stringify({ schema: 1, artifacts: artifacts.map(({ path, sha256 }) => ({ path, sha256 })), cases: results }, null, 2))
+for (const op of [1, 4, 10, 11])
+  assert.ok(
+    results.some(result => result.op === op && result.ok),
+    `No successful ABI op ${op}`,
+  )
+assert.ok(
+  results.some(result => result.ok === false),
+  'No refusal coverage',
+)
+console.log(
+  JSON.stringify(
+    { schema: 1, artifacts: artifacts.map(({ path, sha256 }) => ({ path, sha256 })), cases: results },
+    null,
+    2,
+  ),
+)

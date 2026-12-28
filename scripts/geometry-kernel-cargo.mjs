@@ -1,4 +1,4 @@
-import {reproducibleCargo} from './reproducible-cargo.mjs'
+import { reproducibleCargo } from './reproducible-cargo.mjs'
 
 // Release WASM has typed public diagnostics and separate debug builds. Removing
 // compiler panic locations helps preserve the bounded delivery size without changing
@@ -14,9 +14,12 @@ const SIZE_FLAGS = ['-Zunstable-options', '-Cpanic=immediate-abort']
 export function geometryKernelCargo(root, env = process.env) {
   const inherited = env.CARGO_ENCODED_RUSTFLAGS
     ? env.CARGO_ENCODED_RUSTFLAGS.split('\x1f')
-    : env.RUSTFLAGS ? env.RUSTFLAGS.split(/\s+/u).filter(Boolean) : []
+    : env.RUSTFLAGS
+      ? env.RUSTFLAGS.split(/\s+/u).filter(Boolean)
+      : []
   const extra = SIZE_FLAGS.filter(flag => !inherited.includes(flag))
-  return reproducibleCargo(root, {...env,
+  return reproducibleCargo(root, {
+    ...env,
     CARGO_ENCODED_RUSTFLAGS: [...inherited, ...extra, '-Zlocation-detail=none'].join('\x1f'),
   })
 }

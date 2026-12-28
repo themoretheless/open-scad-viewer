@@ -44,7 +44,8 @@ not represented; assembly parts remain separate meshes.
 
 The legacy frontend also exposes `polygon(points)` and `hull(parts...)`.
 `offset(distance)` keeps round joins; `offset(delta: distance)` selects sharp
-joins and lowers to an offset node with `mode: "delta"`. Omitted JSON mode keeps
+joins and lowers to an offset node with `mode: "delta"`; with `chamfer: true`
+the corners are cut and the mode is `"chamfer"`. Omitted JSON mode keeps
 existing radius behavior. `segments 40` preserves the source curve resolution;
 this optional declaration accepts one integer from 12 to 128, defaults to 48,
 and is rejected for the own-geometry backend, which has explicit tessellation
@@ -194,3 +195,42 @@ See `crates/rush-frontend/README.md`, `crates/rush-runtime/README.md`
 and `scripts/bench-rush-frontend.mts` for bounds,
 optimizations and repeatable performance measurements. A language transfer alone does
 not imply faster geometry generation; cold WASM initialization is measured separately.
+
+## Assemblies and sketches in text
+
+`assembly` and `sketch` take records, so the names of components, anchors and
+points are the field names. References are quoted: `"component.anchor"`. A field
+that a record does not know is an error that names the record.
+
+```rush
+// @rush/1
+param crank = 30deg range 0deg..360deg
+fn bar length: length -> Geometry => box([length, 4mm, 2mm]).move([0mm, -2mm, 0mm])
+
+show assembly(
+  frame: {part: bar(40mm), at: [0mm, 0mm, -2mm], anchors: {left: [0mm, 0mm, 2mm], right: [40mm, 0mm, 2mm]}},
+  crank: {part: bar(10mm), on: "frame.left", by: "near", hinge: crank, limits: [0deg, 360deg],
+    anchors: {near: [0mm, 0mm, 0mm], far: [10mm, 0mm, 0mm]}},
+  coupler: {part: bar(35mm), on: "crank.far", by: "near", hinge: 30deg, limits: [-360deg, 360deg], free: true,
+    anchors: {near: [0mm, 0mm, 0mm], far: [35mm, 0mm, 0mm]}},
+  rocker: {part: bar(25mm), on: "frame.right", by: "near", hinge: 110deg, limits: [0deg, 180deg], free: true,
+    anchors: {near: [0mm, 0mm, 0mm], far: [25mm, 0mm, 0mm]}},
+  close: [{hinge: ["coupler.far", "rocker.far"]}]
+)
+```
+
+The positions of free joints are found by a damped least-squares search that
+starts from the written positions, so they choose between the open and the
+crossed form of a linkage. A closure counts as met below 1e-6 mm and 1e-6 rad.
+`mechanisms` in the compilation gives the found positions, the freedom that is
+left and the gap of every closure; a chain that cannot meet is refused with
+`open_mechanism` and the size of its gap.
+
+`drives` lists the joints of the closed chains that are not free, and for each of
+them the rate of every free joint: how many of its units (degrees or millimetres)
+it moves per unit of the driven one. Multiplied by the speed of the driven joint
+these are the speeds. By virtual work, and without friction, they give the forces
+too: a torque `M` in N·mm at the crank balances a force `F = M / (rate * 180 / pi)`
+in N at a slider that moves `rate` mm per degree. `status` is `locked` when the
+joint cannot move, and `undecided` when freedom is left or a dead point is
+reached. Masses, inertia and friction are not computed.

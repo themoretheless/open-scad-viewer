@@ -1,6 +1,9 @@
 import { createRenderer, h, nextTick, shallowReactive } from 'svet'
 import { expect, it, vi } from 'vitest'
 const mock = vi.hoisted(() => ({ run: vi.fn(), cancel: vi.fn(), dispose: vi.fn() }))
+const save = vi.hoisted(() => ({ build: vi.fn(), download: vi.fn() }))
+vi.mock('../src/exchange/slicerPackage', () => ({ exportForSlicer: save.build }))
+vi.mock('../src/exchange/downloadArtifact', () => ({ downloadBytes: save.download }))
 vi.mock('../src/kernel/solidPreviewWorker', () => ({ createSolidPreviewWorker: () => mock }))
 import { solidTopology } from '../src/app/directSolidTools'
 import Panel from '../src/components/SolidStrengthPanel.svt'
@@ -294,6 +297,22 @@ it('tries infills from light to dense until one keeps the reserve', async () => 
     for (let i = 0; i < 12; i++) await flush()
     expect(mock.run).toHaveBeenCalledTimes(7)
     expect(ui.text()).toContain('Ни одно заполнение до 50 %')
+  } finally {
+    ui.app.unmount()
+  }
+})
+
+it('saves the part for a slicer with the settings that are shown', async () => {
+  const ui = mount()
+  try {
+    const data = new Uint8Array([1])
+    save.build.mockResolvedValue({ data, mimeType: 'model/3mf', extension: '3mf' })
+    ui.button('для слайсера')!.props.onClick!()
+    await vi.waitFor(() => expect(save.download).toHaveBeenCalledWith(data, 'model/3mf', 'a.3mf'))
+    expect(save.build).toHaveBeenCalledWith(mesh, { name: 'a', up: 'z', density: 0, wallMm: 1.2 })
+    save.build.mockRejectedValue(new Error('Export exceeds 128 MiB.'))
+    ui.button('для слайсера')!.props.onClick!()
+    await vi.waitFor(() => expect(ui.all().some(n => n.props.role === 'alert')).toBe(true))
   } finally {
     ui.app.unmount()
   }

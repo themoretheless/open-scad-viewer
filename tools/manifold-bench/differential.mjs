@@ -12,15 +12,26 @@ if (corpus.schemaVersion !== 1 || !Array.isArray(corpus.cases) || corpus.cases.l
 }
 
 const cargo = process.env.CARGO || 'cargo'
-const rust = spawnSync(cargo, [
-  'run', '--quiet', '--locked', '--manifest-path', 'crates/Cargo.toml',
-  '-p', 'manifold-ops', '--example', 'differential_oracle',
-], {
-  cwd: root,
-  input: JSON.stringify(corpus),
-  encoding: 'utf8',
-  maxBuffer: 16 * 1024 * 1024,
-})
+const rust = spawnSync(
+  cargo,
+  [
+    'run',
+    '--quiet',
+    '--locked',
+    '--manifest-path',
+    'crates/Cargo.toml',
+    '-p',
+    'manifold-ops',
+    '--example',
+    'differential_oracle',
+  ],
+  {
+    cwd: root,
+    input: JSON.stringify(corpus),
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  },
+)
 if (rust.error) throw rust.error
 if (rust.status !== 0) {
   throw new Error(`Rust differential adapter failed (${rust.status}):\n${rust.stderr}`)
@@ -94,7 +105,10 @@ for (const testCase of corpus.cases) {
     if (policy === 'refused' || policy === 'empty') {
       comparisons++
       const ok = policy === 'refused' ? Boolean(own.error) : !own.error && own.volume === 0 && own.surface_area === 0
-      if (!ok) mismatches.push(`${testCase.id} ${op}: expected ${policy}, got ${own.error ? `error ${own.error}` : `volume ${own.volume}`}`)
+      if (!ok)
+        mismatches.push(
+          `${testCase.id} ${op}: expected ${policy}, got ${own.error ? `error ${own.error}` : `volume ${own.volume}`}`,
+        )
       continue
     } else if (policy) {
       throw new Error(`${testCase.id}: unknown policy ${policy}`)
@@ -102,7 +116,9 @@ for (const testCase of corpus.cases) {
     if (expect?.repaired) {
       comparisons++
       if (JSON.stringify(own.repaired) !== JSON.stringify(expect.repaired)) {
-        mismatches.push(`${testCase.id} ${op}: repaired=${JSON.stringify(own.repaired)}, expected ${JSON.stringify(expect.repaired)} (error=${own.error || 'none'})`)
+        mismatches.push(
+          `${testCase.id} ${op}: repaired=${JSON.stringify(own.repaired)}, expected ${JSON.stringify(expect.repaired)} (error=${own.error || 'none'})`,
+        )
       }
     }
     let reference
@@ -115,7 +131,9 @@ for (const testCase of corpus.cases) {
     }
     if (own.error || reference.error) {
       if (own.error !== reference.error) {
-        mismatches.push(`${testCase.id} ${op}: own error=${own.error || 'none'}, manifold-3d error=${reference.error || 'none'}`)
+        mismatches.push(
+          `${testCase.id} ${op}: own error=${own.error || 'none'}, manifold-3d error=${reference.error || 'none'}`,
+        )
       }
       continue
     }
@@ -133,4 +151,6 @@ for (const testCase of corpus.cases) {
 if (mismatches.length > 0) {
   throw new Error(`Differential failures are bugs; no snapshot was updated:\n${mismatches.join('\n')}`)
 }
-console.log(`manifold-3d differential: ${corpus.cases.length} cases, ${actual.results.length} booleans, ${comparisons} metric comparisons passed`)
+console.log(
+  `manifold-3d differential: ${corpus.cases.length} cases, ${actual.results.length} booleans, ${comparisons} metric comparisons passed`,
+)

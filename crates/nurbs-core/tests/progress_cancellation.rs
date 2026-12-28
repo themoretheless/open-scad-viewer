@@ -4,6 +4,7 @@ use nurbs_core::{
     curve::Curve,
     curve_tessellation,
     numerics::progress::{Watcher, is_cancelled, watched},
+    practical_operations::{SurfaceSample, fit_surface_least_squares_fixed_corners},
     shared_tessellation::{self, Seam, Side},
     surface::Surface,
     surface_tessellation,
@@ -110,6 +111,20 @@ fn shared_and_watertight_tessellation_tell_how_far_they_are() {
     let level =
         || watertight::tessellate_lods(&input, &[SEAM], &sides, &levels[..1], 100_000, 1_000_000);
     assert_watched(level);
+}
+
+#[test]
+fn a_fit_with_many_unknowns_can_be_stopped_while_it_is_solved() {
+    let samples = (0..20 * 20)
+        .map(|i| {
+            let uv = [i / 20, i % 20].map(|k| k as f64 / 19.);
+            SurfaceSample {
+                uv,
+                point: [uv[0], uv[1], (3. * uv[0]).sin() * uv[1]],
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_watched(|| fit_surface_least_squares_fixed_corners(&samples, [3, 3], [12, 12], 1.));
 }
 
 #[test]

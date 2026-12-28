@@ -123,3 +123,30 @@ fn rush_comments_and_malformed_strings_are_handled_by_release_lexer() {
     assert!(compile("show sphere(2mm) /* unclosed").is_err());
     assert!(compile("name = \"unclosed\nshow sphere(2mm)").is_err());
 }
+
+#[test]
+fn offsets_name_their_corners() {
+    let node = |text: &str| {
+        let source = format!("show rectangle([4mm, 4mm]).{text}.extrude(1mm)");
+        compile(&source).map(|graph| graph["nodes"][1].clone())
+    };
+    assert!(node("offset(1mm)").unwrap()["mode"].is_null());
+    assert_eq!(node("offset(delta: 1mm)").unwrap()["mode"], "delta");
+    assert_eq!(
+        node("offset(delta: 1mm, chamfer: false)").unwrap()["mode"],
+        "delta"
+    );
+    for text in [
+        "offset(delta: 1mm, chamfer: true)",
+        "offset(chamfer: true, delta: 1mm)",
+    ] {
+        assert_eq!(node(text).unwrap()["mode"], "chamfer", "{text}");
+    }
+    for text in [
+        "offset(delta: 1mm, chamfer: 2)",
+        "offset(delta: 1mm, delta: 1mm)",
+        "offset(chamfer: true)",
+    ] {
+        assert!(node(text).is_err(), "{text}");
+    }
+}

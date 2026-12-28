@@ -29,13 +29,11 @@ const {
   nextTick,
   reactive: vueReactive,
   ref: vueRef,
-  watchEffect: vueWatchEffect,
 } = await import('vue')
 const {
   batch: svetBatch,
   compileFormaAst,
   computed: svetComputed,
-  effect: svetEffect,
   For: SvetFor,
   getGraphTelemetry,
   h: svetH,
@@ -259,12 +257,8 @@ async function runBenchmarks() {
   // Pre-parsed AOT AST (standard in Svet via compileFormaAst)
   const precompiledAsts = uiFiles.map(f => parseFormaSource(rawUiSources[f]))
   const initSvetMount = initialRegionState()
-  const sharedSignals = Object.fromEntries(
-    Object.entries(initSvetMount).map(([k, v]) => [k, svetSignal(v)]),
-  )
-  const mountedSvetInstances = precompiledAsts.map(ast =>
-    compileFormaAst(ast, { viewModel: sharedSignals }),
-  )
+  const sharedSignals = Object.fromEntries(Object.entries(initSvetMount).map(([k, v]) => [k, svetSignal(v)]))
+  const mountedSvetInstances = precompiledAsts.map(ast => compileFormaAst(ast, { viewModel: sharedSignals }))
   let svetMountTotal = 0
   for (let i = 0; i < MOUNT_ITERS; i++) {
     const hostEl = document.createElement('div')
@@ -395,12 +389,13 @@ async function runBenchmarks() {
               'li',
               {
                 key: m.index,
-                class: ['scene-item', vueSelectedIdx.value === m.index ? 'selected' : '', !m.visible ? 'dimmed' : ''].join(' '),
+                class: [
+                  'scene-item',
+                  vueSelectedIdx.value === m.index ? 'selected' : '',
+                  !m.visible ? 'dimmed' : '',
+                ].join(' '),
               },
-              [
-                vueH('span', { class: 'item-name' }, m.name),
-                vueH('span', { class: 'item-meta' }, `${m.triangles} Δ`),
-              ],
+              [vueH('span', { class: 'item-name' }, m.name), vueH('span', { class: 'item-meta' }, `${m.triangles} Δ`)],
             ),
           ),
         )
@@ -437,8 +432,7 @@ async function runBenchmarks() {
           svetH(
             'li',
             {
-              className: () =>
-                `scene-item ${m.selected() ? 'selected' : ''} ${!m.visible() ? 'dimmed' : ''}`,
+              className: () => `scene-item ${m.selected() ? 'selected' : ''} ${!m.visible() ? 'dimmed' : ''}`,
             },
             svetH('span', { className: 'item-name' }, m.name),
             svetH('span', { className: 'item-meta' }, `${m.triangles} Δ`),
@@ -473,9 +467,7 @@ async function runBenchmarks() {
   // =========================================================================
   const REORDER_ITERS = 100
   const vueReorderHost = document.createElement('div')
-  const vueList = vueRef(
-    Array.from({ length: MESH_COUNT }, (_, i) => ({ id: i, label: `Mesh #${i}` })),
-  )
+  const vueList = vueRef(Array.from({ length: MESH_COUNT }, (_, i) => ({ id: i, label: `Mesh #${i}` })))
   const vueReorderApp = createApp({
     setup() {
       return () =>
@@ -507,9 +499,7 @@ async function runBenchmarks() {
 
   resetReactiveSystem()
   const svetReorderHost = document.createElement('div')
-  const svetListSig = svetSignal(
-    Array.from({ length: MESH_COUNT }, (_, i) => ({ id: i, label: `Mesh #${i}` })),
-  )
+  const svetListSig = svetSignal(Array.from({ length: MESH_COUNT }, (_, i) => ({ id: i, label: `Mesh #${i}` })))
   const svetReorderMount = svetMount(
     () =>
       svetH(
@@ -594,9 +584,7 @@ async function runBenchmarks() {
     value: svetSignal(10 + i),
   }))
   const svetDerived = svetParams.map((p, i) =>
-    svetComputed(() =>
-      Math.round((p.value() * 2 + svetParams[(i + 1) % PARAM_COUNT].value()) * 1.5),
-    ),
+    svetComputed(() => Math.round((p.value() * 2 + svetParams[(i + 1) % PARAM_COUNT].value()) * 1.5)),
   )
   const svetParamMount = svetMount(
     () =>
@@ -673,9 +661,7 @@ async function runBenchmarks() {
     exportTitle: 'Экспорт модели',
     exportLabel: 'Экспорт',
   }
-  const sharedTopbarVm = Object.fromEntries(
-    Object.entries(topbarInit).map(([k, v]) => [k, svetSignal(v)]),
-  )
+  const sharedTopbarVm = Object.fromEntries(Object.entries(topbarInit).map(([k, v]) => [k, svetSignal(v)]))
   const topbarInst = compileFormaAst(topbarAst, { viewModel: sharedTopbarVm })
   // Warm up one cycle to measure WASM arena capacity stability
   {

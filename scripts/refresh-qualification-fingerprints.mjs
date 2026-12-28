@@ -5,7 +5,17 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REFREEZE_CORE, digest, jsonBytes, shaRecord, bundleBytes, ordinaryBytes, snapshotFiles, publishExclusive, assertNoCandidateResults as assertCandidateResultsAbsent } from './qualificationRefreezeCore.mjs'
+import {
+  REFREEZE_CORE,
+  digest,
+  jsonBytes,
+  shaRecord,
+  bundleBytes,
+  ordinaryBytes,
+  snapshotFiles,
+  publishExclusive,
+  assertNoCandidateResults as assertCandidateResultsAbsent,
+} from './qualificationRefreezeCore.mjs'
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const REFRESH_SCRIPT = 'scripts/refresh-qualification-fingerprints.mjs'
@@ -201,11 +211,9 @@ export const REFRESH_OUTPUTS = Object.freeze({
 })
 const oldFingerprint = 'docs/qualification/g0-toolchain-fingerprints-v120.json'
 const oldPlan = 'docs/qualification/semantic-manifold-g1-plan-v137.json'
-const oldStatus = 'docs/qualification/g0-v120-g1-v137-refreeze-status-v1.json'
-const oldReview = 'docs/qualification/g0-v120-g1-v137-refreeze-review.md'
 const githubEnvironment = 'docs/qualification/environment-freeze/g1-github-actions-v44.json'
-import {FROZEN_ARCHIVES} from './qualificationFrozenArchives.mjs'
-import {PATH_RENAMES_SINCE_V105} from './qualificationPathRenamesV106.mjs'
+import { FROZEN_ARCHIVES } from './qualificationFrozenArchives.mjs'
+import { PATH_RENAMES_SINCE_V105 } from './qualificationPathRenamesV106.mjs'
 
 /** A bound path that no longer exists is rebound to its recorded git rename target. */
 export function followPathRename(root, path) {
@@ -213,22 +221,26 @@ export function followPathRename(root, path) {
   const renamed = Object.hasOwn(PATH_RENAMES_SINCE_V105, path) ? PATH_RENAMES_SINCE_V105[path] : null
   return renamed && existsSync(resolve(root, renamed)) ? renamed : path
 }
-export {FROZEN_ARCHIVES}
+export { FROZEN_ARCHIVES }
 
 export function artifactBindingChanges(kind, before, after) {
-  const changes=[]
-    const nextById = new Map(after.map(item => [item.id, item]))
-    for (const item of before) {
-      const next = nextById.get(item.id)
-      const oldHash = typeof item.sha256 === 'string' ? item.sha256 : item.sha256.value
-      const nextHash = next ? typeof next.sha256 === 'string' ? next.sha256 : next.sha256.value : null
-      if (oldHash !== nextHash) changes.push({ kind, id: item.id, previousSha256: oldHash, currentSha256: nextHash })
-    }
-    const previousIds = new Set(before.map(item => item.id))
-    for (const item of after.filter(item => !previousIds.has(item.id))) {
-      changes.push({kind, id:item.id, previousSha256:null,
-        currentSha256:typeof item.sha256 === 'string' ? item.sha256 : item.sha256.value})
-    }
+  const changes = []
+  const nextById = new Map(after.map(item => [item.id, item]))
+  for (const item of before) {
+    const next = nextById.get(item.id)
+    const oldHash = typeof item.sha256 === 'string' ? item.sha256 : item.sha256.value
+    const nextHash = next ? (typeof next.sha256 === 'string' ? next.sha256 : next.sha256.value) : null
+    if (oldHash !== nextHash) changes.push({ kind, id: item.id, previousSha256: oldHash, currentSha256: nextHash })
+  }
+  const previousIds = new Set(before.map(item => item.id))
+  for (const item of after.filter(item => !previousIds.has(item.id))) {
+    changes.push({
+      kind,
+      id: item.id,
+      previousSha256: null,
+      currentSha256: typeof item.sha256 === 'string' ? item.sha256 : item.sha256.value,
+    })
+  }
   return changes
 }
 
@@ -236,15 +248,26 @@ export function refreshInputPaths(root = defaultRoot) {
   const fingerprint = JSON.parse(ordinaryBytes(root, oldFingerprint))
   const plan = JSON.parse(ordinaryBytes(root, oldPlan))
   const ownRust = JSON.parse(ordinaryBytes(root, OWN_RUST_EVIDENCE))
-  return [...new Set([
-    ...Object.keys(FROZEN_ARCHIVES), REFRESH_SCRIPT, REFRESH_REVIEW, REFREEZE_CORE,
-    githubEnvironment, ...REFRESH_EXECUTORS, ...MODULE_DELIVERY_PATHS,
-    OWN_RUST_EVIDENCE, ...RUNTIME_EVIDENCE_PATHS, ...INTEGRATION_INPUT_PATHS,
-    ...ownRust.sourceBundle.paths.map(path => followPathRename(root, path)),
-    ...fingerprint.artifacts.map(item => followPathRename(root, item.path)),
-    ...plan.bindings.artifacts.map(item => followPathRename(root, item.path)),
-    ...plan.bindings.bundles.flatMap(item => item.paths).map(path => followPathRename(root, path)),
-  ])].filter(path => existsSync(resolve(root, path))).sort()
+  return [
+    ...new Set([
+      ...Object.keys(FROZEN_ARCHIVES),
+      REFRESH_SCRIPT,
+      REFRESH_REVIEW,
+      REFREEZE_CORE,
+      githubEnvironment,
+      ...REFRESH_EXECUTORS,
+      ...MODULE_DELIVERY_PATHS,
+      OWN_RUST_EVIDENCE,
+      ...RUNTIME_EVIDENCE_PATHS,
+      ...INTEGRATION_INPUT_PATHS,
+      ...ownRust.sourceBundle.paths.map(path => followPathRename(root, path)),
+      ...fingerprint.artifacts.map(item => followPathRename(root, item.path)),
+      ...plan.bindings.artifacts.map(item => followPathRename(root, item.path)),
+      ...plan.bindings.bundles.flatMap(item => item.paths).map(path => followPathRename(root, path)),
+    ]),
+  ]
+    .filter(path => existsSync(resolve(root, path)))
+    .sort()
 }
 
 export function refreshBinaryInputPaths(root = defaultRoot) {
@@ -256,11 +279,14 @@ export function assertRefreshStable(prepared) {
   assertNoCandidateResults(prepared.root)
   const current = snapshotFiles(prepared.root, [...prepared.snapshot.keys()])
   assert.deepEqual(current, prepared.snapshot, 'Bound sources or archived evidence changed during re-freeze')
-  assert.deepEqual({
-    path: prepared.ownRustWasm.path,
-    ...shaRecord(readFileSync(resolve(prepared.root, prepared.ownRustWasm.path))),
-  },
-    prepared.ownRustWasm, 'Bound own-Rust WASM changed during re-freeze')
+  assert.deepEqual(
+    {
+      path: prepared.ownRustWasm.path,
+      ...shaRecord(readFileSync(resolve(prepared.root, prepared.ownRustWasm.path))),
+    },
+    prepared.ownRustWasm,
+    'Bound own-Rust WASM changed during re-freeze',
+  )
 }
 
 function assertNoCandidateResults(root) {
@@ -277,7 +303,10 @@ export function prepareQualificationRefresh({
   assert(/^\d{4}-\d{2}-\d{2}$/u.test(recordedAt ?? ''), 'recordedAt must be YYYY-MM-DD')
   assert(new Date(`${recordedAt}T00:00:00Z`).toISOString().slice(0, 10) === recordedAt, 'Invalid calendar date')
   assert(typeof reason === 'string' && reason.trim().length >= 20, 'A concrete amendment reason is required')
-  assert(typeof observedRustcVersionLine === 'string' && /^rustc [^\r\n]+$/u.test(observedRustcVersionLine), 'An observed rustc version line is required')
+  assert(
+    typeof observedRustcVersionLine === 'string' && /^rustc [^\r\n]+$/u.test(observedRustcVersionLine),
+    'An observed rustc version line is required',
+  )
   const root = resolve(repositoryRoot)
   assertNoCandidateResults(root)
   const snapshot = snapshotFiles(root, refreshInputPaths(root))
@@ -290,17 +319,24 @@ export function prepareQualificationRefresh({
   assert.equal(previousPlan.oracle.caseCount, 65)
   assert.equal(previousPlan.lifecycle.qualificationClaim, 'none')
   const immutableArtifacts = new Set([
-    'frozen-oracle-manifest', 'frozen-reference-oracle', 'frozen-reference-direct-evaluator',
-    'qualification-plan-schema', 'g1-runtime-browser-bindings',
+    'frozen-oracle-manifest',
+    'frozen-reference-oracle',
+    'frozen-reference-direct-evaluator',
+    'qualification-plan-schema',
+    'g1-runtime-browser-bindings',
   ])
   for (const artifact of previousPlan.bindings.artifacts) {
     assert.equal(artifact.sha256.state, 'frozen', `Unresolved binding: ${artifact.id}`)
     if (immutableArtifacts.has(artifact.id)) {
-      assert.equal(snapshot.get(artifact.path).sha256, artifact.sha256.value,
-        `Frozen oracle/schema/environment cannot be amended by this refresh: ${artifact.id}`)
+      assert.equal(
+        snapshot.get(artifact.path).sha256,
+        artifact.sha256.value,
+        `Frozen oracle/schema/environment cannot be amended by this refresh: ${artifact.id}`,
+      )
     }
   }
-  const channel = ordinaryBytes(root, 'rust-toolchain.toml').toString('utf8')
+  const channel = ordinaryBytes(root, 'rust-toolchain.toml')
+    .toString('utf8')
     .match(/^channel\s*=\s*"([^"]+)"/mu)?.[1]
   assert(channel, 'Pinned Rust toolchain channel is missing')
   const fingerprint = structuredClone(previousFingerprint)
@@ -310,7 +346,8 @@ export function prepareQualificationRefresh({
   fingerprint.previousFingerprintSha256 = FROZEN_ARCHIVES[oldFingerprint]
   fingerprint.purpose = reason.trim()
   fingerprint.claimBoundary.excludes = [
-    'Full SPDX SBOM', 'Playwright qualification locks',
+    'Full SPDX SBOM',
+    'Playwright qualification locks',
     'Any rewrite of G0 v1-v120 or G1 v1 through v137',
     'G0 closure, G1 qualification, completed clean work, or production cutover',
   ]
@@ -323,35 +360,57 @@ export function prepareQualificationRefresh({
   ]
   fingerprint.toolchain.rustChannel = channel
   fingerprint.toolchain.observedRustcVersionLine = observedRustcVersionLine
-  fingerprint.artifacts = previousFingerprint.artifacts.map(item => ({ ...item, path: followPathRename(root, item.path) }))
-    .filter(item => snapshot.has(item.path)).map(item => ({ ...item, ...snapshot.get(item.path) }))
+  fingerprint.artifacts = previousFingerprint.artifacts
+    .map(item => ({ ...item, path: followPathRename(root, item.path) }))
+    .filter(item => snapshot.has(item.path))
+    .map(item => ({ ...item, ...snapshot.get(item.path) }))
   const ownRust = JSON.parse(ordinaryBytes(root, OWN_RUST_EVIDENCE))
-  assert.deepEqual(ownRust.sourceBundle.paths, [...ownRust.sourceBundle.paths].sort(),
-    'Own-Rust source bundle paths must be sorted')
+  assert.deepEqual(
+    ownRust.sourceBundle.paths,
+    [...ownRust.sourceBundle.paths].sort(),
+    'Own-Rust source bundle paths must be sorted',
+  )
   const wasmBytes = readFileSync(resolve(root, ownRust.wasm.path))
   const observedWasmSha256 = digest(wasmBytes)
-  const recordedWasm = (ownRust.wasm.variants ?? [ownRust.wasm])
-    .find(variant => variant.sha256 === observedWasmSha256)
+  const recordedWasm = (ownRust.wasm.variants ?? [ownRust.wasm]).find(variant => variant.sha256 === observedWasmSha256)
   assert(recordedWasm, 'Own-Rust WASM fingerprint does not match a recorded build artifact')
-  assert(wasmBytes.byteLength > 0 && wasmBytes.byteLength <= 16 * 1024 * 1024,
-    'Own-Rust WASM exceeds the bounded artifact size')
-  if (recordedWasm.byteLength !== null) assert.equal(wasmBytes.byteLength, recordedWasm.byteLength,
-    'Own-Rust WASM byte length does not match recorded bytes')
+  assert(
+    wasmBytes.byteLength > 0 && wasmBytes.byteLength <= 16 * 1024 * 1024,
+    'Own-Rust WASM exceeds the bounded artifact size',
+  )
+  if (recordedWasm.byteLength !== null)
+    assert.equal(
+      wasmBytes.byteLength,
+      recordedWasm.byteLength,
+      'Own-Rust WASM byte length does not match recorded bytes',
+    )
   const survivingOwnRustPaths = ownRust.sourceBundle.paths.filter(path => snapshot.has(path))
   if (survivingOwnRustPaths.length === ownRust.sourceBundle.paths.length) {
-    const sourceBundle = Buffer.concat(ownRust.sourceBundle.paths.flatMap(path => [
-      Buffer.from(path), Buffer.from([0]), ordinaryBytes(root, path), Buffer.from('\n'),
-    ]))
-    assert.equal(digest(sourceBundle), ownRust.sourceBundle.sha256,
-      'Own-Rust source fingerprint does not match final source bytes')
+    const sourceBundle = Buffer.concat(
+      ownRust.sourceBundle.paths.flatMap(path => [
+        Buffer.from(path),
+        Buffer.from([0]),
+        ordinaryBytes(root, path),
+        Buffer.from('\n'),
+      ]),
+    )
+    assert.equal(
+      digest(sourceBundle),
+      ownRust.sourceBundle.sha256,
+      'Own-Rust source fingerprint does not match final source bytes',
+    )
   }
   // With retired local paths, the historical whole-bundle digest cannot be reproduced.
   // OwnRust86 remains immutable historical evidence; every surviving path is rebound separately below.
   const existingArtifactIds = new Set(fingerprint.artifacts.map(item => item.id))
   const existingArtifactPaths = new Set(fingerprint.artifacts.map(item => item.path))
-  let nextGeometryIndex = Math.max(0, ...fingerprint.artifacts
-    .map(item => /^geometry-v3-source-(\d+)$/u.exec(item.id)?.[1])
-    .filter(Boolean).map(Number))
+  let nextGeometryIndex = Math.max(
+    0,
+    ...fingerprint.artifacts
+      .map(item => /^geometry-v3-source-(\d+)$/u.exec(item.id)?.[1])
+      .filter(Boolean)
+      .map(Number),
+  )
   const geometryArtifacts = [
     { id: 'own-rust-cad-v86-evidence', path: OWN_RUST_EVIDENCE },
     ...[...ownRust.sourceBundle.paths, ...INTEGRATION_INPUT_PATHS]
@@ -362,9 +421,11 @@ export function prepareQualificationRefresh({
         path,
       })),
   ]
-  fingerprint.artifacts.push(...geometryArtifacts
-    .filter(item => !existingArtifactIds.has(item.id))
-    .map(item => ({ ...item, ...snapshot.get(item.path) })))
+  fingerprint.artifacts.push(
+    ...geometryArtifacts
+      .filter(item => !existingArtifactIds.has(item.id))
+      .map(item => ({ ...item, ...snapshot.get(item.path) })),
+  )
   const qualificationArtifacts = [
     { id: 'g1-v138-github-workflow', path: '.github/workflows/g1-qualification-clean.yml' },
     { id: 'g1-v138-github-harness', path: 'scripts/g1-github-actions.mjs' },
@@ -372,13 +433,18 @@ export function prepareQualificationRefresh({
     { id: 'g1-v138-ubuntu-selector', path: 'scripts/run-g1-ubuntu-docker-fragment.mjs' },
     { id: 'g1-v138-github-environment', path: githubEnvironment },
   ]
-  fingerprint.artifacts.push(...qualificationArtifacts
-    .filter(item => !existingArtifactPaths.has(item.path))
-    .map(item => ({ ...item, ...snapshot.get(item.path) })))
+  fingerprint.artifacts.push(
+    ...qualificationArtifacts
+      .filter(item => !existingArtifactPaths.has(item.path))
+      .map(item => ({ ...item, ...snapshot.get(item.path) })),
+  )
   fingerprint.knownDrift = previousFingerprint.artifacts
     .filter(item => item.sha256 !== snapshot.get(followPathRename(root, item.path))?.sha256)
-    .map(item => ({ relativeTo: oldFingerprint, bindingId: item.id,
-      note: `Current bytes are newly bound in v121; v120 remains archived. ${reason.trim()}` }))
+    .map(item => ({
+      relativeTo: oldFingerprint,
+      bindingId: item.id,
+      note: `Current bytes are newly bound in v121; v120 remains archived. ${reason.trim()}`,
+    }))
 
   const plan = structuredClone(previousPlan)
   for (const artifact of plan.bindings.artifacts) artifact.path = followPathRename(root, artifact.path)
@@ -387,8 +453,10 @@ export function prepareQualificationRefresh({
   }
   plan.planId = 'semantic-manifold-g1-plan-v138'
   plan.processAmendment = {
-    kind: 'post-freeze-harness-amendment', previousPlanId: previousPlan.planId,
-    previousPlanSha256: FROZEN_ARCHIVES[oldPlan], reason: reason.trim(),
+    kind: 'post-freeze-harness-amendment',
+    previousPlanId: previousPlan.planId,
+    previousPlanSha256: FROZEN_ARCHIVES[oldPlan],
+    reason: reason.trim(),
     changes: [
       'Recompute artifact and canonical bundle digests from current source bytes.',
       'Bind the exact GitHub Actions workflow, evidence-producing harness, selectors, and hosted-runner image identities.',
@@ -400,11 +468,18 @@ export function prepareQualificationRefresh({
       'Scope, oracle and comparator bytes, claim boundary, reset rules, unresolved u07 and production cutover prohibition.',
       'Prior evidence remains discovery-only; qualificationClaim stays none and qualificationApproval stays not-approved.',
     ],
-    priorEvidenceTreatment: 'discovery-only', qualificationClaim: 'none',
+    priorEvidenceTreatment: 'discovery-only',
+    qualificationClaim: 'none',
   }
   const candidateBundle = plan.bindings.bundles.find(bundle => bundle.id === 'g1-candidate-bundle')
   assert(candidateBundle, 'G1 candidate bundle is missing')
-  for (const path of ['src/core/ownRustCadEvidence.ts', OWN_RUST_EVIDENCE, ...RUNTIME_EVIDENCE_PATHS, ...INTEGRATION_INPUT_PATHS, ...MODULE_DELIVERY_PATHS]) {
+  for (const path of [
+    'src/core/ownRustCadEvidence.ts',
+    OWN_RUST_EVIDENCE,
+    ...RUNTIME_EVIDENCE_PATHS,
+    ...INTEGRATION_INPUT_PATHS,
+    ...MODULE_DELIVERY_PATHS,
+  ]) {
     if (!candidateBundle.paths.includes(path)) candidateBundle.paths.push(path)
   }
   candidateBundle.paths.sort()
@@ -418,9 +493,11 @@ export function prepareQualificationRefresh({
     plan.bindings.artifacts.push({
       id: 'g1-github-actions-environment-v44',
       path: githubEnvironment,
-      purpose: 'Exact hosted runner labels/image versions, action commit pins, source-SHA protocol, and downloaded archive identity-only boundary for V42 (observed hosted images and downloaded browser payloads).',
+      purpose:
+        'Exact hosted runner labels/image versions, action commit pins, source-SHA protocol, and downloaded archive identity-only boundary for V42 (observed hosted images and downloaded browser payloads).',
       sha256: {
-        state: 'frozen', algorithm: 'sha256',
+        state: 'frozen',
+        algorithm: 'sha256',
         value: snapshot.get(githubEnvironment).sha256,
         byteLength: snapshot.get(githubEnvironment).byteLength,
         verifiedBy: 'qualification validator and GitHub preflight recompute exact bytes and enforce every identity',
@@ -452,8 +529,10 @@ export function prepareQualificationRefresh({
   }
   plan.executionProtocol.candidateRunId = 'semantic-manifold-g1-candidate-run-v138'
   plan.executionProtocol.resultPath = 'output/qualification/semantic-manifold-g1-candidate-run-v138/result.json'
-  plan.executionProtocol.cleanRunDefinition[0] = previousPlan.executionProtocol.cleanRunDefinition[0]
-    .replace('exact v137 frozen artifact', 'exact v138 frozen artifact')
+  plan.executionProtocol.cleanRunDefinition[0] = previousPlan.executionProtocol.cleanRunDefinition[0].replace(
+    'exact v137 frozen artifact',
+    'exact v138 frozen artifact',
+  )
   assert.equal(plan.executionProtocol.priorResultsMayBeImported, false)
   assert.equal(plan.approvals.qualificationApproval, 'not-approved')
   assert(plan.matrix.every(row => row.evidenceState === 'not-executed-clean-post-freeze'))
@@ -463,22 +542,38 @@ export function prepareQualificationRefresh({
     ['g0-artifact', previousFingerprint.artifacts, fingerprint.artifacts],
     ['g1-artifact', previousPlan.bindings.artifacts, plan.bindings.artifacts],
     ['g1-bundle', previousPlan.bindings.bundles, plan.bindings.bundles],
-  ].flatMap(([kind,before,after])=>artifactBindingChanges(kind,before,after))
+  ].flatMap(([kind, before, after]) => artifactBindingChanges(kind, before, after))
   const status = {
-    schema: 'open-scad-viewer/qualification-refreeze-status', schemaVersion: 1,
-    statusId: 'g0-v121-g1-v138-refreeze-status-v1', recordedAt, reason: reason.trim(),
-    qualificationClaim: 'none', qualificationApproval: 'not-approved', g0Closed: false,
-    priorEvidenceTreatment: 'discovery-only', priorResultsMayBeImported: false,
+    schema: 'open-scad-viewer/qualification-refreeze-status',
+    schemaVersion: 1,
+    statusId: 'g0-v121-g1-v138-refreeze-status-v1',
+    recordedAt,
+    reason: reason.trim(),
+    qualificationClaim: 'none',
+    qualificationApproval: 'not-approved',
+    g0Closed: false,
+    priorEvidenceTreatment: 'discovery-only',
+    priorResultsMayBeImported: false,
     candidateRunId: plan.executionProtocol.candidateRunId,
-    completedWorkUnits: 0, completedCleanRuns: 0, plannedWorkUnits: 4740,
+    completedWorkUnits: 0,
+    completedCleanRuns: 0,
+    plannedWorkUnits: 4740,
     pendingRows: plan.matrix.map(row => ({
-      id: row.id, environmentIds: row.executionEnvironmentIds,
+      id: row.id,
+      environmentIds: row.executionEnvironmentIds,
       cleanRunsRequiredPerEnvironment: row.work.cleanRunsRequired,
-      completedCleanRuns: 0, completedWorkUnits: 0, plannedWorkUnits: row.work.plannedUnits,
+      completedCleanRuns: 0,
+      completedWorkUnits: 0,
+      plannedWorkUnits: row.work.plannedUnits,
     })),
     archives: Object.entries(FROZEN_ARCHIVES).map(([path, sha256]) => ({ path, sha256 })),
-    artifacts: Object.entries(artifactBytes).map(([id, bytes]) => ({ id, path: REFRESH_OUTPUTS[id], ...shaRecord(bytes) })),
-    inputSnapshot: { canonicalization: 'UTF-8 records sorted by path: path + NUL + lowercase-file-sha256 + LF',
+    artifacts: Object.entries(artifactBytes).map(([id, bytes]) => ({
+      id,
+      path: REFRESH_OUTPUTS[id],
+      ...shaRecord(bytes),
+    })),
+    inputSnapshot: {
+      canonicalization: 'UTF-8 records sorted by path: path + NUL + lowercase-file-sha256 + LF',
       ...shaRecord(bundleBytes([...snapshot.keys()], snapshot)),
       files: [...snapshot].map(([path, hash]) => ({ path, ...hash })),
     },
@@ -491,7 +586,12 @@ export function prepareQualificationRefresh({
   }
   artifactBytes.status = jsonBytes(status)
   const prepared = {
-    root, snapshot, fingerprint, plan, status, artifactBytes,
+    root,
+    snapshot,
+    fingerprint,
+    plan,
+    status,
+    artifactBytes,
     ownRustWasm: { path: ownRust.wasm.path, ...shaRecord(wasmBytes) },
   }
   assertRefreshStable(prepared)
@@ -508,7 +608,10 @@ function main(argv) {
   const values = new Map()
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
-    if (arg === '--check' || arg === '--write') { mode = arg.slice(2); continue }
+    if (arg === '--check' || arg === '--write') {
+      mode = arg.slice(2)
+      continue
+    }
     assert(['--recorded-at', '--reason'].includes(arg), `Unknown argument: ${arg}`)
     const value = argv[++index]
     assert(value && !value.startsWith('--') && !values.has(arg), `Missing/duplicate argument: ${arg}`)
@@ -519,15 +622,35 @@ function main(argv) {
   }
   const prepared = prepareQualificationRefresh({
     recordedAt: values.get('--recorded-at') ?? new Date().toISOString().slice(0, 10),
-    reason: values.get('--reason') ?? 'Re-freeze current SVG/BRep dependency, notice and source changes; preserve the finite G1 contract and reset all clean-run work.',
+    reason:
+      values.get('--reason') ??
+      'Re-freeze current SVG/BRep dependency, notice and source changes; preserve the finite G1 contract and reset all clean-run work.',
     observedRustcVersionLine: execFileSync('rustc', ['--version'], { cwd: defaultRoot, encoding: 'utf8' }).trim(),
   })
   if (mode === 'write') publishQualificationRefresh(prepared)
-  console.log(JSON.stringify({ mode, written: mode === 'write', qualificationClaim: 'none',
-    completedWorkUnits: 0, plannedWorkUnits: 4740, changedBindings: prepared.status.changedBindings,
-    artifacts: prepared.status.artifacts, statusPath: REFRESH_OUTPUTS.status }, null, 2))
+  console.log(
+    JSON.stringify(
+      {
+        mode,
+        written: mode === 'write',
+        qualificationClaim: 'none',
+        completedWorkUnits: 0,
+        plannedWorkUnits: 4740,
+        changedBindings: prepared.status.changedBindings,
+        artifacts: prepared.status.artifacts,
+        statusPath: REFRESH_OUTPUTS.status,
+      },
+      null,
+      2,
+    ),
+  )
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main(process.argv.slice(2)) } catch (error) { console.error(error.message); process.exitCode = 1 }
+  try {
+    main(process.argv.slice(2))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }

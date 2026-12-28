@@ -2,8 +2,8 @@ use super::*;
 use crate::analysis::surface_classify::classify_surface;
 use nurbs_core::surface::Surface;
 
-/// Face-deletion strategy. `Auto` uses planar-neighbor → extend and
-/// curved/freeform-neighbor → patch; `Cap` is always an explicit request.
+/// Face-deletion strategy. `Auto` extends the neighbors of a flat face
+/// and puts a flat patch in place of a curved one, or extends when none fits; `Cap` is always an explicit request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteFaceStrategy {
     Auto,
@@ -29,6 +29,8 @@ impl DeleteFaceOptions {
 pub struct DeleteFaceReport {
     pub model: Model,
     pub deleted_face: usize,
+    /// Other faces of the same smooth strip, deleted with it.
+    pub deleted_with: Vec<usize>,
     pub strategy: DeleteFaceStrategy,
     pub extended_supports: Option<[usize; 2]>,
     pub audit: Option<SolidAuditCertificate>,
@@ -86,27 +88,17 @@ pub fn recommend_delete_face_strategy(
 ) -> Result<DeleteFaceStrategy> {
     let mut guard = budget.guard("delete-face-strategy");
     guard.check()?;
-    let neighbors = neighbors_of(model, face, &mut guard)?;
+    neighbors_of(model, face, &mut guard)?;
     let source_class = classify_surface(
         &model.faces[face].surface,
         model.tolerance_mm.max(1e-7),
         budget,
     )?;
-    let mut all_planar = source_class.class == SurfaceClass::Plane;
-    for neighbor in neighbors {
-        guard.tick()?;
-        let class = classify_surface(
-            &model.faces[neighbor].surface,
-            model.tolerance_mm.max(1e-7),
-            budget,
-        )?;
-        all_planar &= class.class == SurfaceClass::Plane;
+    // A flat patch in the place of a flat face changes nothing.
+    if source_class.class == SurfaceClass::Plane {
+        return Ok(DeleteFaceStrategy::Extend);
     }
-    Ok(if all_planar {
-        DeleteFaceStrategy::Extend
-    } else {
-        DeleteFaceStrategy::Patch
-    })
+    Ok(DeleteFaceStrategy::Patch)
 }
 
 fn delete_extend(
@@ -115,12 +107,6 @@ fn delete_extend(
     budget: &Budget,
     guard: &mut BudgetGuard,
 ) -> Result<DeleteFaceReport> {
-    face_plane_fit(source, face).map_err(|_| {
-        error(
-            DELETE_UNSUPPORTED,
-            format!("Face {face} is not planar; extend needs a planar lid"),
-        )
-    })?;
     let boundary = &source.faces[face];
     if !boundary.holes.is_empty() || source.loops[boundary.outer].coedges.len() != 4 {
         return Err(error(
@@ -144,6 +130,20 @@ fn delete_extend(
         })
         .collect::<Result<_>>()?;
 
+    let planar = |f: usize| {
+        let near = classify_surface(
+            &source.faces[f].surface,
+            source.tolerance_mm.max(1e-7),
+            budget,
+        )?;
+        Ok::<_, Error>(near.class == SurfaceClass::Plane)
+    };
+    for f in std::iter::once(face).chain(neighbors.iter().copied()) {
+        if !planar(f)? {
+            return delete_curved(source, face, guard);
+        }
+    }
+
     // Opposite loop edges are the support candidates. The other opposite pair
     // closes the two prism ends, exactly as in fillet suppression (870).
     for (a, b) in [(0, 2), (1, 3)] {
@@ -162,12 +162,13 @@ fn delete_extend(
             radius_max: 0.,
             supports,
         };
-        let (staged, _, _) = suppress_fillet_chain(source, &chain, guard).map_err(|e| {
+        let done = suppress_fillet_chain(source, &chain, guard).map_err(|e| {
             error(
                 DELETE_UNSUPPORTED,
                 format!("Extend through supports {supports:?} failed: {}", e.message),
             )
         })?;
+        let staged = done.model;
         let validation = staged.validate()?;
         let audit = crate::solid_audit::audit_solid(&staged)?;
         let euler_characteristic = staged
@@ -176,6 +177,7 @@ fn delete_extend(
         return Ok(DeleteFaceReport {
             model: staged,
             deleted_face: face,
+            deleted_with: Vec::new(),
             strategy: DeleteFaceStrategy::Extend,
             extended_supports: Some(supports),
             audit: Some(audit),
@@ -213,6 +215,7 @@ fn delete_extend(
         return Ok(DeleteFaceReport {
             model: suppressed.model,
             deleted_face: face,
+            deleted_with: Vec::new(),
             strategy: DeleteFaceStrategy::Extend,
             extended_supports: None,
             audit: Some(suppressed.audit),
@@ -225,6 +228,37 @@ fn delete_extend(
         DELETE_DIVERGENT,
         format!("Face {face}: no opposite neighbor-plane pair intersects to close the deletion"),
     ))
+}
+
+/// The surfaces beside the face are not planes: continue them to their section.
+fn delete_curved(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<DeleteFaceReport> {
+    let (healed, mut strip) =
+        super::replace::heal::heal_face(source, face, guard).map_err(|e| {
+            let code = if e.code == SUPPRESS_UNSUPPORTED {
+                DELETE_UNSUPPORTED
+            } else {
+                e.code
+            };
+            error(code, e.message)
+        })?;
+    let validation = healed.model.validate()?;
+    let audit = crate::solid_audit::audit_solid(&healed.model)?;
+    let euler_characteristic = healed
+        .model
+        .shell_euler_characteristic(0)
+        .ok_or_else(|| error(DELETE_UNSUPPORTED, "Extend result has no outer shell"))?;
+    strip.remove(&face);
+    Ok(DeleteFaceReport {
+        model: healed.model,
+        deleted_face: face,
+        deleted_with: strip.into_iter().collect(),
+        strategy: DeleteFaceStrategy::Extend,
+        extended_supports: None,
+        audit: Some(audit),
+        euler_characteristic,
+        boundary_edge_count: validation.boundary_edge_count,
+        max_g0_gap_mm: None,
+    })
 }
 
 fn delete_cap(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<DeleteFaceReport> {
@@ -261,6 +295,7 @@ fn delete_cap(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<De
     Ok(DeleteFaceReport {
         model: staged,
         deleted_face: face,
+        deleted_with: Vec::new(),
         strategy: DeleteFaceStrategy::Cap,
         extended_supports: None,
         audit: None,
@@ -388,6 +423,7 @@ fn delete_patch(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<
         for i in 0..=16 {
             let t = domain[0] + i as f64 / 16. * (domain[1] - domain[0]);
             let uv = pcurve.evaluate(t)?.point;
+            let uv = [uv[0].clamp(0., 1.), uv[1].clamp(0., 1.)];
             let on_patch = patch.evaluate(uv[0], uv[1])?.point;
             let on_edge = curve.evaluate(t)?.point;
             max_g0_gap_mm = max_g0_gap_mm.max(dist(
@@ -413,6 +449,7 @@ fn delete_patch(source: &Model, face: usize, guard: &mut BudgetGuard) -> Result<
     Ok(DeleteFaceReport {
         model: staged,
         deleted_face: face,
+        deleted_with: Vec::new(),
         strategy: DeleteFaceStrategy::Patch,
         extended_supports: None,
         audit: Some(audit),
@@ -441,7 +478,8 @@ pub fn delete_face(
     }
     let mut guard = budget.guard("delete-face");
     guard.check()?;
-    let strategy = if options.strategy == DeleteFaceStrategy::Auto {
+    let automatic = options.strategy == DeleteFaceStrategy::Auto;
+    let strategy = if automatic {
         recommend_delete_face_strategy(source, face, budget)?
     } else {
         options.strategy
@@ -449,7 +487,12 @@ pub fn delete_face(
     match strategy {
         DeleteFaceStrategy::Extend => delete_extend(source, face, budget, &mut guard),
         DeleteFaceStrategy::Cap => delete_cap(source, face, &mut guard),
-        DeleteFaceStrategy::Patch => delete_patch(source, face, &mut guard),
+        DeleteFaceStrategy::Patch => match delete_patch(source, face, &mut guard) {
+            Err(e) if automatic && e.code == DELETE_UNSUPPORTED => {
+                delete_curved(source, face, &mut guard).map_err(|_| e)
+            }
+            other => other,
+        },
         DeleteFaceStrategy::Auto => unreachable!("auto strategy resolved above"),
     }
 }

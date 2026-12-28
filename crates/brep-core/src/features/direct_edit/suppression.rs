@@ -1,8 +1,94 @@
 use super::*;
 
+pub(super) struct Unfilleted {
+    pub(super) model: Model,
+    pub(super) removed_edges: usize,
+    pub(super) new_edges: usize,
+    pub(super) length_mm: f64,
+}
+
+/// Remove the chain and make the supports meet: exactly in a planar body, by
+/// continuing the surfaces around the chain in any other.
+pub(super) fn suppress_fillet_chain(
+    model: &Model,
+    chain: &FilletChain,
+    guard: &mut BudgetGuard,
+) -> Result<Unfilleted> {
+    let planar = match flat_around(model, chain) {
+        Ok(()) => suppress_planar_chain(model, chain, guard),
+        Err(curved) => Err(curved),
+    };
+    match planar {
+        Ok((model, removed_edges, length_mm)) => Ok(Unfilleted {
+            model,
+            removed_edges,
+            new_edges: 1,
+            length_mm,
+        }),
+        Err(planar) if planar.code == SUPPRESS_UNSUPPORTED => {
+            let faces = chain.faces.iter().copied().collect();
+            let healed =
+                super::replace::heal::heal(model, &faces, chain.supports, guard).map_err(|e| {
+                    let code = if e.code == "BREP_RESOURCE_LIMIT" {
+                        e.code
+                    } else {
+                        planar.code
+                    };
+                    error(code, format!("{}; {}", planar.message, e.message))
+                })?;
+            Ok(Unfilleted {
+                model: healed.model,
+                removed_edges: healed.removed_edges,
+                new_edges: healed.new_edges,
+                length_mm: healed.length_mm,
+            })
+        }
+        Err(planar) => Err(planar),
+    }
+}
+
+/// The planar path knows faces by their corners only, and four corners of a
+/// quarter of a cone lie in one plane too.
+fn flat_around(model: &Model, chain: &FilletChain) -> Result<()> {
+    for (f, face) in model.faces.iter().enumerate() {
+        if chain.faces.contains(&f) {
+            continue;
+        }
+        let plane = face_plane_fit(model, f)?;
+        let off = |p: &Vec<f64>| dot(plane.normal, [p[0], p[1], p[2]]) - plane.offset;
+        let bent = |p: &Vec<f64>| off(p).abs() > model.tolerance_mm * 8.;
+        if face.surface.control_points.iter().flatten().any(bent) {
+            return Err(unsupported(format!("Face {f} is curved")));
+        }
+        for coedge in std::iter::once(&face.outer)
+            .chain(&face.holes)
+            .flat_map(|&wire| &model.loops[wire].coedges)
+        {
+            let edge = &model.edges[coedge.edge];
+            let [a, b] = edge.vertices.map(|v| model.vertices[v].point);
+            let along = sub(b, a);
+            let away = |p: &Vec<f64>| {
+                let across = cross(sub([p[0], p[1], p[2]], a), along);
+                norm(across) > model.tolerance_mm * 8. * norm(along)
+            };
+            let on_chain = |f: &usize| {
+                let ring = model
+                    .faces
+                    .get(*f)
+                    .map(|face| &model.loops[face.outer].coedges);
+                ring.is_some_and(|ring| ring.iter().any(|c| c.edge == coedge.edge))
+            };
+            if edge.curve.control_points.iter().any(away) && !chain.faces.iter().any(on_chain) {
+                return Err(unsupported(format!("Edge {} is curved", coedge.edge)));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Returns the rebuilt model, the number of removed edges and the length of
 /// the new sharp edge.
-pub(super) fn suppress_fillet_chain(
+fn suppress_planar_chain(
     model: &Model,
     chain: &FilletChain,
     guard: &mut BudgetGuard,
@@ -382,16 +468,22 @@ pub(crate) fn compact(
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !remove_loops.contains(i))
-                .map(|(_, l)| brep_topology::Loop {
-                    coedges: l
-                        .coedges
-                        .iter()
-                        .map(|c| {
-                            brep_topology::Coedge::new(edges[&c.edge], c.reversed, c.pcurve.clone())
-                        })
-                        .collect(),
+                .map(|(_, l)| {
+                    let kept = |c: &crate::Coedge| {
+                        let out = brep_topology::Coedge::new(
+                            edges[&c.edge],
+                            c.reversed,
+                            c.pcurve.clone(),
+                        );
+                        match c.trim() {
+                            Some(trim) => out.with_trim(trim),
+                            None => Ok(out),
+                        }
+                    };
+                    let coedges = l.coedges.iter().map(kept).collect::<Result<_>>()?;
+                    Ok(brep_topology::Loop { coedges })
                 })
-                .collect(),
+                .collect::<Result<_>>()?,
             faces: model
                 .faces
                 .iter()

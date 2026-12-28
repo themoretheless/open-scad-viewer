@@ -494,23 +494,15 @@
     "nurbs-foundation": 75
   },
   "eslint": {
-    "benchmarks": 6,
-    "benchmarks/own-cad": 12,
-    "benchmarks/rush": 37,
-    "scripts": 450,
-    "tests": 8,
-    "tools/browser-qualification": 19,
-    "tools/refactor-audit": 3
+    "benchmarks/rush": 33,
+    "scripts": 440,
+    "tests": 6,
+    "tools/browser-qualification": 15
   },
   "prettier": {
-    "benchmarks": 41,
-    "benchmarks/own-cad": 9,
-    "benchmarks/rush": 29,
-    "examples": 1,
+    "benchmarks/rush": 5,
     "examples/skadis-box": 10,
-    "scripts": 428,
-    "tools/browser-qualification": 48,
-    "tools/manifold-bench": 7,
-    "tools/refactor-audit": 4
+    "scripts": 386,
+    "tools/browser-qualification": 36
   }
 }

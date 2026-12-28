@@ -36,16 +36,16 @@ fn wrap(error: Error) -> Error {
 
 /// One face-owned use of an edge, with the shell sense of its face.
 #[derive(Clone, Copy, Debug)]
-struct Use {
+pub(crate) struct Use {
     shell: usize,
     face: usize,
-    face_reversed: bool,
-    wire: usize,
-    slot: usize,
+    pub(crate) face_reversed: bool,
+    pub(crate) wire: usize,
+    pub(crate) slot: usize,
 }
 
 /// Shell-owned uses of every edge.
-fn use_table(model: &Model) -> Result<Vec<Vec<Use>>> {
+pub(crate) fn use_table(model: &Model) -> Result<Vec<Vec<Use>>> {
     let mut table = vec![Vec::new(); model.edges.len()];
     for (shell, shell_model) in model.shells.iter().enumerate() {
         for face_use in &shell_model.faces {

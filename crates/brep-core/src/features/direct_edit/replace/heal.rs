@@ -1,0 +1,466 @@
+//! Take a strip of faces out of a body and close the gap: the faces along its
+//! two sides are continued until they meet. Any surfaces will do; the new
+//! edges are their sections. A strip is a fillet or a chamfer, open or closed
+//! into a ring, of faces with four sides each.
+use super::reproject::{Places, certify, leading_away, reach, room_for, set_use, wires};
+use super::section::{Carrier, Section};
+use super::*;
+
+const FIT_SHARE: f64 = 0.25;
+
+fn refused(message: impl Into<String>) -> Error {
+    error(SUPPRESS_UNSUPPORTED, message)
+}
+
+pub(in super::super) struct Healed {
+    pub(in super::super) model: Model,
+    pub(in super::super) removed_edges: usize,
+    pub(in super::super) new_edges: usize,
+    /// Length of the new edges.
+    pub(in super::super) length_mm: f64,
+}
+
+/// Face, loop and coedge.
+type Use = [usize; 3];
+
+/// One face of the strip. The first side goes from corner 0 to corner 1, the
+/// second one lies across the strip from it.
+struct Quad {
+    /// Edges along the strip and their uses on the faces that stay.
+    sides: [(usize, Use); 2],
+    /// Flags of the same edges on the strip itself.
+    reversed: [bool; 2],
+    /// Edges across the strip at corners 0 and 1.
+    ends: [usize; 2],
+    /// Vertices at corners 0 and 1 of both sides.
+    corners: [[usize; 2]; 2],
+}
+
+struct Strip<'a> {
+    source: &'a Model,
+    quads: Vec<Quad>,
+    carriers: BTreeMap<usize, Carrier>,
+    /// The vertex that stays for each vertex of the strip.
+    merged: BTreeMap<usize, usize>,
+    removed: BTreeSet<usize>,
+    faces: &'a BTreeSet<usize>,
+}
+
+fn uses(model: &Model) -> BTreeMap<usize, Vec<Use>> {
+    let mut all: BTreeMap<usize, Vec<Use>> = BTreeMap::new();
+    for (f, record) in model.faces.iter().enumerate() {
+        for wire in wires(record) {
+            for (slot, coedge) in model.loops[wire].coedges.iter().enumerate() {
+                all.entry(coedge.edge).or_default().push([f, wire, slot]);
+            }
+        }
+    }
+    all
+}
+
+/// Remove `faces`, a strip between two `supports`.
+pub(in super::super) fn heal(
+    source: &Model,
+    faces: &BTreeSet<usize>,
+    supports: [usize; 2],
+    guard: &mut BudgetGuard,
+) -> Result<Healed> {
+    Strip::new(source, faces, Some(supports), 0, &uses(source))?.close(guard)
+}
+
+/// Remove one face together with the faces that continue it smoothly along the
+/// strip, such as the other quarters of a chamfer around a cylinder. The strip
+/// closes across its shorter direction first.
+pub(in super::super) fn heal_face(
+    source: &Model,
+    face: usize,
+    guard: &mut BudgetGuard,
+) -> Result<(Healed, BTreeSet<usize>)> {
+    let uses = uses(source);
+    let wire = &source.loops[source.faces[face].outer].coedges;
+    if !source.faces[face].holes.is_empty() || wire.len() != 4 {
+        return Err(refused(format!(
+            "Face {face} is not a patch with four sides"
+        )));
+    }
+    let width = |k: usize| {
+        let ends = |k: usize| {
+            source.edges[wire[k].edge]
+                .vertices
+                .map(|v| source.vertices[v].point)
+        };
+        let [[a, b], [c, d]] = [ends(k + 1), ends((k + 3) % 4)];
+        dist(a, b) + dist(c, d)
+    };
+    let first = usize::from(width(1) < width(0));
+    let mut refusal = None;
+    for along in [first, 1 - first] {
+        let strip = grow(source, face, along, &uses, guard)?;
+        match Strip::new(source, &strip, None, along, &uses).and_then(|s| s.close(guard)) {
+            Ok(healed) => return Ok((healed, strip)),
+            Err(e) if e.code == "BREP_RESOURCE_LIMIT" => return Err(e),
+            Err(e) => refusal = refusal.or(Some(e)),
+        }
+    }
+    Err(refusal.unwrap_or_else(|| refused(format!("Face {face} does not close"))))
+}
+
+/// The faces met smoothly when leaving `face` across its sides next to `along`.
+fn grow(
+    source: &Model,
+    face: usize,
+    along: usize,
+    uses: &BTreeMap<usize, Vec<Use>>,
+    guard: &mut BudgetGuard,
+) -> Result<BTreeSet<usize>> {
+    let mut strip = BTreeSet::from([face]);
+    for side in [along + 1, (along + 3) % 4] {
+        let mut leaving = [face, source.faces[face].outer, side];
+        loop {
+            guard.tick()?;
+            let edge = source.loops[leaving[1]].coedges[leaving[2]].edge;
+            let Some(&next) = uses[&edge].iter().find(|u| u[0] != leaving[0]) else {
+                break;
+            };
+            let record = &source.faces[next[0]];
+            let quad = record.holes.is_empty() && source.loops[next[1]].coedges.len() == 4;
+            if strip.contains(&next[0]) || !quad || !smooth(source, [leaving, next])? {
+                break;
+            }
+            strip.insert(next[0]);
+            leaving = [next[0], next[1], (next[2] + 2) % 4];
+        }
+    }
+    Ok(strip)
+}
+
+/// Whether two faces have the same tangent planes along their common edge.
+fn smooth(source: &Model, sides: [Use; 2]) -> Result<bool> {
+    for share in [0.1, 0.5, 0.9] {
+        let mut normals = [[0.; 3]; 2];
+        for (normal, [f, wire, slot]) in normals.iter_mut().zip(sides) {
+            let coedge = &source.loops[wire].coedges[slot];
+            let along = if coedge.reversed { 1. - share } else { share };
+            let [u, v] = source.coedge_uv_sampler(coedge)?(along)?;
+            let Some(n) = source.faces[f].surface.evaluate(u, v)?.unit_normal() else {
+                return Ok(false);
+            };
+            *normal = n;
+        }
+        if dot(normals[0], normals[1]).abs() < 1. - 1e-8 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+impl<'a> Strip<'a> {
+    fn new(
+        source: &'a Model,
+        faces: &'a BTreeSet<usize>,
+        supports: Option<[usize; 2]>,
+        lone: usize,
+        uses: &BTreeMap<usize, Vec<Use>>,
+    ) -> Result<Self> {
+        let mut quads = Vec::new();
+        for &f in faces {
+            let record = &source.faces[f];
+            let wire = &source.loops[record.outer].coedges;
+            if !record.holes.is_empty() || wire.len() != 4 {
+                return Err(refused(format!(
+                    "Face {f} of the strip is not a patch with four sides"
+                )));
+            }
+            if let Some(c) = wire.iter().find(|c| source.edges[c.edge].degenerate) {
+                return Err(refused(format!("Edge {} of face {f} is a pole", c.edge)));
+            }
+            let outside = |k: usize| {
+                uses[&wire[k].edge]
+                    .iter()
+                    .find(|u| !faces.contains(&u[0]))
+                    .copied()
+            };
+            let along = |k: usize| {
+                let [Some(p), Some(q)] = [outside(k), outside(k + 2)] else {
+                    return None;
+                };
+                Some([p, q])
+            };
+            let named = |k: usize| {
+                along(k).is_some_and(|[p, q]| {
+                    supports.is_none_or(|s| s == [p[0], q[0]] || s == [q[0], p[0]])
+                })
+            };
+            let k = match [named(0), named(1)] {
+                [true, true] => lone,
+                [true, false] => 0,
+                [false, true] => 1,
+                // A strip may pass from one support to the next.
+                _ if along(0).is_some() && along(1).is_none() => 0,
+                _ if along(1).is_some() && along(0).is_none() => 1,
+                _ => {
+                    return Err(refused(format!(
+                        "Face {f} does not lie between two faces that stay"
+                    )));
+                }
+            };
+            let Some([p, q]) = along(k) else {
+                return Err(refused(format!(
+                    "Face {f} does not lie between two faces that stay"
+                )));
+            };
+            let start = |k: usize| {
+                let c = &wire[k % 4];
+                source.edges[c.edge].vertices[usize::from(c.reversed)]
+            };
+            quads.push(Quad {
+                sides: [(wire[k].edge, p), (wire[k + 2].edge, q)],
+                reversed: [wire[k].reversed, wire[k + 2].reversed],
+                ends: [wire[(k + 3) % 4].edge, wire[k + 1].edge],
+                corners: [[start(k), start(k + 1)], [start(k + 3), start(k + 2)]],
+            });
+        }
+        let mut merged = BTreeMap::new();
+        for quad in &quads {
+            for end in 0..2 {
+                let pair = [quad.corners[0][end], quad.corners[1][end]];
+                let root = |mut v: usize| {
+                    while let Some(&next) = merged.get(&v).filter(|&&n| n != v) {
+                        v = next;
+                    }
+                    v
+                };
+                let [p, q] = pair.map(root);
+                merged.insert(p.max(q), p.min(q));
+                merged.insert(p.min(q), p.min(q));
+            }
+        }
+        let flat: BTreeMap<usize, usize> = merged
+            .keys()
+            .map(|&v| {
+                let mut root = v;
+                while merged[&root] != root {
+                    root = merged[&root];
+                }
+                (v, root)
+            })
+            .collect();
+        let removed = quads
+            .iter()
+            .flat_map(|q| q.ends.into_iter().chain([q.sides[1].0]))
+            .collect();
+        let mut carriers = BTreeMap::new();
+        for quad in &quads {
+            let sides = quad.sides.map(|(_, u)| u[0]);
+            if sides[0] == sides[1] {
+                return Err(refused(format!(
+                    "Both sides of the strip lie on face {}",
+                    sides[0]
+                )));
+            }
+            for f in sides {
+                if let std::collections::btree_map::Entry::Vacant(free) = carriers.entry(f) {
+                    free.insert(Carrier::new(&source.faces[f].surface)?);
+                }
+            }
+        }
+        Ok(Self {
+            source,
+            quads,
+            carriers,
+            merged: flat,
+            removed,
+            faces,
+        })
+    }
+
+    /// Follow the edges that led to the strip to the surface on its other side.
+    fn corners(&self, guard: &mut BudgetGuard) -> Result<(Places, BTreeMap<usize, [f64; 2]>)> {
+        let tolerance = self.source.tolerance_mm * 8.;
+        let own: BTreeSet<usize> = self
+            .quads
+            .iter()
+            .map(|q| q.sides[0].0)
+            .chain(self.removed.iter().copied())
+            .collect();
+        let mut places = Places::new();
+        let mut shares: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        for (e, edge) in self.source.edges.iter().enumerate() {
+            if own.contains(&e) || edge.degenerate {
+                continue;
+            }
+            for end in 0..2 {
+                let v = edge.vertices[end];
+                let Some(across) = self.quads.iter().find_map(|q| {
+                    let side = (0..2).find(|&s| q.corners[s].contains(&v))?;
+                    Some(q.sides[1 - side].1[0])
+                }) else {
+                    continue;
+                };
+                guard.tick()?;
+                let target = &self.carriers[&across];
+                let (share, uv) = reach(&edge.curve, end, target)?.ok_or_else(|| {
+                    refused(format!(
+                        "Edge {e} does not reach face {across} on the other side of the strip"
+                    ))
+                })?;
+                let point = target.jet(uv)?[0];
+                let root = self.merged[&v];
+                if let Some((first, _)) = places.get(&root) {
+                    if dist(*first, point) > tolerance {
+                        return Err(refused(format!(
+                            "The faces around vertex {v} do not meet in one point ({} mm)",
+                            dist(*first, point)
+                        )));
+                    }
+                } else {
+                    places.insert(root, (point, uv));
+                }
+                shares.entry(e).or_insert([0., 1.])[end] = share;
+            }
+        }
+        for (q, end) in self.quads.iter().flat_map(|q| [(q, 0), (q, 1)]) {
+            let root = self.merged[&q.corners[0][end]];
+            if places.contains_key(&root) {
+                continue;
+            }
+            // No edge leads here: the corner stays across the side.
+            let end = if q.reversed[0] { 1 - end } else { end };
+            let mut section = self.between(q, [[0.; 3]; 2]);
+            let start = self.starts(q, end)?;
+            let (point, _) = section.station(section.old.domain()[end], Some(start))?;
+            places.insert(root, (point, section.stations[0].uv[0]));
+        }
+        for (e, [low, high]) in &shares {
+            if low >= high {
+                return Err(refused(format!("Edge {e} would disappear")));
+            }
+        }
+        Ok((places, shares))
+    }
+
+    /// The new edge follows the first side, which lies on the second carrier.
+    fn between(&self, quad: &Quad, shift: [[f64; 3]; 2]) -> Section<'_> {
+        let [near, far] = quad.sides.map(|(_, u)| &self.carriers[&u[0]]);
+        let old = &self.source.edges[quad.sides[0].0].curve;
+        Section {
+            carriers: [far, near],
+            old,
+            shift,
+            stations: Vec::new(),
+        }
+    }
+
+    /// Parameters on both carriers at an end of the first edge.
+    fn starts(&self, quad: &Quad, end: usize) -> Result<[[f64; 2]; 2]> {
+        let at = |side: usize, end: usize| {
+            let (_, [_, wire, slot]) = quad.sides[side];
+            let coedge = &self.source.loops[wire].coedges[slot];
+            let point = self.source.coedge_uv_sampler(coedge)?;
+            point(if coedge.reversed {
+                1. - end as f64
+            } else {
+                end as f64
+            })
+        };
+        // Along the strip the second side runs the other way.
+        let other = if quad.reversed[0] == quad.reversed[1] {
+            1 - end
+        } else {
+            end
+        };
+        Ok([at(1, other)?, at(0, end)?])
+    }
+
+    fn close(&self, guard: &mut BudgetGuard) -> Result<Healed> {
+        let source = self.source;
+        let (places, shares) = self.corners(guard)?;
+        let mut staged = source.clone();
+        let everywhere: Places = self
+            .merged
+            .iter()
+            .map(|(&v, root)| (v, places[root]))
+            .collect();
+        let mut touched = leading_away(source, &mut staged, &shares, &everywhere, guard)?;
+        let fine = source.tolerance_mm * FIT_SHARE;
+        let mut length_mm = 0.;
+        let mut changed: BTreeSet<usize> = shares.keys().copied().collect();
+        for quad in &self.quads {
+            let (edge, near) = quad.sides[0];
+            let named = |e: Error| error(e.code, format!("Edge {edge}: {}", e.message));
+            let vertices = source.edges[edge].vertices;
+            let ends = vertices.map(|v| everywhere[&v].0);
+            let shift = [0, 1].map(|i| sub(ends[i], source.vertices[vertices[i]].point));
+            let mut section = self.between(quad, shift);
+            section.walk(self.starts(quad, 0)?, guard).map_err(named)?;
+            for (station, end) in [(0, ends[0]), (section.stations.len() - 1, ends[1])] {
+                let uv = section.stations[station].uv[0];
+                if dist(section.carriers[0].jet(uv)?[0], end) > source.tolerance_mm * 8. {
+                    return Err(refused(format!(
+                        "Edge {edge} does not lead from corner to corner"
+                    )));
+                }
+            }
+            let curve = section.curve(ends, fine, guard).map_err(named)?;
+            let sampler = CurveSampler::new(&curve)?;
+            let mut last = ends[0];
+            for i in 1..=32 {
+                let p = sampler.point_at_fraction3(f64::from(i) / 32.)?;
+                length_mm += dist(last, p);
+                last = p;
+            }
+            let pcurves =
+                [0, 1].map(|side| section.pcurve(&curve, side, fine, guard).map_err(named));
+            let [on_far, on_near] = pcurves;
+            staged.edges[edge].curve = curve;
+            changed.insert(edge);
+            set_use(&mut staged, near[1], near[2], on_near?)?;
+            // The far face now uses the same edge.
+            let (_, far) = quad.sides[1];
+            let coedge = &mut staged.loops[far[1]].coedges[far[2]];
+            let with_strip = coedge.reversed == quad.reversed[1];
+            coedge.edge = edge;
+            coedge.reversed = quad.reversed[0] ^ with_strip;
+            set_use(&mut staged, far[1], far[2], on_far?)?;
+            touched.extend([near[0], far[0]]);
+        }
+        for (&v, &(point, _)) in &everywhere {
+            staged.vertices[v].point = point;
+        }
+        for edge in &mut staged.edges {
+            for v in &mut edge.vertices {
+                *v = self.merged.get(v).copied().unwrap_or(*v);
+            }
+        }
+        for &f in self.faces {
+            staged.loops[source.faces[f].outer].coedges.clear();
+        }
+        for wire in &mut staged.loops {
+            wire.coedges.retain(|c| !self.removed.contains(&c.edge));
+        }
+        for f in touched {
+            staged.faces[f].surface = room_for(&staged, f, None, f)?;
+        }
+        certify(&staged, &changed, None, source.tolerance_mm * 8., guard)?;
+        let rings = self.faces.iter().map(|&f| source.faces[f].outer).collect();
+        let vertices = self
+            .merged
+            .iter()
+            .filter(|(v, root)| v != root)
+            .map(|(&v, _)| v)
+            .collect();
+        let model = super::super::suppression::compact(
+            &staged,
+            self.faces,
+            &rings,
+            &self.removed,
+            &vertices,
+        )?;
+        Ok(Healed {
+            model,
+            removed_edges: self.removed.len(),
+            new_edges: self.quads.len(),
+            length_mm,
+        })
+    }
+}

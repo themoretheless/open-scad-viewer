@@ -1,6 +1,11 @@
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 use value_codec::{Value, json};
+
+#[path = "assembly/closure.rs"]
+mod closure;
+pub use closure::close;
+
 pub type Matrix = [f64; 16];
 pub fn multiply(a: Matrix, b: Matrix) -> Matrix {
     use math_core::affine::{from_row_major, multiply, to_row_major};
@@ -30,15 +35,31 @@ pub fn matrix_json(m: Matrix) -> Value {
 }
 struct Solver<'a> {
     components: HashMap<&'a str, &'a Value>,
+    /// Joints that take another position than their component states.
+    positions: HashMap<&'a str, f64>,
     solved: HashMap<&'a str, Matrix>,
     active: HashSet<&'a str>,
     path: &'a str,
 }
 impl<'a> Solver<'a> {
+    fn new(
+        components: HashMap<&'a str, &'a Value>,
+        positions: HashMap<&'a str, f64>,
+        path: &'a str,
+    ) -> Self {
+        let solved = HashMap::with_capacity(components.len());
+        Self {
+            components,
+            positions,
+            solved,
+            active: HashSet::new(),
+            path,
+        }
+    }
     fn err(&self, message: impl Into<String>) -> Error {
         Error::new("invalid_assembly", self.path, message)
     }
-    fn anchor(&self, id: &str, name: &str) -> Result<Matrix> {
+    fn anchor(&self, id: &str, name: &str) -> Result<&'a Value> {
         let c = self
             .components
             .get(id)
@@ -49,7 +70,7 @@ impl<'a> Solver<'a> {
             .iter()
             .find(|a| a["id"].as_str() == Some(name))
             .ok_or_else(|| self.err(format!("Unknown anchor {id}.{name}.")))?;
-        Ok(frame_value(a))
+        Ok(a)
     }
     fn solve(&mut self, id: &'a str) -> Result<Matrix> {
         if let Some(m) = self.solved.get(id) {
@@ -70,10 +91,12 @@ impl<'a> Solver<'a> {
             let mut position = 0.;
             let kind = j["kind"].as_str().unwrap_or("");
             if !j.is_null() {
-                position = j["position"].as_f64().unwrap();
                 let min = j["min"].as_f64().unwrap();
                 let max = j["max"].as_f64().unwrap();
-                if min > max || position < min || position > max {
+                position = j["position"].as_f64().unwrap();
+                if let Some(other) = self.positions.get(id) {
+                    position = *other;
+                } else if min > max || position < min || position > max {
                     return Err(self.err(format!("Joint {id} is outside its limits.")));
                 }
             }
@@ -86,14 +109,16 @@ impl<'a> Solver<'a> {
                 multiply(
                     multiply(
                         self.solve(target)?,
-                        self.anchor(target, m["anchor"].as_str().unwrap())?,
+                        frame_value(self.anchor(target, m["anchor"].as_str().unwrap())?),
                     ),
                     multiply(
                         frame([0., 0., m["gap"].as_f64().unwrap()], vector(&m["rotation"])),
                         offset,
                     ),
                 ),
-                inverse(self.anchor(id, m["own_anchor"].as_str().unwrap())?),
+                inverse(frame_value(
+                    self.anchor(id, m["own_anchor"].as_str().unwrap())?,
+                )),
             )
         };
         if matrix.iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
@@ -104,19 +129,24 @@ impl<'a> Solver<'a> {
         Ok(matrix)
     }
 }
-pub fn place(components: &[Value], path: &str) -> Result<Vec<Value>> {
-    let mut s = Solver {
-        components: HashMap::with_capacity(components.len()),
-        solved: HashMap::with_capacity(components.len()),
-        active: HashSet::new(),
-        path,
-    };
+fn components_by_id<'a>(
+    components: &'a [Value],
+    path: &str,
+) -> Result<HashMap<&'a str, &'a Value>> {
+    let mut by_id = HashMap::with_capacity(components.len());
     for c in components {
-        let id = c["id"].as_str().unwrap();
-        if s.components.insert(id, c).is_some() {
-            return Err(s.err("Component IDs must be unique."));
+        if by_id.insert(c["id"].as_str().unwrap(), c).is_some() {
+            return Err(Error::new(
+                "invalid_assembly",
+                path,
+                "Component IDs must be unique.",
+            ));
         }
     }
+    Ok(by_id)
+}
+pub fn place(components: &[Value], path: &str) -> Result<Vec<Value>> {
+    let mut s = Solver::new(components_by_id(components, path)?, HashMap::new(), path);
     for c in components {
         let id = c["id"].as_str().unwrap();
         let mut anchors = HashSet::new();

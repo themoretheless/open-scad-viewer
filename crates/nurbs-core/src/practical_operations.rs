@@ -424,6 +424,7 @@ fn solve_dense(mut matrix: Vec<Vec<f64>>, mut rhs: Vec<Vec<f64>>) -> Result<Vec<
     let scale = matrix.iter().flatten().map(|x| x.abs()).fold(0., f64::max);
     let threshold = 128. * f64::EPSILON * scale.max(f64::MIN_POSITIVE);
     for column in 0..n {
+        crate::numerics::progress::solver_step(column)?;
         let mut pivot = column;
         for row in column + 1..n {
             if matrix[row][column].abs() > matrix[pivot][column].abs() {

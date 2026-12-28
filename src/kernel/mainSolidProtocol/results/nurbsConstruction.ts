@@ -7,6 +7,7 @@ import {
   type MainSolidResults,
 } from '../../mainSolidProtocol'
 import type { CertifiedInterval } from '../../geometry/brep'
+import type { BrepGapReport } from '../../geometry/brep/closeGaps'
 import type { BrepMassBounds } from '../../geometry/brep/massBounds'
 import type { SolidBooleanResult } from '../../solidBoolean'
 import type { SolidBrepToolResult } from '../../solidBrepTool'
@@ -68,6 +69,24 @@ function validMassBounds(b: BrepMassBounds | null): boolean {
   )
 }
 
+function validGapReport(r: BrepGapReport | undefined): boolean {
+  const pair = (p: { edges: unknown; gapMm: unknown }) =>
+    !!p && arrayOf(p.edges, 2, e => typeof e === 'string') && isNonnegativeFinite(p.gapMm)
+  return (
+    !!r &&
+    Array.isArray(r.met) &&
+    r.met.every(pair) &&
+    Array.isArray(r.skipped) &&
+    r.skipped.every(p => pair(p) && typeof p.reason === 'string') &&
+    isSafeNonnegativeCount(r.sewnEdges) &&
+    isSafeNonnegativeCount(r.freeEdges) &&
+    isNonnegativeFinite(r.movedMm) &&
+    typeof r.closed === 'boolean' &&
+    typeof r.solid === 'boolean' &&
+    (r.notSolid === null || typeof r.notSolid === 'string')
+  )
+}
+
 export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: 'brepTool' }>, value: unknown): boolean {
   const v = value as SolidBrepToolResult
   if (v.id !== job.id || v.kind !== job.operation) return false
@@ -96,6 +115,11 @@ export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: '
   if (v.kind === 'mesh') {
     return validDirectDocument(v.document) && v.document.bodies.some(b => b.id === v.id)
   }
+  if (v.kind === 'closeGaps')
+    return (
+      validGapReport(v.report) &&
+      (v.document === null || (validDirectDocument(v.document) && v.document.bodies.some(b => b.id === v.id)))
+    )
   if (v.kind === 'massBounds') return validMassBounds(v.bounds)
   if (v.kind !== 'mass' || !v.mass) return false
   const m = v.mass

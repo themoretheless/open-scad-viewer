@@ -2,6 +2,7 @@
 //! continuous edge-to-surface agreement after all topology changes.
 use brep_core::{
     Model,
+    direct_edit::{GapBudget, close_gaps},
     healing::{
         SewnChain,
         edge_sew::{FreeSewBudget, SewRecord, sew_free_edges_bounded},
@@ -103,6 +104,37 @@ pub(super) fn sew(mut v: Value) -> Result<Value> {
         "closed":!result.shells.is_empty() && result.shells.iter().all(|s|s.closed),
         "freeEdges":free_edges(&result)?,"inputHash":r.input_hash,"outputHash":r.output_hash,
         "pairChecks":r.pair_checks,"attempts":r.attempts,"cumulativeUpperMm":r.cumulative_upper_mm}),
+    )
+}
+
+/// Close gaps wider than the tolerance by continuing both faces.
+pub(super) fn close(mut v: Value) -> Result<Value> {
+    let model: Model = take_field(&mut v, "model")?;
+    let limits = GapBudget {
+        max_gap_mm: field(&v, "maxGapMm")?,
+        max_move_mm: field(&v, "maxMoveMm")?,
+        max_pair_checks: field(&v, "maxPairChecks")?,
+    };
+    let r = close_gaps(&model, limits, &super::direct::budget())?;
+    let validation = audit(&v, &r.model)?;
+    let names = |ids: [brep_core::TopoId; 2]| ids.map(|id| id.to_string());
+    let met = r
+        .met
+        .iter()
+        .map(|m| json!({"edges":names(m.edges),"gapMm":m.gap_mm}))
+        .collect::<Vec<_>>();
+    let skipped = r
+        .skipped
+        .iter()
+        .map(|s| json!({"edges":names(s.edges),"gapMm":s.gap_mm,"reason":s.reason}))
+        .collect::<Vec<_>>();
+    let solid = !r.model.bodies.is_empty();
+    let closed = !r.model.shells.is_empty() && r.model.shells.iter().all(|s| s.closed);
+    Ok(
+        json!({"closed":closed,"freeEdges":free_edges(&r.model)?,"model":r.model,
+        "validation":validation,"met":met,"skipped":skipped,"splitEdges":r.split_edges,
+        "sewnEdges":r.sewn_edges,"movedMm":r.moved_mm,
+        "solid":solid,"notSolid":r.not_solid}),
     )
 }
 

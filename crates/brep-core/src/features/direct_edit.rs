@@ -276,8 +276,10 @@ pub(crate) fn edge_face_adjacency(
     Ok(adjacency)
 }
 
+/// The work grows with the body.
 fn volume_of(model: &Model) -> Result<f64> {
-    Ok(crate::analysis::mass_properties(model, 1e-6, 500_000)?.signed_volume_mm3)
+    let work = (20_000 * model.faces.len()).clamp(500_000, 20_000_000);
+    Ok(crate::analysis::mass_properties(model, 1e-6, work)?.signed_volume_mm3)
 }
 
 // ---------------------------------------------------------------------------
@@ -300,17 +302,17 @@ pub fn suppress_feature(
 
     let (staged, kind, suppressed_faces, removed_edges, new_sharp_edges, estimate) = match feature {
         FeatureRef::FilletChain(chain) => {
-            let (staged_model, removed, length) = suppress_fillet_chain(source, chain, &mut guard)?;
+            let done = suppress_fillet_chain(source, chain, &mut guard)?;
             let radius = 0.5 * (chain.radius_min + chain.radius_max);
             // Sharp-corner volume restored by cutting a rolling-ball blend:
             // (1 − π/4) r² per unit length of sharp edge.
-            let estimate = (1. - std::f64::consts::FRAC_PI_4) * radius * radius * length;
+            let estimate = (1. - std::f64::consts::FRAC_PI_4) * radius * radius * done.length_mm;
             (
-                staged_model,
+                done.model,
                 "fillet-chain",
                 chain.faces.clone(),
-                removed,
-                1,
+                done.removed_edges,
+                done.new_edges,
                 estimate,
             )
         }
@@ -434,6 +436,10 @@ pub(crate) fn rotate_point(axis: &Axis, angle: f64, point: [f64; 3]) -> [f64; 3]
 pub const REPLACE_INVALID: &str = "BREP_REPLACE_INVALID";
 pub const REPLACE_UNSUPPORTED: &str = "BREP_REPLACE_UNSUPPORTED";
 pub const REPLACE_OUT_OF_DOMAIN: &str = "BREP_REPLACE_OUT_OF_DOMAIN";
+#[cfg(feature = "codec")]
+mod gaps;
+#[cfg(feature = "codec")]
+pub use gaps::{GapBudget, GapReport, MetGap, SkippedGap, close_gaps};
 mod replace;
 pub use replace::{EdgeCorrespondenceCertificate, RechartOptions, ReplaceFaceReport, rechart_face, replace_face};
 

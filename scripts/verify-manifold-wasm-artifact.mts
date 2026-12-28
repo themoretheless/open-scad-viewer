@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import identity from '../src/generated/geometry-kernels/identity'
 import {
   booleanManifoldInKernel,
@@ -37,18 +37,8 @@ const manifoldExports = [
 ]
 for (const name of manifoldExports) assert.equal(exports.get(name), 'function', `Missing ${name}`)
 
-const positions = new Float64Array([
-  0, 0, 0,
-  1, 0, 0,
-  0, 1, 0,
-  0, 0, 1,
-])
-const indices = new Uint32Array([
-  0, 2, 1,
-  0, 1, 3,
-  1, 2, 3,
-  2, 0, 3,
-])
+const positions = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])
+const indices = new Uint32Array([0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3])
 const checked = checkManifoldInKernel(positions, indices)
 assert.equal(checked.isManifold, true)
 assert.equal(checked.componentCount, 1)
@@ -71,22 +61,28 @@ assert.equal(repaired.filledHoles, 1)
 assert.equal(repaired.filledTriangles, 1)
 assert.ok(Math.abs(metricsManifoldInKernel(repaired.positions, repaired.indices).signedVolume - 1 / 6) < 1e-12)
 
-const shifted = positions.map((value, index) => index % 3 === 0 ? value + 2 : value)
+const shifted = positions.map((value, index) => (index % 3 === 0 ? value + 2 : value))
 const united = booleanManifoldInKernel(positions, indices, shifted, indices, 'union')
 assert.equal(united.isManifold, true)
 const unionMetrics = metricsManifoldInKernel(united.positions, united.indices)
 assert.equal(unionMetrics.componentCount, 2)
 assert.ok(Math.abs(unionMetrics.signedVolume - 1 / 3) < 1e-12)
 
-console.log(JSON.stringify({
-  status: 'passed',
-  artifact,
-  manifoldExports,
-  tetrahedron: {
-    checked: checked.isManifold,
-    repaired: repaired.isManifold,
-    volume: measured.signedVolume,
-    disjointUnionVolume: unionMetrics.signedVolume,
-    disjointUnionComponents: unionMetrics.componentCount,
-  },
-}, null, 2))
+console.log(
+  JSON.stringify(
+    {
+      status: 'passed',
+      artifact,
+      manifoldExports,
+      tetrahedron: {
+        checked: checked.isManifold,
+        repaired: repaired.isManifold,
+        volume: measured.signedVolume,
+        disjointUnionVolume: unionMetrics.signedVolume,
+        disjointUnionComponents: unionMetrics.componentCount,
+      },
+    },
+    null,
+    2,
+  ),
+)

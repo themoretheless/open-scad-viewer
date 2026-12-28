@@ -18,7 +18,8 @@ function median(values) {
 
 /** Convert rbench batch totals into comparable per-operation process medians. */
 function measureRun(run, label) {
-  if (run?.schema !== 1 || run.status !== 'complete') throw new Error(`${label}: expected a complete rbench schema 1 run`)
+  if (run?.schema !== 1 || run.status !== 'complete')
+    throw new Error(`${label}: expected a complete rbench schema 1 run`)
   if (!run.environment || typeof run.environment.arch !== 'string' || typeof run.environment.os !== 'string') {
     throw new Error(`${label}: missing environment`)
   }
@@ -30,7 +31,10 @@ function measureRun(run, label) {
     if (!testCase || typeof testCase.id !== 'string' || contracts.has(testCase.id) || !testCase.contract) {
       throw new Error(`${label}: invalid or duplicate case`)
     }
-    if (!Array.isArray(testCase.metrics) || !testCase.metrics.some(metric => metric.id === 'wall' && metric.unit === 'ns' && metric.direction === 'lower')) {
+    if (
+      !Array.isArray(testCase.metrics) ||
+      !testCase.metrics.some(metric => metric.id === 'wall' && metric.unit === 'ns' && metric.direction === 'lower')
+    ) {
       throw new Error(`${label}/${testCase.id}: missing lower-is-better wall/ns metric`)
     }
     contracts.set(testCase.id, testCase.contract)
@@ -41,9 +45,15 @@ function measureRun(run, label) {
     if (!contracts.has(observation.case) || !Number.isSafeInteger(observation.process) || observation.process < 0) {
       throw new Error(`${label}: observation references an unknown case or process`)
     }
-    if (observation.availability?.state !== 'available') throw new Error(`${label}/${observation.case}: unavailable wall sample`)
+    if (observation.availability?.state !== 'available')
+      throw new Error(`${label}/${observation.case}: unavailable wall sample`)
     const value = Number(observation.value)
-    if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(observation.operations) || observation.operations < 1) {
+    if (
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      !Number.isSafeInteger(observation.operations) ||
+      observation.operations < 1
+    ) {
       throw new Error(`${label}/${observation.case}: invalid batch value or operation count`)
     }
     const key = `${observation.case}\0${observation.process}`
@@ -115,11 +125,14 @@ function compareRound(baselineRun, currentRun, label) {
   const baseline = measureRun(baselineRun, `baseline${label}`)
   const current = measureRun(currentRun, `current${label}`)
   if (baseline.environment.arch !== current.environment.arch || baseline.environment.os !== current.environment.os) {
-    throw new Error(`Environment mismatch: baseline=${baseline.environment.os}/${baseline.environment.arch}, current=${current.environment.os}/${current.environment.arch}`)
+    throw new Error(
+      `Environment mismatch: baseline=${baseline.environment.os}/${baseline.environment.arch}, current=${current.environment.os}/${current.environment.arch}`,
+    )
   }
   const baselineIds = [...baseline.contracts.keys()].sort()
   const missing = baselineIds.filter(id => !current.contracts.has(id))
-  if (missing.length) throw new Error(`Benchmark case set differs from baseline; current run lacks: ${missing.join(', ')}`)
+  if (missing.length)
+    throw new Error(`Benchmark case set differs from baseline; current run lacks: ${missing.join(', ')}`)
   const cases = baselineIds.map(id => {
     if (JSON.stringify(baseline.contracts.get(id)) !== JSON.stringify(current.contracts.get(id))) {
       throw new Error(`${id}: benchmark contract differs from baseline`)
@@ -131,8 +144,17 @@ function compareRound(baselineRun, currentRun, label) {
   })
   // Cases added since the baseline are reported but cannot regress yet;
   // re-record the baseline to start gating them.
-  const added = [...current.contracts.keys()].filter(id => !baseline.contracts.has(id)).sort()
-    .map(id => ({ id, baselineNs: null, currentNs: current.measurements.get(id), regression: null, ok: true, added: true }))
+  const added = [...current.contracts.keys()]
+    .filter(id => !baseline.contracts.has(id))
+    .sort()
+    .map(id => ({
+      id,
+      baselineNs: null,
+      currentNs: current.measurements.get(id),
+      regression: null,
+      ok: true,
+      added: true,
+    }))
   return { environment: current.environment, cases, added }
 }
 
@@ -144,16 +166,23 @@ function compareRound(baselineRun, currentRun, label) {
  * in every round, and its report shows the round with the smallest change.
  */
 function compareRuns(baselineRuns, currentRuns, maxRegression = DEFAULT_MAX_REGRESSION) {
-  if (!Number.isFinite(maxRegression) || maxRegression < 0) throw new Error('maxRegression must be a nonnegative finite ratio')
+  if (!Number.isFinite(maxRegression) || maxRegression < 0)
+    throw new Error('maxRegression must be a nonnegative finite ratio')
   const baselines = [baselineRuns].flat()
   const currents = [currentRuns].flat()
-  if (baselines.length === 0 || baselines.length !== currents.length) throw new Error('Provide one current run for each baseline round')
-  const rounds = baselines.map((run, index) => compareRound(run, currents[index], baselines.length > 1 ? ` round ${index + 1}` : ''))
+  if (baselines.length === 0 || baselines.length !== currents.length)
+    throw new Error('Provide one current run for each baseline round')
+  const rounds = baselines.map((run, index) =>
+    compareRound(run, currents[index], baselines.length > 1 ? ` round ${index + 1}` : ''),
+  )
   const [first, ...rest] = rounds
   const ids = round => JSON.stringify([...round.cases, ...round.added].map(testCase => testCase.id))
   for (const round of rest) {
     if (ids(round) !== ids(first)) throw new Error('Rounds measured different cases')
-    if (JSON.stringify([round.environment.os, round.environment.arch]) !== JSON.stringify([first.environment.os, first.environment.arch])) {
+    if (
+      JSON.stringify([round.environment.os, round.environment.arch]) !==
+      JSON.stringify([first.environment.os, first.environment.arch])
+    ) {
       throw new Error('Rounds ran in different environments')
     }
   }
@@ -161,7 +190,13 @@ function compareRuns(baselineRuns, currentRuns, maxRegression = DEFAULT_MAX_REGR
     const best = rounds.map(round => round.cases[index]).reduce((a, b) => (b.regression < a.regression ? b : a))
     return { ...best, ok: best.regression <= maxRegression }
   })
-  return { schema: 1, ok: cases.every(testCase => testCase.ok), maxRegression, environment: first.environment, cases: [...cases, ...first.added] }
+  return {
+    schema: 1,
+    ok: cases.every(testCase => testCase.ok),
+    maxRegression,
+    environment: first.environment,
+    cases: [...cases, ...first.added],
+  }
 }
 
 async function readJson(file) {
@@ -175,13 +210,31 @@ async function runSuite(profile, root, suite) {
   // rbench requires a new output directory, not an existing empty one.
   const output = path.join(temporary, 'run')
   const cargo = process.env.CARGO || 'cargo'
-  const result = spawnSync(cargo, [
-    'run', '--quiet', '--locked', '--release', '--manifest-path', path.join(root, 'crates/Cargo.toml'),
-    '-p', suite.crate, '--example', suite.example, '--',
-    '--profile', profile, '--json', '--output', output,
-  ], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const result = spawnSync(
+    cargo,
+    [
+      'run',
+      '--quiet',
+      '--locked',
+      '--release',
+      '--manifest-path',
+      path.join(root, 'crates/Cargo.toml'),
+      '-p',
+      suite.crate,
+      '--example',
+      suite.example,
+      '--',
+      '--profile',
+      profile,
+      '--json',
+      '--output',
+      output,
+    ],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  )
   if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`rbench ${suite.crate}/${suite.example} failed (${result.status}):\n${result.stderr}`)
+  if (result.status !== 0)
+    throw new Error(`rbench ${suite.crate}/${suite.example} failed (${result.status}):\n${result.stderr}`)
   return readJson(path.join(output, 'run.json'))
 }
 
@@ -226,7 +279,8 @@ async function main() {
   const [command] = positionals
   if (!['record', 'check', 'compare', 'measure'].includes(command)) throw new Error(USAGE)
   if (!['quick', 'normal', 'thorough'].includes(values.profile)) throw new Error('Invalid rbench profile')
-  if (command === 'compare' && (!values.current || !values.baseline)) throw new Error('compare requires --baseline and --current RUN.json')
+  if (command === 'compare' && (!values.current || !values.baseline))
+    throw new Error('compare requires --baseline and --current RUN.json')
   if (command === 'measure' && !values.out) throw new Error('measure requires --out RUN.json')
   if (command !== 'compare' && values.baseline?.length > 1) throw new Error('Only compare accepts several baselines')
   const maxRegression = Number(values['max-regression'])
@@ -246,15 +300,20 @@ async function main() {
     return
   }
   if (command === 'check' && !existsSync(baselineFile)) {
-    if (!values['record-missing']) throw new Error(`No baseline at ${baselineFile}; record one first or pass --record-missing FILE`)
+    if (!values['record-missing'])
+      throw new Error(`No baseline at ${baselineFile}; record one first or pass --record-missing FILE`)
     const run = await runBench(values.profile)
     measureRun(run, 'new baseline')
     await writeJson(values['record-missing'], run)
-    console.log(`No baseline at ${baselineFile}; recorded ${run.cases.length} cases in ${values['record-missing']} instead (nothing compared).`)
+    console.log(
+      `No baseline at ${baselineFile}; recorded ${run.cases.length} cases in ${values['record-missing']} instead (nothing compared).`,
+    )
     return
   }
-  const current = command === 'compare' ? await Promise.all(values.current.map(readJson)) : await runBench(values.profile)
-  const baseline = command === 'compare' ? await Promise.all(values.baseline.map(readJson)) : await readJson(baselineFile)
+  const current =
+    command === 'compare' ? await Promise.all(values.current.map(readJson)) : await runBench(values.profile)
+  const baseline =
+    command === 'compare' ? await Promise.all(values.baseline.map(readJson)) : await readJson(baselineFile)
   const report = compareRuns(baseline, current, maxRegression)
   const reportFile = path.resolve(values.report || path.join(toolDirectory, 'tmp', 'rbench-comparison.json'))
   await writeJson(reportFile, report)
@@ -263,7 +322,9 @@ async function main() {
       console.log(`NEW  ${testCase.id}: current=${testCase.currentNs.toFixed(1)} ns/op (not in baseline)`)
       continue
     }
-    console.log(`${testCase.ok ? 'PASS' : 'FAIL'} ${testCase.id}: baseline=${testCase.baselineNs.toFixed(1)} ns/op current=${testCase.currentNs.toFixed(1)} ns/op change=${(testCase.regression * 100).toFixed(2)}%`)
+    console.log(
+      `${testCase.ok ? 'PASS' : 'FAIL'} ${testCase.id}: baseline=${testCase.baselineNs.toFixed(1)} ns/op current=${testCase.currentNs.toFixed(1)} ns/op change=${(testCase.regression * 100).toFixed(2)}%`,
+    )
   }
   console.log(`rbench regression report: ${reportFile}`)
   if (!report.ok) throw new Error(`Performance regression exceeds ${(maxRegression * 100).toFixed(2)}%`)

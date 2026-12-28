@@ -280,22 +280,19 @@ impl FaceReplacement<'_> {
                             )
                         })?
                     };
-                    let edited = &mut staged.loops[ring].coedges[ci];
-                    *edited =
-                        brep_topology::Coedge::new(edited.edge, edited.reversed, pcurve.clone());
+                    let edited = brep_topology::Coedge::new(e, coedge.reversed, pcurve);
                     tally.recomputed += 1;
                     if f == self.face {
-                        let certificate = self.certify_edge(
-                            staged,
-                            e,
-                            &pcurve,
-                            coedge.reversed,
-                            curve.domain(),
-                            &target_sampler,
+                        let certificate = certify_edge(
+                            &staged.edges,
+                            &edited,
+                            (self.target, &target_sampler),
+                            self.linear,
                         )?;
                         tally.max_residual = tally.max_residual.max(certificate.max_residual_mm);
                         tally.correspondences.push(certificate);
                     }
+                    staged.loops[ring].coedges[ci] = edited;
                 }
             }
         }
@@ -347,71 +344,5 @@ impl FaceReplacement<'_> {
                 Ok(uv_line(clamp(uv0), clamp(uv1), domain))
             }
         }
-    }
-
-    /// Certify the curve/pcurve correspondence of one replaced-face edge
-    /// (exact identity first, bounded agreement otherwise) and measure its
-    /// sampled surface residual.
-    fn certify_edge(
-        &self,
-        staged: &Model,
-        e: usize,
-        pcurve: &Curve,
-        reversed: bool,
-        domain: [f64; 2],
-        target_sampler: &SurfaceRefSampler,
-    ) -> Result<EdgeCorrespondenceCertificate> {
-        let edge_curve = &staged.edges[e].curve;
-        let exact = nurbs_core::curve_surface_agreement::verify_exact(
-            edge_curve,
-            pcurve,
-            self.target,
-            reversed,
-            EXACT_AGREEMENT_WORK,
-        )?;
-        let exact_equal = exact
-            .as_ref()
-            .is_some_and(|d| matches!(d.outcome, cad_predicates::BezierIdentity::Equal));
-        let (is_exact, cells) = if exact_equal {
-            (true, exact.as_ref().map_or(0, |d| d.work_used as usize))
-        } else {
-            let agreement = nurbs_core::curve_surface_agreement::verify(
-                edge_curve,
-                pcurve,
-                self.target,
-                reversed,
-                self.linear,
-                AGREEMENT_CELLS,
-            )?;
-            if agreement.status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
-                return Err(error(
-                    REPLACE_UNSUPPORTED,
-                    format!(
-                        "Edge {e} has no certified curve/pcurve correspondence ({:?}, witness {:?})",
-                        agreement.status, agreement.witness
-                    ),
-                ));
-            }
-            (false, agreement.cells)
-        };
-        let pcurve_sampler = CurveSampler::new(pcurve)?;
-        let edge_sampler = CurveSampler::new(edge_curve)?;
-        let mut edge_residual = 0f64;
-        for i in 0..=RESIDUAL_SAMPLES {
-            let frac = i as f64 / RESIDUAL_SAMPLES as f64;
-            let t = domain[0] + frac * (domain[1] - domain[0]);
-            let uv = pcurve_sampler.point2(t)?;
-            let sp = target_sampler.point(uv[0], uv[1])?;
-            let te =
-                domain[0] + (if reversed { 1. - frac } else { frac }) * (domain[1] - domain[0]);
-            let q = edge_sampler.point3(te)?;
-            edge_residual = edge_residual.max(dist(sp, q));
-        }
-        Ok(EdgeCorrespondenceCertificate {
-            edge: e,
-            exact: is_exact,
-            agreement_cells: cells,
-            max_residual_mm: edge_residual,
-        })
     }
 }

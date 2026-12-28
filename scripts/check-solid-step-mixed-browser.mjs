@@ -77,13 +77,11 @@ try {
   const sourceManifest = JSON.parse(await readFile(path.join(fixtures, 'manifest.json'), 'utf8'))
   for (const name of ['mixed', 'placed']) {
     await openMenu()
-    await solid
-      .locator('input[accept=".json,application/json"]')
-      .setInputFiles({
-        name: 'empty.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify({ version: 1, sketches: [], bodies: [] })),
-      })
+    await solid.locator('input[accept=".json,application/json"]').setInputFiles({
+      name: 'empty.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ version: 1, sketches: [], bodies: [] })),
+    })
     await closeMenu()
     await ready()
     await openMenu()

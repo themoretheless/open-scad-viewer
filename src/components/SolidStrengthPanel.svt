@@ -134,6 +134,16 @@ function choose(variant:Solved,list=compared.value){
  compared.value=list
  show(variant.solved)
 }
+/** The part with the shown settings, for the program that prepares the print. */
+async function toSlicer(){
+ const body=props.body;if(!body)return
+ error.value=''
+ try{
+  const [{exportForSlicer},{downloadBytes}]=await Promise.all([import('../exchange/slicerPackage'),import('../exchange/downloadArtifact')])
+  const file=await exportForSlicer(body.mesh,{name:body.name,up:layers.value as 'x'|'y'|'z',density:density.value,wallMm:wallMm.value})
+  downloadBytes(file.data,file.mimeType,`${body.name}.${file.extension}`)
+ }catch(e){error.value=explain(e)}
+}
 const chosen=(variant:Variant)=>variant.axis===layers.value&&variant.density===density.value
 const infillName=(share:number)=>share?percent(share):label('сплошная','solid')
 const worst=computed(()=>results.value.reduce((most,item,i,all)=>item.levels[1].maxUse>all[most]!.levels[1].maxUse?i:most,0))
@@ -190,6 +200,8 @@ function key(e:KeyboardEvent){
   <button type="button" :disabled="pending||!ready" @click="solve">{{label('Рассчитать прочность','Analyse strength')}}</button>
   <button type="button" :disabled="pending||!ready" @click="compare">{{label('Сравнить укладку на столе','Compare print orientations')}}</button>
   <div class="row"><label>{{label('Нужный запас','Reserve to keep')}}<input v-model.number="target" type="number" min="1" step="any"></label><button type="button" :disabled="pending||!ready" @click="lighten">{{label('Подобрать лёгкое заполнение','Find the lightest infill')}}</button></div>
+  <div><button type="button" :disabled="pending||!(wallMm>0)" @click="toSlicer">{{label('Сохранить для слайсера, 3MF','Save for a slicer, 3MF')}}</button>
+  <small>{{label('Деталь в этой укладке, с этим заполнением и стенками. Bambu Studio и OrcaSlicer, PrusaSlicer; число стенок для сопла 0,4 мм.','The part in this orientation, with this infill and these walls. Bambu Studio and OrcaSlicer, PrusaSlicer; the number of walls is for a 0.4 mm nozzle.')}}</small></div>
   <button v-if="pending" type="button" @click="stop">{{label('Отмена','Cancel')}}</button>
   <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}<template v-if="trying">{{label(' Заполнение ',' Infill ')}}{{percent(trying)}}</template></small>
   <p v-if="error" role="alert">{{error}}</p>

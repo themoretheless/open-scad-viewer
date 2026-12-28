@@ -2,7 +2,7 @@
 /// <reference types="@webgpu/types" />
 
 declare module '*.svt' {
-  import type { DefineComponent } from './src/forma/svet-runtime'
+  import type { DefineComponent } from 'svet'
   const component: DefineComponent<{}, {}, any>
   export default component
 }

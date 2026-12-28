@@ -136,7 +136,9 @@ try {
   const cancelled = await savedDocument('cancelled')
   assert.equal(cancelled.bodies.length, 0)
   assert.equal(cancelled.surfaces.length, 4)
-  await page.evaluate(() => { window.holdAxialPreview = true })
+  await page.evaluate(() => {
+    window.holdAxialPreview = true
+  })
   await begin()
   await page.waitForFunction(() => typeof window.releaseAxialPreview === 'function')
   await solid.getByRole('button', { name: 'Отмена · Esc', exact: true }).click()

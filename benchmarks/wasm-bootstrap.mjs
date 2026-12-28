@@ -10,16 +10,27 @@ import { register } from 'tsx/esm/api'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 if (isMainThread) {
-  const { values } = parseArgs({ options: {
-    decoder: { type: 'string', multiple: true }, out: { type: 'string' }, samples: { type: 'string', default: '9' },
-  } })
+  const { values } = parseArgs({
+    options: {
+      decoder: { type: 'string', multiple: true },
+      out: { type: 'string' },
+      samples: { type: 'string', default: '9' },
+    },
+  })
   const count = Number(values.samples)
   assert.ok(Number.isInteger(count) && count >= 1 && count <= 50, 'samples must be 1..50')
-  const paths = (values.decoder ?? ['crates/target/wasm32-unknown-unknown/release/wasm_brotli.wasm']).map(path => resolve(path))
+  const paths = (values.decoder ?? ['crates/target/wasm32-unknown-unknown/release/wasm_brotli.wasm']).map(path =>
+    resolve(path),
+  )
   assert.ok(paths.length <= 4, 'at most four decoder variants')
   const inputs = []
   for (const path of paths) inputs.push({ path, sha256: hash(await readFile(path)) })
-  const hostPaths = ['benchmarks/wasm-bootstrap.mjs', 'src/kernel/wasmPacking.ts', 'src/generated/geometry-kernels/bytes.ts', 'src/generated/geometry-kernels/kernel_bg.wasm']
+  const hostPaths = [
+    'benchmarks/wasm-bootstrap.mjs',
+    'src/kernel/wasmPacking.ts',
+    'src/generated/geometry-kernels/bytes.ts',
+    'src/generated/geometry-kernels/kernel_bg.wasm',
+  ]
   const hostInputs = []
   for (const path of hostPaths) hostInputs.push({ path, sha256: hash(await readFile(path)) })
   const samples = []
@@ -38,30 +49,61 @@ if (isMainThread) {
         })
         assert.equal(sample.decoderSha256, input.sha256)
         samples.push({ iteration, path: input.path, ...sample })
-      } finally { clearTimeout(timer); await worker.terminate() }
+      } finally {
+        clearTimeout(timer)
+        await worker.terminate()
+      }
     }
   }
-  for (const input of [...inputs, ...hostInputs]) assert.equal(hash(await readFile(input.path)), input.sha256, `${input.path} changed`)
-  const phases = ['inflateMs', 'compileMs', 'instantiateMs', 'uploadMs', 'decodeMs', 'copyMs', 'totalMs', 'kernelCompileMs', 'kernelInstantiateMs', 'readyMs']
+  for (const input of [...inputs, ...hostInputs])
+    assert.equal(hash(await readFile(input.path)), input.sha256, `${input.path} changed`)
+  const phases = [
+    'inflateMs',
+    'compileMs',
+    'instantiateMs',
+    'uploadMs',
+    'decodeMs',
+    'copyMs',
+    'totalMs',
+    'kernelCompileMs',
+    'kernelInstantiateMs',
+    'readyMs',
+  ]
   const summary = inputs.map(({ path }) => {
     const selected = samples.filter(sample => sample.path === path)
     const result = { path, wasmBytes: selected[0].wasmBytes, literalBytes: selected[0].literalBytes }
     for (const phase of phases) {
       const sorted = selected.map(sample => sample[phase]).sort((a, b) => a - b)
-      result[phase] = { n: sorted.length, min: sorted[0], p50: sorted[Math.ceil(sorted.length / 2) - 1], max: sorted.at(-1) }
+      result[phase] = {
+        n: sorted.length,
+        min: sorted[0],
+        p50: sorted[Math.ceil(sorted.length / 2) - 1],
+        max: sorted.at(-1),
+      }
     }
     return result
   })
   const report = {
-    startedAt, inputs, hostInputs,
-    environment: { node: process.version, v8: process.versions.v8, platform: process.platform, arch: process.arch, release: os.release(), cpuModels: [...new Set(os.cpus().map(cpu => cpu.model))] },
+    startedAt,
+    inputs,
+    hostInputs,
+    environment: {
+      node: process.version,
+      v8: process.versions.v8,
+      platform: process.platform,
+      arch: process.arch,
+      release: os.release(),
+      cpuModels: [...new Set(os.cpus().map(cpu => cpu.model))],
+    },
     boundaries: [
       'Fresh worker/isolate and decoder instance for each sample; process-wide V8/OS caches may warm. No discarded warmups.',
       'Same generated geometry package, exact decoded bytes asserted against kernel_bg.wasm outside timings.',
       'totalMs measures synchronous decoder bootstrap through output copy; readyMs additionally includes asynchronous geometry compilation and instantiation, not whole-job latency.',
       'Worker creation, module imports, fixture reads, decoder packaging, verification and join excluded from timing.',
       'Single worker at a time, alternating variant order. Run without other builds/tests/profilers. No timing threshold.',
-    ], samples, summary,
+    ],
+    samples,
+    summary,
   }
   if (values.out) {
     await mkdir(dirname(resolve(values.out)), { recursive: true })
@@ -104,9 +146,19 @@ if (isMainThread) {
   assert.equal(Buffer.compare(original, bytes), 0, 'decoded geometry bytes changed')
   parentPort.on('message', () => {})
   parentPort.postMessage({
-    decoderSha256: hash(wasm), geometrySha256: hash(bytes), wasmBytes: wasm.length, literalBytes: literal.length,
-    inflateMs: inflated - start, compileMs: compiled - inflated, instantiateMs: instantiated - compiled,
-    uploadMs: uploaded - instantiated, decodeMs: decompressed - uploaded, copyMs: copied - decompressed, totalMs: copied - start,
-    kernelCompileMs: kernelCompiled - copied, kernelInstantiateMs: ready - kernelCompiled, readyMs: ready - start,
+    decoderSha256: hash(wasm),
+    geometrySha256: hash(bytes),
+    wasmBytes: wasm.length,
+    literalBytes: literal.length,
+    inflateMs: inflated - start,
+    compileMs: compiled - inflated,
+    instantiateMs: instantiated - compiled,
+    uploadMs: uploaded - instantiated,
+    decodeMs: decompressed - uploaded,
+    copyMs: copied - decompressed,
+    totalMs: copied - start,
+    kernelCompileMs: kernelCompiled - copied,
+    kernelInstantiateMs: ready - kernelCompiled,
+    readyMs: ready - start,
   })
 }

@@ -9,10 +9,7 @@ function farthestRadiusSquared(points: readonly OpenScadPoint2[]): number {
   return maximum
 }
 
-function farthestScaleDeltaSquared(
-  points: readonly OpenScadPoint2[],
-  scale: OpenScadScale2,
-): number {
+function farthestScaleDeltaSquared(points: readonly OpenScadPoint2[], scale: OpenScadScale2): number {
   let maximum = 0
   for (const [x, y] of points) {
     const dx = x * (1 - scale[0])
@@ -23,12 +20,11 @@ function farthestScaleDeltaSquared(
 }
 
 function spiralPlanarLength(radius: number, radians: number, scale: number): number {
-  const radialSlope = radius * (scale - 1) / radians
+  const radialSlope = (radius * (scale - 1)) / radians
   const primitive = (radial: number): number => {
     const slopeMagnitude = Math.abs(radialSlope)
-    return 0.5 * (
-      radial * Math.hypot(radial, radialSlope)
-      + radialSlope * radialSlope * Math.asinh(radial / slopeMagnitude)
+    return (
+      0.5 * (radial * Math.hypot(radial, radialSlope) + radialSlope * radialSlope * Math.asinh(radial / slopeMagnitude))
     )
   }
   return Math.abs((primitive(radius * scale) - primitive(radius)) / radialSlope)
@@ -51,15 +47,14 @@ export function automaticTwistSlices(
   }
   if (fn > 0) {
     return {
-      slices: Math.max(minimum, Math.ceil(absoluteTwist * fn / 360)),
+      slices: Math.max(minimum, Math.ceil((absoluteTwist * fn) / 360)),
       source: 'twist-$fn',
     }
   }
 
-  const radians = absoluteTwist * Math.PI / 180
-  const planarLength = scale[0] === scale[1] && scale[0] !== 1
-    ? spiralPlanarLength(radius, radians, scale[0])
-    : radius * radians
+  const radians = (absoluteTwist * Math.PI) / 180
+  const planarLength =
+    scale[0] === scale[1] && scale[0] !== 1 ? spiralPlanarLength(radius, radians, scale[0]) : radius * radians
   const pathLength = Math.hypot(planarLength, height)
   const angularSlices = Math.ceil(absoluteTwist / fa)
   const lengthSlices = Math.ceil(pathLength / fs)

@@ -480,8 +480,8 @@ fn audit_validated(model: &Model) -> Result<SolidAuditCertificate> {
     audit_with_material_roles(model, true, MAX_CANDIDATE_PAIRS)
 }
 
-/// [`audit_solid`] for boundary integrals. They test no face pairs, so the number of
-/// candidates is reported without a limit; the certificate still says none was checked.
+/// [`audit_solid`] for integrals and edits in place, which limit the face pairs they test
+/// themselves. The certificate reports the candidates and says that none was checked.
 pub(crate) fn audit_measured_solid(model: &Model) -> Result<SolidAuditCertificate> {
     model.validate()?;
     audit_with_material_roles(model, true, usize::MAX)

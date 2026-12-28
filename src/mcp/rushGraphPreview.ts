@@ -43,8 +43,61 @@ function png(pixels: Buffer) {
 const INV_SQRT2 = 1 / Math.sqrt(2),
   INV_SQRT6 = 1 / Math.sqrt(6),
   INV_SQRT3 = 1 / Math.sqrt(3)
+type Point = readonly [number, number, number]
+/** Lines and chosen faces drawn over the shaded triangles. */
+export interface PreviewMarks {
+  /** For every triangle of all meshes in turn. */
+  strongTriangles: readonly boolean[]
+  lines: { from: Point; to: Point; strong: boolean }[]
+}
+
+/** Horizontal, vertical and towards the viewer; `kind` numbers the views front, top and isometric. */
+function projectedPoint(kind: 0 | 1 | 2, [x, y, z]: Point): Point {
+  if (kind === 0) return [x, z, -y]
+  if (kind === 1) return [x, y, z]
+  return [(x - y) * INV_SQRT2, (-x - y + 2 * z) * INV_SQRT6, (x + y + z) * INV_SQRT3]
+}
+
+/** Thin dark edges and thick red chosen ones; what the body hides is left out. */
+function drawLines(
+  lines: PreviewMarks['lines'],
+  kind: 0 | 1 | 2,
+  frame: { scale: number; midX: number; midY: number },
+  pixels: Buffer,
+  depths: Float64Array,
+) {
+  // An edge lies on the border of its faces, so nearby pixels may be a little closer.
+  const slack = 3 / frame.scale
+  for (const strong of [false, true])
+    for (const line of lines) {
+      if (line.strong !== strong) continue
+      const [a, b] = [projectedPoint(kind, line.from), projectedPoint(kind, line.to)]
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) * frame.scale))
+      const reach = strong ? 1 : 0
+      for (let step = 0; step <= steps; step++) {
+        const t = step / steps
+        const x = Math.floor((a[0] + (b[0] - a[0]) * t - frame.midX) * frame.scale + SIZE / 2)
+        const y = Math.floor(SIZE / 2 - (a[1] + (b[1] - a[1]) * t - frame.midY) * frame.scale)
+        const depth = a[2] + (b[2] - a[2]) * t + slack
+        if (x < 1 || y < 1 || x >= SIZE - 1 || y >= SIZE - 1) continue
+        const at = y * SIZE + x
+        let front = depths[at]!
+        // Just outside the body: an edge behind its outline is hidden there too.
+        if (front === -Infinity)
+          front = Math.max(depths[at - 1]!, depths[at + 1]!, depths[at - SIZE]!, depths[at + SIZE]!)
+        if (depth < front) continue
+        for (let dy = -reach; dy <= reach; dy++)
+          for (let dx = -reach; dx <= reach; dx++)
+            pixels.set(strong ? [214, 32, 32] : [28, 36, 48], ((y + dy) * SIZE + x + dx) * 3)
+      }
+    }
+}
+
 /** Orthographic CPU snapshots of actual triangles, independent of a browser/GPU. */
-export function renderRushGraphPreviews(meshes: Pick<MeshData, 'vertices' | 'indices' | 'transform'>[]) {
+export function renderRushGraphPreviews(
+  meshes: Pick<MeshData, 'vertices' | 'indices' | 'transform'>[],
+  marks?: PreviewMarks,
+) {
   const count = meshes.reduce((n, mesh) => n + mesh.indices.length / 3, 0)
   if (count > RUSH_GRAPH_PREVIEW_TRIANGLE_LIMIT)
     throw new Error(`Preview triangle limit (${RUSH_GRAPH_PREVIEW_TRIANGLE_LIMIT}) exceeded.`)
@@ -170,6 +223,7 @@ export function renderRushGraphPreviews(meshes: Pick<MeshData, 'vertices' | 'ind
         facing = nz < 0 ? -1 : 1
       const light = Math.max(0, (facing * (nx * -0.3 + ny * 0.6 + nz * 0.74)) / length)
       const shade = Math.round(75 + 130 * light)
+      const strong = marks?.strongTriangles[base / 9] === true
       for (let y = loY; y <= hiY; y++)
         for (let x = loX; x <= hiX; x++) {
           const u = ((b1 - c1) * (x + 0.5 - c0) + (c0 - b0) * (y + 0.5 - c1)) / area
@@ -179,11 +233,12 @@ export function renderRushGraphPreviews(meshes: Pick<MeshData, 'vertices' | 'ind
             index = y * SIZE + x
           if (depth <= depths[index]!) continue
           depths[index] = depth
-          pixels[index * 3] = shade - 30
-          pixels[index * 3 + 1] = shade
-          pixels[index * 3 + 2] = Math.min(255, shade + 30)
+          pixels[index * 3] = strong ? 255 : shade - 30
+          pixels[index * 3 + 1] = strong ? 90 + (shade >> 1) : shade
+          pixels[index * 3 + 2] = strong ? 40 : Math.min(255, shade + 30)
         }
     }
+    if (marks) drawLines(marks.lines, kind, { scale, midX, midY }, pixels, depths)
     return { view: view.name, png: png(pixels) }
   })
 }

@@ -47,6 +47,10 @@ const descriptions: Record<Name, [string, string]> = {
     'Join open shells along proven matching curves',
     'Set userCapMm for the maximum spatial change and cumulativeCapMm for the sum of endpoint displacements. Supply a chain of source edge indices in dropped-curve direction, or omit chain to search. Accepts pairs and T-junctions up to 16 links. Ambiguities and residual boundaries are reported. requireClosed refuses partial results. Closed shells remain shells until material is classified.',
   ],
+  brep_close_gaps: [
+    'Close gaps wider than the tolerance between open shells',
+    'Continues or trims the faces on both sides of a gap to their common curve, whole corners at once, then joins the edges with the proofs of free edge sewing. maxGapMm is the widest gap, maxMoveMm the longest way of a corner. A neighbour ending beside the middle of an edge divides that edge. Of two faces that continue each other one edge stays. Gaps with several possible neighbours, and faces that do not meet nearby, stay open and are listed in skipped with the reason. Geometry changes: inspect movedMm and validation. A single closed shell that passes the audit of a solid becomes a body, turned outwards; notSolid gives the reason otherwise.',
+  ],
   brep_verify_sewn_chain: [
     'Recheck a sewn chain against the source model',
     'Use first for the original model and second for the sewn candidate. Supply dropped, links and cuts for one operation. Rechecks original and retained spatial curves, vertex merges, pcurves, orientations, tolerances and shell incidence.',

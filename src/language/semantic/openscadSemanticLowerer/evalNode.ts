@@ -510,6 +510,8 @@ export function evalNode(node: CallNode, parent: EvalContext): SemanticShape[] {
         node.p,
         'offset distance',
       )
+      const { r, _0, delta, chamfer } = node.args
+      const sharp = !(r || _0) && !!delta && !(chamfer && truthy(evalExpression(chamfer, ctx)))
       const occurrence = invoke(node, ctx)
       const shapes = frameChildren(node, node.children, occurrence, ctx)
       return shapes.map(shape => {
@@ -521,6 +523,7 @@ export function evalNode(node: CallNode, parent: EvalContext): SemanticShape[] {
             valueType: nodeValueType(shape, ctx),
             input: shape.node,
             distance,
+            ...(sharp ? { corners: 'sharp' as const } : {}),
           },
           shape.color,
         )

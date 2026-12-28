@@ -362,7 +362,7 @@ fn with_full_fallback_if_needed(
 ) -> Result<DirectEditValidationReport> {
     if report.publishable() && !report.self_intersection_proven {
         staged.validate()?;
-        report.full_audit = Some(crate::solid_audit::audit_solid(staged)?);
+        report.full_audit = Some(crate::solid_audit::audit_measured_solid(staged)?);
         report.full_validation_fallback = true;
     }
     Ok(report)

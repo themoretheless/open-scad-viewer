@@ -137,6 +137,7 @@ describe('OpenSCAD MCP server', () => {
         'brep_free_edges',
         'brep_split_edge',
         'brep_sew_free_edges',
+        'brep_close_gaps',
         'brep_verify_sewn_chain',
         'cad_parse_quantity',
         'brep_inspect_defects',
@@ -1353,11 +1354,21 @@ describe('RushGraph MCP language workflow', () => {
     expect(functional.structuredContent.analysis.volume).toBeCloseTo(24)
     const report = (await request('tools/call', {
       name: 'rush_report',
-      arguments: { document: contract.units_example },
+      arguments: { document: contract.units_example, highlight: ['0:f1', '0:e99'] },
     })) as {
       content: Array<{ type: string }>
-      structuredContent: { images_status: string; references: Array<{ node_id: string | null }> }
+      structuredContent: {
+        images_status: string
+        references: Array<{ node_id: string | null }>
+        faces: Array<{ id: string; node_ids: string[]; area_mm2: number }>
+        edge_count: number
+        unknown_highlights: string[]
+      }
     }
+    expect(report.structuredContent.faces).toHaveLength(6)
+    expect(report.structuredContent.faces[0]).toMatchObject({ id: '0:f1', node_ids: ['plate'], area_mm2: 800 })
+    expect(report.structuredContent.edge_count).toBe(12)
+    expect(report.structuredContent.unknown_highlights).toEqual(['0:e99'])
     expect(report.structuredContent.images_status).toBe('rendered')
     expect(report.content.filter(item => item.type === 'image')).toHaveLength(3)
     expect(report.structuredContent.references.some(item => item.node_id === 'plate')).toBe(true)

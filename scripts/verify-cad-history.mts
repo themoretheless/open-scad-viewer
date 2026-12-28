@@ -32,15 +32,33 @@ export function checkCadHistory(run: Query) {
   const undo = run('brep_full_round', { action: 'undo', history: revised.document })
   assert.equal(undo.cursor, 0)
   assert.equal(undo.revisionCount, 2)
-  const matrix = [[0,1,0,10],[-1,0,0,3],[0,0,1,7],[0,0,0,1]]
-  const moved = run('brep_full_round', {action:'place',history:undo.document,matrix})
-  assert.equal(moved.cursor,0)
+  const matrix = [
+    [0, 1, 0, 10],
+    [-1, 0, 0, 3],
+    [0, 0, 1, 7],
+    [0, 0, 0, 1],
+  ]
+  const moved = run('brep_full_round', { action: 'place', history: undo.document, matrix })
+  assert.equal(moved.cursor, 0)
   assert.deepEqual(moved.selectedSourceFaceIds, undo.selectedSourceFaceIds)
-  assert.deepEqual(moved.document.revisions[0].artifact.source.vertices[0].point,[10,3,7])
-  const future = run('brep_full_round',{action:'redo',history:moved.document})
-  assert.deepEqual(future.selectedSourceFaceIds,revised.selectedSourceFaceIds)
-  assert.deepEqual(future.document.revisions[1].artifact.source.vertices[0].point,[10,3,7])
-  run('brep_full_round',{action:'place',history:undo.document,matrix:[[1,0,0,0],[0,2,0,0],[0,0,1,0],[0,0,0,1]]},false)
+  assert.deepEqual(moved.document.revisions[0].artifact.source.vertices[0].point, [10, 3, 7])
+  const future = run('brep_full_round', { action: 'redo', history: moved.document })
+  assert.deepEqual(future.selectedSourceFaceIds, revised.selectedSourceFaceIds)
+  assert.deepEqual(future.document.revisions[1].artifact.source.vertices[0].point, [10, 3, 7])
+  run(
+    'brep_full_round',
+    {
+      action: 'place',
+      history: undo.document,
+      matrix: [
+        [1, 0, 0, 0],
+        [0, 2, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+    },
+    false,
+  )
   const replay = run('brep_full_round', { action: 'redo', history: undo.document })
   assert.deepEqual(replay.document, revised.document)
   const branch = run('brep_full_round', { action: 'branch', history: undo.document })
@@ -378,9 +396,9 @@ function checkRidgeCorner(run: Query) {
   const input = { stock, source, plan }
   run(op, { ...input, action: 'round', plan: { ...plan, trimToWalls: false } }, false)
   const { model, report } = run(op, { ...input, action: 'round' })
-  const created = run('brep_feature_history',{action:'create',kind:'ridge',stock,plan})
+  const created = run('brep_feature_history', { action: 'create', kind: 'ridge', stock, plan })
   assert.deepEqual(created.model, model)
-  assert.deepEqual(created.report,report)
+  assert.deepEqual(created.report, report)
   assert.deepEqual(report.clippedEnds, [0, 2])
   assert.equal(report.originalVolumeMm3, 5760)
   assert.equal(model.faces.length, report.roofFaces + 5)

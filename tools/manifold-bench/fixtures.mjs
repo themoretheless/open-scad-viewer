@@ -22,26 +22,22 @@ export function buildFixture(wasm, id) {
   const { Manifold } = wasm
   if (id === 'small-bracket') {
     const plate = Manifold.cube([40, 30, 4], true)
-    const holes = [-14, 14].flatMap(x => [-9, 9].map(y => (
-      Manifold.cylinder(8, 2, 2, 32, true).translate([x, y, 0])
-    )))
+    const holes = [-14, 14].flatMap(x => [-9, 9].map(y => Manifold.cylinder(8, 2, 2, 32, true).translate([x, y, 0])))
     return Manifold.difference([plate, ...holes])
   }
   if (id === 'medium-csg') {
     const panel = Manifold.cube([86, 86, 8], true)
-    const holes = Array.from({ length: 64 }, (_, i) => (
-      Manifold.cylinder(12, 3, 3, 32, true).translate([
-        -35 + (i % 8) * 10,
-        -35 + Math.floor(i / 8) * 10,
-        0,
-      ])
-    ))
+    const holes = Array.from({ length: 64 }, (_, i) =>
+      Manifold.cylinder(12, 3, 3, 32, true).translate([-35 + (i % 8) * 10, -35 + Math.floor(i / 8) * 10, 0]),
+    )
     return Manifold.difference([panel, ...holes])
   }
   if (id === 'many-bodies') {
-    return Manifold.compose(Array.from({ length: 256 }, (_, i) => (
-      Manifold.cube([2, 2, 2], false).translate([(i % 16) * 3, Math.floor(i / 16) * 3, 0])
-    )))
+    return Manifold.compose(
+      Array.from({ length: 256 }, (_, i) =>
+        Manifold.cube([2, 2, 2], false).translate([(i % 16) * 3, Math.floor(i / 16) * 3, 0]),
+      ),
+    )
   }
   if (id === 'dense-sphere') {
     return Manifold.union([

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import path from 'node:path'
-import { compareRuns, hostEnvironment, measureRun, median, mergeRuns, platformBaselinePath } from './rbench-regression.mjs'
+import {
+  compareRuns,
+  hostEnvironment,
+  measureRun,
+  median,
+  mergeRuns,
+  platformBaselinePath,
+} from './rbench-regression.mjs'
 
 function run(values = [100, 120], operations = [1, 2], caseId = 'check/tetra') {
   return {
@@ -9,14 +16,22 @@ function run(values = [100, 120], operations = [1, 2], caseId = 'check/tetra') {
     id: 'test',
     status: 'complete',
     environment: { arch: 'aarch64', os: 'macos' },
-    cases: [{
-      id: caseId,
-      contract: { samples: '2', 'param.triangles': '4' },
-      metrics: [{ id: 'wall', unit: 'ns', direction: 'lower' }],
-    }],
+    cases: [
+      {
+        id: caseId,
+        contract: { samples: '2', 'param.triangles': '4' },
+        metrics: [{ id: 'wall', unit: 'ns', direction: 'lower' }],
+      },
+    ],
     observations: values.map((value, sequence) => ({
-      case: caseId, metric: 'wall', variant: 'candidate', process: 0,
-      sequence, value: String(value), operations: operations[sequence], availability: { state: 'available' },
+      case: caseId,
+      metric: 'wall',
+      variant: 'candidate',
+      process: 0,
+      sequence,
+      value: String(value),
+      operations: operations[sequence],
+      availability: { state: 'available' },
     })),
   }
 }
@@ -81,7 +96,13 @@ test('reports cases added since the baseline without gating them, but rejects re
   const current = mergeRuns([run(), run([500, 500], [1, 1], 'hull/sphere')])
   const report = compareRuns(run(), current)
   assert.equal(report.ok, true)
-  assert.deepEqual(report.cases.map(testCase => [testCase.id, Boolean(testCase.added)]), [['check/tetra', false], ['hull/sphere', true]])
+  assert.deepEqual(
+    report.cases.map(testCase => [testCase.id, Boolean(testCase.added)]),
+    [
+      ['check/tetra', false],
+      ['hull/sphere', true],
+    ],
+  )
   assert.throws(() => compareRuns(current, run()), /lacks: hull\/sphere/)
 })
 
@@ -98,7 +119,10 @@ test('merges suites from one environment only', () => {
 test('names the per-platform baseline with rbench environment names', () => {
   assert.deepEqual(hostEnvironment('darwin', 'arm64'), { os: 'macos', arch: 'aarch64' })
   assert.deepEqual(hostEnvironment('linux', 'x64'), { os: 'linux', arch: 'x86_64' })
-  assert.equal(path.basename(platformBaselinePath({ os: 'linux', arch: 'x86_64' })), 'rbench-baseline.linux-x86_64.json')
+  assert.equal(
+    path.basename(platformBaselinePath({ os: 'linux', arch: 'x86_64' })),
+    'rbench-baseline.linux-x86_64.json',
+  )
 })
 
 test('blocks a case only when every round exceeds the budget', () => {

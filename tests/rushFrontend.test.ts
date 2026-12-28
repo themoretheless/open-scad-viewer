@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import { compileRushFrontend } from '../src/language/rushFrontend'
+import { compileRushGraph } from '../src/language/rushGraph'
+import { HeadlessGeometryService } from '../src/mcp/geometryService'
 import { parseOpenSCAD } from '../src/language/openscadParser'
 const source = `// @rush/1
 param radius = 20mm range 1mm..50mm
@@ -79,4 +82,51 @@ it('preserves explicit authored cap correction mode from Rush', async () => {
   expect(() =>
     compileRushFrontend(source.replace('cap_correction_authored_frame: true', 'cap_correction_authored_frame: 2')),
   ).toThrow('expects true or false')
+})
+
+it('cuts the corners of an offset profile', async () => {
+  const area = async (offset: string) => {
+    const source = `// @rush/1\nshow rectangle([10mm, 10mm]).${offset}.extrude(1mm)`
+    const { document } = compileRushFrontend(source)
+    const built = await new HeadlessGeometryService().compile(compileRushGraph(document).source)
+    return built.analysis.volume
+  }
+  const sharp = await area('offset(delta: 1mm)')
+  const cut = await area('offset(delta: 1mm, chamfer: true)')
+  expect(sharp).toBeCloseTo(144, 4)
+  // Each corner is cut across at the offset distance from the old one.
+  expect(cut).toBeCloseTo(144 - 4 * (Math.SQRT2 - 1) ** 2, 4)
+})
+
+it('builds the documented four-bar linkage from text', async () => {
+  const guide = await readFile(new URL('../docs/design/rush-frontend-1.md', import.meta.url), 'utf8')
+  const source = /```rush\n(\/\/ @rush\/1\nparam crank[^`]*)```/.exec(guide)![1]!
+  const { document } = compileRushFrontend(source)
+  const compiled = compileRushGraph(document)
+  expect(compiled.mechanisms).toHaveLength(1)
+  expect(compiled.mechanisms![0]).toMatchObject({ status: 'solved', remaining_freedom: 0 })
+  expect(compiled.mechanisms![0]!.joints.map(joint => joint.component)).toEqual(['coupler', 'rocker'])
+  const [drive] = compiled.mechanisms![0]!.drives
+  expect(drive).toMatchObject({ component: 'crank', status: 'moves' })
+  expect(drive!.rates.map(rate => rate.component)).toEqual(['coupler', 'rocker'])
+  const end = (component: string) => {
+    const matrix = compiled.assembly_components
+      .find(item => item.id === component)!
+      .anchors.find(item => item.id === 'far')!.matrix
+    return [matrix[3]!, matrix[7]!, matrix[11]!]
+  }
+  end('coupler').forEach((value, i) => expect(value).toBeCloseTo(end('rocker')[i]!, 5))
+  const built = await new HeadlessGeometryService().compile(compiled.source)
+  expect(built.meshes).toHaveLength(4)
+})
+it('builds a sketch written as text', async () => {
+  const { document } = compileRushFrontend(`// @rush/1
+param width = 20mm range 5mm..50mm
+show sketch(
+  points: {a: [0mm, 0mm], b: [19mm, 1mm], c: [21mm, 9mm], d: [-1mm, 11mm]},
+  rules: [{fix: "a", at: [0mm, 0mm]}, {horizontal: ["a", "b"]}, {vertical: ["b", "c"]}, {horizontal: ["c", "d"]},
+    {vertical: ["d", "a"]}, {distance: ["a", "b"], value: width}, {distance: ["b", "c"], value: 10mm}]
+).extrude(3mm)`)
+  const built = await new HeadlessGeometryService().compile(compileRushGraph(document).source)
+  expect(built.analysis.volume).toBeCloseTo(600, 3)
 })

@@ -127,6 +127,35 @@ const MODIFIER_OPS: &[&str] = &[
 ];
 
 impl Compiler {
+    /// `offset(delta: distance)` with mitred corners, or with cut ones.
+    fn sharp_offset(&mut self, input: Option<String>, args: Vec<(Option<String>, V)>) -> R<V> {
+        let refused = || {
+            crate::error(
+                "offset takes delta: distance and optionally chamfer: true or false, after piped geometry",
+            )
+        };
+        let (mut distance, mut mode) = (None, "delta");
+        let count = args.len();
+        for (name, value) in args {
+            match name.as_deref() {
+                Some("delta") if distance.is_none() => distance = Some(raw(value)?),
+                Some("chamfer") if count == 2 => {
+                    // `true` and `false` arrive as one and zero.
+                    match raw(value)?.as_f64() {
+                        Some(1.) => mode = "chamfer",
+                        Some(0.) => {}
+                        _ => return Err(refused()),
+                    }
+                }
+                _ => return Err(refused()),
+            }
+        }
+        let (Some(input), Some(distance)) = (input, distance) else {
+            return Err(refused());
+        };
+        self.add(json!({"op":"offset","input":input,"distance":distance,"mode":mode}))
+    }
+
     pub(super) fn signature_operation(
         &mut self,
         name: &str,
@@ -135,14 +164,7 @@ impl Compiler {
     ) -> R<V> {
         normalize_shorthand_args(name, &mut args)?;
         if name == "offset" && args.iter().any(|(n, _)| n.as_deref() == Some("delta")) {
-            if input.is_none() || args.len() != 1 || args[0].0.as_deref() != Some("delta") {
-                return Err(crate::error(
-                    "offset(delta: distance) requires one argument and piped geometry",
-                ));
-            }
-            return self.add(
-                json!({"op":"offset","input":input,"distance":raw(args.remove(0).1)?,"mode":"delta"}),
-            );
+            return self.sharp_offset(input, args);
         }
         let sig =
             signature(name).ok_or_else(|| crate::error(format!("Unknown operation {name}")))?;

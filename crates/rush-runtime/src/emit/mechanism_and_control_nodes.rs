@@ -152,11 +152,18 @@ impl<'a> Emitter<'a> {
                                     dim
                                 )?);
                             }
+                            if let Some(free) = j.get("free") {
+                                joint["free"] = free.clone();
+                            }
                             mate["joint"] = joint;
                         }
                         component["mate"] = mate;
                     }
                     components.push(component);
+                }
+                let closures = item.get("closures").map_or(&[][..], array);
+                if let Some(report) = assembly::close(&mut components, closures, current)? {
+                    self.mechanisms.push(report);
                 }
                 let placed = assembly::place(&components, current)?;
                 for mut component in placed {
@@ -451,15 +458,13 @@ impl<'a> Emitter<'a> {
             "offset" => {
                 let distance =
                     self.value(&item["distance"], scope, current, "distance", LENGTH)?;
-                self.lines.push(format!(
-                    "offset({}={}){{",
-                    if item["mode"].as_str() == Some("delta") {
-                        "delta"
-                    } else {
-                        "r"
-                    },
-                    number(distance)
-                ));
+                let (name, corners) = match item["mode"].as_str() {
+                    Some("delta") => ("delta", ""),
+                    Some("chamfer") => ("delta", ",chamfer=true"),
+                    _ => ("r", ""),
+                };
+                self.lines
+                    .push(format!("offset({name}={}{corners}){{", number(distance)));
                 self.child(item, nodes, scope, current, depth, GeometryType::Profile)?;
                 self.lines.push("}".into());
             }

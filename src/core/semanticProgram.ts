@@ -301,6 +301,8 @@ export interface SemanticOffsetNode extends SemanticNodeBase {
   readonly kind: 'offset'
   readonly input: SemanticNodeId
   readonly distance: number
+  /** Moved sides run on to their crossing: `delta` without `chamfer`. */
+  readonly corners?: 'sharp'
 }
 
 /** Indexed original-face selection; exact rational result is owned by Rust. */

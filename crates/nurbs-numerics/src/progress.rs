@@ -171,6 +171,14 @@ pub fn poll(stage: &'static str) -> Result<()> {
     work(TURN, stage)
 }
 
+/// Step `index` of a dense solver: asks on every sixteenth, small systems stay free of it.
+pub fn solver_step(index: usize) -> Result<()> {
+    if index % 16 == 15 {
+        poll("linear system")?;
+    }
+    Ok(())
+}
+
 /// A condition that holds: the kernel checks them wherever it works for long.
 pub fn checked() -> Result<()> {
     work(1, "kernel operation")

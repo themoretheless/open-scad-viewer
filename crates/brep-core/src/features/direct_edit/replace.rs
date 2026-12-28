@@ -441,7 +441,14 @@ pub fn replace_face(
     guard.check()?;
     let result = match registered::replace(source, face, target, budget, &mut guard)? {
         Some(fixed) => fixed,
-        None => slide(source, face, target, budget, &mut guard)?,
+        None => match slide(source, face, target, budget, &mut guard) {
+            // Plane neighbours and a plane or a straight cylinder keep their
+            // exact constructions; anything else takes the general way.
+            Err(e) if e.code == REPLACE_UNSUPPORTED || e.code == REPLACE_OUT_OF_DOMAIN => {
+                reproject::reproject(source, face, target, budget, &mut guard)?
+            }
+            done => done?,
+        },
     };
     finish(source, face, result, budget, &mut guard)
 }
@@ -494,7 +501,9 @@ fn finish(
     } = replacement;
     guard.check()?;
     staged.validate()?;
-    let audit = crate::solid_audit::audit_solid(&staged)?;
+    // The incremental rebuild below tests the pairs next to the face within a
+    // limit of its own; the rest of the body is as it was.
+    let audit = crate::solid_audit::audit_measured_solid(&staged)?;
     let (volume_before, volume_after) = (volume_of(source)?, volume_of(&staged)?);
     let incremental = if source.shells == staged.shells {
         complete_incremental_rebuild(source, staged, &[face], budget)?
@@ -686,8 +695,67 @@ struct FaceReplacement<'a> {
     guard: &'a mut BudgetGuard,
 }
 
+#[cfg(feature = "codec")]
+#[path = "replace/gap.rs"]
+pub(super) mod gap;
+#[path = "replace/heal.rs"]
+pub(super) mod heal;
+#[path = "replace/reproject.rs"]
+mod reproject;
 #[path = "replace/retrim.rs"]
 mod retrim;
+#[path = "replace/section.rs"]
+mod section;
+#[path = "replace/spline.rs"]
+mod spline;
+
+/// Certify the curve/pcurve correspondence of one use of an edge (exact
+/// identity first, bounded agreement otherwise) and measure its sampled
+/// surface residual.
+fn certify_edge(
+    staged: &[crate::Edge],
+    coedge: &crate::Coedge,
+    (surface, sampler): (&Surface, &SurfaceRefSampler),
+    linear: f64,
+) -> Result<EdgeCorrespondenceCertificate> {
+    use nurbs_core::curve_surface_agreement::{Status, verify, verify_exact};
+    let (e, reversed, pcurve) = (coedge.edge, coedge.reversed, &coedge.pcurve);
+    let curve = &staged[e].curve;
+    let exact = verify_exact(curve, pcurve, surface, reversed, EXACT_AGREEMENT_WORK)?
+        .filter(|d| matches!(d.outcome, cad_predicates::BezierIdentity::Equal));
+    let cells = if let Some(proof) = &exact {
+        proof.work_used as usize
+    } else {
+        let agreement = verify(curve, pcurve, surface, reversed, linear, AGREEMENT_CELLS)?;
+        if agreement.status != Status::WithinTolerance {
+            return Err(error(
+                REPLACE_UNSUPPORTED,
+                format!(
+                    "Edge {e} has no certified curve/pcurve correspondence ({:?}, witness {:?})",
+                    agreement.status, agreement.witness
+                ),
+            ));
+        }
+        agreement.cells
+    };
+    let point_at = CurveSampler::new(pcurve)?;
+    let edge_at = CurveSampler::new(curve)?;
+    let ([a, b], [c, d]) = (pcurve.domain(), curve.domain());
+    let mut residual = 0f64;
+    for i in 0..=RESIDUAL_SAMPLES {
+        let share = i as f64 / RESIDUAL_SAMPLES as f64;
+        let uv = point_at.point2(a + share * (b - a))?;
+        let along = if reversed { 1. - share } else { share };
+        let point = edge_at.point3(c + along * (d - c))?;
+        residual = residual.max(dist(sampler.point(uv[0], uv[1])?, point));
+    }
+    Ok(EdgeCorrespondenceCertificate {
+        edge: e,
+        exact: exact.is_some(),
+        agreement_cells: cells,
+        max_residual_mm: residual,
+    })
+}
 
 /// Map a 3D curve into a bilinear plane patch's UV frame, refusing control
 /// points outside the patch domain (with the caller's message) and clamping

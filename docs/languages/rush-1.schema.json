@@ -596,7 +596,8 @@
                 "type": "string",
                 "enum": [
                   "radius",
-                  "delta"
+                  "delta",
+                  "chamfer"
                 ]
               }
             },
@@ -1114,6 +1115,9 @@
                             },
                             "max": {
                               "$ref": "#/$defs/__schema1"
+                            },
+                            "free": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -1139,6 +1143,70 @@
                     "id",
                     "input",
                     "anchors"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "closures": {
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "point",
+                        "hinge",
+                        "slide"
+                      ]
+                    },
+                    "a": {
+                      "type": "object",
+                      "properties": {
+                        "component": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                        }
+                      },
+                      "required": [
+                        "component",
+                        "anchor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "b": {
+                      "type": "object",
+                      "properties": {
+                        "component": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                        }
+                      },
+                      "required": [
+                        "component",
+                        "anchor"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "a",
+                    "b"
                   ],
                   "additionalProperties": false
                 }
@@ -2899,7 +2967,8 @@
                           "type": "string",
                           "enum": [
                             "radius",
-                            "delta"
+                            "delta",
+                            "chamfer"
                           ]
                         }
                       },
@@ -3417,6 +3486,9 @@
                                       },
                                       "max": {
                                         "$ref": "#/$defs/__schema1"
+                                      },
+                                      "free": {
+                                        "type": "boolean"
                                       }
                                     },
                                     "required": [
@@ -3442,6 +3514,70 @@
                               "id",
                               "input",
                               "anchors"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "closures": {
+                          "maxItems": 16,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "point",
+                                  "hinge",
+                                  "slide"
+                                ]
+                              },
+                              "a": {
+                                "type": "object",
+                                "properties": {
+                                  "component": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                                  },
+                                  "anchor": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                                  }
+                                },
+                                "required": [
+                                  "component",
+                                  "anchor"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "b": {
+                                "type": "object",
+                                "properties": {
+                                  "component": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                                  },
+                                  "anchor": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                                  }
+                                },
+                                "required": [
+                                  "component",
+                                  "anchor"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "a",
+                              "b"
                             ],
                             "additionalProperties": false
                           }

@@ -119,6 +119,7 @@ pub fn dispatch(v: Value) -> Routed {
         "brep_free_edges" => free_edges::inspect(v),
         "brep_split_edge" => free_edges::split(v),
         "brep_sew_free_edges" => free_edges::sew(v),
+        "brep_close_gaps" => free_edges::close(v),
         "brep_verify_sewn_chain" => free_edges::verify(v),
         "brep_repair_surface_seams" => models::heal(v),
         "brep_validate_continuous" => models::validate(v),

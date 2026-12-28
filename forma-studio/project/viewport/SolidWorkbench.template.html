@@ -100,6 +100,7 @@
         <input ref="stepInput" data-testid="solid-step-input" type="file" accept=".step,.stp" hidden @change="importStep" />
         <button type="button" :disabled="restoringDraft || !selectedBody" @click="exportBodySvg">{{ label('SVG выбранного тела · проекция XY', 'Selected body SVG · XY projection') }}</button>
         <button type="button" :disabled="restoringDraft || !document.bodies.length" @click="exportBlender">{{ label('Экспорт для Blender', 'Export for Blender') }}</button>
+        <BlenderLink :ru="ru" :document="document" :disabled="restoringDraft" :project-id="blenderProjectId" :take="takeBlenderChanges" />
         <template v-if="document.sourceBodies?.length">
           <ExpressionShellCheck v-if="selectedExpressionOptions" :key="selectedSourceBody?.id" :options="selectedExpressionOptions" :active="props.open" :ru="ru" @radius-faces="sourceExpressionRadiusFaces=$event" @faces="sourceExpressionFaces=$event" @display="sourceExpressionDisplay=$event" @boundary-mesh="sourceExpressionBoundaryMesh=$event" @mesh="sourceExpressionMesh=$event" @mesh-region="sourceExpressionMeshRegion=$event" />
           <button type="button" :disabled="restoringDraft || !selectedSourceBody || sourceSeamPending" @click="qualifySourceSeam">{{ label('Проверить касательность ребра','Check source edge tangency') }}</button>
@@ -1174,6 +1175,15 @@
       </section>
       <template v-if="selectedBody?.brep">
         <label class="exact-detail">{{ label('Детализация B-rep', 'B-rep detail') }}<input v-model.number="brepSegments" type="number" min="1" max="32" step="1"></label>
+        <div v-if="openBrep" class="exact-gaps" data-testid="brep-open-shell">
+          <small role="status">{{ label('Грани этого тела сшиты не полностью: оно не замкнуто.', 'The faces of this body are not fully sewn: it is not closed.') }}</small>
+          <label class="exact-detail">{{ label('Наибольшая щель, мм', 'Largest gap, mm') }}<input v-model.number="maxGapMm" data-testid="brep-gap-limit" type="number" min="0.0001" max="10" step="any"></label>
+          <button data-testid="brep-close-gaps" :aria-disabled="nativeNurbsPending || !(maxGapMm>0&&maxGapMm<=10)" @click="!nativeNurbsPending && maxGapMm>0 && maxGapMm<=10 && closeSelectedGaps()">{{ label('Закрыть щели', 'Close gaps') }}</button>
+        </div>
+        <div v-if="gapReport" data-testid="brep-gap-report" role="status">
+          <small>{{ gapReport.solid ? label('Тело замкнуто.', 'The body is closed.') : gapReport.sewnEdges ? label('Часть граней сшита, тело ещё открыто.', 'Some faces are sewn; the body is still open.') : label('Сшить ничего не удалось, тело не изменено.', 'Nothing could be sewn; the body is unchanged.') }} {{ label('Сшито рёбер: ', 'Sewn edges: ') }}{{ gapReport.sewnEdges }} · {{ label('свободных рёбер: ', 'free edges: ') }}{{ gapReport.freeEdges }}<template v-if="gapReport.movedMm"> · {{ label('границы сдвинуты не более чем на ', 'boundaries moved by at most ') }}{{ Math.ceil(gapReport.movedMm*1e4)/1e4 }} mm</template></small>
+          <details v-if="gapReport.skipped.length||gapReport.notSolid"><summary>{{ label('Что осталось и почему', 'What is left and why') }}</summary><small v-if="gapReport.notSolid">{{ gapReport.notSolid }}</small><small v-for="(pair,i) in gapReport.skipped.slice(0,20)" :key="i">{{ Math.ceil(pair.gapMm*1e4)/1e4 }} mm: {{ pair.reason }}</small></details>
+        </div>
         <div class="exact-actions"><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && retessellateSelectedBrep()">{{ label('Перестроить mesh', 'Retessellate') }}</button><button :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && measureSelectedBrep()">{{ label('Свойства B-rep', 'B-rep properties') }}</button><button data-testid="brep-mass-bounds-run" :aria-disabled="nativeNurbsPending" @click="!nativeNurbsPending && boundSelectedBrep()">{{ label('Доказанные границы', 'Proven bounds') }}</button></div>
         <small v-if="brepMass">V = {{ brepMass.signedVolumeMm3.toFixed(4) }} mm³ · A = {{ brepMass.surfaceAreaMm2.toFixed(4) }} mm² · {{ label('центр', 'centroid') }} [{{ brepMass.centroid.map(v=>v.toFixed(3)).join(', ') }}]</small>
         <small v-if="brepMass">{{ label('Численная оценка; замкнутость тела не сертифицирована. Оценка ошибки V:', 'Numerical estimate; solid validity is not certified. Estimated V error:') }} {{ brepMass.volumeErrorEstimateMm3.toExponential(2) }} mm³</small>

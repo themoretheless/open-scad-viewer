@@ -607,6 +607,12 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
         'offset distance',
       )
       const hasRoundOption = node.args.r !== undefined || node.args._0 !== undefined || node.args.delta === undefined
+      // Moved sides meet in sharp corners, or in corners cut across.
+      const join = hasRoundOption
+        ? null
+        : node.args.chamfer !== undefined && truthy(evalExpression(node.args.chamfer, ctx))
+          ? 'Square'
+          : 'Miter'
       const hasRoundSegments =
         hasRoundOption &&
         (node.args.$fn !== undefined ||
@@ -619,9 +625,11 @@ async function evalNode(node: CallNode, parent: EvalContext): Promise<Shape[]> {
         return {
           ...shape,
           geometry:
-            circularSegments === undefined
-              ? ctx.kernel.offset(shape.geometry, distance)
-              : ctx.kernel.offset(shape.geometry, distance, 'Round', 2, circularSegments),
+            join !== null
+              ? ctx.kernel.offset(shape.geometry, distance, join, join === 'Miter' ? 1_000_000_000 : 2)
+              : circularSegments === undefined
+                ? ctx.kernel.offset(shape.geometry, distance)
+                : ctx.kernel.offset(shape.geometry, distance, 'Round', 2, circularSegments),
           entityId: currentEntityId(ctx),
         }
       })

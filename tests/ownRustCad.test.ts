@@ -61,8 +61,15 @@ describe('own Rust CAD qualification v1', () => {
     const source = readFileSync(new URL('../examples/skadis-box/skadis-dovetail.r', import.meta.url), 'utf8')
     const result = await parseOpenSCAD(compileRushFrontend(source).source)
     expect(result.meshes).toHaveLength(3)
-    // Manufacturing-scale tolerance against the previous independently recorded box.
-    expect(Math.abs(result.volume - 160352.6604181734)).toBeLessThan(10)
+    // Manufacturing-scale tolerance against the independently recorded box. That record has the corners of
+    // offset(delta:) cut across: a square cut leaves d²·(1/sin(θ/2) − 1)²·tan(θ/2) of a corner θ.
+    const cut = (d: number, degrees: number) => {
+      const half = (degrees * Math.PI) / 360
+      return (d * (1 / Math.sin(half) - 1)) ** 2 * Math.tan(half)
+    }
+    const channels = 2 * 69.75 * (cut(0.25, 45) + cut(0.25, 90))
+    const elbows = 2 * 2 * 4.4 * cut(0.7, 90)
+    expect(Math.abs(result.volume - (160352.6604181734 - channels - elbows))).toBeLessThan(10)
     for (const mesh of result.meshes) {
       expect(mesh.topology.boundary).toBe(0)
       expect(mesh.topology.nonManifold).toBe(0)

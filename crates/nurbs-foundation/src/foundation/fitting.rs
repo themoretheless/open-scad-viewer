@@ -4,7 +4,10 @@ use super::{
     Curve, Result, Surface, ToleranceContext, binomial, check, context, distance, interval,
     next_up, numeric, solve,
 };
-use crate::numerics::guards::{Budget, require_finite_at};
+use crate::numerics::{
+    guards::{Budget, require_finite_at},
+    progress::{is_cancelled, solver_step},
+};
 #[cfg(feature = "codec")]
 pub mod serialization;
 
@@ -217,11 +220,12 @@ pub fn fit_curve_cloud_certified_report(
         let design: Vec<_> = parameters.iter().map(row).collect();
         let matrix = (0..working)
             .map(|i| {
-                (0..working)
+                solver_step(i)?;
+                Ok((0..working)
                     .map(|j| design.iter().map(|row| row[i] * row[j]).sum())
-                    .collect()
+                    .collect())
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let rhs = (0..working)
             .map(|i| {
                 (0..dimension)
@@ -237,6 +241,7 @@ pub fn fit_curve_cloud_certified_report(
             .collect();
         match robust_solve(matrix, rhs) {
             Ok(result) => break result,
+            Err(error) if is_cancelled(&error) => return Err(error),
             Err(error) => {
                 last_error = Some(error);
                 if working <= 2 {
@@ -344,11 +349,12 @@ pub fn fit_surface_cloud_certified_report(
         .collect::<Vec<_>>();
     let matrix = (0..count)
         .map(|i| {
-            (0..count)
+            solver_step(i)?;
+            Ok((0..count)
                 .map(|j| design.iter().map(|row| row[i] * row[j]).sum())
-                .collect()
+                .collect())
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let rhs = (0..count)
         .map(|i| {
             (0..3)
@@ -429,6 +435,7 @@ fn robust_solve(
     let mut pivot_min = f64::INFINITY;
     let mut column_perm: Vec<usize> = (0..n).collect();
     for column in 0..n {
+        solver_step(column)?;
         let mut pivot = None;
         for (row, row_values) in matrix.iter().enumerate().skip(rank) {
             for (candidate, value) in row_values.iter().enumerate().skip(column) {

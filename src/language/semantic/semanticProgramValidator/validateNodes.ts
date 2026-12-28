@@ -275,7 +275,9 @@ export function validateNodes(value: unknown, contract: string): readonly Semant
         validateFullRoundExactNode(node, nodes, index, contract, path, valueType)
         break
       case 'offset': {
-        exactKeys(node, ['id', 'kind', 'valueType', 'input', 'distance'], path)
+        const sharp = 'corners' in node
+        exactKeys(node, ['id', 'kind', 'valueType', 'input', 'distance', ...(sharp ? ['corners'] : [])], path)
+        if (sharp && node.corners !== 'sharp') fail('E_SEMANTIC_FIELD', `${path}.corners`, 'unknown corner style')
         const input = nodeReference(node.input, `${path}.input`, index)
         const inputType = (nodes[input] as SemanticNode).valueType
         if (inputType.geometryKind !== 'region' || inputType.space !== 'd2')

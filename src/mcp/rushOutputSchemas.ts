@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { reportedEdgeSchema, reportedFaceSchema } from './rushRegionSchemas'
 import { MESH_EXPORT_FORMATS } from '../exchange/meshExportFormats'
 import { MESH_IMPORT_FORMATS } from '../exchange/meshConvert'
 
@@ -69,6 +70,37 @@ const rushIrDocumentSummarySchema = z.looseObject({
   root: z.string(),
 })
 
+const mechanismSchema = z.object({
+  path: z.string(),
+  status: z.enum(['solved', 'movable']),
+  remaining_freedom: z.number().int().nonnegative(),
+  steps: z.number().int().nonnegative(),
+  joints: z.array(
+    z.object({
+      component: z.string(),
+      kind: z.enum(['revolute', 'slider']),
+      position: z.number(),
+      at_limit: z.boolean(),
+    }),
+  ),
+  drives: z.array(
+    z.object({
+      component: z.string(),
+      kind: z.enum(['revolute', 'slider']),
+      status: z.enum(['moves', 'locked', 'undecided']),
+      rates: z.array(z.object({ component: z.string(), rate: z.number() })),
+    }),
+  ),
+  closures: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(['point', 'hinge', 'slide']),
+      gap_mm: z.number(),
+      gap_degrees: z.number(),
+    }),
+  ),
+})
+
 const rushIrCompilationBaseSchema = z.looseObject({
   document: rushIrDocumentSummarySchema,
   geometry_assertions: z.array(z.looseObject({ id: z.string(), target: z.string(), check: z.string() })),
@@ -77,6 +109,7 @@ const rushIrCompilationBaseSchema = z.looseObject({
   ),
   sketch_solutions: z.array(z.unknown()),
   assembly_components: z.array(z.unknown()),
+  mechanisms: z.array(mechanismSchema).optional(),
   mechanical_reports: z.array(z.record(z.string(), z.unknown())),
   mechanical_parts: z.array(z.record(z.string(), z.unknown())),
   document_sha256: sha256Schema,
@@ -196,6 +229,7 @@ export const rushReportOutputSchema = rushToolOutputSchema(
     constraints: z.array(z.unknown()),
     sketch_solutions: z.array(z.unknown()),
     assembly_components: z.array(z.unknown()),
+    mechanisms: z.array(mechanismSchema),
     mechanical_reports: z.array(z.record(z.string(), z.unknown())),
     mechanical_parts: z.array(z.record(z.string(), z.unknown())),
     references: z.array(
@@ -208,6 +242,12 @@ export const rushReportOutputSchema = rushToolOutputSchema(
       }),
     ),
     references_truncated: z.boolean(),
+    regions_status: z.enum(['found', 'unavailable']),
+    faces: z.array(reportedFaceSchema),
+    edges: z.array(reportedEdgeSchema),
+    face_count: z.number().int().nonnegative(),
+    edge_count: z.number().int().nonnegative(),
+    unknown_highlights: z.array(z.string()),
     reference_scope: z.string(),
     images_status: z.enum(['rendered', 'unavailable']),
     image_error: z.string().nullable(),

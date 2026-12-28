@@ -152,9 +152,19 @@ impl Model {
         let regions = self.identity_regions(&self.1.faces);
         let pieces = Pieces::new(self);
         for (source, geometry) in sources.iter().zip(geometries) {
-            for (vertex, id) in source.vertices.iter().zip(&source.1.vertices) {
-                for &target in places.get(&place(vertex.point)).into_iter().flatten() {
-                    vertices[target].insert(*id);
+            let others = index(source.vertices.iter().map(|vertex| place(vertex.point)));
+            for (at, mine) in &others {
+                let targets = places.get(at).map_or(&[][..], |found| found);
+                // As many vertices at one place as before are the same ones in
+                // the same order: unsewn sheets may touch in a point.
+                if targets.len() == mine.len() {
+                    for (&target, &other) in targets.iter().zip(mine) {
+                        vertices[target].insert(source.1.vertices[other]);
+                    }
+                    continue;
+                }
+                for &target in targets {
+                    vertices[target].extend(mine.iter().map(|&other| source.1.vertices[other]));
                 }
             }
             let mut cut = Vec::new();

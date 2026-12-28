@@ -101,8 +101,8 @@ describe('actual-browser qualification runner', () => {
     expect(isQualificationWebSocketUrlAllowed('wss://127.0.0.1:43123/hmr', origin)).toBe(false)
     expect(isQualificationWebSocketUrlAllowed('ws://localhost:43123/hmr', origin)).toBe(false)
 
-    let requestHandler: ((route: any) => Promise<void>) | undefined
-    let webSocketHandler: ((route: any) => Promise<void>) | undefined
+    let requestHandler: ((route: unknown) => Promise<void>) | undefined
+    let webSocketHandler: ((route: unknown) => Promise<void>) | undefined
     const context = {
       route: vi.fn(async (_pattern, handler) => {
         requestHandler = handler

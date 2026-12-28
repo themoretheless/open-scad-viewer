@@ -95,7 +95,7 @@ function boundedValue(value, depth = 0) {
   if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
   if (typeof value === 'string') return truncateUtf8(value, MAX_LOG_MESSAGE_BYTES)
   if (depth >= 3) return '[depth-limited]'
-  if (Array.isArray(value)) return value.slice(0, 32).map((item) => boundedValue(item, depth + 1))
+  if (Array.isArray(value)) return value.slice(0, 32).map(item => boundedValue(item, depth + 1))
   if (typeof value === 'object') {
     const output = {}
     for (const key of Object.keys(value).sort().slice(0, 32)) {
@@ -109,8 +109,7 @@ function boundedValue(value, depth = 0) {
 function hasExactOwnKeys(value, expectedKeys) {
   const actualKeys = Object.keys(value).sort()
   const sortedExpected = [...expectedKeys].sort()
-  return actualKeys.length === sortedExpected.length
-    && actualKeys.every((key, index) => key === sortedExpected[index])
+  return actualKeys.length === sortedExpected.length && actualKeys.every((key, index) => key === sortedExpected[index])
 }
 
 export class BoundedQualificationLog {
@@ -140,7 +139,7 @@ export class BoundedQualificationLog {
 
   snapshot() {
     return {
-      entries: this.entries.map((entry) => ({ ...entry })),
+      entries: this.entries.map(entry => ({ ...entry })),
       retainedBytes: this.retainedBytes,
       droppedEntries: this.droppedEntries,
       limits: {
@@ -192,12 +191,14 @@ function engineTimeout(phase, timeoutMs) {
 function exactLoopbackOrigin(origin) {
   try {
     const parsed = new URL(origin)
-    return parsed.origin === origin
-      && parsed.protocol === 'http:'
-      && parsed.hostname === '127.0.0.1'
-      && parsed.port.length > 0
-      && parsed.username.length === 0
-      && parsed.password.length === 0
+    return (
+      parsed.origin === origin &&
+      parsed.protocol === 'http:' &&
+      parsed.hostname === '127.0.0.1' &&
+      parsed.port.length > 0 &&
+      parsed.username.length === 0 &&
+      parsed.password.length === 0
+    )
   } catch {
     return false
   }
@@ -213,9 +214,7 @@ export function isQualificationNetworkUrlAllowed(rawUrl, exactOrigin) {
   try {
     const parsed = new URL(rawUrl)
     if (parsed.protocol === 'http:') {
-      return parsed.origin === exactOrigin
-        && parsed.username.length === 0
-        && parsed.password.length === 0
+      return parsed.origin === exactOrigin && parsed.username.length === 0 && parsed.password.length === 0
     }
     if (parsed.protocol === 'blob:') return parsed.origin === exactOrigin
     return parsed.protocol === 'data:'
@@ -230,11 +229,13 @@ export function isQualificationWebSocketUrlAllowed(rawUrl, exactOrigin) {
   try {
     const expected = new URL(exactOrigin)
     const parsed = new URL(rawUrl)
-    return parsed.protocol === 'ws:'
-      && parsed.hostname === expected.hostname
-      && parsed.port === expected.port
-      && parsed.username.length === 0
-      && parsed.password.length === 0
+    return (
+      parsed.protocol === 'ws:' &&
+      parsed.hostname === expected.hostname &&
+      parsed.port === expected.port &&
+      parsed.username.length === 0 &&
+      parsed.password.length === 0
+    )
   } catch {
     return false
   }
@@ -310,12 +311,7 @@ export function parseBrowserQualificationArguments(argv) {
     if (name === '--browser') options.browser = value
     if (name === '--clean-runs') options.cleanRuns = parseInteger(name, value, 1, MAX_CLEAN_RUNS)
     if (name === '--timeout-ms') {
-      options.engineTimeoutMs = parseInteger(
-        name,
-        value,
-        MIN_ENGINE_TIMEOUT_MS,
-        MAX_ENGINE_TIMEOUT_MS,
-      )
+      options.engineTimeoutMs = parseInteger(name, value, MIN_ENGINE_TIMEOUT_MS, MAX_ENGINE_TIMEOUT_MS)
     }
   }
   if (!options.help && !ALLOWED_BROWSERS.has(options.browser)) {
@@ -351,10 +347,9 @@ async function sha256File(path) {
 
 export async function preflightPlaywright(browserName, dependencies = {}) {
   const loadPackage = dependencies.loadQualificationPackage ?? loadQualificationPlaywrightPackage
-  const accessExecutable = dependencies.accessExecutable ?? ((path) => access(
-    path,
-    process.platform === 'win32' ? fsConstants.F_OK : fsConstants.F_OK | fsConstants.X_OK,
-  ))
+  const accessExecutable =
+    dependencies.accessExecutable ??
+    (path => access(path, process.platform === 'win32' ? fsConstants.F_OK : fsConstants.F_OK | fsConstants.X_OK))
   const hashExecutable = dependencies.hashExecutable ?? sha256File
 
   let loadedPackage
@@ -388,8 +383,12 @@ export async function preflightPlaywright(browserName, dependencies = {}) {
     )
   }
   const browserType = playwright[browserName]
-  if (browserType === undefined || typeof browserType.launch !== 'function'
-      || typeof browserType.executablePath !== 'function' || browserType.name() !== browserName) {
+  if (
+    browserType === undefined ||
+    typeof browserType.launch !== 'function' ||
+    typeof browserType.executablePath !== 'function' ||
+    browserType.name() !== browserName
+  ) {
     throw new BrowserQualificationRunnerError(
       'E_PLAYWRIGHT_PREFLIGHT_ENGINE',
       'preflight',
@@ -456,8 +455,10 @@ function isInside(parent, candidate) {
 
 function qualificationPaths() {
   const temporaryRoot = join(repositoryRoot, 'tmp')
-  if (!isInside(temporaryRoot, qualificationOutputRoot)
-      || resolve(qualificationOutputRoot) === resolve(join(repositoryRoot, 'dist'))) {
+  if (
+    !isInside(temporaryRoot, qualificationOutputRoot) ||
+    resolve(qualificationOutputRoot) === resolve(join(repositoryRoot, 'dist'))
+  ) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_BUILD_ISOLATION',
       'build',
@@ -474,12 +475,13 @@ function qualificationPaths() {
 
 function createViteLogger(vite, logs) {
   const logger = vite.createLogger('silent', { allowClearScreen: false })
-  logger.info = (message) => logs.add('info', 'vite', message)
-  logger.warn = (message) => logs.add('warn', 'vite', message)
-  logger.warnOnce = (message) => logs.add('warn', 'vite', message)
-  logger.error = (message, options) => logs.add('error', 'vite', message, {
-    timestamp: options?.timestamp,
-  })
+  logger.info = message => logs.add('info', 'vite', message)
+  logger.warn = message => logs.add('warn', 'vite', message)
+  logger.warnOnce = message => logs.add('warn', 'vite', message)
+  logger.error = (message, options) =>
+    logs.add('error', 'vite', message, {
+      timestamp: options?.timestamp,
+    })
   logger.clearScreen = () => {}
   return logger
 }
@@ -498,7 +500,7 @@ async function collectArtifactPaths(directory, prefix = '') {
         { path: childPrefix },
       )
     }
-    if (entry.isDirectory()) paths.push(...await collectArtifactPaths(childPath, childPrefix))
+    if (entry.isDirectory()) paths.push(...(await collectArtifactPaths(childPath, childPrefix)))
     else if (entry.isFile()) paths.push(childPrefix)
     if (paths.length > MAX_BUILD_FILES) {
       throw new BrowserQualificationRunnerError(
@@ -551,7 +553,7 @@ async function inspectQualificationBuild(paths) {
       sha256: await sha256File(absolutePath),
     })
   }
-  const entry = artifacts.find((artifact) => artifact.path === paths.entryPath)
+  const entry = artifacts.find(artifact => artifact.path === paths.entryPath)
   if (entry === undefined || entry.bytes <= 0 || entry.bytes > MAX_RESULT_BYTES) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_BUILD_ENTRY',
@@ -569,7 +571,7 @@ async function inspectQualificationBuild(paths) {
       { selector: RESULT_SELECTOR },
     )
   }
-  const workerArtifacts = artifacts.filter((artifact) => /(^|\/)assets\/[^/]*\.worker-[^/]+\.js$/.test(artifact.path))
+  const workerArtifacts = artifacts.filter(artifact => /(^|\/)assets\/[^/]*\.worker-[^/]+\.js$/.test(artifact.path))
   if (workerArtifacts.length === 0) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_BUILD_WORKER',
@@ -583,27 +585,29 @@ async function inspectQualificationBuild(paths) {
     entryPath: paths.entryPath,
     artifacts,
     totalBytes: validateBuildArtifactByteBudget(artifacts),
-    workerArtifacts: workerArtifacts.map((artifact) => artifact.path),
+    workerArtifacts: workerArtifacts.map(artifact => artifact.path),
   }
 }
 
 export async function buildQualificationBundle(options = {}) {
-  const vite = options.vite ?? await import('vite')
+  const vite = options.vite ?? (await import('vite'))
   const deadline = options.deadline ?? new EngineDeadline(DEFAULT_ENGINE_TIMEOUT_MS)
   const logs = options.logs ?? new BoundedQualificationLog()
   const paths = qualificationPaths()
   try {
-    await deadline.run('vite-build', () => vite.build({
-      root: paths.root,
-      configFile: paths.configFile,
-      logLevel: 'silent',
-      clearScreen: false,
-      customLogger: createViteLogger(vite, logs),
-      build: {
-        outDir: paths.outDir,
-        emptyOutDir: true,
-      },
-    }))
+    await deadline.run('vite-build', () =>
+      vite.build({
+        root: paths.root,
+        configFile: paths.configFile,
+        logLevel: 'silent',
+        clearScreen: false,
+        customLogger: createViteLogger(vite, logs),
+        build: {
+          outDir: paths.outDir,
+          emptyOutDir: true,
+        },
+      }),
+    )
     return await deadline.run('build-inspection', () => inspectQualificationBuild(paths))
   } catch (cause) {
     if (cause instanceof BrowserQualificationRunnerError) throw cause
@@ -618,7 +622,7 @@ export async function buildQualificationBundle(options = {}) {
 }
 
 export async function startQualificationPreview(options = {}) {
-  const vite = options.vite ?? await import('vite')
+  const vite = options.vite ?? (await import('vite'))
   const deadline = options.deadline ?? new EngineDeadline(DEFAULT_ENGINE_TIMEOUT_MS)
   const logs = options.logs ?? new BoundedQualificationLog()
   const ownsQuarantine = options.quarantine === undefined
@@ -626,31 +630,35 @@ export async function startQualificationPreview(options = {}) {
   const paths = qualificationPaths()
   let server
   try {
-    server = await acquireBrowserResource(deadline, 'vite-preview', () => vite.preview({
-      root: paths.root,
-      configFile: paths.configFile,
-      logLevel: 'silent',
-      clearScreen: false,
-      customLogger: createViteLogger(vite, logs),
-      build: { outDir: paths.outDir },
-      preview: {
-        host: '127.0.0.1',
-        port: 0,
-        strictPort: true,
-        open: false,
-      },
-    }), quarantine, (lateServer) => lateServer.close())
+    server = await acquireBrowserResource(
+      deadline,
+      'vite-preview',
+      () =>
+        vite.preview({
+          root: paths.root,
+          configFile: paths.configFile,
+          logLevel: 'silent',
+          clearScreen: false,
+          customLogger: createViteLogger(vite, logs),
+          build: { outDir: paths.outDir },
+          preview: {
+            host: '127.0.0.1',
+            port: 0,
+            strictPort: true,
+            open: false,
+          },
+        }),
+      quarantine,
+      lateServer => lateServer.close(),
+    )
     const address = server.httpServer.address()
-    if (address === null || typeof address === 'string' || address.port <= 0
-        || address.address !== '127.0.0.1') {
+    if (address === null || typeof address === 'string' || address.port <= 0 || address.address !== '127.0.0.1') {
       throw new BrowserQualificationRunnerError(
         'E_BROWSER_PREVIEW_ADDRESS',
         'serve',
         'Vite preview did not bind an isolated loopback port',
         {
-          observedAddress: address === null || typeof address === 'string'
-            ? address
-            : address.address,
+          observedAddress: address === null || typeof address === 'string' ? address : address.address,
         },
       )
     }
@@ -661,33 +669,37 @@ export async function startQualificationPreview(options = {}) {
       entryUrl: origin + '/' + QUALIFICATION_ENTRY_PATH,
     }
   } catch (cause) {
-    const primary = cause instanceof BrowserQualificationRunnerError
-      ? cause
-      : new BrowserQualificationRunnerError(
-        'E_BROWSER_PREVIEW_FAILED',
-        'serve',
-        'The isolated Vite preview server could not start',
-        { cause: truncateUtf8(cause instanceof Error ? cause.message : String(cause), MAX_LOG_MESSAGE_BYTES) },
-        { cause },
-      )
+    const primary =
+      cause instanceof BrowserQualificationRunnerError
+        ? cause
+        : new BrowserQualificationRunnerError(
+            'E_BROWSER_PREVIEW_FAILED',
+            'serve',
+            'The isolated Vite preview server could not start',
+            { cause: truncateUtf8(cause instanceof Error ? cause.message : String(cause), MAX_LOG_MESSAGE_BYTES) },
+            { cause },
+          )
     const cleanupErrors = []
     if (server !== undefined) {
       const cleanupError = await cleanupResource('vite-preview', () => server.close(), logs)
       if (cleanupError !== undefined) cleanupErrors.push(cleanupError)
     }
-    if (ownsQuarantine) cleanupErrors.push(...await quarantine.drain())
+    if (ownsQuarantine) cleanupErrors.push(...(await quarantine.drain()))
     throw combinePrimaryFirst(primary, cleanupErrors, 'Vite preview acquisition and cleanup failed')
   }
 }
 
 export function validateQualificationPayload(status, payload) {
-  const expectedPayloadKeys = status === 'passed'
-    ? ['status', 'checks']
-    : ['status', 'checks', 'error']
-  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)
-      || !hasExactOwnKeys(payload, expectedPayloadKeys)
-      || (payload.status !== 'passed' && payload.status !== 'failed')
-      || payload.status !== status || !Array.isArray(payload.checks)) {
+  const expectedPayloadKeys = status === 'passed' ? ['status', 'checks'] : ['status', 'checks', 'error']
+  if (
+    payload === null ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload) ||
+    !hasExactOwnKeys(payload, expectedPayloadKeys) ||
+    (payload.status !== 'passed' && payload.status !== 'failed') ||
+    payload.status !== status ||
+    !Array.isArray(payload.checks)
+  ) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_RESULT_INVALID',
       'result',
@@ -695,9 +707,14 @@ export function validateQualificationPayload(status, payload) {
     )
   }
   for (const check of payload.checks) {
-    if (check === null || typeof check !== 'object' || Array.isArray(check)
-        || !hasExactOwnKeys(check, ['name', 'passed'])
-        || typeof check.name !== 'string' || typeof check.passed !== 'boolean') {
+    if (
+      check === null ||
+      typeof check !== 'object' ||
+      Array.isArray(check) ||
+      !hasExactOwnKeys(check, ['name', 'passed']) ||
+      typeof check.name !== 'string' ||
+      typeof check.passed !== 'boolean'
+    ) {
       throw new BrowserQualificationRunnerError(
         'E_BROWSER_RESULT_INVALID',
         'result',
@@ -705,7 +722,7 @@ export function validateQualificationPayload(status, payload) {
       )
     }
   }
-  if (status === 'failed' || payload.checks.some((check) => !check.passed)) {
+  if (status === 'failed' || payload.checks.some(check => !check.passed)) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_QUALIFICATION_FAILED',
       'result',
@@ -713,11 +730,12 @@ export function validateQualificationPayload(status, payload) {
       { fixtureError: boundedValue(payload.error) },
     )
   }
-  const actualNames = payload.checks.map((check) => check.name)
+  const actualNames = payload.checks.map(check => check.name)
   const uniqueNames = new Set(actualNames)
-  const exactCoverage = actualNames.length === EXPECTED_BROWSER_QUALIFICATION_CHECK_NAMES.length
-    && actualNames.every((name, index) => name === EXPECTED_BROWSER_QUALIFICATION_CHECK_NAMES[index])
-    && uniqueNames.size === actualNames.length
+  const exactCoverage =
+    actualNames.length === EXPECTED_BROWSER_QUALIFICATION_CHECK_NAMES.length &&
+    actualNames.every((name, index) => name === EXPECTED_BROWSER_QUALIFICATION_CHECK_NAMES[index]) &&
+    uniqueNames.size === actualNames.length
   if (!exactCoverage) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_RESULT_COVERAGE',
@@ -737,10 +755,12 @@ export function validateQualificationPayload(status, payload) {
 
 export async function readExactQualificationResult(page, deadline) {
   const locator = page.locator(RESULT_SELECTOR)
-  await deadline.run('qualification-result-marker', () => locator.waitFor({
-    state: 'attached',
-    timeout: Math.max(1, deadline.remainingMs()),
-  }))
+  await deadline.run('qualification-result-marker', () =>
+    locator.waitFor({
+      state: 'attached',
+      timeout: Math.max(1, deadline.remainingMs()),
+    }),
+  )
   const initialCount = await deadline.run('qualification-result-count', () => locator.count())
   if (initialCount !== 1) {
     throw new BrowserQualificationRunnerError(
@@ -750,16 +770,18 @@ export async function readExactQualificationResult(page, deadline) {
       { selector: RESULT_SELECTOR, count: initialCount },
     )
   }
-  await deadline.run('qualification-result-terminal', () => page.waitForFunction(
-    (selector) => {
-      const elements = document.querySelectorAll(selector)
-      if (elements.length !== 1) return false
-      const status = elements[0].getAttribute('data-status')
-      return status === 'passed' || status === 'failed'
-    },
-    RESULT_SELECTOR,
-    { timeout: Math.max(1, deadline.remainingMs()) },
-  ))
+  await deadline.run('qualification-result-terminal', () =>
+    page.waitForFunction(
+      selector => {
+        const elements = document.querySelectorAll(selector)
+        if (elements.length !== 1) return false
+        const status = elements[0].getAttribute('data-status')
+        return status === 'passed' || status === 'failed'
+      },
+      RESULT_SELECTOR,
+      { timeout: Math.max(1, deadline.remainingMs()) },
+    ),
+  )
   const finalCount = await deadline.run('qualification-result-final-count', () => locator.count())
   if (finalCount !== 1) {
     throw new BrowserQualificationRunnerError(
@@ -769,8 +791,8 @@ export async function readExactQualificationResult(page, deadline) {
       { selector: RESULT_SELECTOR, count: finalCount },
     )
   }
-  const captured = await deadline.run('qualification-result-read', () => locator.evaluate(
-    (element, maximumBytes) => {
+  const captured = await deadline.run('qualification-result-read', () =>
+    locator.evaluate((element, maximumBytes) => {
       const text = element.textContent ?? ''
       const byteLength = new TextEncoder().encode(text).byteLength
       return {
@@ -778,9 +800,8 @@ export async function readExactQualificationResult(page, deadline) {
         byteLength,
         text: byteLength <= maximumBytes ? text : null,
       }
-    },
-    MAX_RESULT_BYTES,
-  ))
+    }, MAX_RESULT_BYTES),
+  )
   if (captured.text === null) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_RESULT_TOO_LARGE',
@@ -850,10 +871,7 @@ function combinePrimaryFirst(primary, cleanupErrors, message) {
   if (primary === undefined && cleanupErrors.length === 0) return undefined
   if (primary === undefined && cleanupErrors.length === 1) return cleanupErrors[0]
   if (primary !== undefined && cleanupErrors.length === 0) return primary
-  return new AggregateError(
-    primary === undefined ? cleanupErrors : [primary, ...cleanupErrors],
-    message,
-  )
+  return new AggregateError(primary === undefined ? cleanupErrors : [primary, ...cleanupErrors], message)
 }
 
 export class BrowserLateSettlementQuarantine {
@@ -865,10 +883,13 @@ export class BrowserLateSettlementQuarantine {
 
   trackAcquisition(label, acquisition, cleanupLate) {
     this.labels.push(label)
-    const pending = acquisition.then(async (resource) => {
-      const cleanupError = await cleanupResource('late-' + label, () => cleanupLate(resource), this.logs)
-      if (cleanupError !== undefined) throw cleanupError
-    }, () => undefined)
+    const pending = acquisition.then(
+      async resource => {
+        const cleanupError = await cleanupResource('late-' + label, () => cleanupLate(resource), this.logs)
+        if (cleanupError !== undefined) throw cleanupError
+      },
+      () => undefined,
+    )
     this.pending.push(pending)
   }
 
@@ -878,46 +899,39 @@ export class BrowserLateSettlementQuarantine {
     try {
       const settled = await Promise.race([
         Promise.allSettled(this.pending),
-        new Promise((resolvePromise) => {
+        new Promise(resolvePromise => {
           timer = setTimeout(() => resolvePromise(null), timeoutMs)
         }),
       ])
       if (settled === null) {
-        return [new BrowserQualificationRunnerError(
-          'E_BROWSER_LATE_ACQUISITION_UNJOINED',
-          'cleanup',
-          'A timed-out browser resource acquisition did not settle within quarantine drain',
-          {
-            resources: [...this.labels],
-            cleanupDeadlineMs: timeoutMs,
-            quarantined: true,
-            hardKillJoinClaim: false,
-            externalSupervisorRequiredForHardKillAndJoin: true,
-          },
-        )]
+        return [
+          new BrowserQualificationRunnerError(
+            'E_BROWSER_LATE_ACQUISITION_UNJOINED',
+            'cleanup',
+            'A timed-out browser resource acquisition did not settle within quarantine drain',
+            {
+              resources: [...this.labels],
+              cleanupDeadlineMs: timeoutMs,
+              quarantined: true,
+              hardKillJoinClaim: false,
+              externalSupervisorRequiredForHardKillAndJoin: true,
+            },
+          ),
+        ]
       }
-      return settled
-        .filter((result) => result.status === 'rejected')
-        .map((result) => result.reason)
+      return settled.filter(result => result.status === 'rejected').map(result => result.reason)
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
   }
 }
 
-export async function acquireBrowserResource(
-  deadline,
-  phase,
-  operation,
-  quarantine,
-  cleanupLate,
-) {
+export async function acquireBrowserResource(deadline, phase, operation, quarantine, cleanupLate) {
   const acquisition = Promise.resolve().then(operation)
   try {
     return await deadline.run(phase, () => acquisition)
   } catch (error) {
-    if (error instanceof BrowserQualificationRunnerError
-        && error.code === 'E_BROWSER_ENGINE_TIMEOUT') {
+    if (error instanceof BrowserQualificationRunnerError && error.code === 'E_BROWSER_ENGINE_TIMEOUT') {
       quarantine.trackAcquisition(phase, acquisition, cleanupLate)
       error.details = {
         ...error.details,
@@ -932,9 +946,11 @@ export async function acquireBrowserResource(
 }
 
 export async function installQualificationNetworkIsolation(context, exactOrigin) {
-  if (!exactLoopbackOrigin(exactOrigin)
-      || typeof context?.route !== 'function'
-      || typeof context?.routeWebSocket !== 'function') {
+  if (
+    !exactLoopbackOrigin(exactOrigin) ||
+    typeof context?.route !== 'function' ||
+    typeof context?.routeWebSocket !== 'function'
+  ) {
     throw new BrowserQualificationRunnerError(
       'E_BROWSER_NETWORK_ISOLATION_UNAVAILABLE',
       'network-isolation',
@@ -948,7 +964,7 @@ export async function installQualificationNetworkIsolation(context, exactOrigin)
       violations.push(Object.freeze({ channel, url: truncateUtf8(url, MAX_LOG_MESSAGE_BYTES) }))
     }
   }
-  await context.route('**/*', async (route) => {
+  await context.route('**/*', async route => {
     const requestUrl = route.request().url()
     if (isQualificationNetworkUrlAllowed(requestUrl, exactOrigin)) await route.continue()
     else {
@@ -956,7 +972,7 @@ export async function installQualificationNetworkIsolation(context, exactOrigin)
       await route.abort('blockedbyclient')
     }
   })
-  await context.routeWebSocket('**/*', async (webSocketRoute) => {
+  await context.routeWebSocket('**/*', async webSocketRoute => {
     const webSocketUrl = webSocketRoute.url()
     if (isQualificationWebSocketUrlAllowed(webSocketUrl, exactOrigin)) {
       webSocketRoute.connectToServer()
@@ -1004,42 +1020,43 @@ async function runCleanPass(browser, runNumber, buildEvidence, vite, deadline, q
     context = await acquireBrowserResource(
       deadline,
       'browser-context-' + runNumber,
-      () => browser.newContext({
-      serviceWorkers: 'block',
-      }),
+      () =>
+        browser.newContext({
+          serviceWorkers: 'block',
+        }),
       quarantine,
-      (lateContext) => lateContext.close(),
+      lateContext => lateContext.close(),
     )
-    runEvidence.networkIsolation = await deadline.run(
-      'network-isolation-' + runNumber,
-      () => installQualificationNetworkIsolation(context, preview.origin),
+    runEvidence.networkIsolation = await deadline.run('network-isolation-' + runNumber, () =>
+      installQualificationNetworkIsolation(context, preview.origin),
     )
     page = await acquireBrowserResource(
       deadline,
       'browser-page-' + runNumber,
       () => context.newPage(),
       quarantine,
-      (latePage) => latePage.close(),
+      latePage => latePage.close(),
     )
     const workerArtifacts = new Set(buildEvidence.workerArtifacts)
     const workerResponseByUrl = new Map()
-    page.on('console', (message) => logs.add(message.type(), 'page-console', message.text(), message.location()))
-    page.on('pageerror', (error) => logs.add('error', 'page-error', error.message, { name: error.name }))
-    page.on('requestfailed', (request) => logs.add('warn', 'request-failed', request.url(), {
-      failure: request.failure(),
-      resourceType: request.resourceType(),
-    }))
-    page.on('worker', (worker) => {
+    page.on('console', message => logs.add(message.type(), 'page-console', message.text(), message.location()))
+    page.on('pageerror', error => logs.add('error', 'page-error', error.message, { name: error.name }))
+    page.on('requestfailed', request =>
+      logs.add('warn', 'request-failed', request.url(), {
+        failure: request.failure(),
+        resourceType: request.resourceType(),
+      }),
+    )
+    page.on('worker', worker => {
       runEvidence.observedWorkerCount += 1
       if (runEvidence.observedWorkers.length < MAX_WORKER_OBSERVATIONS) {
         runEvidence.observedWorkers.push(truncateUtf8(worker.url(), MAX_LOG_MESSAGE_BYTES))
       }
     })
-    page.on('response', (response) => {
+    page.on('response', response => {
       const artifactPath = relativeArtifactFromUrl(response.url(), preview.origin)
       if (artifactPath === undefined || !workerArtifacts.has(artifactPath)) return
-      if (workerResponseByUrl.size >= MAX_WORKER_OBSERVATIONS
-          && !workerResponseByUrl.has(response.url())) return
+      if (workerResponseByUrl.size >= MAX_WORKER_OBSERVATIONS && !workerResponseByUrl.has(response.url())) return
       workerResponseByUrl.set(response.url(), {
         url: truncateUtf8(response.url(), MAX_LOG_MESSAGE_BYTES),
         artifactPath,
@@ -1048,10 +1065,12 @@ async function runCleanPass(browser, runNumber, buildEvidence, vite, deadline, q
         resourceType: response.request().resourceType(),
       })
     })
-    const response = await deadline.run('page-navigation-' + runNumber, () => page.goto(preview.entryUrl, {
-      waitUntil: 'load',
-      timeout: Math.max(1, deadline.remainingMs()),
-    }))
+    const response = await deadline.run('page-navigation-' + runNumber, () =>
+      page.goto(preview.entryUrl, {
+        waitUntil: 'load',
+        timeout: Math.max(1, deadline.remainingMs()),
+      }),
+    )
     if (response === null || !response.ok()) {
       throw new BrowserQualificationRunnerError(
         'E_BROWSER_PAGE_NAVIGATION',
@@ -1094,8 +1113,11 @@ async function runCleanPass(browser, runNumber, buildEvidence, vite, deadline, q
       )
     }
     for (const workerResponse of runEvidence.workerResponses) {
-      if (workerResponse.status < 200 || workerResponse.status >= 300
-          || !/^(?:application|text)\/javascript(?:;|$)/i.test(workerResponse.contentType)) {
+      if (
+        workerResponse.status < 200 ||
+        workerResponse.status >= 300 ||
+        !/^(?:application|text)\/javascript(?:;|$)/i.test(workerResponse.contentType)
+      ) {
         throw new BrowserQualificationRunnerError(
           'E_BROWSER_WORKER_RESPONSE',
           'result',
@@ -1168,7 +1190,7 @@ function serializeError(error) {
       message: truncateUtf8(error.message, MAX_LOG_MESSAGE_BYTES),
       details: {
         primaryFirst: true,
-        errors: [...error.errors].map((item) => serializeError(item)),
+        errors: [...error.errors].map(item => serializeError(item)),
       },
     }
   }
@@ -1238,26 +1260,28 @@ export async function runBrowserQualification(options, dependencies = {}) {
         },
       )
     }
-    const preflight = await deadline.run('playwright-preflight', () => (
-      dependencies.preflightPlaywright?.(options.browser)
-        ?? preflightPlaywright(options.browser)
-    ))
+    const preflight = await deadline.run(
+      'playwright-preflight',
+      () => dependencies.preflightPlaywright?.(options.browser) ?? preflightPlaywright(options.browser),
+    )
     evidence.runtime.playwright = preflight.metadata
-    const vite = dependencies.vite ?? await deadline.run('vite-import', () => import('vite'))
+    const vite = dependencies.vite ?? (await deadline.run('vite-import', () => import('vite')))
     evidence.runtime.vite = { version: vite.version }
     evidence.build = await buildQualificationBundle({ vite, deadline, logs: runnerLogs })
     try {
       browser = await acquireBrowserResource(
         deadline,
         'browser-launch',
-        () => preflight.browserType.launch({
-          headless: true,
-          timeout: Math.min(30_000, Math.max(1, deadline.remainingMs())),
-        }),
+        () =>
+          preflight.browserType.launch({
+            headless: true,
+            timeout: Math.min(30_000, Math.max(1, deadline.remainingMs())),
+          }),
         quarantine,
-        (lateBrowser) => lateBrowser.close({
-          reason: 'late browser qualification acquisition cleanup',
-        }),
+        lateBrowser =>
+          lateBrowser.close({
+            reason: 'late browser qualification acquisition cleanup',
+          }),
       )
     } catch (cause) {
       if (cause instanceof BrowserQualificationRunnerError) throw cause
@@ -1286,14 +1310,7 @@ export async function runBrowserQualification(options, dependencies = {}) {
       version: browser.version(),
     }
     try {
-      evidence.runs.push(await runCleanPass(
-        browser,
-        1,
-        evidence.build,
-        vite,
-        deadline,
-        quarantine,
-      ))
+      evidence.runs.push(await runCleanPass(browser, 1, evidence.build, vite, deadline, quarantine))
     } catch (error) {
       if (error?.runEvidence !== undefined) evidence.runs.push(error.runEvidence)
       throw error
@@ -1303,12 +1320,17 @@ export async function runBrowserQualification(options, dependencies = {}) {
   } finally {
     const cleanupErrors = []
     if (browser !== undefined) {
-      const cleanupFailure = await cleanupResource('browser', () => browser.close({
-        reason: 'browser qualification runner cleanup',
-      }), runnerLogs)
+      const cleanupFailure = await cleanupResource(
+        'browser',
+        () =>
+          browser.close({
+            reason: 'browser qualification runner cleanup',
+          }),
+        runnerLogs,
+      )
       if (cleanupFailure !== undefined) cleanupErrors.push(cleanupFailure)
     }
-    cleanupErrors.push(...await quarantine.drain())
+    cleanupErrors.push(...(await quarantine.drain()))
     failure = combinePrimaryFirst(
       failure,
       cleanupErrors,
@@ -1362,10 +1384,12 @@ async function cli() {
   }
   process.stdout.write(JSON.stringify(evidence) + '\n')
   if (evidence.status !== 'passed') {
-    process.stderr.write(JSON.stringify({
-      event: 'browser-qualification-failed',
-      error: evidence.error,
-    }) + '\n')
+    process.stderr.write(
+      JSON.stringify({
+        event: 'browser-qualification-failed',
+        error: evidence.error,
+      }) + '\n',
+    )
     process.exitCode = 1
   }
 }

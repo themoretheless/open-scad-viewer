@@ -45,6 +45,7 @@ fn dense_solve(mut matrix: Vec<Vec<f64>>, mut values: Vec<Vec<f64>>) -> Result<V
         .fold(0_f64, f64::max);
     let threshold = 64. * f64::EPSILON * scale.max(f64::MIN_POSITIVE);
     for column in 0..n {
+        crate::numerics::progress::solver_step(column)?;
         let pivot = (column..n)
             .max_by(|&a, &b| matrix[a][column].abs().total_cmp(&matrix[b][column].abs()))
             .unwrap();

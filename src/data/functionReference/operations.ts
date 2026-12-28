@@ -182,15 +182,16 @@ export const operations: readonly ReferenceEntry[] = [
     summary: text('Расширяет или сужает плоский контур.', 'Expands or contracts a 2D profile.'),
     variants: {
       openscad: scad(
-        'offset(r = distance) children; / offset(delta = distance) children;',
+        'offset(r = distance) children; / offset(delta = distance, chamfer = false) children;',
         [
           parameter('r', 'Отступ со скруглёнными внешними углами.', 'Offset with rounded outer corners.'),
           parameter('delta', 'Отступ с сохранением острых углов.', 'Offset preserving sharp corners.'),
+          parameter('chamfer', 'Вместе с delta срезает углы.', 'Cuts the corners when used with delta.'),
         ],
         'linear_extrude(height = 4)\n  offset(r = 2) square([20, 12]);',
       ),
       rush: graph(
-        'profile.offset(distance) / profile.offset(delta: distance)',
+        'profile.offset(distance) / profile.offset(delta: distance, chamfer: false)',
         [
           parameter(
             'distance',
@@ -198,6 +199,7 @@ export const operations: readonly ReferenceEntry[] = [
             'Positive values expand the profile; negative values contract it.',
           ),
           parameter('delta', 'Именованный аргумент выбирает острые углы.', 'The named argument selects sharp corners.'),
+          parameter('chamfer', 'Вместе с delta срезает углы.', 'Cuts the corners when used with delta.'),
         ],
         'show rectangle([20mm, 12mm]).offset(2mm).extrude(4mm)',
       ),
