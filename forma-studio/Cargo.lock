@@ -574,6 +574,7 @@ name = "bridge-analysis"
 version = "0.1.0"
 dependencies = [
  "bridge-codec",
+ "manifold-ops",
  "mechanics-core",
  "mesh-section",
  "planar-geometry",
