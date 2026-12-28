@@ -42,9 +42,9 @@ vertical_settled_gap = seam_gap + 2 * hook_seat_drop;
 col_half_steps = max(1, floor((panel_w - 240) / 80));
 col_x = (col_half_steps + 0.5) * pitch;
 
-step_x = panel_w + seam_gap;
+step_x = panel_w + vertical_settled_gap;
 step_z = panel_h + vertical_settled_gap;
-total_w = grid_cols * panel_w + (grid_cols - 1) * seam_gap;
+total_w = grid_cols * panel_w + (grid_cols - 1) * vertical_settled_gap;
 total_h = grid_rows * panel_h + (grid_rows - 1) * vertical_settled_gap;
 horiz_z_off = max(40, panel_h / 2 - 180);
 
@@ -193,7 +193,7 @@ module rear_seam_bridge() {
 
 // Горизонтальная межпанельная стяжка-крюк (плоское основание снизу для печати без поддержек)
 module horiz_seam_bridge() {
-  x_lug = seam_gap / 2 + side_slot_inset;
+  x_lug = vertical_settled_gap / 2 + side_slot_inset;
   total_len_x = 2 * (x_lug + 14);
   z_bot = -2.85;
   bh = 13.5;
@@ -465,9 +465,9 @@ module closeup_nodes_demo(ex) {
 
   // Правый узел: горизонтальный стык колонок (фиолетовая стяжка-крюк)
   color([0.96, 0.95, 0.92])
-    translate([220 - (seam_gap / 2 + h_frag / 2 + ex * 0.15), wall_gap, 0]) skadis_panel(h_frag, h_frag);
+    translate([220 - (vertical_settled_gap / 2 + h_frag / 2 + ex * 0.15), wall_gap, 0]) skadis_panel(h_frag, h_frag);
   color([0.91, 0.90, 0.86])
-    translate([220 + (seam_gap / 2 + h_frag / 2 + ex * 0.15), wall_gap, 0]) skadis_panel(h_frag, h_frag);
+    translate([220 + (vertical_settled_gap / 2 + h_frag / 2 + ex * 0.15), wall_gap, 0]) skadis_panel(h_frag, h_frag);
   color([0.62, 0.36, 0.78])
     translate([220, -vis_gap - ex * 0.45, 0]) horiz_seam_bridge();
 }
