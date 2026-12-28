@@ -106,13 +106,13 @@ const profiles = Object.freeze({
     }),
   }),
   // Runtime v262: raw 25,165,552 bytes; cuts and joins of bodies of any shape, imported parts included
-  // Raised over v261: geometry chunk +57,000, total +65,000 and index +500: the build is 17,952,348 bytes.
+  // Raised over v261: geometry chunk +57,000, total +70,000 and index +500: the build is 17,955,325 bytes.
   '162c74b31141a496fa8af3313d8567b4d5ed205165dad795910e9450b5c56211': Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
     version: 278,
     geometryChunkBytes: 9_025_000,
     // Linux Node 20 packs about 5,600 bytes more than macOS.
-    totalAssetBytes: 17_960_000,
+    totalAssetBytes: 17_965_000,
     rawGeometryBytes: 25_165_824,
     namedJsChunkBytes: Object.freeze({
       ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,

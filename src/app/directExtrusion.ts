@@ -21,6 +21,7 @@ import {
 import { authorBrepProfile, transformBrepProfile, validateBrepProfile } from '../kernel/geometry/brepProfile'
 import { booleanPolygonMeshes } from '../kernel/geometry/polygon'
 import { stringifyMeshJson } from '../exchange/meshJson'
+import { bodyReach } from './bodyReach'
 import { extrudeUpToSurface, surfaceReach } from './extrudeUpToSurface'
 
 export function sameSketchPlane(a: SketchPlane = xyPlane(), b: SketchPlane = xyPlane()) {
@@ -201,21 +202,44 @@ function wrapSketchProfile(
 export type ExtrudeUpToSide = 'near' | 'far'
 /**
  * C9 "build up to selected geometry": the signed extrusion height that brings the profile plane
- * (shifted by `offset` along its normal) to the near or far side of a body, measured on the body's
- * mesh vertices along the plane normal. Exact for planar faces; curved faces use their tessellation.
+ * (shifted by `offset` along its normal) to the near or far side of a body along the plane normal.
+ * The mesh tells the side; an exact body then gives the height of its own surface (`bodyReach`).
  * A body that crosses the profile plane is reached at its extent on the normal side.
  */
 export function extrudeHeightUpToBody(
   plane: SketchPlane | undefined,
   offset: number,
-  body: Pick<DirectBody, 'id' | 'mesh'>,
+  body: Pick<DirectBody, 'id' | 'mesh' | 'brep'>,
   side: ExtrudeUpToSide,
 ): number {
   const { error, height } = extrusionDistance(plane ?? xyPlane(), offset, body.mesh.positions, side === 'far' ? 1 : 0)
   if (error === 1) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.', undefined, [body.id])
   if (error)
     throw new DirectInputError('DIRECT_EXTRUDE_HEIGHT', 'Extrusion height must be finite and nonzero.', 'height')
-  return height
+  return body.brep ? exactHeight(plane ?? xyPlane(), offset, body.brep, body.mesh.positions, height) : height
+}
+/** The height of the surface of a body at the side of it that its mesh reaches at `height`. */
+function exactHeight(
+  { origin, u, v }: SketchPlane,
+  offset: number,
+  brep: NurbsBrep,
+  positions: ArrayLike<number>,
+  height: number,
+): number {
+  const normal = cross3(u, v),
+    length = Math.hypot(...normal),
+    n = normal.map(x => x / length)
+  const base = n.reduce((sum, x, k) => sum + x * origin[k]!, offset)
+  let low = Infinity,
+    high = -Infinity
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    const h = n[0]! * positions[i]! + n[1]! * positions[i + 1]! + n[2]! * positions[i + 2]! - base
+    low = Math.min(low, h)
+    high = Math.max(high, h)
+  }
+  if (Math.abs(high - height) <= Math.abs(low - height)) return bodyReach(brep, positions, n) - base
+  const back = n.map(x => -x)
+  return -bodyReach(brep, positions, back) - base
 }
 /** A target plane for C9 "extrude up to": a point on it and its normal (any length). */
 export interface ExtrudeUpToPlane {
