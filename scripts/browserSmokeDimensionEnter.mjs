@@ -67,6 +67,10 @@ export async function dimensionFieldKeys({ browser, origin, errors }) {
         await input.fill(bad)
         await input.press('Enter')
         await page.waitForTimeout(400)
+        // The kernel refuses "0" in its preview, so the mark takes as long as the answer.
+        for (let i = 0; i < 100 && (await input.getAttribute('aria-invalid')) !== 'true'; i++) {
+          await page.waitForTimeout(100)
+        }
         assert.equal(await ui.commits(), before, `${name}: Enter on "${bad}" commits nothing`)
         assert.equal(await input.inputValue(), bad, `${name}: "${bad}" stays for correction`)
         assert.equal(await input.getAttribute('aria-invalid'), 'true', `${name}: "${bad}" is marked`)
