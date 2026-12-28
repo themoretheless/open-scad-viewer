@@ -1035,23 +1035,16 @@ fn tolerant_boolean_matches_spherical_cap_and_sphere_oracles() {
         ("difference", &difference, expected_difference),
     ] {
         assert_closed_solid(model, Some(1));
-        // The tolerant candidate publishes its own achieved tolerance; it must
-        // never pose as exact, and it must stay within the documented ceiling.
+        // The candidate publishes its own achieved tolerance; it is never
+        // finer than its operands and stays within the documented ceiling.
+        assert!(model.tolerance_mm >= block.tolerance_mm.max(ball.tolerance_mm));
         assert!(
-            model.tolerance_mm >= tolerant_boolean::TOLERANT_FLOOR,
-            "{name} tolerance {}",
-            model.tolerance_mm
-        );
-        assert!(
-            model.tolerance_mm <= 1e-2,
+            model.tolerance_mm <= tolerant_boolean::CEILING,
             "{name} tolerance {}",
             model.tolerance_mm
         );
         assert_near(volume(model), expected, 2e-3, name);
     }
-    // The tolerant candidate is the only family reporting this tolerance.
-    assert!(block.tolerance_mm < tolerant_boolean::TOLERANT_FLOOR);
-    assert!(ball.tolerance_mm < tolerant_boolean::TOLERANT_FLOOR);
 }
 
 #[test]
@@ -1065,20 +1058,15 @@ fn tolerant_boolean_refuses_unsupported_operations_and_mixed_operands() {
             .code,
         "BREP_UNSUPPORTED_OPERATION"
     );
-    // Multi-body and open-sheet operands are outside the single-shell solid
-    // matrix of the tolerant tracer.
+    // Several bodies are one operand; an open sheet is none.
     let multi = boolean(
         &cuboid([0., 0., 0.], [1., 1., 1.]).unwrap(),
         &cuboid([3., 0., 0.], [4., 1., 1.]).unwrap(),
         "union",
     )
     .unwrap();
-    assert_eq!(
-        tolerant_boolean::boolean(&block, &multi, "union")
-            .unwrap_err()
-            .code,
-        "BREP_UNSUPPORTED_OPERATION"
-    );
+    let left = tolerant_boolean::boolean(&block, &multi, "difference").unwrap();
+    assert_near(volume(&left), 8000. - 2., 1e-9, "two bodies taken out");
     let mut sheet = cuboid([0., 0., 0.], [1., 1., 1.]).unwrap();
     sheet.bodies.clear();
     for shell in &mut sheet.shells {

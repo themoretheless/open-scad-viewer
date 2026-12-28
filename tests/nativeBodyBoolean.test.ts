@@ -73,7 +73,7 @@ it('removes selected bodies for regularized empty results but preserves unrelate
   input.bodies[1] = body('b', [20, 0, 0], [21, 1, 1])
   expect(cadOperation(input, { ...options, action: 'intersection' }).bodies).toEqual([input.bodies[2]])
 })
-it('refuses invalid later operands, mixed representations and unsupported curved pairs atomically', () => {
+it('refuses invalid later operands, and mixed representations atomically', () => {
   const input = stock()
   input.bodies[2].brep.vertices[0].point[0] += 0.5
   const before = JSON.stringify(input)
@@ -82,8 +82,8 @@ it('refuses invalid later operands, mixed representations and unsupported curved
   const mixed = stock()
   delete (mixed.bodies[1] as { brep?: unknown }).brep
   expect(() => cadOperation(mixed, options)).toThrow('all retain B-rep')
-  // The numerical trace exceeds the public Boolean tolerance allowance, so
-  // this curved pair remains fail-closed and the operation stays atomic.
+})
+it('cuts a ring out of a block by the sections the kernel follows, and leaves its input alone', () => {
   const brep = transformNurbsBrep(createBrepTorus(4, 1), [
       [1, 0, 0, 0.3],
       [0, 1, 0, 0.7],
@@ -93,7 +93,14 @@ it('refuses invalid later operands, mixed representations and unsupported curved
     torus = { id: 'b', name: 'torus', brep, mesh: tessellateNurbsBrep(brep, 4) },
     curved = { ...stock(), bodies: [stock().bodies[0], torus] },
     snapshot = JSON.stringify(curved)
-  expect(() => cadOperation(curved, options)).toThrow(/unproved|tolerance/i)
+  const volume = (action: 'union' | 'difference' | 'intersection') =>
+      analyzeNurbsBrep(cadOperation(curved, { ...options, action }).bodies[0].brep!).signedVolumeMm3,
+    [block, ring] = [1000, 2 * Math.PI ** 2 * 4],
+    common = volume('intersection')
+  expect(common).toBeGreaterThan(1)
+  expect(common).toBeLessThan(ring)
+  expect(volume('difference')).toBeCloseTo(block - common, 3)
+  expect(volume('union')).toBeCloseTo(block + ring - common, 3)
   expect(JSON.stringify(curved)).toBe(snapshot)
 }, 60_000)
 it('retains rational cylindrical walls after an admitted curved Boolean', async () => {

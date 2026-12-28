@@ -221,12 +221,20 @@ fn round_solids_have_exact_rational_boundaries_and_shared_topology() {
             assert!((properties.signed_volume_mm3 - expected_volume).abs() < 1e-6);
         } else {
             // Outside the exact matrix the union either refuses or comes
-            // back through the tolerant fallback, which says so through
-            // its tolerance and never as an exact-tolerance result.
+            // back with edges that were followed; its volume adds up.
             match union {
                 Err(_) => {}
                 Ok(union) => {
-                    assert!(union.tolerance_mm > 1e-6);
+                    let block = cuboid([-1., -1., -1.], [1., 1., 1.]).unwrap();
+                    let common = boolean(&model, &block, "intersection").unwrap();
+                    let [a, b, both] = [&model, &union, &common].map(|m| {
+                        let found = crate::analysis::mass_properties(m, 1e-6, 20_000_000);
+                        found.unwrap().signed_volume_mm3
+                    });
+                    assert!(
+                        (a + 8. - b - both).abs() < 1e-4,
+                        "{a} + 8 is not {b} + {both}"
+                    );
                     assert_eq!(union.bodies.len(), 1);
                     assert_eq!(union.validate().unwrap().boundary_edge_count, 0);
                 }

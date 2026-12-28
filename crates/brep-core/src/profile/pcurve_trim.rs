@@ -96,10 +96,16 @@ pub(crate) fn active_pcurves(coedge: &Coedge) -> Result<Vec<Curve>> {
     }
     // The pcurve already stores literal lifted coordinates. Its endpoint
     // lift metadata is validated by the caller against the surface chart.
-    restrict_pcurve(
+    let exact = restrict_pcurve(
         curve,
         trim.pcurve_parameter.map(|v| Q::from_float(v).unwrap()),
-    )
+    );
+    // The pieces of a curve used from end to end may have no exact poles; the
+    // curve itself is the same set of points.
+    if exact.is_err() && trim.pcurve_parameter == curve.domain() {
+        return Ok(vec![curve.clone()]);
+    }
+    exact
 }
 
 #[derive(Clone, Debug)]

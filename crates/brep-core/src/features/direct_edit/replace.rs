@@ -56,7 +56,7 @@ pub struct ReplaceFaceReport {
 /// Bilinear planar patch frame + knot domains (the rigid UV map of
 /// [`curve_to_uv`], scaled from the unit square into the actual domain).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct PlaneFrame {
+pub(crate) struct PlaneFrame {
     origin: [f64; 3],
     u: [f64; 3],
     v: [f64; 3],
@@ -140,7 +140,7 @@ fn uv_line(start: [f64; 2], end: [f64; 2], domain: [f64; 2]) -> Curve {
 /// Closest-point projection onto a curve: certified candidate isolation
 /// (`project_curve_report`, nearest branch wins) + Gauss–Newton refinement
 /// to parameter precision.
-fn project_parameter(curve: &Curve, point: [f64; 3]) -> Result<f64> {
+pub(crate) fn project_parameter(curve: &Curve, point: [f64; 3]) -> Result<f64> {
     let report = project_curve_report(curve, point.as_ref(), None)?;
     let best = report
         .candidates
@@ -677,7 +677,7 @@ impl ReplaceNeighbors {
 }
 
 /// Pcurve bookkeeping accumulated over every re-mapped coedge.
-struct PcurveTally {
+pub(crate) struct PcurveTally {
     rounded_uv_poles: Option<usize>,
     recomputed: usize,
     correspondences: Vec<EdgeCorrespondenceCertificate>,
@@ -706,11 +706,11 @@ pub(super) mod heal;
 mod together;
 pub use together::{FaceShift, ShiftFacesReport, shift_faces};
 #[path = "replace/reproject.rs"]
-mod reproject;
+pub(crate) mod reproject;
 #[path = "replace/retrim.rs"]
 mod retrim;
 #[path = "replace/section.rs"]
-mod section;
+pub(crate) mod section;
 #[path = "replace/spline.rs"]
 mod spline;
 

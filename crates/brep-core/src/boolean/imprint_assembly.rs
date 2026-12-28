@@ -8,6 +8,8 @@
 //! `uv_regions`, classifies regions through a caller-supplied predicate,
 //! trims kept surfaces to their region and hands the faces to
 //! `imprint_pipeline::assemble_imprint_components`.
+use crate::features::direct_edit::dist;
+use crate::features::direct_edit::replace::section::Carrier;
 use crate::imprint_pipeline;
 use crate::uv_regions::{self, Arrangement, Piece, normalized};
 use crate::{Coedge, Edge, Face, FaceUse, Loop, Model, Vertex};
@@ -89,6 +91,27 @@ impl ChartVertices {
             self.keys.len() - 1
         }
     }
+    /// The vertex of a key nearest to a place of the surface, or a new one.
+    pub(crate) fn near(&mut self, key: VKey, uv: [f64; 2], carrier: &Carrier) -> Result<usize> {
+        let p = carrier.point(uv)?;
+        let mut best = None;
+        for (i, k) in self.keys.iter().enumerate() {
+            let [u, v] = [0, 1].map(|x| self.uvs[i][x].midpoint(uv[x]));
+            if *k != key {
+                continue;
+            }
+            // Two sides of a seam are far from each other in between.
+            let far = dist(carrier.point([u, v])?, p) + dist(carrier.point(self.uvs[i])?, p);
+            if best.is_none_or(|(b, _)| far < b) {
+                best = Some((far, i));
+            }
+        }
+        match best {
+            Some((far, i)) if far <= 1e-2 => Ok(i),
+            _ => Ok(self.index(key, uv)),
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.uvs.len()
     }
@@ -148,11 +171,13 @@ pub(crate) struct Assembler<'m> {
     /// (operand, edge) -> sorted (t, special vertex).
     pub(crate) splits: BTreeMap<(usize, usize), Vec<(f64, usize)>>,
     pub(crate) net: Vec<NetEdge>,
-    vertices: Vec<Vertex>,
-    edges: Vec<Edge>,
-    loops: Vec<Loop>,
-    faces: Vec<Face>,
+    pub(crate) vertices: Vec<Vertex>,
+    pub(crate) edges: Vec<Edge>,
+    pub(crate) loops: Vec<Loop>,
+    pub(crate) faces: Vec<Face>,
     shell: Vec<FaceUse>,
+    /// Vertices of the second operand at vertices of the first one.
+    same: BTreeMap<VKey, VKey>,
     vmap: BTreeMap<VKey, usize>,
     emap: BTreeMap<EKey, usize>,
 }
@@ -174,6 +199,7 @@ impl<'m> Assembler<'m> {
             loops: Vec::new(),
             faces: Vec::new(),
             shell: Vec::new(),
+            same: BTreeMap::new(),
             vmap: BTreeMap::new(),
             emap: BTreeMap::new(),
         };
@@ -254,13 +280,20 @@ impl<'m> Assembler<'m> {
     /// Chart identity of a vertex key: specials that coincide with an
     /// original vertex share its chart slot.
     pub(crate) fn chart_key(&self, key: VKey) -> VKey {
-        match key {
+        let key = match key {
             VKey::Special(id) => match self.specials[id].orig {
                 Some((o, v)) => VKey::Orig(o, v),
                 None => key,
             },
             other => other,
-        }
+        };
+        self.same.get(&key).copied().unwrap_or(key)
+    }
+
+    /// Register a vertex of the second operand at one of the first.
+    pub(crate) fn join_vertices(&mut self, first: usize, second: usize) {
+        self.same
+            .insert(VKey::Orig(1, second), VKey::Orig(0, first));
     }
 
     fn vertex(&mut self, key: VKey) -> usize {
@@ -297,6 +330,13 @@ impl<'m> Assembler<'m> {
         Err(unsupported(
             "Imprint: split parameter does not match an event",
         ))
+    }
+
+    /// Result edges that are not whole edges of the operands.
+    pub(crate) fn changed_edges(&self) -> impl Iterator<Item = usize> + '_ {
+        (self.emap.iter())
+            .filter(|(key, _)| !matches!(key, EKey::Orig(..)) || !self.same.is_empty())
+            .map(|(_, &id)| id)
     }
 
     pub(crate) fn edge(&mut self, key: EKey) -> Result<usize> {
@@ -384,7 +424,8 @@ impl<'m> Assembler<'m> {
                     } else {
                         (t - c[0]) / (c[1] - c[0])
                     };
-                    p[0] + s * (p[1] - p[0])
+                    // Rounding must not leave the curve at its ends.
+                    (p[0] + s * (p[1] - p[0])).clamp(p[0].min(p[1]), p[0].max(p[1]))
                 };
                 let trim_pcurve = |a: f64, b: f64| -> Result<Curve> {
                     if a < b {

@@ -314,7 +314,7 @@ pub(super) fn finish(
 
 /// Compact in input order. Each surviving use must resolve through
 /// its parent index, even after rim splitting or a pole collapse.
-pub(super) fn compact_edges(model: &mut Model) -> Result<()> {
+pub(crate) fn compact_edges(model: &mut Model) -> Result<()> {
     let mut edge_map = vec![None; model.edges.len()];
     for c in model.loops.iter().flat_map(|w| &w.coedges) {
         *edge_map

@@ -1,6 +1,7 @@
 //! Continuous boundary evidence for a numerical NURBS Boolean candidate.
 //! This does not certify intersection coverage or Boolean material membership.
-use super::*;
+use super::{CEILING, boolean};
+use crate::{Error, Model, Result};
 use nurbs_core::curve_surface_agreement::Status;
 use sha2::{Digest, Sha256};
 use value_codec::Serialize;

@@ -8,6 +8,7 @@ mod box_containment;
 mod revolution;
 
 use crate::Model;
+use crate::boolean::trimmed_boolean::gap::{Place, place};
 use crate::trim_sew::{SewCertificate, sew_closed_model_edges};
 use nurbs_core::{Error, Result};
 
@@ -250,6 +251,11 @@ pub fn isolated_outward_shell(model: &Model, shell_id: usize, cavity_role: bool)
     Ok(isolated)
 }
 
+/// The place of two shells by dividing their faces, when that decides it.
+fn placed(first: &Model, second: &Model, margin: f64) -> Option<Place> {
+    place(first, second, margin).ok().flatten()
+}
+
 fn supported_cavity_containment(model: &Model, outer: usize, inner: usize) -> Result<bool> {
     let outer = isolated_outward_shell(model, outer, false)?;
     let inner = isolated_outward_shell(model, inner, true)?;
@@ -343,7 +349,7 @@ fn supported_cavity_containment(model: &Model, outer: usize, inner: usize) -> Re
             return Ok(true);
         }
     }
-    Ok(false)
+    Ok(placed(&outer, &inner, model.tolerance_mm) == Some(Place::Holds))
 }
 
 fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result<bool> {
@@ -407,9 +413,13 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
         }
     }
 
+    let bodies = [left, right];
     let left = isolated_outward_shell(model, model.bodies[left].outer_shell, false)?;
     let right = isolated_outward_shell(model, model.bodies[right].outer_shell, false)?;
-    if crate::intersection::pairs::separate_ring_pair(&left, &right)?
+    // The cheap answer first: the exact proofs below join whole loops.
+    let place = placed(&left, &right, model.tolerance_mm);
+    if place == Some(Place::Apart)
+        || crate::intersection::pairs::separate_ring_pair(&left, &right)?
         || crate::intersection::pairs::separated_radially(&left, &right)?
     {
         return Ok(true);
@@ -454,20 +464,36 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
             a.axis[2] * b.axis[0] - a.axis[0] * b.axis[2],
             a.axis[0] * b.axis[1] - a.axis[1] * b.axis[0],
         ];
-        if cross.into_iter().map(f64::abs).fold(0., f64::max) > 1e-10 {
-            return Ok(false);
+        if cross.into_iter().map(f64::abs).fold(0., f64::max) <= 1e-10 {
+            let axial_distance = (0..3)
+                .map(|axis| (b.center[axis] - a.center[axis]) * a.axis[axis])
+                .sum::<f64>()
+                .abs();
+            // Parallel finite cylinders occupy disjoint axial slabs. Recognition
+            // errors and the model context are charged before certifying the gap.
+            let heights = a.half_height + b.half_height;
+            if axial_distance > heights + a.error + b.error + model.tolerance_mm {
+                return Ok(true);
+            }
         }
-        let axial_distance = (0..3)
-            .map(|axis| (b.center[axis] - a.center[axis]) * a.axis[axis])
-            .sum::<f64>()
-            .abs();
-        // Parallel finite cylinders occupy disjoint axial slabs. Recognition
-        // errors and the model context are charged before certifying the gap.
-        return Ok(
-            axial_distance > a.half_height + b.half_height + a.error + b.error + model.tolerance_mm
-        );
     }
-    Ok(false)
+    let tolerance = model.tolerance_mm;
+    // One body may also lie free in a cavity of the other.
+    let in_cavity = |body: usize, inside: &Model| -> Result<bool> {
+        for &shell in &model.bodies[body].inner_shells {
+            let cavity = isolated_outward_shell(model, shell, true)?;
+            if placed(&cavity, inside, tolerance) == Some(Place::Holds) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    match place {
+        Some(Place::Apart) => Ok(true),
+        Some(Place::Holds) => in_cavity(bodies[0], &right),
+        Some(Place::Within) => in_cavity(bodies[1], &left),
+        None => Ok(false),
+    }
 }
 
 /// A4 audit after imprint / empty-algebra authorship.

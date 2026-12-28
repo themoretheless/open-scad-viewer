@@ -76,10 +76,21 @@ fn independent_curved_carriers_have_a_complete_trimmed_two_cycle_graph_across_or
     let mut forged = c.clone();
     forged.vertices[0].rank += 1;
     assert!(curved::verify_nurbs_intersection_graph(&a, &b, &forged).is_err());
-    // A complete intersection graph is not yet an authored/material-proved
-    // Boolean Model. Standard dispatch must retain that separate gate.
-    let refused = brep_core::operations::boolean(&a, &b, "difference").unwrap_err();
-    assert_eq!(refused.code, "BREP_NURBS_BOOLEAN_UNPROVED");
+    // The graph alone is not a body; the public operation follows the edges
+    // itself, and its parts add up.
+    let volume = |m: &brep_core::Model| {
+        let found = brep_core::analysis::mass_properties(m, 1e-6, 20_000_000).unwrap();
+        found.signed_volume_mm3
+    };
+    let part = |op: &str| {
+        let out = brep_core::operations::boolean(&a, &b, op).unwrap();
+        assert_eq!(out.validate().unwrap().boundary_edge_count, 0);
+        volume(&out)
+    };
+    let common = part("intersection");
+    assert!(common > 0.);
+    assert!((part("difference") + common - volume(&a)).abs() < 1e-4);
+    assert!((part("union") + common - volume(&a) - volume(&b)).abs() < 1e-4);
     assert_eq!((a, b), before);
 }
 #[test]

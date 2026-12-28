@@ -8,7 +8,7 @@
       <button data-solid-control="workspace.mouse" class="input-mode-toggle" :aria-pressed="inputMode === 'touch'" :title="label('Переключить управление: тач / мышь', 'Switch controls: touch / mouse')" @click="toggleInputMode">{{ inputMode === 'touch' ? label('Тач', 'Touch') : label('Мышь', 'Mouse') }}</button>
       <button v-if="inputMode === 'touch'" :aria-pressed="touchNavigate" @click="toggleTouchNavigation">{{ label('Навигация', 'Navigate') }}</button>
       <button data-solid-control="workspace.tools" :aria-pressed="compactWorkspace" @click="compactWorkspace = !compactWorkspace">{{ compactWorkspace ? label('Инструменты', 'Tools') : label('Больше места', 'More space') }}</button>
-      <button data-solid-control="workspace.create" class="create-toggle" :aria-pressed="createOpen" :aria-expanded="createOpen" :title="label('Фигуры и примитивы', 'Shapes and primitives')" @click="createOpen = !createOpen">{{ label('Создать', 'Create') }}</button>
+      <button data-solid-control="workspace.create" class="create-toggle" :aria-pressed="createShown" :aria-expanded="createShown" :title="label('Фигуры и примитивы', 'Shapes and primitives')" @click="toggleCreate">{{ label('Создать', 'Create') }}</button>
       <span class="tool-divider" aria-hidden="true"></span>
       <div class="workspace-state">
         <FormaRegion :source="groupToolsUi" :state="{current:activeGroup,createIn:label('Создавать в','Create in'),moveLabel:label('Перенести выбор','Move selection to group'),addLabel:label('Новая группа','New empty group'),moveDisabled:!selectedIds.length||directTransformPending,busy:directTransformPending}" @action="action=>action==='addEmptyGroup'?addEmptyGroup():moveSelectionToGroup()">
@@ -825,9 +825,10 @@
                   bodyLabel: label('Высота до тела', 'Height up to body'), bodyPlaceholder: label('Выберите тело и сторону', 'Choose a body and side'),
                   planeChoice: upToPlaneChoice, planes: upToPlaneTargets, planeLabel: label('Высота до грани или плоскости', 'Height up to face or plane'),
                   planePlaceholder: label('Выберите грань или плоскость', 'Choose a face or plane'), picking: pickingUpToFace,
-                  pickLabel: pickingUpToFace ? label('Кликните плоскую грань тела во вьюпорте', 'Click a planar body face in the viewport') : label('Выбрать грань во вьюпорте', 'Pick face in viewport'),
+                  pickLabel: pickingUpToFace ? label('Кликните грань тела во вьюпорте', 'Click a body face in the viewport') : label('Выбрать грань во вьюпорте', 'Pick face in viewport'),
                 }" @action="onExtrusionTarget" />
                 <small v-if="upToError" role="alert" data-up-to-error>{{ upToError }}</small>
+                <small v-if="operation === 'extrude' && upToSurfaceId" role="status" data-up-to-surface>{{ label('Торец повторит первую поверхность тела на пути. Чтобы вернуть плоский торец, измените высоту.', 'The end follows the first surface of the body on its way. Change the height to get a flat end again.') }}</small>
                 <label v-if="operation === 'extrude' && extrusionMode === 'new' && document.bodies.length">{{ label('Обернуть на цилиндр', 'Wrap on a cylinder') }}<select v-model="wrapBody"><option value="">{{ label('Нет', 'None') }}</option><option v-for="b in document.bodies.filter(b => b.brep)" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
               </template>
               <template #offset>

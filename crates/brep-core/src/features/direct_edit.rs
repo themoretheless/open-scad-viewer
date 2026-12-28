@@ -125,7 +125,7 @@ pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 pub(crate) fn norm(a: [f64; 3]) -> f64 {
     dot(a, a).sqrt()
 }
-fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
     norm(sub(a, b))
 }
 
@@ -447,7 +447,7 @@ pub const REPLACE_OUT_OF_DOMAIN: &str = "BREP_REPLACE_OUT_OF_DOMAIN";
 mod gaps;
 #[cfg(feature = "codec")]
 pub use gaps::{GapBudget, GapReport, MetGap, SkippedGap, close_gaps};
-mod replace;
+pub(crate) mod replace;
 pub use replace::{
     EdgeCorrespondenceCertificate, FaceShift, RechartOptions, ReplaceFaceReport, ShiftFacesReport,
     rechart_face, replace_face, shift_faces,

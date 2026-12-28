@@ -124,6 +124,7 @@ export const KERNEL_ERROR_REASONS = [
   'profilePlane',
   'targetBody',
   'upToPlane',
+  'upToSurface',
   'exactSolidLimit',
   'exactSolidNotBrep',
   'languageContract',
@@ -355,6 +356,7 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   DIRECT_PROFILE_PLANE: { reason: 'profilePlane', input: 'sketch', step: 'samePlane' },
   DIRECT_TARGET_BODY: { reason: 'targetBody', input: 'body', step: 'selectTarget' },
   DIRECT_UP_TO_PLANE: { reason: 'upToPlane', input: 'body', step: 'selectTarget', detail: true },
+  DIRECT_UP_TO_SURFACE: { reason: 'upToSurface', input: 'body', step: 'selectTarget', detail: true },
   // Refusals a user reaches from sewing, fillets, lofts, Booleans, import and export.
   BREP_SEW_ALREADY_SEWED: { reason: 'sewDone', input: 'face', step: 'undo' },
   BREP_SEW_INCOMPLETE: { reason: 'sewIncomplete', input: 'edge', step: 'raiseTolerance' },

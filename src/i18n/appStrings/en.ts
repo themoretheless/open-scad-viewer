@@ -371,6 +371,8 @@ export const en = {
   'kernelError.targetBody': 'No target body is selected.',
   'kernelError.upToPlane':
     'The up-to face or plane cannot be reached: it is not planar, runs parallel to the profile normal, or coincides with the profile plane.',
+  'kernelError.upToSurface':
+    'The end cannot follow the surface of the body: the body does not cover the whole profile or crosses its plane.',
   'kernelStep.checkInput': 'Check the selected objects and field values.',
   'kernelStep.changeGeometry': 'Choose other geometry or another operation mode.',
   'kernelStep.changeParameters': 'Change the parameters and retry.',

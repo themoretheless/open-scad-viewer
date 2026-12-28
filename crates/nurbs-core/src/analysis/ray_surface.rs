@@ -406,7 +406,8 @@ fn isolate(
             break;
         }
         report.cells += 1;
-        match krawczyk(&cell.net)? {
+        // A step outside the numbers proves nothing; smaller cells may.
+        match krawczyk(&cell.net).unwrap_or(Verdict::Unresolved) {
             Verdict::Excluded => continue,
             Verdict::Unique(image) => {
                 let mut unit = [I::point(0.); 2];

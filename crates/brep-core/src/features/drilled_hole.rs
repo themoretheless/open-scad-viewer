@@ -694,10 +694,23 @@ mod tests {
         let five = drill(&four, hole(11., None, 0.), corner(5., 16.5)).unwrap();
         close(mass(&four) - mass(&five), PI * 4. * 10.);
         crate::trim_sew::sew_closed_model_edges(&five).unwrap();
-        // Over the first countersink, over the edge and out through the side.
-        for frame in [corner(8., 10.), corner(1.5, 16.5), [[0., 0., 1., 0.], [1., 0., 0., 10.], [0., 1., 0., 5.], DOWN[3]]] {
-            assert!(drill(&one, hole(11., None, 0.), frame).is_err());
-        }
+        // Over the first countersink: the common part of two circles, layer by layer.
+        let lens = |r: f64| {
+            let (a, b) = ((9. + 4. - r * r) / 6., (9. + r * r - 4.) / 6.);
+            4. * (a / 2.).acos() + r * r * (b / r).acos() - 3. * (4. - a * a).sqrt()
+        };
+        let steps = 2000;
+        let sunk: f64 = (0..steps).map(|i| lens(2. + (f64::from(i) + 0.5) / f64::from(steps))).sum();
+        let common = 9. * lens(2.) + sunk / f64::from(steps);
+        let over = drill(&one, hole(11., None, 0.), corner(8., 10.)).unwrap();
+        close(mass(&one) - mass(&over), PI * 4. * 10. - common);
+        // Over the edge of the plate: a circle without its segment.
+        let edge = drill(&one, hole(11., None, 0.), corner(1.5, 16.5)).unwrap();
+        let segment = 4. * 0.75_f64.acos() - 1.5 * 1.75_f64.sqrt();
+        close(mass(&one) - mass(&edge), 10. * (PI * 4. - segment));
+        // Across the first hole with the same radius their sections cross each other.
+        let side = [[0., 0., 1., 0.], [1., 0., 0., 10.], [0., 1., 0., 5.], DOWN[3]];
+        assert!(drill(&one, hole(11., None, 0.), side).is_err());
         let (s, c) = 0.3_f64.sin_cos();
         let turn = [[c, 0., s, 3.], [0., 1., 0., -7.], [-s, 0., c, 2.], [0., 0., 0., 1.]];
         let frame: [[f64; 4]; 4] =

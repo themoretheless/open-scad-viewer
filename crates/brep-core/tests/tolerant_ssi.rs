@@ -3,7 +3,7 @@
 //! families, rigid-motion and operand-order invariance, multi-body and
 //! genus-changing results, the stated tolerance audited on every fitted
 //! edge, and explicit refusals.
-use brep_core::tolerant_boolean::{self, TOLERANT_FLOOR, boolean as candidate_boolean};
+use brep_core::tolerant_boolean::{self, CEILING, boolean as candidate_boolean};
 use brep_core::{
     Model, analysis::mass_properties, boolean, cuboid, cylinder, sphere, torus, transform,
 };
@@ -54,17 +54,24 @@ fn near(a: f64, b: f64, relative: f64, what: &str) {
     );
 }
 
-/// Every fitted (degree-3) edge of a tolerant result must agree with both
+/// Every followed edge (above degree 2) of a tolerant result must agree with both
 /// adjacent surfaces through its pcurves within the stated tolerance, at a
 /// far denser sampling than the validator uses.
 fn audit_tolerance(model: &Model) {
+    assert!(
+        audited_edges(model) > 0,
+        "a tolerant result must contain followed edges"
+    );
+}
+
+fn audited_edges(model: &Model) -> usize {
     let tol = model.tolerance_mm;
     let mut audited = 0;
     for face in &model.faces {
         for &wire in std::iter::once(&face.outer).chain(&face.holes) {
             for coedge in &model.loops[wire].coedges {
                 let edge = &model.edges[coedge.edge];
-                if edge.curve.degree != 3 {
+                if edge.curve.degree <= 2 {
                     continue;
                 }
                 audited += 1;
@@ -86,7 +93,7 @@ fn audit_tolerance(model: &Model) {
             }
         }
     }
-    assert!(audited > 0, "a tolerant result must contain fitted edges");
+    audited
 }
 
 fn euler_characteristic(model: &Model) -> i64 {
@@ -106,8 +113,9 @@ fn identities(a: &Model, b: &Model, what: &str) -> [Model; 3] {
     ] {
         m.validate().unwrap();
         assert!(
-            m.tolerance_mm >= TOLERANT_FLOOR,
-            "{what} {op} should be tolerant"
+            m.tolerance_mm >= a.tolerance_mm.max(b.tolerance_mm) && m.tolerance_mm <= CEILING,
+            "{what} {op}: {}",
+            m.tolerance_mm
         );
         audit_tolerance(m);
     }
@@ -215,7 +223,7 @@ fn tolerant_path_agrees_with_exact_families() {
     for (a, b, what) in &cases {
         for op in ["union", "difference", "intersection"] {
             let exact = boolean(a, b, op).unwrap();
-            assert!(exact.tolerance_mm < TOLERANT_FLOOR, "{what} {op} is exact");
+            assert!(exact.tolerance_mm <= 1e-6, "{what} {op} is exact");
             let tolerant = tolerant_boolean::boolean(a, b, op).unwrap();
             tolerant.validate().unwrap();
             audit_tolerance(&tolerant);
@@ -282,11 +290,10 @@ fn tolerance_is_stated_bounded_and_honest() {
     let c = cylinder(3., 10.).unwrap();
     let s = translate(&sphere(2.).unwrap(), [2.5, 0.4, 5.]);
     let m = candidate_boolean(&c, &s, "difference").unwrap();
-    assert!(m.tolerance_mm >= TOLERANT_FLOOR);
-    assert!(m.tolerance_mm <= 1e-2);
+    assert!(m.tolerance_mm <= CEILING);
     // These are explicitly requested numerical candidates. Standard Boolean
     // no longer raises its tolerance by falling back to this proposal API.
-    assert!(c.tolerance_mm < TOLERANT_FLOOR && s.tolerance_mm < TOLERANT_FLOOR);
+    assert!(c.tolerance_mm <= m.tolerance_mm && s.tolerance_mm <= m.tolerance_mm);
     audit_tolerance(&m);
     // Serialization round-trip keeps the stated tolerance.
     let restored: Model = value_codec::from_str(&value_codec::to_string(&m).unwrap()).unwrap();
@@ -366,7 +373,7 @@ fn short_cylinder_with_a_wall_sphere_as_in_the_solid_workspace() {
     let s = translate(&sphere(2.).unwrap(), [2.5, 0.4, 2.5]);
     let m = candidate_boolean(&c, &s, "difference")
         .unwrap_or_else(|e| panic!("{} {}", e.code, e.message));
-    assert!(m.tolerance_mm >= TOLERANT_FLOOR);
+    assert!(m.tolerance_mm <= CEILING);
     audit_tolerance(&m);
 }
 
@@ -416,10 +423,18 @@ fn a_tangential_operand_vertex_remains_an_explicit_refusal() {
 fn degenerate_contacts_are_refused_explicitly() {
     let c = cylinder(3., 10.).unwrap();
     // A sphere through the cap rim: every rim point lies on the sphere, so
-    // the intersection runs along an existing edge.
+    // the intersection runs along an existing edge. The rim is inside the
+    // union, which has another section at the height of 6.
     let rim = translate(&sphere(13f64.sqrt()).unwrap(), [0., 0., 8.]);
-    let err = boolean(&c, &rim, "union").unwrap_err();
-    assert!(!err.message.is_empty());
+    let union = boolean(&c, &rim, "union").unwrap();
+    let height = 13f64.sqrt() - 2.;
+    let cap = height * height * (13f64.sqrt() - height / 3.);
+    near(
+        volume(&union),
+        volume(&c) + volume(&rim) - std::f64::consts::PI * (36. + cap),
+        1e-4,
+        "sphere through the rim",
+    );
     // A fitted numerical candidate must not authorize a four-use rim.
     let s = translate(&sphere(2.).unwrap(), [2.5, 0.4, 5.]);
     assert_eq!(
@@ -429,7 +444,7 @@ fn degenerate_contacts_are_refused_explicitly() {
     let xor = boolean(&c, &s, "xor").unwrap();
     assert_eq!(xor.bodies.len(), 2);
     assert!(xor.shells.iter().all(|shell| shell.closed));
-    assert!(xor.tolerance_mm < TOLERANT_FLOOR);
+    assert!(xor.tolerance_mm <= 1e-6);
     xor.validate_continuous(4096).unwrap();
     let mut count = vec![0; xor.edges.len()];
     for use_ in xor.loops.iter().flat_map(|w| &w.coedges) {
@@ -461,10 +476,15 @@ fn degenerate_contacts_are_refused_explicitly() {
         "torus seam union",
     );
     let off = translate(&t, [0.3, 0.7, 0.4]);
-    let refused = boolean(&b, &off, "union").unwrap_err();
-    assert_eq!(refused.code, "BREP_NURBS_BOOLEAN_UNPROVED");
-    let fit = candidate_boolean(&b, &off, "union").unwrap();
-    assert!(fit.tolerance_mm >= TOLERANT_FLOOR);
+    let followed = boolean(&b, &off, "union").unwrap();
+    assert!(followed.tolerance_mm <= 10.000_001 * b.tolerance_mm);
+    let common = boolean(&b, &off, "intersection").unwrap();
+    near(
+        volume(&followed) + volume(&common),
+        volume(&b) + volume(&off),
+        1e-4,
+        "torus beside the seams",
+    );
 }
 
 #[test]
@@ -483,9 +503,8 @@ fn many_placements_never_panic_and_always_validate_or_refuse() {
                 match candidate_boolean(&c, &s, op) {
                     Ok(model) => {
                         model.validate().unwrap();
-                        if model.tolerance_mm >= TOLERANT_FLOOR {
-                            audit_tolerance(&model);
-                        }
+                        // A sphere apart from the wall adds no edge of its own.
+                        audited_edges(&model);
                         solved += 1;
                     }
                     Err(e) => assert!(
@@ -565,8 +584,7 @@ fn standard_boolean_never_promotes_an_unproved_numeric_crossing() {
         volumes.push(volume(&retained));
         let candidate = candidate_boolean(&c, &s, operation).unwrap();
         candidate.validate().unwrap();
-        assert!(candidate.tolerance_mm >= TOLERANT_FLOOR);
-        assert!(candidate.tolerance_mm > retained.tolerance_mm);
+        assert!(candidate.tolerance_mm <= CEILING);
     }
     near(
         volumes[0] + volumes[1],

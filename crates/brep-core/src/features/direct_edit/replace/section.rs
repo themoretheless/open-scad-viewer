@@ -10,6 +10,10 @@ use nurbs_core::curve_extension::{Continuity, End};
 use nurbs_core::editing::surface_extension::extend_surface_to_parameter;
 use nurbs_core::surface::Axis as SurfaceAxis;
 
+#[path = "section/rulings.rs"]
+mod rulings;
+use rulings::{center, image};
+
 type V3 = [f64; 3];
 type Uv = [f64; 2];
 
@@ -30,7 +34,7 @@ fn at(p: &[f64]) -> V3 {
     [p[0], p[1], p[2]]
 }
 
-pub(super) fn domains(s: &Surface) -> [Uv; 2] {
+pub(crate) fn domains(s: &Surface) -> [Uv; 2] {
     [
         knot_domain(&s.knots_u, s.degree_u),
         knot_domain(&s.knots_v, s.degree_v),
@@ -95,15 +99,15 @@ fn newton<const N: usize>(
 }
 
 /// A surface with its analytic continuation around it, in the same parameters.
-pub(super) struct Carrier {
-    pub(super) surface: Surface,
-    pub(super) native: [Uv; 2],
+pub(crate) struct Carrier {
+    pub(crate) surface: Surface,
+    pub(crate) native: [Uv; 2],
     room: [Uv; 2],
     size: f64,
 }
 
 /// Continue a surface to the given parameters; what is inside stays as it is.
-pub(super) fn widen(surface: &Surface, axis: usize, reach: Uv) -> Result<Surface> {
+pub(crate) fn widen(surface: &Surface, axis: usize, reach: Uv) -> Result<Surface> {
     let mut out = surface.clone();
     let clock = domains(surface)[axis];
     let direction = [SurfaceAxis::U, SurfaceAxis::V][axis];
@@ -119,7 +123,7 @@ pub(super) fn widen(surface: &Surface, axis: usize, reach: Uv) -> Result<Surface
     Ok(out)
 }
 
-pub(super) fn closed(s: &Surface) -> [bool; 2] {
+pub(crate) fn closed(s: &Surface) -> [bool; 2] {
     let rows = &s.control_points;
     let near = |p: &[f64], q: &[f64]| dist(at(p), at(q)) <= 1e-9;
     let turn_u = rows[0]
@@ -155,7 +159,7 @@ fn reseam(surface: &Surface, axis: usize, cut: f64) -> Result<Surface> {
 
 /// Turn a closed surface so that its seam is as far as possible from the
 /// points a face will pass near.
-pub(super) fn seam_away(surface: &Surface, points: &[V3]) -> Result<Surface> {
+pub(crate) fn seam_away(surface: &Surface, points: &[V3]) -> Result<Surface> {
     let mut out = surface.clone();
     for axis in 0..2 {
         if !closed(&out)[axis] || out.periodic_u || out.periodic_v {
@@ -184,7 +188,7 @@ pub(super) fn seam_away(surface: &Surface, points: &[V3]) -> Result<Surface> {
 }
 
 impl Carrier {
-    pub(super) fn new(surface: &Surface) -> Result<Self> {
+    pub(crate) fn new(surface: &Surface) -> Result<Self> {
         let native = domains(surface);
         let mut wide = surface.clone();
         for (axis, closed) in closed(surface).into_iter().enumerate() {
@@ -221,12 +225,12 @@ impl Carrier {
         }
     }
 
-    pub(super) fn point(&self, mut uv: Uv) -> Result<V3> {
+    pub(crate) fn point(&self, mut uv: Uv) -> Result<V3> {
         self.inside(&mut uv);
         Ok(self.surface.evaluate_validated(uv[0], uv[1])?.point)
     }
 
-    pub(super) fn jet(&self, [u, v]: Uv) -> Result<[V3; 3]> {
+    pub(crate) fn jet(&self, [u, v]: Uv) -> Result<[V3; 3]> {
         let value = self.surface.evaluate_validated(u, v)?;
         // Quarters of a circle meet at a full knot without a derivative of
         // their own; the tangents next to it are the same.
@@ -249,7 +253,7 @@ impl Carrier {
     }
 
     /// The nearest of a grid of points, to start from.
-    pub(super) fn near(&self, p: V3) -> Result<Uv> {
+    pub(crate) fn near(&self, p: V3) -> Result<Uv> {
         let knots = |k: &[f64], [a, b]: Uv| {
             // A smooth continuation leaves no knots at the old ends.
             let inner = k.iter().copied().filter(|&x| a < x && x < b);
@@ -278,7 +282,7 @@ impl Carrier {
 
     /// Parameters of the point of the surface under `p`, with their speeds
     /// when `p` moves with `speed`.
-    pub(super) fn foot(&self, p: V3, speed: V3, start: Uv) -> Result<[Uv; 2]> {
+    pub(crate) fn foot(&self, p: V3, speed: V3, start: Uv) -> Result<[Uv; 2]> {
         let mut metric = [[0.; 2]; 2];
         let mut frame = [[0.; 3]; 2];
         let mut nearest = (f64::INFINITY, start);
@@ -296,11 +300,12 @@ impl Carrier {
             Ok((r, std::array::from_fn(|i| metric[i].map(|x| x / scale[i]))))
         })?;
         // A point beside the seam of a closed surface has its foot beyond it.
-        let uv = match found {
+        let mut uv = match found {
             Some(uv) => uv,
             None if nearest.0 <= self.size * 1e-8 => nearest.1,
             None => return Err(refused("The new boundary has no point on a carrier")),
         };
+        self.inside(&mut uv);
         let [_, du, dv] = self.jet(uv)?;
         metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
         let slope = solve(metric, [dot(du, speed), dot(dv, speed)])
@@ -308,16 +313,28 @@ impl Carrier {
         Ok([uv, slope])
     }
 
-    pub(super) fn plane(&self) -> Option<PlaneFrame> {
+    pub(crate) fn plane(&self) -> Option<PlaneFrame> {
         plane_frame(&self.surface)
+    }
+
+    pub(crate) fn is_plane(&self) -> bool {
+        self.plane().is_some()
     }
 
     /// Where a curve, continued past its ends, meets the surface: the curve
     /// parameter and the surface parameters.
-    pub(super) fn meet(&self, curve: &Curve, start: f64) -> Result<Option<(f64, Uv)>> {
-        let [a, b] = curve.domain();
+    pub(crate) fn meet(&self, curve: &Curve, start: f64) -> Result<Option<(f64, Uv)>> {
         let old = curve.evaluate_validated(start)?.point;
-        let [u, v] = self.near(at(&old))?;
+        self.pierced(curve, (start, self.near(at(&old))?))
+    }
+
+    /// The same from a known place.
+    pub(crate) fn pierced(
+        &self,
+        curve: &Curve,
+        (start, [u, v]): (f64, Uv),
+    ) -> Result<Option<(f64, Uv)>> {
+        let [a, b] = curve.domain();
         let found = newton([start, u, v], self.size, |x| {
             x[0] = x[0].clamp(a, b);
             self.inside(&mut x[1..]);
@@ -328,10 +345,42 @@ impl Carrier {
         })?;
         Ok(found.map(|[t, u, v]| (t, [u, v])))
     }
+
+    /// The point of the section of two carriers in a plane.
+    pub(crate) fn across(
+        [first, second]: [&Self; 2],
+        [p, q]: [Uv; 2],
+        origin: V3,
+        normal: V3,
+    ) -> Result<Option<[Uv; 2]>> {
+        let size = first.size.max(second.size);
+        let found = newton([p[0], p[1], q[0], q[1]], size, |x| {
+            plane_system([first, second], x, origin, normal)
+        })?;
+        Ok(found.map(|x| [[x[0], x[1]], [x[2], x[3]]]))
+    }
+}
+
+/// Two points of the carriers against each other and against a plane.
+fn plane_system(
+    [first, second]: [&Carrier; 2],
+    x: &mut [f64; 4],
+    origin: V3,
+    normal: V3,
+) -> Result<([f64; 4], [[f64; 4]; 4])> {
+    first.inside(&mut x[..2]);
+    second.inside(&mut x[2..]);
+    let [a, au, av] = first.jet([x[0], x[1]])?;
+    let [b, bu, bv] = second.jet([x[2], x[3]])?;
+    let gap = sub(a, b);
+    let row = |k: usize| [au[k], av[k], -bu[k], -bv[k]];
+    let across = [dot(normal, au), dot(normal, av), 0., 0.];
+    let r = [gap[0], gap[1], gap[2], dot(normal, sub(a, origin))];
+    Ok((r, [row(0), row(1), row(2), across]))
 }
 
 /// The point where three carriers meet.
-pub(super) fn corner(three: [(&Carrier, Uv); 3]) -> Result<V3> {
+pub(crate) fn corner(three: [(&Carrier, Uv); 3]) -> Result<V3> {
     let start = std::array::from_fn(|k| three[k / 2].1[k % 2]);
     let size = three.iter().fold(0f64, |m, (c, _)| m.max(c.size));
     let found = newton::<6>(start, size, |x| {
@@ -375,19 +424,19 @@ fn moving(curve: &Curve, t: f64) -> Result<(V3, V3)> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Station {
-    pub(super) t: f64,
+pub(crate) struct Station {
+    pub(crate) t: f64,
     /// Parameters on the new carrier and on the neighbour.
-    pub(super) uv: [Uv; 2],
+    pub(crate) uv: [Uv; 2],
 }
 
 /// The two carriers and the edge whose place their section takes.
-pub(super) struct Section<'a> {
-    pub(super) carriers: [&'a Carrier; 2],
-    pub(super) old: &'a Curve,
+pub(crate) struct Section<'a> {
+    pub(crate) carriers: [&'a Carrier; 2],
+    pub(crate) old: &'a Curve,
     /// Displacement of the two ends of the edge.
-    pub(super) shift: [V3; 2],
-    pub(super) stations: Vec<Station>,
+    pub(crate) shift: [V3; 2],
+    pub(crate) stations: Vec<Station>,
 }
 
 impl Section<'_> {
@@ -419,7 +468,7 @@ impl Section<'_> {
     }
 
     /// Solve one station starting from the nearest one already known.
-    pub(super) fn station(&mut self, t: f64, start: Option<[Uv; 2]>) -> Result<(V3, V3)> {
+    pub(crate) fn station(&mut self, t: f64, start: Option<[Uv; 2]>) -> Result<(V3, V3)> {
         let [origin, normal, speed, turn] = self.plane(t)?;
         let [first, second] = self.carriers;
         let slot = self.stations.partition_point(|s| s.t < t);
@@ -432,17 +481,7 @@ impl Section<'_> {
         let [p, q] = start
             .or_else(near)
             .ok_or_else(|| refused("A section has no start"))?;
-        let system = |x: &mut [f64; 4]| {
-            first.inside(&mut x[..2]);
-            second.inside(&mut x[2..]);
-            let [a, au, av] = first.jet([x[0], x[1]])?;
-            let [b, bu, bv] = second.jet([x[2], x[3]])?;
-            let gap = sub(a, b);
-            let row = |k: usize| [au[k], av[k], -bu[k], -bv[k]];
-            let across = [dot(normal, au), dot(normal, av), 0., 0.];
-            let r = [gap[0], gap[1], gap[2], dot(normal, sub(a, origin))];
-            Ok((r, [row(0), row(1), row(2), across]))
-        };
+        let system = |x: &mut [f64; 4]| plane_system([first, second], x, origin, normal);
         let size = first.size.max(second.size);
         let x = newton([p[0], p[1], q[0], q[1]], size, system)?.ok_or_else(|| {
             refused("The new surface does not cross a neighbour all along an edge")
@@ -464,7 +503,7 @@ impl Section<'_> {
     }
 
     /// Walk along the whole edge from its start.
-    pub(super) fn walk(&mut self, start: [Uv; 2], guard: &mut BudgetGuard) -> Result<()> {
+    pub(crate) fn walk(&mut self, start: [Uv; 2], guard: &mut BudgetGuard) -> Result<()> {
         let [a, b] = self.old.domain();
         self.station(a, Some(start))?;
         let steps = (1. / STRIDE) as usize;
@@ -491,8 +530,19 @@ impl Section<'_> {
     }
 
     /// The three-dimensional curve between two known points.
-    pub(super) fn curve(
+    pub(crate) fn curve(
         &mut self,
+        ends: [V3; 2],
+        tolerance: f64,
+        guard: &mut BudgetGuard,
+    ) -> Result<Curve> {
+        self.curve_over(&breaks(self.old), ends, tolerance, guard)
+    }
+
+    /// The same with a fitted curve divided at the given parameters at least.
+    pub(crate) fn curve_over(
+        &mut self,
+        breaks: &[f64],
         ends: [V3; 2],
         tolerance: f64,
         guard: &mut BudgetGuard,
@@ -508,9 +558,8 @@ impl Section<'_> {
         {
             return Ok(exact);
         }
-        let breaks = breaks(self.old);
         let mut curve = fit(
-            &breaks,
+            breaks,
             tolerance,
             guard,
             &mut |t| {
@@ -648,7 +697,7 @@ impl Section<'_> {
     }
 
     /// The same curve in the parameters of one of the two carriers.
-    pub(super) fn pcurve(
+    pub(crate) fn pcurve(
         &self,
         curve: &Curve,
         side: usize,
@@ -709,75 +758,4 @@ impl Section<'_> {
             },
         )
     }
-}
-
-/// The point common to all rulings of a surface, in homogeneous coordinates (a
-/// direction for a cylinder), and the axis the rulings run along.
-fn center(surface: &Surface) -> Option<([f64; 4], usize)> {
-    let swapped;
-    let (rows, axis) = if surface.degree_v == 1 && surface.control_points[0].len() == 2 {
-        (surface, 1)
-    } else if surface.degree_u == 1 && surface.control_points.len() == 2 {
-        swapped = nurbs_core::surface_edit::transpose(surface).ok()?;
-        (&swapped, 0)
-    } else {
-        return None;
-    };
-    let rulings: Vec<[V3; 2]> = rows
-        .control_points
-        .iter()
-        .map(|r| [at(&r[0]), at(&r[1])])
-        .collect();
-    let ratio = rows.weights[0][1] / rows.weights[0][0];
-    if rows
-        .weights
-        .iter()
-        .any(|w| (w[1] / w[0] - ratio).abs() > 1e-12 * ratio)
-    {
-        return None;
-    }
-    let origin = rulings[0];
-    let far = rulings
-        .iter()
-        .max_by(|a, b| dist(a[0], origin[0]).total_cmp(&dist(b[0], origin[0])))?;
-    let base = sub(far[0], origin[0]);
-    if norm(base) <= 0. {
-        return None;
-    }
-    let k = dot(sub(far[1], origin[1]), base) / dot(base, base);
-    let size = norm(base).max(dist(origin[0], origin[1]));
-    let like =
-        |r: &[V3; 2]| dist(sub(r[1], origin[1]), mul(sub(r[0], origin[0]), k)) <= 1e-10 * size;
-    if !rulings.iter().all(like) {
-        return None;
-    }
-    if (k - 1.).abs() <= 1e-10 {
-        let [x, y, z] = sub(origin[1], origin[0]);
-        return Some(([x, y, z, 0.], axis));
-    }
-    let [x, y, z] = mul(sub(origin[1], mul(origin[0], k)), 1. / (1. - k));
-    Some(([x, y, z, 1.], axis))
-}
-
-/// Move every point of a curve to a plane along the line through `center`.
-fn image(curve: &Curve, plane: PlaneEq, center: [f64; 4]) -> Option<Curve> {
-    let o = at(&center);
-    let level = |p: V3, w: f64| dot(plane.normal, p) - plane.offset * w;
-    let height = level(o, center[3]);
-    if height.abs() <= 1e-9 * norm(o).max(1e-300) {
-        return None;
-    }
-    let mut out = curve.clone();
-    for (p, w) in out.control_points.iter_mut().zip(&mut out.weights) {
-        let x = mul(at(p), *w);
-        let by = level(x, *w) / height;
-        let weight = *w - by * center[3];
-        if !weight.is_finite() || weight <= 0. {
-            return None;
-        }
-        *p = mul(sub(x, mul(o, by)), 1. / weight).to_vec();
-        *w = weight;
-    }
-    out.validate().ok()?;
-    Some(out)
 }

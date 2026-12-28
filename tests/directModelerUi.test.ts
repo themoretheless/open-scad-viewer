@@ -2273,6 +2273,13 @@ async function commandKey(ui: Awaited<ReturnType<typeof mount>>, key: string, ta
   return prevented
 }
 
+it('opens the extrusion by its key without the letter reaching the height field', async () => {
+  const ui = await mount()
+  await ui.click('Profile')
+  expect(await commandKey(ui, 'e')).toHaveBeenCalled()
+  expect(quantityField(ui, 'Height, mm')).toBeDefined()
+})
+
 it('cancels subtraction with Escape even when focus is inside its operand panel', async () => {
   const ui = await mount()
   await ui.click('Cube')
@@ -8990,7 +8997,7 @@ it.each(['en', 'ru'])('C9: Extrude sets its height up to a planar face picked in
     await nextTick()
     expect(pick().props['aria-pressed']).toBe(true)
     expect(ui.text(pick())).toBe(
-      locale === 'ru' ? 'Кликните плоскую грань тела во вьюпорте' : 'Click a planar body face in the viewport',
+      locale === 'ru' ? 'Кликните грань тела во вьюпорте' : 'Click a body face in the viewport',
     )
     const sketch = before.sketches.find(s => s.id === requests.at(-1)!.options.sketchIds[0])!
     const reach = (f: ReturnType<typeof planarFaceTargets>[number] | null) => {
@@ -9064,6 +9071,76 @@ it.each(['en', 'ru'])('C9: Extrude sets its height up to the near or far side of
   } finally {
     vi.useRealTimers()
   }
+})
+it('C9: Extrude shapes its end by a chosen body until the height is changed', async () => {
+  const requests: Array<{ options: { height: number; upToSurfaceId?: string } }> = []
+  const brep = createBrepCylinder(3, 5),
+    mesh = tessellateNurbsBrep(brep, 4)
+  const ui = await mount({
+    initialDocument: {
+      version: 1,
+      sketches: [
+        {
+          id: 'square',
+          name: 'Square',
+          closed: true,
+          points: [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+          ],
+        },
+      ],
+      bodies: [{ id: 'rod', name: 'Rod', brep, mesh: { positions: mesh.positions, indices: mesh.indices } }],
+    },
+  })
+  await ui.click('Square')
+  previewWorkerRun.mockImplementation(job => {
+    if (job.kind === 'extrusion') requests.push(job as never)
+    return undefined
+  })
+  vi.useFakeTimers()
+  try {
+    await ui.click('Extrude · E')
+    await vi.advanceTimersByTimeAsync(100)
+    const select = ui
+      .all(ui.all().find(n => n.props['data-extrude-up-to'] !== undefined)!)
+      .find(n => n.tag === 'select')!
+    const shaped = () => ui.all().some(n => n.props['data-up-to-surface'] !== undefined)
+    expect(shaped()).toBe(false)
+    select.props['onUpdate:modelValue']('surface:rod')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(requests.at(-1)!.options).toMatchObject({ upToSurfaceId: 'rod', height: 5 })
+    expect(shaped()).toBe(true)
+    quantityField(ui, 'Height, mm').props['onUpdate:modelValue']('3')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(requests.at(-1)!.options).toMatchObject({ height: 3 })
+    expect(requests.at(-1)!.options).not.toHaveProperty('upToSurfaceId')
+    expect(shaped()).toBe(false)
+    // The old height typed again is still a flat end.
+    quantityField(ui, 'Height, mm').props['onUpdate:modelValue']('5')
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(requests.at(-1)!.options).toMatchObject({ height: 5 })
+    expect(requests.at(-1)!.options).not.toHaveProperty('upToSurfaceId')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it('the Create button opens the shape bars out of the compact layout', async () => {
+  const ui = await mount()
+  const state = () => {
+    const create = ui.all().find(n => n.props['data-solid-control'] === 'workspace.create')!
+    const root = ui.all().find(n => String(n.props.class ?? '').includes('direct-workspace'))!
+    return [create.props['aria-expanded'], String(root.props.class).includes('compact-workspace')]
+  }
+  expect(state()).toEqual([false, true])
+  await ui.click('Create')
+  expect(state()).toEqual([true, false])
+  await ui.click('Create')
+  expect(state()).toEqual([false, false])
 })
 it('C9: the viewport preview replaces extra target bodies before Apply', async () => {
   const ui = await mount()

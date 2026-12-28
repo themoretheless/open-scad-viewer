@@ -47,6 +47,21 @@ describe('useWorkspaceModes persistence and mode switching', () => {
     expect(modes.workspaceMode.value).toBe('solid')
   })
 
+  it('returns to Solid when the source of a group is left, built or not', () => {
+    const modes = createModes()
+    modes.openGroupEditor({ name: 'g', source: 'cube(1);', replaces: null })
+    expect(modes.editorOpen.value).toBe(true)
+    modes.groupEdit.value = null
+    expect(modes.editorOpen.value).toBe(false)
+    expect(modes.directModelerOpen.value).toBe(true)
+
+    // A drawer that was open before the group stays open after it.
+    modes.editorOpen.value = true
+    modes.openGroupEditor({ name: 'g', source: 'cube(1);', replaces: null })
+    modes.groupEdit.value = null
+    expect(modes.editorOpen.value).toBe(true)
+  })
+
   it('persists source drawer and workspace mode across page reloads, and closes the source drawer when switching to Solid or Mesh', async () => {
     const first = createModes()
     first.editorOpen.value = true

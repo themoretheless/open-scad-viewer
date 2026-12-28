@@ -130,6 +130,16 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
     if (!editingGroup) storageSet(EDITOR_OPEN_KEY, String(open))
   })
 
+  /** The source drawer is lent to the group; leaving the group gives back what was there. */
+  let editorBeforeGroup = false
+  watch(
+    () => Boolean(groupEdit.value),
+    editing => {
+      if (!editing) editorOpen.value = editorBeforeGroup
+    },
+    { flush: 'sync' },
+  )
+
   function showSolid(seed?: DirectDocument | null) {
     if (seed !== undefined) solidSeedDocument.value = seed
     meshModelerOpen.value = false
@@ -142,6 +152,7 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
 
   function openGroupEditor(request: GroupSourceRequest) {
     cancelSolidBuild()
+    if (!groupEdit.value) editorBeforeGroup = editorOpen.value
     groupEdit.value = { ...request }
     editorOpen.value = true
   }

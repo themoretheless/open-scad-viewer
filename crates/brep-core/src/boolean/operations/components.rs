@@ -1,10 +1,10 @@
 //! Regularized CSG on independent components. Build the bipartite graph
 //! conservatively: an edge may be dropped only for a proved positive gap.
 //! Distinct parts retain their original shells, trims and local tolerances.
-use crate::{Model, Result, body_edit, clearance, solid_audit::audit_solid};
+use crate::{Model, Result, body_edit, clearance, solid_audit::audit_measured_solid};
 
 fn split(model: &Model) -> Result<Vec<Model>> {
-    audit_solid(model)?;
+    audit_measured_solid(model)?;
     (0..model.bodies.len())
         .map(|i| {
             let (part, _) = body_edit::extract(model, i);
@@ -24,8 +24,8 @@ pub(super) fn combine(
     // source may need renaming, including the history of a transformed copy.
     let mut second = b.clone();
     second.avoid_occurrence_collisions(a)?;
-    let left = split(a)?;
-    let right = split(&second)?;
+    // Bodies of one source that overlap have no meaning for any later way.
+    let (left, right) = (split(a)?, split(&second)?);
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
     let Some(neighbors) = clearance::possible_contacts(&left, &right, tolerance)? else {
         return Ok(None);
@@ -78,6 +78,6 @@ pub(super) fn combine(
     history.extend(fragments.iter());
     out.refresh_change_set(&history);
     out.validate_continuous(200_000)?;
-    audit_solid(&out)?;
+    audit_measured_solid(&out)?;
     Ok(Some(out))
 }

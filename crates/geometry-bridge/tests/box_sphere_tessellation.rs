@@ -196,36 +196,34 @@ fn box_sphere_results_tessellate_within_their_vertex_bounds() {
     }
 }
 
+/// The general way follows this pair; its results tessellate closed and share
+/// out the material of the two bodies.
 #[test]
-fn uncertified_curved_pairs_are_refused_by_the_core() {
-    // No exact proof and no certified family covers these pairs; the core
-    // is fail-closed and must refuse rather than return a numerical result.
-    let cases: Vec<(&str, brep_core::Model, brep_core::Model)> = vec![(
-        "tolerant torus box",
-        cuboid([0., 0., 0.], [10., 10., 10.]).unwrap(),
-        transform::affine(
-            &brep_core::torus(4., 1.).unwrap(),
-            [
-                [1., 0., 0., 0.3],
-                [0., 1., 0., 0.7],
-                [0., 0., 1., 0.4],
-                [0., 0., 0., 1.],
-            ],
-        )
-        .unwrap(),
-    )];
-    for (name, a, b) in &cases {
-        for operation in ["union", "difference", "intersection"] {
-            let error = operations::boolean(a, b, operation)
-                .err()
-                .unwrap_or_else(|| panic!("{name} {operation}: unexpectedly certified"));
-            assert!(
-                matches!(
-                    error.code,
-                    "BREP_NURBS_BOOLEAN_UNPROVED" | "BREP_UNSUPPORTED_OPERATION"
-                ),
-                "{name} {operation}: {error:?}"
-            );
-        }
-    }
+fn a_torus_beside_the_seams_of_a_box_tessellates_closed() {
+    let a = cuboid([0., 0., 0.], [10., 10., 10.]).unwrap();
+    let b = transform::affine(
+        &brep_core::torus(4., 1.).unwrap(),
+        [
+            [1., 0., 0., 0.3],
+            [0., 1., 0., 0.7],
+            [0., 0., 1., 0.4],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let [union, difference, intersection] =
+        ["union", "difference", "intersection"].map(|operation| {
+            let model = operations::boolean(&a, &b, operation).unwrap();
+            for segments in [2, 4, 8] {
+                let t = nurbs(&model, segments).unwrap();
+                assert!(t.built.report.closed, "{operation} lod {segments}");
+            }
+            brep_core::analysis::mass_properties(&model, 1e-5, 2_000_000)
+                .unwrap()
+                .signed_volume_mm3
+        });
+    let torus = 8. * std::f64::consts::PI.powi(2);
+    assert!((union + intersection - 1000. - torus).abs() < 1e-3);
+    assert!((difference + intersection - 1000.).abs() < 1e-3);
+    assert!(intersection > 1. && intersection < torus / 2.);
 }

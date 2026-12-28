@@ -41,6 +41,23 @@ pub(super) fn normalize(
             "Bounded seam normalization requires at most 64 source faces",
         ));
     }
+    // The proof composes every trimmed surface with its boundary curves in exact
+    // numbers. With fitted curves that takes minutes, and no clock stops it.
+    let heavy = source.faces.iter().any(|face| {
+        let bends = std::iter::once(&face.outer)
+            .chain(&face.holes)
+            .flat_map(|w| &source.loops[*w].coedges)
+            .map(|c| c.pcurve.degree)
+            .max()
+            .unwrap_or(1);
+        (face.surface.degree_u + face.surface.degree_v) * bends > 8
+    });
+    if heavy {
+        return Err(Error::new(
+            "BREP_SEAM_BOOLEAN_REFUSED",
+            "Seam normalization takes surfaces and boundary curves of low degree",
+        ));
+    }
     let mut model = source.clone();
     let mut merges = Vec::new();
     loop {

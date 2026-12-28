@@ -22,7 +22,8 @@ it('retains the complete authored enclosure through the actual Code-to-Solid con
   const body = solid.bodies[0]
   expect(body.brep).toEqual(expected)
   expect(body.brep).not.toBe(expected)
-  expect(body.brep!.faces).toHaveLength(48)
+  // Parts of one plane that the additions left side by side are one face.
+  expect(body.brep!.faces).toHaveLength(43)
   expect(body.brep!.edges.some(edge => edge.curve.degree === 2)).toBe(true)
   expect(analyzeNurbsBrep(body.brep!).signedVolumeMm3).toBeCloseTo(7619.809938003907, 6)
   expect(parseDirectDocument(stringifyMeshJson(solid)).bodies[0].brep).toEqual(expected)

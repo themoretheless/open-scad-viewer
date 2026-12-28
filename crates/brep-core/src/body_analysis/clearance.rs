@@ -9,7 +9,7 @@ pub use assembly::{Assembly, AssemblyPair, assemble};
 pub use motion::{Motion, MotionInterval, translate};
 pub use rotation::{Screw, Turn, TurnInterval, rotate};
 
-use crate::{Error, Model, Result, solid_audit::audit_solid};
+use crate::{Error, Model, Result, solid_audit::audit_measured_solid};
 use nurbs_core::interval_eval::{Interval as I, box_distance};
 use nurbs_intersect::vec3::{add, dot, scale, sub};
 
@@ -206,7 +206,7 @@ impl<'a> Input<'a> {
         Ok(Self {
             model: m,
             hull: bounds(m),
-            complete: audit_solid(m)?.self_intersection_complete,
+            complete: audit_measured_solid(m)?.self_intersection_complete,
         })
     }
 }

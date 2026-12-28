@@ -229,19 +229,15 @@ fn circle_line_steps_preserve_analytic_carrier_and_regularized_empty() {
 
 #[test]
 #[cfg(feature = "codec")]
-fn unresolved_slabs_and_nonprismatic_curves_refuse_without_changing_operands() {
+fn a_thin_slab_and_a_coaxial_frustum_join_without_changing_operands() {
     let a = cylinder(3., 0., 5., 0.);
     let near = cylinder(3., 1e-6, 3., 3.);
     let original = value_codec::to_string(&a).unwrap();
-    let failure = boolean(&a, &near, "union").unwrap_err();
-    // The prismatic refusal survives inside the final unproved verdict
-    // after the remaining Boolean routes also refuse.
-    assert_eq!(
-        failure.code, "BREP_NURBS_BOOLEAN_UNPROVED",
-        "{}",
-        failure.message
-    );
-    assert!(failure.message.contains("Z slab"));
+    // The prismatic way refuses a slab this thin; the general one keeps it.
+    let union = boolean(&a, &near, "union").unwrap();
+    let lens = 6. * std::f64::consts::PI - 4.5 * 3f64.sqrt();
+    let want = volume(&a) + volume(&near) - volume(&near) / 9. / std::f64::consts::PI * lens;
+    assert!((volume(&union) - want).abs() < 1e-4);
     assert_eq!(original, value_codec::to_string(&a).unwrap());
     // A coaxial frustum inside the cylinder is a supported revolution pair:
     // the union is the cylinder itself.

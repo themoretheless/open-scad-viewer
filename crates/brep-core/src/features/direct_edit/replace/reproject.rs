@@ -526,7 +526,7 @@ impl<'a> Reprojection<'a> {
 }
 
 /// Prove every use of the changed edges. The record is about those of `own`.
-pub(super) fn certify(
+pub(crate) fn certify(
     staged: &Model,
     changed: &BTreeSet<usize>,
     own: Option<usize>,

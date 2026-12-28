@@ -21,6 +21,7 @@ import {
 import { authorBrepProfile, transformBrepProfile, validateBrepProfile } from '../kernel/geometry/brepProfile'
 import { booleanPolygonMeshes } from '../kernel/geometry/polygon'
 import { stringifyMeshJson } from '../exchange/meshJson'
+import { extrudeUpToSurface, surfaceReach } from './extrudeUpToSurface'
 
 export function sameSketchPlane(a: SketchPlane = xyPlane(), b: SketchPlane = xyPlane()) {
   const ao = a.origin,
@@ -416,6 +417,8 @@ export interface DirectExtrusionOptions {
   targetIds?: string[]
   /** Body with a cylinder to wrap the profile on. An operation on a body wraps the profile on its own target. */
   wrapId?: string
+  /** Body whose surface shapes the end; the height then only tells the side of the profile plane. */
+  upToSurfaceId?: string
   id: string
   segments?: number
 }
@@ -454,6 +457,18 @@ export function previewTargetBodies<B extends { id: string }>(
     return next ? [next] : []
   })
 }
+function profileTool(
+  document: DirectDocument,
+  sketches: readonly DirectSketch[],
+  { upToSurfaceId, height, offset }: DirectExtrusionOptions,
+): NurbsBrep {
+  if (!upToSurfaceId) return extrudeSketchProfile(sketches, height, offset)
+  const body = document.bodies.find(b => b.id === upToSurfaceId)
+  if (!body) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
+  const plane = checkedPlane(sketches, 1, offset)
+  const far = surfaceReach(plane, offset, body, height)
+  return extrudeUpToSurface(body, plane, offset, far, h => extrudeSketchProfile(sketches, h, offset))
+}
 /** Shared preview/commit path; the input document is never changed. */
 export function buildDirectExtrusion(document: DirectDocument, options: DirectExtrusionOptions): DirectBody | null {
   const sketches = options.sketchIds.map(id => {
@@ -468,7 +483,7 @@ export function buildDirectExtrusion(document: DirectDocument, options: DirectEx
         document.bodies.find(b => b.id === (options.operation === 'new' ? options.wrapId : options.targetId)),
         options.operation,
       )
-    : extrudeSketchProfile(sketches, options.height, options.offset)
+    : profileTool(document, sketches, options)
   const target = document.bodies.find(b => b.id === options.targetId)
   if (options.operation !== 'new' && !target) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.')
   let brep: NurbsBrep | undefined = tool

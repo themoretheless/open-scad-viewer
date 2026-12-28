@@ -423,9 +423,16 @@ mod tests {
             assert!((built.room.wall - below.min(6.)).abs() < 1e-9, "{:?}", built.room);
             assert!(built.model.persistent_naming_complete());
         }
-        for (head, depth) in [((8., 3.), None), ((13., 3.), Some(3.)), ((13., 11.), None), ((21., 3.), None)] {
+        for (head, depth) in [((8., 3.), None), ((13., 3.), Some(3.)), ((13., 11.), None)] {
             assert!(build(head, depth).is_err(), "{head:?}");
         }
+        // A head wider than the plate opens its side.
+        let built = build((21., 3.), None).unwrap();
+        let removed = mass(&body) - mass(&built.model);
+        let (r, d) = (10.5_f64, 10_f64);
+        let outside = r * r * (d / r).acos() - d * (r * r - d * d).sqrt();
+        let expected = area(m8) * 7. + 3. * (std::f64::consts::PI * r * r - 2. * outside);
+        assert!((removed - expected).abs() < 2e-3 * expected, "{removed} is not {expected}");
     }
 
     /// Volume of the hole with a cone in the mouth: at every point the wider of the two walls counts.

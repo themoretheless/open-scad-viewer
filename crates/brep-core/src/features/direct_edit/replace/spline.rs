@@ -1,8 +1,9 @@
 //! Splines through points that are solved for one by one.
 use super::*;
 
-/// Pieces of one fitted curve, below the limit of 256 controls.
-const PIECES: usize = 60;
+/// Pieces of one fitted curve: each takes four controls at least, and a curve
+/// holds 256.
+const PIECES: usize = 63;
 
 fn refused(message: impl Into<String>) -> Error {
     error(REPLACE_UNSUPPORTED, message)
@@ -60,7 +61,14 @@ pub(super) fn fit(
         open.push([middle, b]);
         open.push([a, middle]);
     }
-    Ok(simplest(join(pieces)))
+    let count = pieces.len();
+    let curve = simplest(join(pieces));
+    if curve.control_points.len() > 256 {
+        return Err(refused(format!(
+            "The new boundary needs more than {count} pieces to stay within {tolerance} mm"
+        )));
+    }
+    Ok(curve)
 }
 
 fn bernstein(net: &[Vec<f64>; 6], s: f64) -> Vec<f64> {
@@ -169,3 +177,25 @@ type Piece = ([f64; 2], [Vec<f64>; 6]);
 
 /// The distance at a parameter between a fitted value and the true one.
 type Deviation<'a> = dyn FnMut(f64, &[f64], &[f64]) -> Result<f64> + 'a;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_over_many_spans_is_a_line() {
+        let breaks: Vec<f64> = (0..=150).map(f64::from).collect();
+        let budget = nurbs_core::foundation::guards::Budget::new(1_000_000, 8, 60_000).unwrap();
+        let mut value = |t: f64| Ok((vec![2. * t, 1.], vec![2., 0.]));
+        let mut off = |_: f64, a: &[f64], b: &[f64]| Ok((a[0] - b[0]).hypot(a[1] - b[1]));
+        let line = fit(
+            &breaks,
+            1e-9,
+            &mut budget.guard("fit"),
+            &mut value,
+            &mut off,
+        )
+        .unwrap();
+        assert_eq!((line.degree, line.control_points.len()), (1, 2));
+    }
+}

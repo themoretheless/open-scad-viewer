@@ -141,9 +141,12 @@ fn spinner_bore_difference_preserves_teeth_and_closes_the_new_wall() {
         }
     }
     let result = boolean(&sun, &cutter, "difference").unwrap();
-    // Extra cutter length above the stock must leave exactly the same topology.
+    // Extra cutter length above the stock must leave the same body.
     let through = boolean(&sun, &cylinder(22., 15.).unwrap(), "difference").unwrap();
-    assert_eq!(through.0, result.0);
+    let count = |m: &brep_core::Model| (m.faces.len(), m.edges.len(), m.vertices.len());
+    assert_eq!(count(&through), count(&result));
+    assert!(through.faces.iter().all(|f| f.holes.is_empty()
+        || result.faces.iter().any(|g| g.surface == f.surface)));
     let sleeve = boolean(&sun, &cutter, "intersection").unwrap();
     assert_eq!(sleeve.faces.len(), wall.len() + 6);
     assert_eq!(sleeve.validate().unwrap().boundary_edge_count, 0);
@@ -154,14 +157,25 @@ fn spinner_bore_difference_preserves_teeth_and_closes_the_new_wall() {
             .iter()
             .any(|face| face.surface == sun.faces[i].surface)
     }));
-    assert_eq!(sleeve.0, boolean(&cutter, &sun, "intersection").unwrap().0);
+    let swapped = boolean(&cutter, &sun, "intersection").unwrap();
+    assert_eq!(count(&swapped), count(&sleeve));
+    assert_eq!(swapped.bodies.len(), 1);
     let filled = boolean(&sun, &cutter, "union").unwrap();
     assert_eq!(filled.faces.len() + wall.len(), sun.faces.len());
     assert!(filled.faces.iter().all(|f| f.holes.is_empty()));
     assert_eq!(filled.validate().unwrap().boundary_edge_count, 0);
     assert_eq!(filled.bodies.len(), 1);
     assert_eq!(boolean(&cutter, &sun, "union").unwrap().0, filled.0);
-    assert!(boolean(&sun, &cylinder(22., 15.).unwrap(), "union").is_err());
+    // A plug that stands out of the bore: the teeth of the gear and the plug.
+    let plugged = boolean(&sun, &cylinder(22., 15.).unwrap(), "union").unwrap();
+    assert_eq!(plugged.validate().unwrap().boundary_edge_count, 0);
+    assert_eq!(plugged.bodies.len(), 1);
+    let volume = |m: &brep_core::Model| {
+        let found = brep_core::analysis::mass_properties(m, 1e-6, 20_000_000).unwrap();
+        found.signed_volume_mm3
+    };
+    let expected = volume(&filled) + std::f64::consts::PI * 22. * 22. * 5.;
+    assert!((volume(&plugged) - expected).abs() < 1e-3 * 22.);
     let bore = boolean(&cutter, &sun, "difference").unwrap();
     assert_eq!(bore.validate().unwrap().boundary_edge_count, 0);
     assert_eq!(bore.bodies.len(), 1);
@@ -179,7 +193,11 @@ fn spinner_bore_difference_preserves_teeth_and_closes_the_new_wall() {
     assert_eq!(exclusive.validate().unwrap().boundary_edge_count, 0);
     assert_eq!(boolean(&cutter, &sun, "xor").unwrap().0, exclusive.0);
     let short = cylinder(22., 9.).unwrap();
-    assert!(boolean(&sun, &short, "difference").is_err());
+    let counterbore = boolean(&sun, &short, "difference").unwrap();
+    assert_eq!(counterbore.validate().unwrap().boundary_edge_count, 0);
+    let ring = volume(&boolean(&sun, &short, "intersection").unwrap());
+    assert!((volume(&counterbore) + ring - volume(&sun)).abs() < 2e-3);
+    assert!((ring - 0.9 * volume(&sleeve)).abs() < 0.1);
     let mut altered = cutter.clone();
     altered.faces[0].surface.control_points[1][0][0] += 0.1;
     assert!(boolean(&sun, &altered, "difference").is_err());

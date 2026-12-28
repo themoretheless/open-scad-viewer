@@ -109,3 +109,25 @@ fn a_relief_that_meets_something_else_is_refused() {
     assert!(join(&drilled, &[rectangle(-4., 6., 8., 8., false)], [10., 11.]).is_err());
     check(&drilled, &[rectangle(5., 6., 8., 8., false)], 64., [10., 11.], 1.);
 }
+
+#[test]
+fn a_body_with_a_relief_is_cut_again() {
+    let body = cylinder(10., 20.).unwrap();
+    let relief = check(&body, &[rectangle(3., 5., 9., 8., false)], 72., [10., 11.], 1.);
+    // One drill goes through the raised mark, a slot runs along its lower edge.
+    let lean = |m: &Model, by: [f64; 3]| {
+        let (s, c) = 1.3f64.sin_cos();
+        transform::affine(m, [[1., 0., 0., by[0]], [0., c, -s, by[1]], [0., s, c, by[2]], [0., 0., 0., 1.]]).unwrap()
+    };
+    let tools = [
+        lean(&cylinder(1.3, 40.).unwrap(), [6.1, 20., 4.]),
+        transform::affine(&crate::cuboid([0.; 3], [30., 30., 2.]).unwrap(), [[1., 0., 0., 2.], [0., 1., 0., 3.], [0., 0., 1., 4.], [0., 0., 0., 1.]]).unwrap(),
+    ];
+    for tool in tools {
+        let cut = boolean(&relief, &tool, "difference").unwrap();
+        let core = boolean(&relief, &tool, "intersection").unwrap();
+        let sum = mass(&cut) + mass(&core);
+        assert!(mass(&core) > 1.);
+        assert!((sum - mass(&relief)).abs() < 1e-2, "{sum}");
+    }
+}

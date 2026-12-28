@@ -23,7 +23,7 @@ use crate::{
 pub(crate) use cancellation::cancel_seams;
 pub use euler::{join_faces_at_edge, split_face_along_cuts, split_face_at_vertices};
 pub use merge::merge_same_surface_uv_faces_with_limits;
-pub(crate) use merge::{align_chart, record_face_merge};
+pub(crate) use merge::{align_chart, compact_edges, record_face_merge};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 pub use partition::partition_face;
 use std::collections::{BTreeMap, BTreeSet};

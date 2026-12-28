@@ -223,11 +223,18 @@ export function createRenderer<HostNode = unknown, HostElement extends HostNode 
     } else {
       n2.el = n1.el
       n2.anchor = n1.anchor
+      const wasDisabled = Boolean(n1.props?.disabled)
       const target = (n2.target =
-        (n1.target as HostElement | null) || resolveTeleportTarget(n2.props?.to, container, options.querySelector))
-      const targetContainer = disabled ? container : target
-      const targetAnchor = disabled ? (n2.anchor as HostNode) : null
-      patchChildren(n1, n2, targetContainer, targetAnchor, namespace)
+        (wasDisabled && !disabled ? null : (n1.target as HostElement | null)) ||
+        resolveTeleportTarget(n2.props?.to, container, options.querySelector))
+      const place = (off: boolean, at: HostElement): [HostElement, HostNode | null] =>
+        off ? [container, n2.anchor as HostNode] : [at, null]
+      const [oldContainer, oldAnchor] = place(wasDisabled, target)
+      patchChildren(n1, n2, oldContainer, oldAnchor, namespace)
+      if (wasDisabled !== disabled && Array.isArray(n2.children)) {
+        const [newContainer, newAnchor] = place(disabled, target)
+        for (const child of n2.children as SvetVNode[]) moveVNode(child, newContainer, newAnchor)
+      }
     }
   }
 
@@ -387,6 +394,9 @@ export function createRenderer<HostNode = unknown, HostElement extends HostNode 
     }
     if (type === Teleport) {
       hostInsert(vnode.el, container, anchor)
+      if (vnode.props?.disabled && Array.isArray(vnode.children)) {
+        for (const child of vnode.children as SvetVNode[]) moveVNode(child, container, anchor)
+      }
       hostInsert(vnode.anchor, container, anchor)
       return
     }
