@@ -1,4 +1,5 @@
 import type { McpServer, StandardSchemaWithJSON } from '@modelcontextprotocol/server'
+import { withSharedDefinitions } from './sharedDefinitions'
 
 type Converter = StandardSchemaWithJSON['~standard']['jsonSchema']['input']
 
@@ -12,7 +13,7 @@ export function memoizedSchema(schema: StandardSchemaWithJSON): StandardSchemaWi
       if (options.libraryOptions && Object.keys(options.libraryOptions).length > 0) return convert(options)
       let result = cache.get(options.target)
       if (!result) {
-        result = convert(options)
+        result = withSharedDefinitions(convert(options))
         cache.set(options.target, result)
       }
       return result
