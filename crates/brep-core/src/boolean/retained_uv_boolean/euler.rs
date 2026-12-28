@@ -4,6 +4,9 @@ use super::*;
 use crate::{face_domain::active_coedge_pcurves, profile_certificate as profile};
 use nurbs_core::{curve_partition_agreement::concatenate, surface_injectivity as chart};
 
+mod across;
+pub use across::split_face_along_cuts;
+
 fn chart_boundary(model: &Model, face: usize) -> Result<Vec<Vec<Curve>>> {
     let f = model
         .faces
@@ -211,6 +214,33 @@ pub fn split_face_at_vertices(source: &Model, face: usize, vertices: [usize; 2])
     Ok(m)
 }
 
+/// The two faces of an edge when removing that edge alone would leave a
+/// wire that runs along another common edge twice, or a face in a hole.
+fn shared_across_wires(source: &Model, edge: usize) -> Vec<usize> {
+    let wires = |f: &Face| -> Vec<BTreeSet<usize>> {
+        std::iter::once(&f.outer)
+            .chain(&f.holes)
+            .map(|&w| source.loops[w].coedges.iter().map(|c| c.edge).collect())
+            .collect()
+    };
+    let sides: Vec<_> = (source.faces.iter().enumerate())
+        .map(|(i, f)| (i, wires(f)))
+        .filter(|(_, w)| w.iter().any(|w| w.contains(&edge)))
+        .collect();
+    let [(a, first), (b, second)] = sides.as_slice() else {
+        return vec![];
+    };
+    let common = (first.iter().flatten())
+        .filter(|&e| second.iter().any(|w| w.contains(e)))
+        .count();
+    let outer = first[0].contains(&edge) && second[0].contains(&edge);
+    if common > 1 || !outer {
+        vec![*a, *b]
+    } else {
+        vec![]
+    }
+}
+
 /// Remove a common edge of two equally oriented faces on the same support.
 /// KEF preserves all other edge, vertex, hole, face and solid identities.
 pub fn join_faces_at_edge(source: &Model, edge: usize) -> Result<Model> {
@@ -227,6 +257,12 @@ pub fn join_faces_at_edge(source: &Model, edge: usize) -> Result<Model> {
                 .then_some(i)
         })
         .collect::<Vec<_>>();
+    // A face inside a hole, or one that shares several edges with its
+    // neighbour, joins it along the whole common boundary.
+    let across = shared_across_wires(source, edge);
+    if across.len() == 2 {
+        return merge_same_surface_uv_faces(source, &across);
+    }
     let &[keep, remove] = selected.as_slice() else {
         return Err(refused(
             "Join needs an edge shared by exactly two outer loops",

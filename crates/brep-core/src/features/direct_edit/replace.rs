@@ -450,7 +450,7 @@ pub fn replace_face(
             done => done?,
         },
     };
-    finish(source, face, result, budget, &mut guard)
+    finish(source, &[face], result, budget, &mut guard)
 }
 
 /// The two endpoint pairs are in output order. For example, after a
@@ -482,12 +482,12 @@ pub fn rechart_face(
     let mut guard = budget.guard("rechart-face");
     guard.check()?;
     let result = registered::rechart(source, face, options, &mut guard)?;
-    finish(source, face, result, budget, &mut guard)
+    finish(source, &[face], result, budget, &mut guard)
 }
 
 fn finish(
     source: &Model,
-    face: usize,
+    faces: &[usize],
     replacement: Replacement,
     budget: &Budget,
     guard: &mut BudgetGuard,
@@ -506,9 +506,9 @@ fn finish(
     let audit = crate::solid_audit::audit_measured_solid(&staged)?;
     let (volume_before, volume_after) = (volume_of(source)?, volume_of(&staged)?);
     let incremental = if source.shells == staged.shells {
-        complete_incremental_rebuild(source, staged, &[face], budget)?
+        complete_incremental_rebuild(source, staged, faces, budget)?
     } else {
-        super::audit::complete_recharted_face(source, staged, face, budget)?
+        super::audit::complete_recharted_face(source, staged, faces[0], budget)?
     };
     let (dirty_faces, rebuilt_faces, reused_faces) = (
         incremental.dirty.len(),
@@ -518,7 +518,7 @@ fn finish(
     guard.check()?;
     Ok(ReplaceFaceReport {
         model: incremental.model,
-        face,
+        face: faces[0],
         target_kind,
         retrimmed_vertices,
         reauthored_edges,
@@ -695,11 +695,16 @@ struct FaceReplacement<'a> {
     guard: &'a mut BudgetGuard,
 }
 
+#[path = "replace/carry.rs"]
+mod carry;
 #[cfg(feature = "codec")]
 #[path = "replace/gap.rs"]
 pub(super) mod gap;
 #[path = "replace/heal.rs"]
 pub(super) mod heal;
+#[path = "replace/together.rs"]
+mod together;
+pub use together::{FaceShift, ShiftFacesReport, shift_faces};
 #[path = "replace/reproject.rs"]
 mod reproject;
 #[path = "replace/retrim.rs"]
@@ -744,9 +749,10 @@ fn certify_edge(
     let mut residual = 0f64;
     for i in 0..=RESIDUAL_SAMPLES {
         let share = i as f64 / RESIDUAL_SAMPLES as f64;
-        let uv = point_at.point2(a + share * (b - a))?;
+        // The sum can round past the end of the domain.
+        let uv = point_at.point2((a + share * (b - a)).min(b))?;
         let along = if reversed { 1. - share } else { share };
-        let point = edge_at.point3(c + along * (d - c))?;
+        let point = edge_at.point3((c + along * (d - c)).min(d))?;
         residual = residual.max(dist(sampler.point(uv[0], uv[1])?, point));
     }
     Ok(EdgeCorrespondenceCertificate {

@@ -52,7 +52,7 @@ pub use step_interchange::{
 pub use step_interchange_v3::{
     import_step_geometry,import_step_geometry_with_scene,import_step_shared_scene,BoundPmi,StepGeometryImport,
     import_step_v10_with_pmi, import_step_v10_with_scene, StepImportWithPmi,
-    StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
+    AnnotatedStep,StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
     STEP_INTERCHANGE_V3_CAPABILITY, STEP_INTERCHANGE_V4_CAPABILITY, STEP_INTERCHANGE_V5_CAPABILITY,
     STEP_INTERCHANGE_V6_CAPABILITY, STEP_INTERCHANGE_V7_CAPABILITY, STEP_INTERCHANGE_V8_CAPABILITY,
     STEP_INTERCHANGE_V9_CAPABILITY, STEP_INTERCHANGE_V10_CAPABILITY, StepRegularityEvidence,

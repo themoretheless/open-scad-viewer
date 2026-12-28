@@ -97,7 +97,7 @@ const edit = z.discriminatedUnion('kind', [
     dryRun: z.boolean(),
   }),
   z.strictObject({ kind: z.literal('remove'), feature, faceIds: z.array(address).min(1).max(4096) }),
-  z.strictObject({ kind: z.literal('split-face'), face, vertices: z.tuple([vertex, vertex]) }),
+  z.strictObject({ kind: z.literal('split-face'), face, vertices: z.array(vertex).min(2).max(32) }),
   z.strictObject({ kind: z.literal('join-faces'), edge }),
   z.strictObject({ kind: z.literal('merge-grid'), faceIds: z.array(face).min(2).max(64) }),
   z.strictObject({ kind: z.literal('split-edge'), edge, parameter: scalar }),

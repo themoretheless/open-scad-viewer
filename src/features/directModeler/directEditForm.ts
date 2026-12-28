@@ -127,6 +127,15 @@ export function outerVertices(m: NurbsBrep, face: number) {
   const f = m.faces[face]
   return f ? m.loops[f.outer]!.coedges.map(c => m.edges[c.edge]!.vertices[c.reversed ? 1 : 0]) : []
 }
+/** Ends that a cut of the face may take: vertices that occur once on its wires. */
+export function cutVertices(m: NurbsBrep, face: number) {
+  const f = m.faces[face]
+  if (!f) return []
+  const all = [f.outer, ...f.holes].flatMap(w =>
+    m.loops[w]!.coedges.map(c => m.edges[c.edge]!.vertices[c.reversed ? 1 : 0]),
+  )
+  return all.filter((v, i) => all.indexOf(v) === i && all.lastIndexOf(v) === i)
+}
 export function faceDiagonal(m: NurbsBrep, face: number): [number, number] {
   const ring = outerVertices(m, face)
   return [ring[0]!, ring[Math.floor(ring.length / 2)]!]

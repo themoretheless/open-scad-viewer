@@ -73,3 +73,43 @@ fn a_colour_of_one_occurrence_stays_with_it() {
     assert_eq!(coloured.len(), 1);
     assert!(coloured[0].repeated);
 }
+
+#[test]
+fn a_copy_of_a_large_assembly_takes_tolerances_of_every_part() {
+    use cad_step::{
+        StepDatumInput, StepToleranceInput, append_step_tolerances, step_pmi::GeometricToleranceKind as Kind,
+    };
+    let text = grid(700);
+    let (before, _, _) = import_step_shared_scene(&text).unwrap();
+    let faces = &before.model.1.faces;
+    let flat = |face: usize| StepToleranceInput {
+        name: format!("flat {face}"),
+        kind: Kind::Flatness,
+        magnitude_mm: 0.02,
+        face_id: faces[face],
+        datums: vec![],
+    };
+    // Both parts have a datum A of their own.
+    let parallel = |face: usize, datum: usize| StepToleranceInput {
+        kind: Kind::Parallelism,
+        datums: vec![StepDatumInput { label: "A".into(), face_id: faces[datum] }],
+        ..flat(face)
+    };
+    let changes = [flat(0), parallel(1, 0), flat(8), parallel(7, 6)];
+    let copy = append_step_tolerances(&text, &changes, true).unwrap();
+    assert_eq!(copy.pmi.tolerances.len(), 4);
+    assert_eq!(copy.pmi.datum_features.len(), 2);
+    let (after, tree, pmi) = import_step_shared_scene(&copy.source).unwrap();
+    assert_eq!(after.model, before.model);
+    assert_eq!(pmi.unwrap(), copy.pmi);
+    assert_eq!(tree.unwrap().assembly.iter().map(|node| node.bodies.len()).sum::<usize>(), 700);
+    for line in text.lines().filter(|l| l.starts_with('#')) {
+        assert!(copy.source.contains(line), "{line}");
+    }
+    // A second copy continues the datums of the first one.
+    let again = append_step_tolerances(&copy.source, &[parallel(2, 0)], true).unwrap();
+    assert_eq!(again.pmi.datum_features.len(), 2);
+    let refusal = |change| append_step_tolerances(&copy.source, &[change], true).err().unwrap().message;
+    assert!(refusal(parallel(1, 6)).contains("same part"));
+    assert!(refusal(parallel(1, 2)).contains("another face"));
+}

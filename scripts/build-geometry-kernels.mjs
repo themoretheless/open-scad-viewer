@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildWasmBrotli } from './build-wasm-brotli.mjs'
@@ -91,18 +91,27 @@ if (result.status !== 0) process.exit(result.status ?? 1)
 if (compileOnly) process.exit(0)
 
 const built = resolve(cargoTarget, 'wasm32-unknown-unknown/release/geometry_wasm.wasm')
-const builtSize = statSync(built).size
 
-// When raw WASM exceeds ~27 MiB, single -Oz pass stays above 24 MiB, so run
-// both independent root branches (`optimized` and `initialFold`) concurrently.
-const likelyNeedsFallback = builtSize > 27 * 1024 * 1024
-const [optimized, precomputedInitialFold] = likelyNeedsFallback
-  ? await Promise.all([optimizeWasmAsync(built), optimizeWasmAsync(built, { mergeSimilar: true, foldCode: true })])
-  : [optimizeWasm(built), null]
+// Repeated straight-line code goes into shared helpers. Later passes can share
+// code inside those helpers. Stop at the delivery limit, at a fixed point, or
+// after three passes.
+function outlined(input) {
+  let wasm = input
+  for (let pass = 0; pass < 3 && wasm.length > MAX_KERNEL_BYTES; pass++) {
+    const next = outlineWasm(wasm, MAX_KERNEL_BYTES)
+    if (next.length >= wasm.length) break
+    console.log(`WASM outline ${wasm.length} -> ${next.length} bytes`)
+    wasm = next
+  }
+  return wasm
+}
 
-let wasm = compactWasmTables(optimized)
+const optimized = optimizeWasm(built)
+// Outlining one -Oz pass is minutes shorter than the passes below, and its
+// result packs smaller for the browser.
+let wasm = outlined(compactWasmTables(optimized))
 if (wasm.length > MAX_KERNEL_BYTES) {
-  const initialFold = precomputedInitialFold ?? optimizeWasm(built, { mergeSimilar: true, foldCode: true })
+  const initialFold = optimizeWasm(built, { mergeSimilar: true, foldCode: true })
   const [second, refoldRaw, stackBytes] = await Promise.all([
     optimizeWasmAsync(built, { input: optimized }),
     optimizeWasmAsync(built, { input: initialFold, mergeSimilar: true, foldCode: true }),
@@ -150,16 +159,7 @@ if (wasm.length > MAX_KERNEL_BYTES) {
   if (polished.length < wasm.length) wasm = polished
 }
 
-// Extract repeated typed instruction sequences only if table compaction
-// and the normal size passes cannot reach the existing delivery limit.
-// Later passes can share straight-line code inside previously extracted
-// helpers. Stop at the limit, at a fixed point, or after three passes.
-for (let pass = 0; pass < 3 && wasm.length > MAX_KERNEL_BYTES; pass++) {
-  const outlined = outlineWasm(wasm, MAX_KERNEL_BYTES)
-  if (outlined.length >= wasm.length) break
-  console.log(`WASM outline ${wasm.length} -> ${outlined.length} bytes`)
-  wasm = outlined
-}
+wasm = outlined(wasm)
 
 console.log(
   `geometry-kernels artifact: sha256=${createHash('sha256').update(wasm).digest('hex')} bytes=${wasm.byteLength}`,

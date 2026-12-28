@@ -14,7 +14,7 @@ use assembly_measure::*;
 mod assembly_scene;
 #[path = "import_routes/annotations.rs"]
 mod annotations;
-pub use annotations::{StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation};
+pub use annotations::{AnnotatedStep,StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation};
 pub use products::*;
 
 pub(super) const UNREACHABLE_ALLOWLIST: &[&str] = &[

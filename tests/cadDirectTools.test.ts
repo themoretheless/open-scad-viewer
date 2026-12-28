@@ -182,12 +182,36 @@ it('passes canonical vertex selection through all three direct edit interfaces',
     joined: 6,
     ids: [expect.stringMatching(/^v:/), expect.stringMatching(/^v:/)],
   })
-  for (const bad of [[0], [0, 1, 2], ['f:' + 'a'.repeat(32), 1], [1, 1]]) {
+  for (const bad of [[0], [0, 1, 2], ['f:' + 'a'.repeat(32), 1], [1, 1], [0, 2, 1, 3], Array(34).fill(0)]) {
     expect(
       (await bridge.invokeTool('brep_direct_edit', { model, edit: { kind: 'split-face', face: 0, vertices: bad } })).ok,
     ).toBe(false)
   }
 }, 180000)
+
+it('cuts a face with a hole along several lines and joins it back', async () => {
+  const shape = { kind: 'tube', origin: [0, 0, 0], axis: [0, 0, 1], outerRadius: 10, innerRadius: 4, height: 3 }
+  const { model } = await cli<{ model: NurbsBrep }>('brep_make_primitive', { shape })
+  const face = model.faces.findIndex(f => f.holes.length === 1)
+  const at = (x: number, y: number) => {
+    const wires = [model.faces[face]!.outer, ...model.faces[face]!.holes].flatMap(w => model.loops[w]!.coedges)
+    const ends = wires.flatMap(c => model.edges[c.edge]!.vertices)
+    const near = (v: number) => Math.hypot(model.vertices[v]!.point[0] - x, model.vertices[v]!.point[1] - y) < 1e-9
+    return ends.find(near)!
+  }
+  const vertices = [at(10, 0), at(4, 0), at(-4, 0), at(-10, 0)]
+  const cut = await cli<EditResult>('brep_direct_edit', { model, edit: { kind: 'split-face', face, vertices } })
+  expect(cut.report.childIds).toHaveLength(2)
+  expect(cut.report.holeCounts).toEqual([0, 0])
+  expect(cut.model.faces).toHaveLength(model.faces.length + 1)
+  const joined = await cli<EditResult>('brep_direct_edit', {
+    model: cut.model,
+    edit: { kind: 'join-faces', edge: cut.report.edgeId },
+  })
+  expect(joined.model.faces).toHaveLength(model.faces.length)
+  expect(joined.model.edges).toHaveLength(model.edges.length)
+  expect(joined.model.faces.filter(f => f.holes.length === 1)).toHaveLength(2)
+}, 180_000)
 
 it('transfers external AP203, AP214 and AP242 geometry with protocol and trim diagnostics', async () => {
   const { readFileSync } = await import('node:fs')

@@ -39,8 +39,9 @@ export interface StepPmiLayout {
 }
 export type StepPmiRequest =
   | { action: 'read'; text: string }
-  | { action: 'annotate'; text: string; tolerances: StepToleranceInput[] }
-  | { action: 'presentation'; text: string; layouts: StepPmiLayout[]; heightMm: number }
+  /** `shared`: read repeated parts of an assembly once, as its report was read. */
+  | { action: 'annotate'; text: string; tolerances: StepToleranceInput[]; shared?: boolean }
+  | { action: 'presentation'; text: string; layouts: StepPmiLayout[]; heightMm: number; shared?: boolean }
 interface Entity {
   entity: number
 }

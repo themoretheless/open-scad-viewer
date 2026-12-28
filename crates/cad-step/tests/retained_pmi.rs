@@ -218,12 +218,12 @@ fn requests(text: &str) -> [StepToleranceInput; 2] {
 fn append_then_attach_frames_retains_bindings_and_every_original_entity() {
     let changes = requests(BRACKET);
     let before = import_step_v10(BRACKET).unwrap().0;
-    let authored = append_step_tolerances(BRACKET, &changes).unwrap();
-    let text = export_step_v10(&authored.document).unwrap();
+    let authored = append_step_tolerances(BRACKET, &changes, false).unwrap();
+    let text = authored.source;
     for line in BRACKET.lines().filter(|l| l.starts_with('#')) {
         assert!(text.contains(line), "{line}")
     }
-    let data = authored.pmi.unwrap();
+    let data = authored.pmi;
     assert_eq!(data.tolerances.len(), 2);
     assert_eq!(data.datum_features.len(), 1);
     assert_eq!(data.tolerances[0].name, changes[0].name);
@@ -238,7 +238,7 @@ fn append_then_attach_frames_retains_bindings_and_every_original_entity() {
         data.tolerances[1].entity,
     ];
     for (i, entity) in links.into_iter().enumerate() {
-        assert!(append_step_presentation(&text, &places, 1.).is_err());
+        assert!(append_step_presentation(&text, &places, 1., false).is_err());
         places.insert(
             entity,
             PmiPresentationLayout {
@@ -247,9 +247,9 @@ fn append_then_attach_frames_retains_bindings_and_every_original_entity() {
             },
         );
     }
-    let framed = append_step_presentation(&text, &places, 1.).unwrap();
+    let framed = append_step_presentation(&text, &places, 1., false).unwrap();
     assert_eq!(framed.model, before);
-    let drawing = framed.pmi.unwrap();
+    let drawing = framed.pmi;
     assert_eq!(drawing.tolerances, data.tolerances);
     assert_eq!(drawing.datum_features, data.datum_features);
     for id in links {
@@ -262,10 +262,9 @@ fn append_then_attach_frames_retains_bindings_and_every_original_entity() {
     }
     let mut extra = changes[1].clone();
     extra.magnitude_mm = 0.4;
-    let with_extra = append_step_tolerances(&export_step_v10(&framed.document).unwrap(), &[extra])
+    let with_extra = append_step_tolerances(&framed.source, &[extra], false)
         .unwrap()
-        .pmi
-        .unwrap();
+        .pmi;
     assert_eq!(with_extra.datum_features, data.datum_features);
     assert_eq!(with_extra.tolerances.len(), 3);
     assert_eq!(
@@ -279,13 +278,13 @@ fn authoring_keeps_units_and_never_accepts_stale_or_conflicting_targets() {
     let changes = requests(BRACKET);
     let mut wrong = changes[1].clone();
     wrong.datums[0].face_id = import_step_v10(BRACKET).unwrap().0.1.faces[0];
-    assert!(append_step_tolerances(BRACKET, &[changes[1].clone(), wrong]).is_err());
+    assert!(append_step_tolerances(BRACKET, &[changes[1].clone(), wrong], false).is_err());
     let mut wrong = changes[1].clone();
     wrong.datums[0].face_id = wrong.face_id;
-    assert!(append_step_tolerances(BRACKET, &[wrong]).is_err());
+    assert!(append_step_tolerances(BRACKET, &[wrong], false).is_err());
     let mut wrong = changes[1].clone();
     wrong.datums.clear();
-    assert!(append_step_tolerances(BRACKET, &[wrong]).is_err());
+    assert!(append_step_tolerances(BRACKET, &[wrong], false).is_err());
     let body = brep_core::cuboid([0.; 3], [2., 3., 4.]).unwrap();
     for unit in [
         StepLengthUnit::Millimetre,
@@ -294,15 +293,15 @@ fn authoring_keeps_units_and_never_accepts_stale_or_conflicting_targets() {
         StepLengthUnit::Inch,
     ] {
         let text = export_step_v9_in_units(&body, unit, false).unwrap().0;
-        assert!(append_step_tolerances(&text, &changes).is_err());
+        assert!(append_step_tolerances(&text, &changes, false).is_err());
         let m = import_step_v10(&text).unwrap().0;
         let change = StepToleranceInput {
             face_id: m.1.faces[2],
             ..changes[0].clone()
         };
-        let result = append_step_tolerances(&text, &[change]).unwrap();
+        let result = append_step_tolerances(&text, &[change], false).unwrap();
         assert_eq!(result.model, m);
-        let t = &result.pmi.unwrap().tolerances[0];
+        let t = &result.pmi.tolerances[0];
         assert_eq!(t.magnitude, 0.025);
         assert_eq!(t.face_id, m.1.faces[2]);
     }

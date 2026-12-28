@@ -4,7 +4,7 @@ use brep_core::{
     Model, TopoId,
     analysis::surface_classify::Axis,
     analytic_features::{EdgeFinish, finish_edge},
-    direct_edit::{self as de, CarrierChange, DeleteFaceStrategy as Strategy},
+    direct_edit::{self as de, CarrierChange, DeleteFaceStrategy as Strategy, FaceShift},
 };
 use bridge_codec::{Result, Value, encode, field, input, json, require_exact_fields};
 use nurbs_core::foundation::guards::Budget;
@@ -175,14 +175,21 @@ fn canonical(m: &Model, edit: &Value) -> Result<Value> {
         }
     }
     if edit.get("vertices").is_some() {
-        let [a, b] = vertex_pair(m, edit)?;
-        op["vertices"] = json!([m.1.vertices[a].to_string(), m.1.vertices[b].to_string()]);
+        let ends = cut_ends(m, edit)?;
+        let names = ends.iter().flatten().map(|&v| m.1.vertices[v].to_string());
+        op["vertices"] = json!(names.collect::<Vec<_>>());
     }
     Ok(op)
 }
-fn vertex_pair(m: &Model, v: &Value) -> Result<[usize; 2]> {
-    let [a, b] = field::<[Value; 2]>(v, "vertices")?;
-    Ok([bind(&m.1.vertices, &a)?, bind(&m.1.vertices, &b)?])
+/// The ends of one or more cuts, listed in pairs.
+fn cut_ends(m: &Model, v: &Value) -> Result<Vec<[usize; 2]>> {
+    let ends = field::<Vec<Value>>(v, "vertices")?;
+    if ends.is_empty() || !ends.len().is_multiple_of(2) {
+        return Err(input("Give two vertices for every cut"));
+    }
+    ends.chunks(2)
+        .map(|p| Ok([bind(&m.1.vertices, &p[0])?, bind(&m.1.vertices, &p[1])?]))
+        .collect()
 }
 fn euler(m: &Model, v: &Value, k: &str) -> Result<(Model, Value)> {
     use brep_core::{healing, retained_uv_boolean as uv};
@@ -190,9 +197,13 @@ fn euler(m: &Model, v: &Value, k: &str) -> Result<(Model, Value)> {
     match k {
         "split-face" => {
             let face = bind(&m.1.faces, &v["face"])?;
-            let out = uv::split_face_at_vertices(m, face, vertex_pair(m, v)?)?;
-            let faces = [face, m.faces.len()];
-            let holes = faces.map(|i| out.faces[i].holes.len());
+            let out = uv::split_face_along_cuts(m, face, &cut_ends(m, v)?)?;
+            let faces: Vec<_> = std::iter::once(face)
+                .chain(m.faces.len()..out.faces.len())
+                .collect();
+            let holes: Vec<_> = (faces.iter())
+                .map(|&i| out.faces[i].holes.len())
+                .collect();
             let report = json!({"childIds":ids(&out,&faces),"holeCounts":holes,
                 "edgeId":out.1.edges[m.edges.len()].to_string(),"edge":m.edges.len()});
             Ok((out, report))
@@ -237,6 +248,28 @@ fn carrier(m: &Model, f: usize, action: CarrierChange) -> Result<(Model, Value)>
         "adjacentFaceIds":ids(m,&r.adjacent_faces),"oldRadiiMm":r.old_radii_mm,
         "newRadiiMm":r.new_radii_mm,"shiftMm":r.shift_mm,"volumeBeforeMm3":r.volume_before_mm3,
         "volumeAfterMm3":r.volume_after_mm3,"supportErrorMm":r.support_error_mm}),
+    ))
+}
+/// Faces of any shape, for which the special constructions gave `reason`. They
+/// move with everything that continues them smoothly. A wrong request keeps its
+/// first reason, and so does a body of flat faces.
+fn shifted(
+    m: &Model,
+    face: usize,
+    shift: FaceShift,
+    reason: bridge_codec::Error,
+    b: &Budget,
+) -> Result<(Model, Value)> {
+    let flat = |f: &brep_core::Face| f.surface.degree_u == 1 && f.surface.degree_v == 1;
+    if !reason.code.ends_with("_UNSUPPORTED") || m.0.faces.iter().all(flat) {
+        return Err(reason);
+    }
+    let r = de::shift_faces(m, &[face], shift, b)?;
+    Ok((
+        r.model,
+        json!({"carrier":r.kind,"drivenFaceIds":ids(m,&r.moved_faces),"oldRadiiMm":[],"newRadiiMm":[],
+        "autoExpanded":r.moved_faces.len() > 1,"maxDeviationMm":r.max_deviation_mm,
+        "volumeBeforeMm3":r.volume_before_mm3,"volumeAfterMm3":r.volume_after_mm3}),
     ))
 }
 fn replacement_result(r: de::ReplaceFaceReport) -> Result<(Model, Value)> {
@@ -336,7 +369,10 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
             match v["scope"].as_str() {
                 Some("carrier") => carrier(m, f, CarrierChange::Translate { vector_mm }),
                 Some("plane") => {
-                    let r = de::move_support(m, f, vector_mm, b)?;
+                    let r = match de::move_support(m, f, vector_mm, b) {
+                        Err(e) => return shifted(m, f, FaceShift::Vector(vector_mm), e, b),
+                        done => done?,
+                    };
                     Ok((
                         r.model,
                         json!({"signedDistanceMm":r.signed_distance_mm,"drivenFaceIds":ids(m,&r.driven_faces),
@@ -355,7 +391,12 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
                 Some("local") => false,
                 _ => return Err(input("Select local, strict or carrier scope for an offset")),
             };
-            let r = de::offset_face(m, f, distance_mm, de::OffsetOptions { strict }, b)?;
+            let r = match de::offset_face(m, f, distance_mm, de::OffsetOptions { strict }, b) {
+                Err(e) if !strict => {
+                    return shifted(m, f, FaceShift::Normal(distance_mm), e, b);
+                }
+                done => done?,
+            };
             Ok((
                 r.model,
                 json!({"carrier":r.kind,"drivenFaceIds":ids(m,&r.offset_faces),
@@ -377,13 +418,11 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
                 point: field(v, "origin")?,
                 direction: field(v, "axis")?,
             };
-            let r = de::tweak_face(
-                m,
-                face()?,
-                axis,
-                field::<f64>(v, "angleDeg")?.to_radians(),
-                b,
-            )?;
+            let (f, angle) = (face()?, field::<f64>(v, "angleDeg")?.to_radians());
+            let r = match de::tweak_face(m, f, axis, angle, b) {
+                Err(e) => return shifted(m, f, FaceShift::Turn(axis, angle), e, b),
+                done => done?,
+            };
             Ok((
                 r.model,
                 json!({"drivenFaceIds":ids(m,&r.driven_faces),"movedVertices":r.moved_vertices,

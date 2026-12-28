@@ -3,7 +3,7 @@ import {computed,ref,toRaw,watch} from 'svet'
 import type {DocumentLengthUnit} from '../app/documentUnits'
 import type {DirectOperation,DirectReplacement,NurbsBrep} from '../kernel/geometry/brep'
 import {displayQuantity,lengthUnitText} from '../app/documentQuantity'
-import {setBossChamfer,setRunOut,setBossForm,bossThreadEdit,edgeMiddle,faceDiagonal,holeEdit,nativeInterval,outerVertices,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
+import {setBossChamfer,setRunOut,setBossForm,bossThreadEdit,edgeMiddle,cutVertices,faceDiagonal,holeEdit,nativeInterval,nameStock,replacement,targetKinds} from '../features/directModeler/directEditForm'
 import GearToothFields from './GearToothFields.svt'
 import EdgeBlendFields from './EdgeBlendFields.svt'
 import HoleThreadFields from './HoleThreadFields.svt'
@@ -50,7 +50,7 @@ function select(event:Event){
  if(edit.kind==='split-edge')edit.parameter=edgeMiddle(props.model,n)
  if(edit.kind==='join-edges')edit.vertex=Math.max(...props.model.edges[n]!.vertices)
 }
-const vertexChoices=computed(()=>props.edit.kind==='split-face'?outerVertices(props.model,selection.value):
+const vertexChoices=computed(()=>props.edit.kind==='split-face'?cutVertices(props.model,selection.value):
    props.model.edges[selection.value]?.vertices??[])
 const interval=computed(()=>props.edit.kind==='split-edge'?nativeInterval(props.model,selection.value):null)
 function vertexLabel(i:number){
@@ -63,6 +63,15 @@ function setVertex(i:number,event:Event){
  if(!vertexChoices.value.includes(n))return
  if(props.edit.kind==='split-face')props.edit.vertices[i]=n
  if(props.edit.kind==='join-edges')props.edit.vertex=n
+}
+function addCut(){
+ if(props.edit.kind!=='split-face'||props.revising)return
+ const {vertices}=props.edit
+ const free=vertexChoices.value.filter(v=>!vertices.includes(v)).slice(0,2)
+ if(free.length===2&&vertices.length<32)vertices.push(...free)
+}
+function removeCut(){
+ if(props.edit.kind==='split-face'&&!props.revising&&props.edit.vertices.length>2)props.edit.vertices.splice(-2)
 }
 const surface=ref('')
 watch(()=>props.edit,e=>{
@@ -241,13 +250,17 @@ watch(()=>props.edit,e=>{
     </label>
     <template v-if="edit.kind==='split-face'||edit.kind==='join-edges'">
       <label v-for="(id,i) in edit.kind==='split-face'?edit.vertices:[edit.vertex]" :key="i">
-        {{edit.kind==='join-edges'?t('Убрать вершину','Remove vertex'):i?t('Конечная вершина','End vertex'):t('Начальная вершина','Start vertex')}}
+        {{edit.kind==='join-edges'?t('Убрать вершину','Remove vertex'):(i%2?t('Конечная вершина','End vertex'):t('Начальная вершина','Start vertex'))+(edit.kind==='split-face'&&edit.vertices.length>2?' '+(Math.floor(i/2)+1):'')}}
         <small v-if="revising">{{id}}</small>
         <select v-else :value="id" :data-testid="'direct-vertex-'+i" @change="setVertex(i,$event)">
-          <option v-for="n in vertexChoices" :key="n" :value="n" :disabled="edit.kind==='split-face'&&edit.vertices[1-i]===n">{{vertexLabel(n)}}</option>
+          <option v-for="n in vertexChoices" :key="n" :value="n" :disabled="edit.kind==='split-face'&&edit.vertices.some((v,j)=>j!==i&&v===n)">{{vertexLabel(n)}}</option>
         </select>
       </label>
-      <small v-if="edit.kind==='split-face'">{{t('Разрез идёт по прямой в координатах поверхности. Выберите две вершины внешнего контура.','The cut is straight in surface coordinates. Select two outer vertices.')}}</small>
+      <template v-if="edit.kind==='split-face'">
+        <button v-if="!revising" type="button" data-testid="direct-cut-add" @click="addCut">{{t('Добавить разрез','Add a cut')}}</button>
+        <button v-if="!revising&&edit.vertices.length>2" type="button" data-testid="direct-cut-remove" @click="removeCut">{{t('Убрать последний разрез','Remove the last cut')}}</button>
+        <small>{{t('Разрезы идут по прямой в координатах поверхности. Концы можно брать на внешнем контуре и на отверстиях; вместе разрезы должны разделить грань.','The cuts are straight in surface coordinates. Their ends may lie on the outer contour and on holes; together the cuts must divide the face.')}}</small>
+      </template>
     </template>
     <label v-if="edit.kind==='split-edge'">{{t('Параметр кривой','Curve parameter')}}
       <small v-if="interval">{{interval[0]}} &lt; t &lt; {{interval[1]}}</small>
@@ -257,10 +270,11 @@ watch(()=>props.edit,e=>{
       <select v-model="edit.scope" data-testid="direct-scope">
         <option v-if="edit.kind==='offset'" value="local">{{t('Локально','Local')}}</option>
         <option v-if="edit.kind==='offset'" value="strict">{{t('Строгое смещение','Strict offset')}}</option>
-        <option v-if="edit.kind==='move'" value="plane">{{t('Перенести плоскость','Move plane')}}</option>
+        <option v-if="edit.kind==='move'" value="plane">{{t('Локально','Local')}}</option>
         <option value="carrier">{{t('Вся опорная поверхность','Entire analytic support')}}</option>
       </select>
     </label>
+    <small v-if="(edit.kind==='offset'||edit.kind==='move'||edit.kind==='tweak')&&!('scope' in edit&&edit.scope!=='local'&&edit.scope!=='plane')">{{t('Грани, гладко соединённые с выбранной, движутся вместе с ней. Остальные продлеваются или обрезаются.','Faces joined smoothly to the selected one move with it. The others are extended or trimmed.')}}</small>
     <label v-if="'distanceMm' in edit">{{edit.kind==='chamfer'?t('Ширина фаски','Chamfer width'):t('Расстояние со знаком','Signed distance')}}
       <CadQuantityInput v-model="edit.distanceMm" :locale="language" :unit="unit" data-testid="direct-distance" @validity="valid('distance',$event)" />
     </label>

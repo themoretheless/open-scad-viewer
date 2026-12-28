@@ -1,6 +1,7 @@
 //! Put a face on any other surface. Its neighbours keep their carriers, and
 //! are continued or trimmed: edges leading away from the face end where they
 //! meet the new surface, its own edges become sections of the two carriers.
+use super::carry::class_name;
 use super::section::{Carrier, Section, closed, domains, seam_away, widen};
 use super::*;
 use nurbs_core::curve_extension::{Continuity, End, extend_curve_to_parameter};
@@ -9,6 +10,9 @@ use nurbs_core::curve_extension::{Continuity, End, extend_curve_to_parameter};
 const REACH: [f64; 4] = [2., 1., 0.4, 0.1];
 /// Sections are fitted closer than the model tolerance.
 const FIT_SHARE: f64 = 0.25;
+/// Shares of the parameters of a face that new trims may be apart where they
+/// meet; the agreement with the edges is proved after they are joined.
+const JOINT_SLACK: f64 = 1e-4;
 
 fn refused(message: String) -> Error {
     error(REPLACE_UNSUPPORTED, message)
@@ -76,14 +80,7 @@ pub(super) fn reproject(
     let class = classify_surface(target, source.tolerance_mm.max(1e-7), budget)?.class;
     Ok(Replacement {
         staged,
-        target_kind: match class {
-            SurfaceClass::Plane => "plane",
-            SurfaceClass::Cylinder => "cylinder",
-            SurfaceClass::Cone => "cone",
-            SurfaceClass::Sphere => "sphere",
-            SurfaceClass::Torus => "torus",
-            _ => "surface",
-        },
+        target_kind: class_name(class),
         retrimmed_vertices: work.moved.len(),
         reauthored_edges: work.rims.len() + work.shares.len(),
         tally,
@@ -100,6 +97,46 @@ pub(super) fn set_use(staged: &mut Model, wire: usize, slot: usize, along: Curve
     };
     *old = brep_topology::Coedge::new(old.edge, old.reversed, pcurve);
     Ok(())
+}
+
+/// New trims of a face are found one by one. Let the ends of neighbouring ones
+/// be the same point again and take back what rounding put beyond a seam.
+pub(super) fn settle(staged: &mut Model, face: usize, renewed: &BTreeSet<usize>) {
+    let closed = closed(&staged.faces[face].surface);
+    let clock = domains(&staged.faces[face].surface);
+    let loops: Vec<usize> = wires(&staged.faces[face]).collect();
+    for wire in loops {
+        let uses = &mut staged.loops[wire].coedges;
+        for p in (uses.iter_mut()).flat_map(|c| &mut c.pcurve.control_points) {
+            for axis in 0..2 {
+                let [a, b] = clock[axis];
+                let inside = p[axis].clamp(a, b);
+                if closed[axis] && (p[axis] - inside).abs() <= PCURVE_DOMAIN_SLACK * (b - a) {
+                    p[axis] = inside;
+                }
+            }
+        }
+        for i in 0..uses.len() {
+            let j = (i + 1) % uses.len();
+            let fresh = |k: usize| renewed.contains(&uses[k].edge);
+            if i == j || !(fresh(i) || fresh(j)) {
+                continue;
+            }
+            let ends = [&uses[i], &uses[j]].map(|c| &c.pcurve.control_points);
+            let (Some(end), Some(start)) = (ends[0].last(), ends[1].first()) else {
+                continue;
+            };
+            let apart = |k: usize| (end[k] - start[k]).abs() / (clock[k][1] - clock[k][0]);
+            if apart(0).max(apart(1)) > JOINT_SLACK {
+                continue;
+            }
+            let joint = if fresh(i) { end } else { start }.clone();
+            if let Some(p) = uses[i].pcurve.control_points.last_mut() {
+                p.clone_from(&joint);
+            }
+            uses[j].pcurve.control_points[0] = joint;
+        }
+    }
 }
 
 /// The surface of a face continued to all its trims.

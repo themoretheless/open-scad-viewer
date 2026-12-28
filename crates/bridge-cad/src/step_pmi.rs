@@ -5,8 +5,8 @@ use bridge_codec::{
     Result, Value, array_field, field, input, json, require_exact_fields, take_field,
 };
 use cad_step::{
-    BoundPmi, StepDatumInput, StepImportWithPmi, StepToleranceInput, append_step_presentation,
-    append_step_tolerances, import_step_v10_with_pmi,
+    AnnotatedStep, BoundPmi, StepDatumInput, StepImportWithPmi, StepToleranceInput,
+    append_step_presentation, append_step_tolerances, import_step_v10_with_pmi,
     step_pmi::{GeometricToleranceKind, PmiPresentationLayout},
 };
 use std::collections::BTreeMap;
@@ -96,41 +96,47 @@ pub(super) fn shared(pmi: &BoundPmi) -> Result<Value> {
 }
 
 pub fn report(doc: &StepImportWithPmi) -> Result<Value> {
-    let ids: Vec<_> = doc.model.1.faces.iter().map(ToString::to_string).collect();
-    let (status, data, err) = content(&doc.pmi)?;
-    Ok(
-        json!({"schema":"step-bound-pmi/1","graphIdentity":doc.document.graph_identity,
-        "status":status,"units":"mm","faceIds":ids,"pmi":data,"error":err,"permitsTopologyChange":false}),
-    )
+    bound(&doc.model, &doc.document.graph_identity, &doc.pmi)
+}
+
+fn bound(model: &brep_core::Model, identity: &str, pmi: &BoundPmi) -> Result<Value> {
+    let ids: Vec<_> = model.1.faces.iter().map(ToString::to_string).collect();
+    let (status, data, err) = content(pmi)?;
+    Ok(json!({"schema":"step-bound-pmi/1","graphIdentity":identity,
+        "status":status,"units":"mm","faceIds":ids,"pmi":data,"error":err,"permitsTopologyChange":false}))
 }
 
 pub(super) fn run(mut v: Value) -> Result<Value> {
     let action = field::<String>(&v, "action")?;
-    let keys: &[&str] = match action.as_str() {
-        "read" => &["op", "action", "text"],
-        "annotate" => &["op", "action", "text", "tolerances"],
-        "presentation" => &["op", "action", "text", "heightMm", "layouts"],
+    let mut keys = match action.as_str() {
+        "read" => vec!["op", "action", "text"],
+        "annotate" => vec!["op", "action", "text", "tolerances"],
+        "presentation" => vec!["op", "action", "text", "heightMm", "layouts"],
         _ => return Err(input("Unknown AP242 annotation action")),
     };
-    require_exact_fields(&v, keys, "STEP PMI request")?;
+    // An assembly beyond one model keeps every repeated part once.
+    let shared = action != "read" && v.get("shared").is_some();
+    if shared {
+        keys.push("shared");
+    }
+    require_exact_fields(&v, &keys, "STEP PMI request")?;
+    let shared = shared && field::<bool>(&v, "shared")?;
     let text = take_field::<String>(&mut v, "text")?;
-    let doc = match action.as_str() {
-        "read" => import_step_v10_with_pmi(&text)?,
+    let doc: AnnotatedStep = match action.as_str() {
+        "read" => {
+            let doc = import_step_v10_with_pmi(&text)?;
+            return Ok(json!({"report":report(&doc)?,"text":null}));
+        }
         "annotate" => {
             let rows = array_field(&v, "tolerances")?;
             if !(1..=128).contains(&rows.len()) {
                 return Err(input("Expected 1 to 128 STEP tolerances"));
             }
             let changes = rows.iter().map(tolerance).collect::<Result<Vec<_>>>()?;
-            append_step_tolerances(&text, &changes)?
+            append_step_tolerances(&text, &changes, shared)?
         }
-        _ => append_step_presentation(&text, &layouts(&v)?, field(&v, "heightMm")?)?,
+        _ => append_step_presentation(&text, &layouts(&v)?, field(&v, "heightMm")?, shared)?,
     };
-    let result = report(&doc)?;
-    let text = if action == "read" {
-        None
-    } else {
-        Some(doc.document.source)
-    };
-    Ok(json!({"report":result,"text":text}))
+    let result = bound(&doc.model, &doc.graph_identity, &Ok(doc.pmi))?;
+    Ok(json!({"report":result,"text":doc.source}))
 }

@@ -27,7 +27,7 @@ function changeMatches(change: DirectChange, record: DirectChange<string>, model
       const face = typeof item.face === 'string' ? item.face : (model.topologyIds?.faces[item.face] ?? '')
       return { ...item, edge, face }
     })
-  if (edit.kind === 'split-face') edit.vertices = [vertex(edit.vertices[0]), vertex(edit.vertices[1])]
+  if (edit.kind === 'split-face') edit.vertices = edit.vertices.map(vertex)
   if (edit.kind === 'join-edges') edit.vertex = vertex(edit.vertex)
   return same(edit, record.edit) && (change.dependsOn ?? []).every(s => record.dependsOn!.includes(s))
 }

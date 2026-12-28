@@ -19,7 +19,7 @@ import { createSolidInstance } from '../src/kernel/solidInstances'
 import { prepareSolidStepImport } from '../src/kernel/solidStepImport'
 import { stepAssemblyLosses, stepBodyLosses } from '../src/kernel/stepExportLosses'
 import { bodyOf, drill, threadedPlate } from './support/threadedPlate'
-import { runStepPmi } from '../src/kernel/stepPmiDrawing'
+import { runStepPmi, suggestStepLayouts } from '../src/kernel/stepPmiDrawing'
 
 const step = async (request: StepExportRequest) =>
   ((await executeRetainedCad({ kind: 'stepExport', request })) as { text: string }).text
@@ -115,12 +115,27 @@ describe('threads named by an imported STEP file', () => {
         },
       })
     const text = await step({ scope: 'assembly', document: source })
-    const { report, viewOnly, mesh } = runStepPmi({ action: 'read', text })
-    expect(viewOnly).toBe(true)
-    expect(mesh).toBeUndefined()
+    const { report, shared, mesh } = runStepPmi({ action: 'read', text })
+    expect(shared).toBe(true)
+    expect(new Set(mesh!.owners).size).toBe(report.faceIds.length)
     const described = report.pmi!.shapeAspects.flatMap(aspect => aspect.candidateFaceIds)
     expect(described.length).toBeGreaterThan(0)
     expect(described.filter(id => !report.faceIds.includes(id))).toEqual([])
+    const faceId = report.faceIds.find(id => !described.includes(id))!
+    const copy = runStepPmi({
+      action: 'annotate',
+      text,
+      tolerances: [{ name: 'flat', kind: 'FLATNESS_TOLERANCE', faceId, magnitudeMm: 0.02, datums: [] }],
+      shared: true,
+    })
+    expect(copy.report.faceIds).toEqual(report.faceIds)
+    expect(copy.report.pmi!.tolerances.map(t => [t.name, t.faceId, t.magnitude])).toEqual([['flat', faceId, 0.02]])
+    expect(copy.report.graphIdentity).not.toBe(report.graphIdentity)
+    expect(designations(copy.text!)).toEqual(designations(text))
+    const layouts = suggestStepLayouts(copy.report, mesh!, 1)
+    expect(layouts).toHaveLength(1)
+    const framed = runStepPmi({ action: 'presentation', text: copy.text!, layouts, heightMm: 1, shared: true })
+    expect(framed.report.pmi!.presentationPolylines.length).toBeGreaterThan(0)
     const large = await prepareSolidStepImport(text, emptyDirectDocument())
     expect(large.originalFile).toBe(true)
     const { bodies } = large.document

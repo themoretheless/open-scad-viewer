@@ -221,6 +221,11 @@ impl Carrier {
         }
     }
 
+    pub(super) fn point(&self, mut uv: Uv) -> Result<V3> {
+        self.inside(&mut uv);
+        Ok(self.surface.evaluate_validated(uv[0], uv[1])?.point)
+    }
+
     pub(super) fn jet(&self, [u, v]: Uv) -> Result<[V3; 3]> {
         let value = self.surface.evaluate_validated(u, v)?;
         // Quarters of a circle meet at a full knot without a derivative of
@@ -276,6 +281,7 @@ impl Carrier {
     pub(super) fn foot(&self, p: V3, speed: V3, start: Uv) -> Result<[Uv; 2]> {
         let mut metric = [[0.; 2]; 2];
         let mut frame = [[0.; 3]; 2];
+        let mut nearest = (f64::INFINITY, start);
         let found = newton(start, self.size, |uv| {
             self.inside(uv);
             let [q, du, dv] = self.jet(*uv)?;
@@ -283,10 +289,18 @@ impl Carrier {
             metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
             // Scaled to millimetres along each direction.
             let scale = [norm(du).max(1e-300), norm(dv).max(1e-300)];
-            let r = std::array::from_fn(|i| dot(frame[i], sub(q, p)) / scale[i]);
+            let r: Uv = std::array::from_fn(|i| dot(frame[i], sub(q, p)) / scale[i]);
+            if r[0].hypot(r[1]) < nearest.0 {
+                nearest = (r[0].hypot(r[1]), *uv);
+            }
             Ok((r, std::array::from_fn(|i| metric[i].map(|x| x / scale[i]))))
         })?;
-        let uv = found.ok_or_else(|| refused("The new boundary has no point on a carrier"))?;
+        // A point beside the seam of a closed surface has its foot beyond it.
+        let uv = match found {
+            Some(uv) => uv,
+            None if nearest.0 <= self.size * 1e-8 => nearest.1,
+            None => return Err(refused("The new boundary has no point on a carrier")),
+        };
         let [_, du, dv] = self.jet(uv)?;
         metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
         let slope = solve(metric, [dot(du, speed), dot(dv, speed)])
@@ -574,6 +588,65 @@ impl Section<'_> {
         Ok(true)
     }
 
+    /// Where the curve crosses a full knot of a carrier. Quarters of a circle
+    /// meet there, and the speed of the parameters bends.
+    fn bends(&self, curve: &Curve, side: usize) -> Result<Vec<f64>> {
+        let carrier = self.carriers[side];
+        let s = &carrier.surface;
+        let full = |knots: &[f64], degree: usize, [a, b]: Uv| -> Vec<f64> {
+            let mut all: Vec<f64> = (knots.windows(degree))
+                .filter(|w| w[0] == w[w.len() - 1] && a < w[0] && w[0] < b)
+                .map(|w| w[0])
+                .collect();
+            all.dedup();
+            all
+        };
+        let lines = [
+            full(&s.knots_u, s.degree_u, carrier.room[0]),
+            full(&s.knots_v, s.degree_v, carrier.room[1]),
+        ];
+        let mut out = Vec::new();
+        if lines.iter().all(Vec::is_empty) {
+            return Ok(out);
+        }
+        let place = |t: f64, start: Uv| -> Result<Uv> {
+            let p = at(&curve.evaluate_validated(t)?.point);
+            Ok(carrier.foot(p, [0.; 3], start)?[0])
+        };
+        let [a, b] = curve.domain();
+        let steps = (1. / STRIDE) as usize;
+        let mut old = (a, place(a, self.known(a, side))?);
+        for i in 1..=steps {
+            let t = if i == steps {
+                b
+            } else {
+                a + (b - a) * i as f64 * STRIDE
+            };
+            let new = (t, place(t, old.1)?);
+            for (axis, lines) in lines.iter().enumerate() {
+                for line in lines {
+                    let from = old.1[axis] - line;
+                    if from * (new.1[axis] - line) > 0. {
+                        continue;
+                    }
+                    let (mut low, mut high) = (old, new);
+                    for _ in 0..48 {
+                        let t = low.0.midpoint(high.0);
+                        let next = (t, place(t, low.1)?);
+                        if (next.1[axis] - line) * from > 0. {
+                            low = next;
+                        } else {
+                            high = next;
+                        }
+                    }
+                    out.push(low.0.midpoint(high.0));
+                }
+            }
+            old = new;
+        }
+        Ok(out)
+    }
+
     /// The same curve in the parameters of one of the two carriers.
     pub(super) fn pcurve(
         &self,
@@ -605,9 +678,17 @@ impl Section<'_> {
                 return Ok(flat);
             }
         }
+        let mut breaks = breaks(curve);
+        breaks.extend(self.bends(curve, side)?);
+        breaks.sort_by(f64::total_cmp);
+        let [a, b] = curve.domain();
+        breaks.dedup_by(|x, y| (*x - *y).abs() <= 1e-9 * (b - a));
+        if let [first, .., last] = &mut breaks[..] {
+            [*first, *last] = [a, b];
+        }
         let mut last: Option<(f64, Uv)> = None;
         fit(
-            &breaks(curve),
+            &breaks,
             tolerance,
             guard,
             &mut |t| {

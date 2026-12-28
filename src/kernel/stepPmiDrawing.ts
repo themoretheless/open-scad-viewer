@@ -2,7 +2,7 @@ import type { StepPmiLayout, StepPmiReport, StepPmiRequest, StepPmiResult } from
 import { stepPmi } from './cadStepPmi'
 import { importDirectStepV10, type DirectStepV10Import } from './cadNurbsStep'
 import { importLargeStepAssembly } from './cadStepRouting'
-import { tessellateNurbsBrep } from './geometry/brep/core'
+import { tessellateNurbsBrep, type NurbsBrep } from './geometry/brep/core'
 import { preflightStepInput } from '../language/parserInputBudgets'
 
 export interface StepPmiMesh {
@@ -10,13 +10,30 @@ export interface StepPmiMesh {
   indices: number[]
   owners: number[]
 }
-/** `viewOnly`: the annotations of an assembly beyond one model, which no copy can be written from. */
-export type StepPmiReply = StepPmiResult & { mesh?: StepPmiMesh; viewOnly?: true }
+/** `shared`: an assembly beyond one model, whose repeated parts were read once. */
+export type StepPmiReply = StepPmiResult & { mesh?: StepPmiMesh; shared?: true }
+
+/** Display is optional. An unavailable mesh never invalidates the STEP graph. */
+function pickingMesh(model: NurbsBrep, faceIds: readonly string[]): { mesh?: StepPmiMesh } {
+  if (model.faces.length > 512 || model.edges.length > 4096) return {}
+  try {
+    const { positions, indices, topologyFaceIds: ids } = tessellateNurbsBrep(model, 6)
+    if (!ids?.length || ids.length * 3 !== indices.length || ids.length > 6000) return {}
+    const index = new Map(faceIds.map((id, i) => [id, i]))
+    const owners = ids.map(id => index.get(id) ?? -1)
+    // Never bind by mesh order.
+    return owners.includes(-1)
+      ? {}
+      : { mesh: { positions: Array.from(positions), indices: Array.from(indices), owners } }
+  } catch {
+    return {}
+  }
+}
 
 function largeAssembly(text: string): StepPmiReply | undefined {
   const { retainedModel, pmi } = importLargeStepAssembly(text) ?? {}
   const faceIds = retainedModel?.topologyIds?.faces
-  if (!pmi || !faceIds) return
+  if (!pmi || !retainedModel || !faceIds) return
   const { tolerances = [], datumFeatures = [], presentationPolylines = [], diagnostics = [] } = pmi.pmi ?? {}
   const status = pmi.error
     ? 'unresolved'
@@ -39,7 +56,8 @@ function largeAssembly(text: string): StepPmiReply | undefined {
       permitsTopologyChange: false,
     },
     text: null,
-    viewOnly: true,
+    shared: true,
+    ...pickingMesh(retainedModel, faceIds),
   }
 }
 
@@ -56,22 +74,10 @@ export function runStepPmi(request: StepPmiRequest): StepPmiReply {
   if (request.action !== 'read') return stepPmi(request)
   preflightStepInput(request.text)
   const read = readDocument(request.text)
-  if ('viewOnly' in read) return read
+  if ('shared' in read) return read
   const { pmi: report, model, document } = read as DirectStepV10Import
   if (!report || report.graphIdentity !== document.graphIdentity) throw Error('Missing STEP annotation report')
-  const reply: StepPmiReply = { report, text: null }
-  // Display is optional. An unavailable mesh never invalidates the STEP graph.
-  if (model.faces.length > 512 || model.edges.length > 4096) return reply
-  try {
-    const { positions, indices, topologyFaceIds: ids } = tessellateNurbsBrep(model, 6)
-    if (!ids?.length || ids.length * 3 !== indices.length || ids.length > 6000) return reply
-    const index = new Map(report.faceIds.map((id, i) => [id, i]))
-    const owners = ids.map(id => index.get(id) ?? -1)
-    if (!owners.includes(-1)) reply.mesh = { positions: Array.from(positions), indices: Array.from(indices), owners }
-  } catch {
-    /* Never bind by mesh order. */
-  }
-  return reply
+  return { report, text: null, ...pickingMesh(model, report.faceIds) }
 }
 
 type Point = [number, number, number]

@@ -33,7 +33,7 @@ const said=computed(()=>status.value==='writing'?label('Сохраняю…','Sa
   <button type="button" data-testid="blender-link-stop" @click="stop">{{label('Прервать связь с Blender','Stop the Blender link')}}</button>
  </template>
  <button type="button" data-testid="blender-take" :disabled="disabled||taking" @click="chooser?.click()">{{label('Принять правки из Blender…','Take changes from Blender…')}}</button>
- <input ref="chooser" data-testid="blender-take-input" type="file" accept=".json,application/json" hidden @change="take" />
+ <input ref="chooser" data-testid="blender-take-input" type="file" accept=".json" hidden @change="take" />
  <p v-if="refusal" role="alert">{{refusal}}</p>
  <p v-if="error" role="alert">{{label('Файл не записан: ','The file was not written: ')}}{{error}}</p>
 </div>

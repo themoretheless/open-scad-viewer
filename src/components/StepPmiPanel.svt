@@ -20,7 +20,7 @@ const titles:Record<StepToleranceKind,string>={
   TOTAL_RUNOUT_TOLERANCE:'Полное биение',
 }
 const kindName=(k:StepToleranceKind)=>label(titles[k],k.replace('_TOLERANCE','').replaceAll('_',' ').toLowerCase())
-const base=shallowRef<{text:string;report:StepPmiReport;mesh?:StepPmiMesh;viewOnly?:true}|null>(null)
+const base=shallowRef<{text:string;report:StepPmiReport;mesh?:StepPmiMesh;shared?:true}|null>(null)
 const current=shallowRef<{text:string;report:StepPmiReport}|null>(null)
 const model=computed(()=>current.value?.report.pmi)
 const ids=computed(()=>current.value?.report.faceIds??[])
@@ -65,7 +65,7 @@ async function submit(source:StepPmiRequest|(()=>Promise<string>),title=''){
     const result=await stepPmiInWorker(request,controller.signal)
     if(controller.signal.aborted||owner!==controller||!props.active)return
     if(request.action==='read'){
-      base.value={text:request.text,report:result.report,...(result.mesh?{mesh:result.mesh}:{}),...(result.viewOnly?{viewOnly:true}:{})}
+      base.value={text:request.text,report:result.report,...(result.mesh?{mesh:result.mesh}:{}),...(result.shared?{shared:true}:{})}
       current.value=base.value;file.value=title;target.value=1;refs.value=[]
     }else{
       const before=current.value
@@ -91,7 +91,7 @@ function loadOriginal(){
 function annotate(){
   if(!ready.value||!current.value)return
   const datums=form.value?[]:refs.value.map(d=>({label:d.label,faceId:ids.value[d.face-1]!}))
-  void submit({action:'annotate',text:current.value.text,tolerances:[{name:name.value,kind:kind.value,faceId:ids.value[target.value-1]!,magnitudeMm:value.value,datums}]})
+  void submit({action:'annotate',text:current.value.text,tolerances:[{name:name.value,kind:kind.value,faceId:ids.value[target.value-1]!,magnitudeMm:value.value,datums}],...(base.value?.shared?{shared:true}:{})})
 }
 function propose(){
   if(!current.value||!base.value?.mesh)return
@@ -102,7 +102,7 @@ function propose(){
 function draw(){
   if(!current.value||!placementReady.value)return
   const entries=layouts.value.map(r=>({entity:r.entity,anchorMm:[...r.anchorMm] as StepPmiLayout['anchorMm'],frameOriginMm:[...r.frameOriginMm] as StepPmiLayout['frameOriginMm']}))
-  void submit({action:'presentation',text:current.value.text,layouts:entries,heightMm:height.value})
+  void submit({action:'presentation',text:current.value.text,layouts:entries,heightMm:height.value,...(base.value?.shared?{shared:true}:{})})
 }
 function save(){
   if(!current.value||busy.value||!dirty.value)return
@@ -151,8 +151,8 @@ function save(){
             </button>
           </div>
         </template>
-        <p v-if="base?.viewOnly" data-testid="pmi-view-only">{{label('Сборка больше одной модели: допуски показаны, но копию с новыми обозначениями записать нельзя. Номера граней общие для одинаковых деталей.','The assembly exceeds one model: tolerances are shown, but no annotated copy can be written. Face numbers are shared by repeated parts.')}}</p>
-        <fieldset v-else :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
+        <p v-if="base?.shared" data-testid="pmi-shared">{{label('Большая сборка: каждая деталь показана один раз, и требование относится ко всем её копиям. База должна лежать на той же детали. Выноски ставятся у первой копии.','Large assembly: every part is listed once, and a requirement applies to all its copies. A datum must lie on the same part. Leaders are drawn at its first copy.')}}</p>
+        <fieldset :disabled="busy"><legend>{{label('Добавить требование','Add requirement')}}</legend>
           <label>{{label('Грань','Face')}} <input data-testid="pmi-face" type="number" min="1" :max="ids.length" v-model.number="target"> / {{ids.length}}</label>
           <code>{{ids[target-1]}}</code>
           <label>{{label('Вид допуска','Tolerance type')}}<select v-model="kind" data-testid="pmi-kind"><option v-for="k in toleranceKinds" :key="k" :value="k">{{kindName(k)}}</option></select></label>

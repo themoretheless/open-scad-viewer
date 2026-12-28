@@ -163,9 +163,11 @@ function edit(e: DirectOperation<string>) {
       return (
         fields('face', 'vertices') &&
         Array.isArray(e.vertices) &&
-        e.vertices.length === 2 &&
+        e.vertices.length >= 2 &&
+        e.vertices.length <= 32 &&
+        e.vertices.length % 2 === 0 &&
         e.vertices.every(vertex) &&
-        e.vertices[0] !== e.vertices[1]
+        new Set(e.vertices).size === e.vertices.length
       )
     case 'merge-grid':
       return fields('faceIds') && ids(e.faceIds, 64, face) && e.faceIds.length >= 2

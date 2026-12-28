@@ -282,3 +282,111 @@ fn exact_internal_tangent_is_not_a_crossing_or_a_safe_cut() {
         }
     }
 }
+
+/// The rim vertex of a round hole nearest to a point of the cap.
+fn rim(m: &Model, face: usize, p: [f64; 2]) -> usize {
+    (m.faces[face].holes.iter())
+        .flat_map(|&w| &m.loops[w].coedges)
+        .map(|c| m.edges[c.edge].vertices[usize::from(c.reversed)])
+        .find(|&v| (0..2).all(|k| (m.vertices[v].point[k] - p[k]).abs() < 1e-9))
+        .unwrap()
+}
+
+#[test]
+fn cuts_through_holes_divide_a_cap_and_join_restores_it() {
+    use brep_core::retained_uv_boolean::split_face_along_cuts;
+    let m = stock(16.);
+    let volume = |m: &Model| mass_properties(m, 1e-7, 500_000).unwrap().signed_volume_mm3;
+    let expected = 600. - 15. * std::f64::consts::PI;
+    for (face, _) in (m.faces.iter().enumerate()).filter(|(_, f)| f.holes.len() == 2) {
+        let v = corners(&m, face);
+        let corner = |x: f64, y: f64| {
+            *(v.iter())
+                .find(|&&v| m.vertices[v].point[0] == x && m.vertices[v].point[1] == y)
+                .unwrap()
+        };
+        let [left, right] = [rim(&m, face, [3., 5.]), rim(&m, face, [5., 5.])];
+        let [near, far] = [rim(&m, face, [14., 5.]), rim(&m, face, [18., 5.])];
+        // Through both holes from one side of the cap to the other.
+        let through = [
+            [corner(0., 0.), left],
+            [right, near],
+            [far, corner(20., 10.)],
+        ];
+        let s = split_face_along_cuts(&m, face, &through).unwrap();
+        assert_eq!(s.faces.len(), m.faces.len() + 1);
+        assert_eq!(s.edges.len(), m.edges.len() + 3);
+        assert!(s.faces[face].holes.is_empty() && s.faces.last().unwrap().holes.is_empty());
+        assert_eq!(&s.1.edges[..m.edges.len()], m.1.edges);
+        assert!(s.persistent_naming_complete());
+        assert!((volume(&s) - expected).abs() < 1e-7);
+        let back = join(&s, m.edges.len()).unwrap();
+        assert_eq!(back.faces.len(), m.faces.len());
+        assert_eq!(back.edges.len(), m.edges.len());
+        assert_eq!(back.faces[face].holes.len(), 2);
+        assert!((volume(&back) - expected).abs() < 1e-7);
+
+        // A chord beside one hole leaves the other hole and a smaller one.
+        let top = rim(&m, face, [16., 7.]);
+        let chord = split_face_along_cuts(&m, face, &[[near, top]]);
+        // The chord of a circle runs inside the hole, not through material.
+        assert!(chord.is_err());
+
+        // One end free of a second cut: the face stays in one piece.
+        for open in [
+            vec![[corner(0., 0.), left]],
+            vec![[corner(0., 0.), left], [right, near]],
+            vec![[corner(0., 0.), left], [left, corner(0., 10.)]],
+            vec![[corner(0., 0.), left], [near, corner(0., 10.)]],
+        ] {
+            assert!(split_face_along_cuts(&m, face, &open).is_err(), "{open:?}");
+        }
+        assert!(split_face_along_cuts(&m, face, &[]).is_err());
+    }
+}
+
+#[test]
+fn a_chord_between_two_places_of_one_hole_cuts_off_its_bay() {
+    use brep_core::retained_uv_boolean::split_face_along_cuts;
+    let ring = |p: &[[f64; 2]]| -> Vec<Curve> {
+        (0..p.len())
+            .map(|i| Curve::from_polyline(vec![p[i].to_vec(), p[(i + 1) % p.len()].to_vec()]))
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    // The hole is a U; the chord closes the material tongue between its arms.
+    let hole = [
+        [2., 2.],
+        [2., 8.],
+        [4., 8.],
+        [4., 4.],
+        [6., 4.],
+        [6., 8.],
+        [8., 8.],
+        [8., 2.],
+    ];
+    let m = brep_core::prism::extrude(
+        &[
+            ring(&[[0., 0.], [10., 0.], [10., 10.], [0., 10.]]),
+            ring(&hole),
+        ],
+        0.,
+        3.,
+    )
+    .unwrap();
+    let volume = |m: &Model| mass_properties(m, 1e-7, 500_000).unwrap().signed_volume_mm3;
+    for (face, _) in (m.faces.iter().enumerate()).filter(|(_, f)| f.holes.len() == 1) {
+        let ends = [rim(&m, face, [4., 8.]), rim(&m, face, [6., 8.])];
+        let s = split_face_along_cuts(&m, face, &[ends]).unwrap();
+        assert_eq!(s.faces.len(), m.faces.len() + 1);
+        assert_eq!(s.faces[face].holes.len(), 1);
+        assert_eq!(s.loops[s.faces[face].holes[0]].coedges.len(), 6);
+        assert_eq!(s.loops[s.faces.last().unwrap().outer].coedges.len(), 4);
+        assert!((volume(&s) - volume(&m)).abs() < 1e-7);
+        // The tongue lies in the hole of its neighbour.
+        let back = join(&s, m.edges.len()).unwrap();
+        assert_eq!(back.faces.len(), m.faces.len());
+        assert_eq!(back.faces[face].holes.len(), 1);
+        assert_eq!(back.edges.len(), m.edges.len());
+    }
+}

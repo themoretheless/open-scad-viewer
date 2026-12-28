@@ -276,10 +276,17 @@ pub(crate) fn edge_face_adjacency(
     Ok(adjacency)
 }
 
-/// The work grows with the body.
+/// The work grows with the body. A part with many freeform faces gets a
+/// coarser volume rather than none: it is a figure of the report, the shape is
+/// accepted by its own checks.
 fn volume_of(model: &Model) -> Result<f64> {
-    let work = (20_000 * model.faces.len()).clamp(500_000, 20_000_000);
-    Ok(crate::analysis::mass_properties(model, 1e-6, work)?.signed_volume_mm3)
+    let work = (70_000 * model.faces.len()).clamp(500_000, 20_000_000);
+    let measure = |tolerance, work| crate::analysis::mass_properties(model, tolerance, work);
+    let found = match measure(1e-6, work) {
+        Err(e) if e.code == "BREP_RESOURCE_LIMIT" => measure(1e-3, 20_000_000)?,
+        done => done?,
+    };
+    Ok(found.signed_volume_mm3)
 }
 
 // ---------------------------------------------------------------------------
@@ -441,7 +448,10 @@ mod gaps;
 #[cfg(feature = "codec")]
 pub use gaps::{GapBudget, GapReport, MetGap, SkippedGap, close_gaps};
 mod replace;
-pub use replace::{EdgeCorrespondenceCertificate, RechartOptions, ReplaceFaceReport, rechart_face, replace_face};
+pub use replace::{
+    EdgeCorrespondenceCertificate, FaceShift, RechartOptions, ReplaceFaceReport, ShiftFacesReport,
+    rechart_face, replace_face, shift_faces,
+};
 
 pub const DELETE_INVALID: &str = "BREP_DELETE_INVALID";
 pub const DELETE_UNSUPPORTED: &str = "BREP_DELETE_UNSUPPORTED";

@@ -136,7 +136,8 @@ export type DirectOperation<Ref extends string | number = string | number> =
   | { kind: 'recognize' }
   | { kind: 'defeature'; holes: boolean; pockets: boolean; fillets: boolean; dryRun: boolean }
   | { kind: 'remove'; feature: RecognizedKind; faceIds: string[] }
-  | { kind: 'split-face'; face: Ref; vertices: [Ref, Ref] }
+  /** Two vertices for every cut, on the outer wire or on holes. */
+  | { kind: 'split-face'; face: Ref; vertices: Ref[] }
   | { kind: 'join-faces'; edge: Ref }
   | { kind: 'merge-grid'; faceIds: Ref[] }
   | { kind: 'split-edge'; edge: Ref; parameter: number }
@@ -241,9 +242,9 @@ export interface DirectReport {
   vertexId?: string
   edge?: number
   vertex?: number
-  childIds?: [string, string]
+  childIds?: string[]
   children?: [number, number]
-  holeCounts?: [number, number]
+  holeCounts?: number[]
   carrier?: string
   supportErrorMm?: number
   shiftMm?: Vec3

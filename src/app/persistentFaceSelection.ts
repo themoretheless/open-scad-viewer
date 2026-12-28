@@ -8,7 +8,7 @@ export interface PersistentFaceRef {
 }
 
 export type FaceLineageEvent =
-  | { readonly kind: 'split'; readonly parentId: string; readonly childIds: readonly [string, string] }
+  | { readonly kind: 'split'; readonly parentId: string; readonly childIds: readonly string[] }
   | { readonly kind: 'merge'; readonly sourceIds: readonly string[]; readonly targetId: string }
 
 export type FaceSelectionResolution =
@@ -60,13 +60,13 @@ export function captureFaceSelection(document: DirectDocument, bodyId: string, f
 /** Extract split and merge lineage records from active direct-edit history steps. */
 export function extractLineageFromSteps(steps: readonly DirectStep[]): FaceLineageEvent[] {
   const events: FaceLineageEvent[] = []
-  const splitByEdge = new Map<string, readonly [string, string]>()
+  const splitByEdge = new Map<string, readonly string[]>()
   for (const step of steps) {
     if (step.suppressed || step.dangling || !step.report) continue
     const { edit, report } = step
-    if (edit.kind === 'split-face' && typeof edit.face === 'string' && report.childIds?.length === 2) {
-      events.push({ kind: 'split', parentId: edit.face, childIds: report.childIds })
-      if (typeof report.edgeId === 'string') splitByEdge.set(report.edgeId, report.childIds)
+    if (edit.kind === 'split-face' && typeof edit.face === 'string' && (report.childIds?.length ?? 0) >= 2) {
+      events.push({ kind: 'split', parentId: edit.face, childIds: report.childIds! })
+      if (typeof report.edgeId === 'string') splitByEdge.set(report.edgeId, report.childIds!)
       continue
     }
     if (edit.kind === 'join-faces') {
@@ -142,8 +142,7 @@ export function resolveFaceOnBody(
   for (const event of lineage) {
     if (event.kind === 'split') {
       if (active.delete(event.parentId)) {
-        active.add(event.childIds[0])
-        active.add(event.childIds[1])
+        for (const id of event.childIds) active.add(id)
       }
     } else if (event.sourceIds.some(id => active.has(id))) {
       for (const id of event.sourceIds) active.delete(id)

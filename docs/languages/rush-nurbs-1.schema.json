@@ -51264,38 +51264,22 @@
                 ]
               },
               "vertices": {
-                "type": "array",
-                "prefixItems": [
-                  {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 4294967295
-                      },
-                      {
-                        "type": "string",
-                        "pattern": "^v:[0-9a-f]{32}$"
-                      }
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 4294967295
-                      },
-                      {
-                        "type": "string",
-                        "pattern": "^v:[0-9a-f]{32}$"
-                      }
-                    ]
-                  }
-                ],
-                "items": false,
                 "minItems": 2,
-                "maxItems": 2
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^v:[0-9a-f]{32}$"
+                    }
+                  ]
+                }
               }
             },
             "required": [

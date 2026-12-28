@@ -151,7 +151,7 @@ export const directEdits = [
     remove_fillets: z.boolean(),
     dry_run: z.boolean().default(false),
   }),
-  z.strictObject({ id, op: z.literal('brep_split_face'), input: id, face, vertices: z.tuple([vertex, vertex]) }),
+  z.strictObject({ id, op: z.literal('brep_split_face'), input: id, face, vertices: z.array(vertex).min(2).max(32) }),
   z.strictObject({ id, op: z.literal('brep_merge_grid'), input: id, members: z.array(face).min(2).max(64) }),
   z.strictObject({ id, op: z.literal('brep_join_faces'), input: id, edge }),
   z.strictObject({ id, op: z.literal('brep_split_edge'), input: id, edge, curve_parameter: scalar }),

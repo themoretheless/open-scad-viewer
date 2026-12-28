@@ -75,7 +75,7 @@ fn inputs(op: &Value) -> Result<Vec<String>> {
         ids.extend(blend::inputs(op)?);
     }
     if k == "split-face" {
-        ids.extend(field::<[String; 2]>(op, "vertices")?);
+        ids.extend(field::<Vec<String>>(op, "vertices")?);
     }
     for key in ["face", "edge", "vertex"] {
         if op.get(key).is_some() {

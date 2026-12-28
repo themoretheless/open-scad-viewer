@@ -355,8 +355,12 @@ fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
         .any(|k|node[*k].as_bool()==Some(true)) {
         return Err(err(path,"Select at least one feature class."));
     }
-    if s(node,"op")=="brep_split_face" && node["vertices"][0]==node["vertices"][1] {
-        return Err(err(path,"Select two distinct vertices."));
+    if s(node, "op") == "brep_split_face" {
+        let ends = node["vertices"].as_array().map_or(&[][..], Vec::as_slice);
+        let distinct = (0..ends.len()).all(|i| !ends[..i].contains(&ends[i]));
+        if ends.is_empty() || !ends.len().is_multiple_of(2) || !distinct {
+            return Err(err(path, "Select two distinct vertices for every cut."));
+        }
     }
     if s(node, "op") == "brep_ridge_corner" && size("rim") != size("radii_mm") {
         return Err(err(

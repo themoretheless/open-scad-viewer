@@ -61,7 +61,17 @@ pub(super) fn read(
     Ok(import_parsed_pmi(entities, &faces))
 }
 
+/// A copy with annotations. Its repeated parts stand in `model` once when
+/// the source was read as a shared assembly.
+pub struct AnnotatedStep {
+    pub model: Model,
+    pub graph_identity: String,
+    pub source: String,
+    pub pmi: StepPmiModel,
+}
+
 struct Source {
+    shared: bool,
     geometry: Model,
     entities: BTreeMap<usize, Entity>,
     map: TopologyMapping,
@@ -70,13 +80,13 @@ struct Source {
 }
 
 impl Source {
-    fn load(text: &str) -> Result<Self> {
+    fn load(text: &str, shared: bool) -> Result<Self> {
         if !inspect_step_schema(text)?.supports(StepProtocol::Ap242) {
             return Err(refuse(
                 "Writing geometric tolerances requires an AP242 document",
             ));
         }
-        let (geometry, _, _, entities, map, _) = read_v10(text, false)?;
+        let (geometry, entities, map) = parts(text, shared)?;
         let pmi = read(&geometry, &entities, &map)?.map_err(|e| refuse(e.to_string()))?;
         let first = entities
             .keys()
@@ -87,6 +97,7 @@ impl Source {
             .filter(|i| *i < 2_000_000_000)
             .ok_or_else(|| refuse("No supported STEP annotation entity numbers remain"))?;
         Ok(Self {
+            shared,
             geometry,
             entities,
             map,
@@ -95,14 +106,15 @@ impl Source {
         })
     }
 
-    fn commit(&self, text: &str, block: &str) -> Result<StepImportWithPmi> {
+    fn commit(&self, text: &str, block: &str) -> Result<AnnotatedStep> {
         if text.len().saturating_add(block.len()).saturating_add(1) > MAX_OUTPUT_BYTES {
             return Err(refuse("Annotated STEP document exceeds the byte limit"));
         }
         let at = exchange_structure::data_range(text)?.end;
-        let result = import_step_v10_with_pmi(&format!("{}\n{block}{}", &text[..at], &text[at..]))?;
-        let after = result.pmi.as_ref().map_err(|e| refuse(e.to_string()))?;
-        if result.model != self.geometry
+        let copy = format!("{}\n{block}{}", &text[..at], &text[at..]);
+        let (model, entities, map) = parts(&copy, self.shared)?;
+        let after = read(&model, &entities, &map)?.map_err(|e| refuse(e.to_string()))?;
+        if model != self.geometry
             || !after.tolerances.starts_with(&self.pmi.tolerances)
             || !after.datum_features.starts_with(&self.pmi.datum_features)
             || !after
@@ -113,10 +125,47 @@ impl Source {
                 "STEP annotation would change geometry or prior source bindings",
             ));
         }
-        Ok(result)
+        Ok(AnnotatedStep {
+            graph_identity: step_v10_graph_identity(&entities)?,
+            source: copy,
+            model,
+            pmi: after,
+        })
     }
 
-    fn part(&self) -> Result<Part> {
+    /// The exact representations of a shape representation: itself, or those
+    /// that a plain relationship ties to it.
+    fn exact_representations(&self, rep: usize) -> Result<Vec<usize>> {
+        let exact = |id: usize| -> Result<bool> {
+            Ok(matches!(
+                call(&self.entities, id)?.0,
+                "ADVANCED_BREP_SHAPE_REPRESENTATION" | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+            ))
+        };
+        if exact(rep)? {
+            return Ok(vec![rep]);
+        }
+        let mut found = vec![];
+        for e in self.entities.values() {
+            let Value::Call(ty, fields) = &e.value else {
+                continue;
+            };
+            let [_, _, Value::Ref(a), Value::Ref(b)] = fields.as_slice() else {
+                continue;
+            };
+            if ty != "SHAPE_REPRESENTATION_RELATIONSHIP" || (*a != rep && *b != rep) {
+                continue;
+            }
+            let other = if *a == rep { *b } else { *a };
+            if exact(other)? {
+                found.push(other);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Every product shape with the faces it owns.
+    fn products(&self) -> Result<Products> {
         let mut targets = BTreeMap::new();
         let mut unique = BTreeSet::new();
         for &(kind, index, id) in &self.map {
@@ -132,7 +181,7 @@ impl Source {
         if targets.is_empty() {
             return Err(refuse("STEP annotation needs a retained ADVANCED_FACE"));
         }
-        let mut binding = None;
+        let mut products = Products::default();
         for e in self.entities.values() {
             let Value::Call(ty, fields) = &e.value else {
                 continue;
@@ -143,37 +192,63 @@ impl Source {
             let [Value::Ref(shape), Value::Ref(rep)] = fields.as_slice() else {
                 continue;
             };
-            if call(&self.entities, *shape)?.0 != "PRODUCT_DEFINITION_SHAPE"
-                || !matches!(
-                    call(&self.entities, *rep)?.0,
-                    "ADVANCED_BREP_SHAPE_REPRESENTATION" | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
-                )
-            {
+            if call(&self.entities, *shape)?.0 != "PRODUCT_DEFINITION_SHAPE" {
                 continue;
             }
-            if binding.replace((*shape, *rep)).is_some() {
-                return Err(refuse(
-                    "STEP annotation requires one unambiguous product shape",
-                ));
+            for rep in self.exact_representations(*rep)? {
+                let scope = reachable(&self.entities, &[rep])?;
+                let part = products.parts.len();
+                products.parts.push(Part { shape: *shape, rep });
+                for (&face, &entity) in targets.iter().filter(|(_, id)| scope.contains(id)) {
+                    let target = Target { part, entity };
+                    if products.faces.insert(face, target).is_some() {
+                        return Err(refuse(
+                            "STEP annotation requires one unambiguous product shape",
+                        ));
+                    }
+                }
             }
         }
-        let (shape, rep) = binding.ok_or_else(|| {
-            refuse("No STEP product shape is linked to a retained representation")
-        })?;
-        let scope = reachable(&self.entities, &[rep])?;
-        targets.retain(|_, id| scope.contains(id));
-        Ok(Part {
-            shape,
-            rep,
-            targets,
-        })
+        if products.parts.is_empty() {
+            return Err(refuse(
+                "No STEP product shape is linked to a retained representation",
+            ));
+        }
+        Ok(products)
     }
 }
 
+type Parts = (Model, BTreeMap<usize, Entity>, TopologyMapping);
+/// The bodies of a document, with every repeated part once when `shared`.
+fn parts(text: &str, shared: bool) -> Result<Parts> {
+    if shared {
+        let ((geometry, _), entities, map) = geometry_and_scene(text, false, true)?;
+        return Ok((geometry.model, entities, map));
+    }
+    let (model, _, _, entities, map, _) = read_v10(text, false)?;
+    Ok((model, entities, map))
+}
+
+#[derive(Clone, Copy)]
 struct Part {
     shape: usize,
     rep: usize,
-    targets: BTreeMap<TopoId, usize>,
+}
+#[derive(Clone, Copy)]
+struct Target {
+    part: usize,
+    entity: usize,
+}
+#[derive(Default)]
+struct Products {
+    parts: Vec<Part>,
+    faces: BTreeMap<TopoId, Target>,
+}
+impl Products {
+    fn of(&self, face: TopoId) -> Result<Target> {
+        (self.faces.get(&face).copied())
+            .ok_or_else(|| refuse("Unknown or stale STEP face identity"))
+    }
 }
 struct Rows {
     next: usize,
@@ -186,16 +261,11 @@ impl Rows {
         self.block.push_str(&format!("#{id}={value};\n"));
         id
     }
-    fn bind(&mut self, part: &Part, aspect: usize, face: TopoId) -> Result<()> {
-        let id = part
-            .targets
-            .get(&face)
-            .ok_or_else(|| refuse("Unknown or stale STEP face identity"))?;
+    fn bind(&mut self, part: Part, aspect: usize, target: Target) {
         self.emit(format!(
-            "GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#{aspect},#{},#{id})",
-            part.rep
+            "GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#{aspect},#{},#{})",
+            part.rep, target.entity
         ));
-        Ok(())
     }
 }
 
@@ -246,14 +316,22 @@ fn validate(t: &StepToleranceInput) -> Result<()> {
 
 struct Author<'a> {
     out: Rows,
-    part: Part,
+    products: Products,
     unit: usize,
-    labels: BTreeMap<String, (TopoId, usize)>,
+    /// Datum letters are independent in every part.
+    labels: BTreeMap<(usize, String), (TopoId, usize)>,
     source: &'a StepPmiModel,
 }
 impl Author<'_> {
-    fn datum(&mut self, d: &StepDatumInput) -> Result<usize> {
-        if let Some(&(face, id)) = self.labels.get(&d.label) {
+    fn datum(&mut self, d: &StepDatumInput, owner: usize) -> Result<usize> {
+        let target = self.products.of(d.face_id)?;
+        if target.part != owner {
+            return Err(refuse(
+                "A STEP datum must lie on the same part as the toleranced face",
+            ));
+        }
+        let key = (owner, d.label.clone());
+        if let Some(&(face, id)) = self.labels.get(&key) {
             if face != d.face_id {
                 return Err(refuse("STEP datum label already identifies another face"));
             }
@@ -263,31 +341,39 @@ impl Author<'_> {
             .source
             .datum_features
             .iter()
-            .any(|f| f.label == d.label)
+            .filter(|f| f.label == d.label)
+            .any(|f| {
+                self.products
+                    .of(f.face_id)
+                    .map_or(true, |t| t.part == owner)
+            })
         {
             return Err(refuse(
                 "Existing datum identification is ambiguous or lacks a DATUM",
             ));
         }
-        let shape = self.part.shape;
+        let part = self.products.parts[owner];
+        let shape = part.shape;
         let feature = self.out.emit(format!("DATUM_FEATURE('','',#{shape},.T.)"));
-        self.out.bind(&self.part, feature, d.face_id)?;
+        self.out.bind(part, feature, target);
         let id = self
             .out
             .emit(format!("DATUM('','',#{shape},.F.,'{}')", d.label));
         self.out
             .emit(format!("SHAPE_ASPECT_RELATIONSHIP('','',#{feature},#{id})"));
-        self.labels.insert(d.label.clone(), (d.face_id, id));
+        self.labels.insert(key, (d.face_id, id));
         Ok(id)
     }
     fn write(&mut self, t: &StepToleranceInput) -> Result<()> {
         validate(t)?;
-        let shape = self.part.shape;
+        let target = self.products.of(t.face_id)?;
+        let part = self.products.parts[target.part];
+        let shape = part.shape;
         let name = quote(&t.name)?;
         let aspect = self
             .out
             .emit(format!("SHAPE_ASPECT({name},'',#{shape},.T.)"));
-        self.out.bind(&self.part, aspect, t.face_id)?;
+        self.out.bind(part, aspect, target);
         let length = self.out.emit(format!(
             "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({:.17E}),#{})",
             t.magnitude_mm, self.unit
@@ -299,7 +385,7 @@ impl Author<'_> {
         } else {
             let mut compartments = Vec::new();
             for d in &t.datums {
-                let datum = self.datum(d)?;
+                let datum = self.datum(d, target.part)?;
                 compartments.push(self.out.emit(format!(
                     "DATUM_REFERENCE_COMPARTMENT('',$,#{shape},.F.,#{datum},$)"
                 )));
@@ -325,15 +411,18 @@ impl Author<'_> {
 }
 
 /// Preserve every original entity. The reimported source is the return value.
+/// With `shared` repeated parts are read once, so an assembly may exceed the
+/// limits of one model; a tolerance then belongs to every copy of its part.
 pub fn append_step_tolerances(
     text: &str,
     changes: &[StepToleranceInput],
-) -> Result<StepImportWithPmi> {
+    shared: bool,
+) -> Result<AnnotatedStep> {
     if !(1..=128).contains(&changes.len()) {
         return Err(refuse("Expected 1 to 128 STEP tolerances"));
     }
-    let source = Source::load(text)?;
-    let part = source.part()?;
+    let source = Source::load(text, shared)?;
+    let products = source.products()?;
     let mut out = Rows {
         next: source.first,
         block: String::new(),
@@ -341,15 +430,18 @@ pub fn append_step_tolerances(
     let unit = out.emit("(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))".into());
     let mut labels = BTreeMap::new();
     for d in &source.pmi.datum_features {
-        if let Some(id) = d.datum_entity
-            && labels.insert(d.label.clone(), (d.face_id, id)).is_some()
+        // A datum of a face that no product owns stays as it is.
+        if let (Some(id), Ok(target)) = (d.datum_entity, products.of(d.face_id))
+            && labels
+                .insert((target.part, d.label.clone()), (d.face_id, id))
+                .is_some()
         {
             return Err(refuse("Duplicate existing STEP datum identification"));
         }
     }
     let mut writer = Author {
         out,
-        part,
+        products,
         unit,
         labels,
         source: &source.pmi,
@@ -358,11 +450,7 @@ pub fn append_step_tolerances(
         writer.write(change)?;
     }
     let result = source.commit(text, &writer.out.block)?;
-    let after = &result
-        .pmi
-        .as_ref()
-        .map_err(|e| refuse(e.to_string()))?
-        .tolerances[source.pmi.tolerances.len()..];
+    let after = &result.pmi.tolerances[source.pmi.tolerances.len()..];
     if after.len() != changes.len()
         || after.iter().zip(changes).any(|(row, input)| {
             row.name != input.name
@@ -393,18 +481,15 @@ pub fn append_step_presentation(
     text: &str,
     layouts: &BTreeMap<usize, PmiPresentationLayout>,
     height_mm: f64,
-) -> Result<StepImportWithPmi> {
-    let source = Source::load(text)?;
+    shared: bool,
+) -> Result<AnnotatedStep> {
+    let source = Source::load(text, shared)?;
     let picture = export_step_pmi_presentation(&source.pmi, layouts, height_mm)
         .map_err(|e| refuse(e.to_string()))?;
     let rows =
         drawing_block(&picture.polylines, source.first, true).map_err(|e| refuse(e.to_string()))?;
     let result = source.commit(text, &rows)?;
-    let after = &result
-        .pmi
-        .as_ref()
-        .map_err(|e| refuse(e.to_string()))?
-        .presentation_polylines[source.pmi.presentation_polylines.len()..];
+    let after = &result.pmi.presentation_polylines[source.pmi.presentation_polylines.len()..];
     if after.len() != picture.polylines.len()
         || after
             .iter()
