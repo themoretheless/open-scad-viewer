@@ -54,12 +54,13 @@ test('outlining preserves typed results, global and memory writes, local mutatio
   }
 })
 
-test('a shared call preserves multiple live values of different types in stack order', () => {
-  // Each call is a barrier. The four computed arguments are the complete
-  // eligible sequence between calls, with no local writes in the window.
+test('a shared call returns one value, and the others stay on the stack in their order', () => {
+  // Each call is a barrier. The four computed arguments are the complete eligible sequence
+  // between calls. Several results of a function travel over the stack on x64, where a
+  // pointer trapped in Node 20, so a leaf may take only a part that leaves one value.
   const site = `(call $mix
-    (i32.xor (local.get 0) (i32.const -321))
-    (i64.rotl (local.get 1) (i64.const 30))
+    (i32.xor (i32.mul (local.get 0) (i32.const 77777)) (i32.const -32100))
+    (i64.rotl (i64.xor (local.get 1) (i64.const 123456789)) (i64.const 30))
     (f32.abs (local.get 2))
     (f64.add (local.get 3) (f64.const 1.25)))`
   const module = binaryen.parseText(`(module
@@ -81,7 +82,9 @@ test('a shared call preserves multiple live values of different types in stack o
       const resultTypes = Array.from({ length: decoded.getNumFunctions() }, (_, i) =>
         binaryen.expandType(binaryen.getFunctionInfo(decoded.getFunctionByIndex(i)).results),
       )
-      assert(resultTypes.some(t => t.length === 4))
+      assert(output.byteLength < input.byteLength)
+      assert(resultTypes.length > 2)
+      assert(resultTypes.every(t => t.length <= 1))
     } finally {
       decoded.dispose()
     }

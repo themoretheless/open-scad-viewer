@@ -198,12 +198,13 @@ opt-level = 2
 opt-level = "z"
 
 # Native kernel evaluation: measured 2x faster `Model::validate` (gear 12/32/60 teeth:
-# 32.8/87.6/116.5 -> 17.0/44.9/61.1 ms) than "z". The browser kernel keeps "z" through
-# scripts/build-geometry-kernels.mjs, so the shipped WASM bytes do not change.
+# 32.8/87.6/116.5 -> 17.0/44.9/61.1 ms) than "z". The browser kernel keeps "z" for this
+# crate through scripts/build-geometry-kernels.mjs.
 [profile.release.package.nurbs-core]
 opt-level = 3
 
-# Split out of nurbs-core (plan O3); keeps the same native and browser profiles.
+# Split out of nurbs-core (plan O3). The browser kernel builds these three for speed as well:
+# five NIST parts open in 24.9 instead of 32.1 s for 144 KB more to download.
 [profile.release.package.nurbs-numerics]
 opt-level = 3
 

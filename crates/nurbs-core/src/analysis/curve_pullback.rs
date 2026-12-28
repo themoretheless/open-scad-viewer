@@ -198,7 +198,9 @@ fn project_point(
     // within the bias of an authored knot back onto it when that improves the
     // actual lift.
     for axis in 0..2 {
-        let Some(period) = periods[axis] else { continue };
+        let Some(period) = periods[axis] else {
+            continue;
+        };
         let (knots, degree, count) = if axis == 0 {
             (&s.knots_u, s.degree_u, s.control_points.len())
         } else {
@@ -248,7 +250,13 @@ fn sample_source(
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>)> {
     let [a, b] = c.domain();
     let parameters: Vec<f64> = (0..=segments)
-        .map(|index| if index == segments { b } else { a + (b - a) * index as f64 / segments as f64 })
+        .map(|index| {
+            if index == segments {
+                b
+            } else {
+                a + (b - a) * index as f64 / segments as f64
+            }
+        })
         .collect();
     let uv = sample_parameters(c, s, &parameters, limits, evaluations)?;
     Ok((parameters, uv))
@@ -264,7 +272,10 @@ fn sample_parameters(
     limits: Limits,
     evaluations: &mut usize,
 ) -> Result<Vec<Vec<f64>>> {
-    check(!parameters.is_empty(), "Pullback sampling needs at least one parameter")?;
+    check(
+        !parameters.is_empty(),
+        "Pullback sampling needs at least one parameter",
+    )?;
     let domains = domains(s);
     let periods = chart_periods(s, domains);
     let starts = |axis: usize| -> Vec<f64> {
@@ -290,7 +301,9 @@ fn sample_parameters(
         }
         if values.len() > 6 {
             let stride = values.len() as f64 / 6.;
-            values = (0..6).map(|i| values[(i as f64 * stride) as usize]).collect();
+            values = (0..6)
+                .map(|i| values[(i as f64 * stride) as usize])
+                .collect();
         }
         values
     };
@@ -366,7 +379,9 @@ fn sample_parameters(
         }
     }
     for axis in 0..2 {
-        let Some(period) = periods[axis] else { continue };
+        let Some(period) = periods[axis] else {
+            continue;
+        };
         let min = uv.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
         let max = uv.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
         if !(max - min).is_finite() || max - min > period * (1. + 1e-6) {
@@ -399,6 +414,46 @@ const LINES_BEFORE_CUBICS: usize = 1;
 /// pass inside a coarse file tolerance where a cubic would be far closer.
 const CHART_LINE_TOLERANCE: f64 = 1e-7;
 
+/// How many clock places a proposal is looked at before its proof.
+const LOOKS: usize = 64;
+
+/// A clock place where a proposal plainly leaves the curve. One evaluated point
+/// is enough to turn a proposal down, while its proof first composes the whole
+/// curve with the surface.
+fn plain_miss(c: &Curve, p: &Curve, s: &Surface, tolerance: f64) -> Option<f64> {
+    let limit = tolerance * (1. + 1e-6);
+    let ([a, b], [pa, pb]) = (c.domain(), p.domain());
+    // Halves first, then quarters: a wrong proposal is mostly wrong everywhere.
+    let mut step = LOOKS;
+    while step > 1 {
+        for k in (step / 2..LOOKS).step_by(step) {
+            let t = k as f64 / LOOKS as f64;
+            let at = p.evaluate_validated(pa + (pb - pa) * t).ok()?.point;
+            let on = s.evaluate_across_seam(at[0], at[1]).ok()?.point;
+            let point = c.evaluate_validated(a + (b - a) * t).ok()?.point;
+            let d = sub(&point, &on);
+            if dot(d, d) > limit * limit {
+                return Some(t);
+            }
+        }
+        step /= 2;
+    }
+    None
+}
+
+/// The proof of a proposal, or a mismatch seen without one.
+fn judge(c: &Curve, p: &Curve, s: &Surface, tolerance: f64, cells: usize) -> Result<Agreement> {
+    if let Some(t) = plain_miss(c, p, s, tolerance) {
+        return Ok(Agreement {
+            status: Status::Mismatch,
+            cells: 1,
+            witness: Some(t),
+            witness_distance: None,
+        });
+    }
+    curve_surface_agreement::verify(c, p, s, false, tolerance, cells)
+}
+
 /// Find a UV representation, not a unique/nearest inverse. Affine candidates
 /// retain degree, weights and knots. General candidates use bounded Newton
 /// proposals and dyadic polylines. Every accepted pcurve passes the same full
@@ -425,11 +480,10 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
     };
     if let Some(p) = affine_candidate(c, s) {
         let p = projected_graph::compact_line(&p).unwrap_or(p);
-        let proof = curve_surface_agreement::verify(
+        let proof = judge(
             c,
             &p,
             s,
-            false,
             limits.tolerance,
             limits.agreement_cells.min(100000),
         )?;
@@ -452,11 +506,10 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
             }
         }
         if bounded != p && out.agreement_cells < limits.agreement_cells {
-            let proof = curve_surface_agreement::verify(
+            let proof = judge(
                 c,
                 &bounded,
                 s,
-                false,
                 limits.tolerance,
                 (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
             )?;
@@ -485,12 +538,13 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
                 pole[k] = pole[k].clamp(domain[k][0], domain[k][1]);
             }
         }
-        if let Some(line) = projected_graph::compact_line(&p) { p = line; }
-        let proof = curve_surface_agreement::verify(
+        if let Some(line) = projected_graph::compact_line(&p) {
+            p = line;
+        }
+        let proof = judge(
             c,
             &p,
             s,
-            false,
             limits.tolerance,
             (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(4096),
         )?;
@@ -523,11 +577,10 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
         } else {
             limits.tolerance
         };
-        let proof = curve_surface_agreement::verify(
+        let proof = judge(
             c,
             &p,
             s,
-            false,
             tolerance,
             (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
         )?;

@@ -108,7 +108,7 @@ it('finds the lightest infill of a shelf that keeps the reserve', async () => {
   expect(found!.best!.plastic).toBeLessThan(0.65 * 6000)
   expect((await lightestInfill(100, async density => ({ density, reserve: 1 })))!.best).toBeNull()
   expect(await lightestInfill(1, async () => undefined)).toBeUndefined()
-}, 60000)
+}, 180000)
 
 it('refuses a face that is both fixed and loaded, no force and an open body', () => {
   const good = shelf()

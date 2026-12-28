@@ -16,15 +16,24 @@ fn piecewise_first(
     // three cubic pieces per span; a closed four-span turn needs four.
     let candidates: &[usize] = if span_count <= 3 { &[3, 4, 8] } else { &[4, 8] };
     for &per_span in candidates {
-        if span_count * per_span > limits.max_segments || out.agreement_cells >= limits.agreement_cells {
+        if span_count * per_span > limits.max_segments
+            || out.agreement_cells >= limits.agreement_cells
+        {
             continue;
         }
-        if let Ok(p) = piecewise_hermite_pcurve(c, s, &source_breaks(c), per_span, false, limits, &mut out.evaluations) {
-            let proof = curve_surface_agreement::verify(
+        if let Ok(p) = piecewise_hermite_pcurve(
+            c,
+            s,
+            &source_breaks(c),
+            per_span,
+            false,
+            limits,
+            &mut out.evaluations,
+        ) {
+            let proof = judge(
                 c,
                 &p,
                 s,
-                false,
                 limits.tolerance,
                 (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
             )?;
@@ -86,7 +95,11 @@ fn lifted_slope(
     if ce.d1.is_none() {
         let mut eps = (b - a) * 1e-6;
         for _ in 0..6 {
-            let probe = if side >= 0. { (t + eps).min(b) } else { (t - eps).max(a) };
+            let probe = if side >= 0. {
+                (t + eps).min(b)
+            } else {
+                (t - eps).max(a)
+            };
             if probe == t {
                 eps *= 10.;
                 continue;
@@ -142,12 +155,18 @@ fn lifted_slope(
         index.saturating_sub(1)
     };
     let neighbor = if neighbor == index {
-        if index > 0 { index - 1 } else { 1.min(parameters.len() - 1) }
+        if index > 0 {
+            index - 1
+        } else {
+            1.min(parameters.len() - 1)
+        }
     } else {
         neighbor
     };
     let dt = parameters[neighbor] - t;
-    Ok(std::array::from_fn(|k| (uv[neighbor][k] - uv[index][k]) / dt))
+    Ok(std::array::from_fn(|k| {
+        (uv[neighbor][k] - uv[index][k]) / dt
+    }))
 }
 
 /// Add a sample wherever the trace crosses an interior knot line of the surface.
@@ -183,7 +202,9 @@ fn insert_knot_crossings(
                 };
                 // A sample already on the line, up to rounding, needs no other one.
                 let margin = 1e-9 * (domains[axis][1] - domains[axis][0]);
-                if (from - line) * (to - line) >= 0. || (from - line).abs().min((to - line).abs()) <= margin {
+                if (from - line) * (to - line) >= 0.
+                    || (from - line).abs().min((to - line).abs()) <= margin
+                {
                     continue;
                 }
                 let (mut low, mut high) = (parameters[i - 1], parameters[i]);
@@ -195,7 +216,15 @@ fn insert_knot_crossings(
                     }
                     let point = c.evaluate_validated(middle)?.point;
                     *evaluations += 1;
-                    project_point(s, &point, &mut at, domains, periods, limits.max_iterations, evaluations)?;
+                    project_point(
+                        s,
+                        &point,
+                        &mut at,
+                        domains,
+                        periods,
+                        limits.max_iterations,
+                        evaluations,
+                    )?;
                     if (at[axis] - line) * (from - line) > 0. {
                         low = middle;
                     } else {
@@ -241,7 +270,11 @@ fn piecewise_hermite_pcurve(
                 continue;
             }
             // The sum rounds, so the last sample is the break itself.
-            parameters.push(if step == per_span { t1 } else { t0 + (t1 - t0) * step as f64 / per_span as f64 });
+            parameters.push(if step == per_span {
+                t1
+            } else {
+                t0 + (t1 - t0) * step as f64 / per_span as f64
+            });
         }
     }
     let mut uv = sample_parameters(c, s, &parameters, limits, evaluations)?;
@@ -334,19 +367,20 @@ pub(super) fn hermite_proposal(
                 return Ok(Some(found));
             }
         }
-        let project_at = |t: f64, seed: &mut [f64; 2], evaluations: &mut usize| -> Result<[f64; 2]> {
-            let point = c.evaluate_validated(t)?.point;
-            *evaluations += 1;
-            project_point(
-                s,
-                &point,
-                seed,
-                domains_chart,
-                periods,
-                limits.max_iterations,
-                evaluations,
-            )
-        };
+        let project_at =
+            |t: f64, seed: &mut [f64; 2], evaluations: &mut usize| -> Result<[f64; 2]> {
+                let point = c.evaluate_validated(t)?.point;
+                *evaluations += 1;
+                project_point(
+                    s,
+                    &point,
+                    seed,
+                    domains_chart,
+                    periods,
+                    limits.max_iterations,
+                    evaluations,
+                )
+            };
         let mut segments = if limits.tolerance < 1e-3 {
             32
         } else if s.degree_u + s.degree_v >= 4 {
@@ -358,7 +392,9 @@ pub(super) fn hermite_proposal(
         };
         while segments <= 64 {
             if segments > limits.max_segments || out.agreement_cells >= limits.agreement_cells {
-                if segments > limits.max_segments { break; }
+                if segments > limits.max_segments {
+                    break;
+                }
                 segments *= 2;
                 continue;
             }
@@ -377,14 +413,22 @@ pub(super) fn hermite_proposal(
             let mut seed_end = [uv[uv.len() - 1][0], uv[uv.len() - 1][1]];
             if let (Ok(near_start), Ok(nearer_start)) = (
                 project_at(parameters[0] + delta, &mut seed_start, &mut out.evaluations),
-                project_at(parameters[0] + 2. * delta, &mut seed_start, &mut out.evaluations),
+                project_at(
+                    parameters[0] + 2. * delta,
+                    &mut seed_start,
+                    &mut out.evaluations,
+                ),
             ) {
                 start_tangent = (0..uv[0].len())
                     .map(|k| (-3. * uv[0][k] + 4. * near_start[k] - nearer_start[k]) / (2. * delta))
                     .collect();
             }
             if let (Ok(near_end), Ok(nearer_end)) = (
-                project_at(parameters[parameters.len() - 1] - delta, &mut seed_end, &mut out.evaluations),
+                project_at(
+                    parameters[parameters.len() - 1] - delta,
+                    &mut seed_end,
+                    &mut out.evaluations,
+                ),
                 project_at(
                     parameters[parameters.len() - 1] - 2. * delta,
                     &mut seed_end,
@@ -401,11 +445,10 @@ pub(super) fn hermite_proposal(
                 interpolate_curve_with_end_tangents(&parameters, &uv, &start_tangent, &end_tangent)
             {
                 keep_inside(&mut p, s);
-                let proof = curve_surface_agreement::verify(
+                let proof = judge(
                     c,
                     &p,
                     s,
-                    false,
                     limits.tolerance,
                     (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
                 )?;
@@ -417,9 +460,16 @@ pub(super) fn hermite_proposal(
             }
             segments *= 2;
         }
-        let mut attempts = [(8usize, false), (16, false), (32, false), (4, true), (8, true), (16, true)]
-            .map(|(per_span, split)| (&every, per_span, split))
-            .to_vec();
+        let mut attempts = [
+            (8usize, false),
+            (16, false),
+            (32, false),
+            (4, true),
+            (8, true),
+            (16, true),
+        ]
+        .map(|(per_span, split)| (&every, per_span, split))
+        .to_vec();
         let rough = rough_breaks(c);
         if rough.len() < every.len() {
             attempts.extend([32, 64].map(|total| (&rough, total / (rough.len() - 1), true)));
@@ -432,12 +482,19 @@ pub(super) fn hermite_proposal(
             {
                 continue;
             }
-            if let Ok(p) = piecewise_hermite_pcurve(c, s, breaks, per_span, split_at_surface_knots, limits, &mut out.evaluations) {
-                let proof = curve_surface_agreement::verify(
+            if let Ok(p) = piecewise_hermite_pcurve(
+                c,
+                s,
+                breaks,
+                per_span,
+                split_at_surface_knots,
+                limits,
+                &mut out.evaluations,
+            ) {
+                let proof = judge(
                     c,
                     &p,
                     s,
-                    false,
                     limits.tolerance,
                     (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
                 )?;
@@ -451,4 +508,3 @@ pub(super) fn hermite_proposal(
     }
     Ok(None)
 }
-

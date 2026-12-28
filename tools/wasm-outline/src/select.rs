@@ -9,9 +9,11 @@ use std::{cmp::Reverse, collections::BTreeMap};
 const WINDOWS: [usize; 21] = [
     90, 72, 56, 44, 34, 26, 21, 18, 16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2,
 ];
-// Returning an ordered stack prefix does not require extra caller locals.
-// Keep result arity small to avoid outlining large live operand stacks.
-const MAX_RESULTS: usize = 4;
+// One value at most. An x64 engine has two registers for integer results and passes the
+// third over the stack. In Node 20 on Windows a pointer returned that way trapped every SVG
+// request, while arm64 and newer x64 engines were fine. The compiler itself never returns
+// several values, so an engine sees them only from here.
+const MAX_RESULTS: usize = 1;
 const MAX_LOCALS: usize = 12;
 const MAX_ARGS: usize = 16;
 type Site = (usize, Vec<u8>);
