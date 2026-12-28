@@ -130,3 +130,18 @@ show sketch(
   const built = await new HeadlessGeometryService().compile(compileRushGraph(document).source)
   expect(built.analysis.volume).toBeCloseTo(600, 3)
 })
+
+it('says what a loaded arm asks of its joint', () => {
+  const { document } = compileRushFrontend(`// @rush/1
+bar = box([100mm, 4mm, 4mm])
+show assembly(
+  base: {part: bar, anchors: {pin: {at: [0mm, 0mm, 0mm], turn: [90deg, 0deg, 0deg]}}},
+  arm: {part: bar, on: "base.pin", by: "end", hinge: 60deg, limits: [0deg, 90deg], friction: 5,
+    mass: {grams: 200, center: [50mm, 0mm, 0mm]}, anchors: {end: {}}}
+)`)
+  const compiled = compileRushGraph(document)
+  const { load } = compiled.mechanisms![0]!.drives[0]!
+  expect(load!.inertia).toBeCloseTo(200 * 50 ** 2, 1)
+  expect(load!.holding).toBeCloseTo(0.2 * 9.80665 * 25, 4)
+  expect(load).toMatchObject({ inertia_change: 0, friction: 5 })
+})

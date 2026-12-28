@@ -89,6 +89,14 @@ const mechanismSchema = z.object({
       kind: z.enum(['revolute', 'slider']),
       status: z.enum(['moves', 'locked', 'undecided']),
       rates: z.array(z.object({ component: z.string(), rate: z.number() })),
+      load: z
+        .object({
+          inertia: z.number(),
+          inertia_change: z.number().nullable(),
+          holding: z.number(),
+          friction: z.number(),
+        })
+        .optional(),
     }),
   ),
   closures: z.array(

@@ -1,7 +1,22 @@
 use super::*;
 impl<'a> Emitter<'a> {
-    pub(super) fn emit_mechanism_or_control_node(&mut self, cx: NativeEmitCtx<'a, '_>) -> Result<()> {
-        let NativeEmitCtx { item, key, op, nodes, scope, current, depth, expected, parent, allow_assembly, source_start } = cx;
+    pub(super) fn emit_mechanism_or_control_node(
+        &mut self,
+        cx: NativeEmitCtx<'a, '_>,
+    ) -> Result<()> {
+        let NativeEmitCtx {
+            item,
+            key,
+            op,
+            nodes,
+            scope,
+            current,
+            depth,
+            expected,
+            parent,
+            allow_assembly,
+            source_start,
+        } = cx;
         let fail = |code: &str, message: &str| Error::new(code, current, message);
         match op {
             "planetary_spinner" => {
@@ -155,9 +170,31 @@ impl<'a> Emitter<'a> {
                             if let Some(free) = j.get("free") {
                                 joint["free"] = free.clone();
                             }
+                            if let Some(friction) = j.get("friction") {
+                                let at = format!("{prefix}/joint/friction");
+                                joint["friction"] =
+                                    json!(self.value(friction, scope, current, &at, SCALAR)?);
+                            }
                             mate["joint"] = joint;
                         }
                         component["mate"] = mate;
+                    }
+                    if let Some(m) = c.get("mass") {
+                        let at = |field: &str| format!("{prefix}/mass/{field}");
+                        let mut mass = json!({
+                            "grams": self.value(&m["grams"], scope, current, &at("grams"), SCALAR)?,
+                            "center": self.vector(&m["center"], scope, current, &at("center"), LENGTH)?,
+                        });
+                        if let Some(inertia) = m.get("inertia") {
+                            mass["inertia"] = json!(self.vector(
+                                inertia,
+                                scope,
+                                current,
+                                &at("inertia"),
+                                SCALAR
+                            )?);
+                        }
+                        component["mass"] = mass;
                     }
                     components.push(component);
                 }
@@ -456,8 +493,7 @@ impl<'a> Emitter<'a> {
                 self.lines.push("}".into());
             }
             "offset" => {
-                let distance =
-                    self.value(&item["distance"], scope, current, "distance", LENGTH)?;
+                let distance = self.value(&item["distance"], scope, current, "distance", LENGTH)?;
                 let (name, corners) = match item["mode"].as_str() {
                     Some("delta") => ("delta", ""),
                     Some("chamfer") => ("delta", ",chamfer=true"),

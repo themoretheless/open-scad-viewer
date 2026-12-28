@@ -233,4 +233,21 @@ these are the speeds. By virtual work, and without friction, they give the force
 too: a torque `M` in N·mm at the crank balances a force `F = M / (rate * 180 / pi)`
 in N at a slider that moves `rate` mm per degree. `status` is `locked` when the
 joint cannot move, and `undecided` when freedom is left or a dead point is
-reached. Masses, inertia and friction are not computed.
+reached.
+
+A component takes `mass: 20` (grams, at its origin) or
+`mass: {grams: 20, center: [x, y, z], inertia: [x, y, z]}`: the center in the frame
+of the part, the moments about it in g·mm² around the axes of the part. `rush_report`
+gives the volume that a density turns into a mass. A joint takes `friction`, a constant
+moment in N·mm (hinge) or force in N (slider). Then every driven joint also has a
+`load`, in open chains too:
+
+- `inertia`: g·mm² for a hinge, g for a slider, with the free joints following;
+- `inertia_change`: how it changes per radian or millimetre, `null` at a dead point;
+- `holding`: the moment or force that holds the weight up, with down along -Z of the assembly;
+- `friction`: the moment or force that friction takes from the joint.
+
+The joint needs `holding ± friction + 1e-6 * (inertia * a + inertia_change * v² / 2)`
+in N·mm or N at a speed `v` and an acceleration `a` in radians or millimetres per
+second. Every driven joint is taken alone, with the others at rest. Friction that
+grows with the pressure in a joint is not computed.

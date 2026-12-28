@@ -10,8 +10,18 @@ export type AssemblyComponent = {
     own_anchor: string
     gap: number
     rotation: [number, number, number]
-    joint?: { kind: 'revolute' | 'slider'; position: number; min: number; max: number; free?: boolean }
+    joint?: {
+      kind: 'revolute' | 'slider'
+      position: number
+      min: number
+      max: number
+      free?: boolean
+      /** N·mm in a hinge, N in a slider. */
+      friction?: number
+    }
   }
+  /** The center in the frame of the part, the moments about it in g·mm². */
+  mass?: { grams: number; center: [number, number, number]; inertia?: [number, number, number] }
 }
 export type Matrix = number[]
 export type PlacedAssemblyComponent = {
@@ -33,6 +43,11 @@ export type MechanismReport = {
     kind: 'revolute' | 'slider'
     status: 'moves' | 'locked' | 'undecided'
     rates: Array<{ component: string; rate: number }>
+    /**
+     * What the masses and the friction ask of the joint. The load in N·mm or N is
+     * holding ± friction + 1e-6 * (inertia * a + inertia_change * v² / 2), with a and v per radian or mm.
+     */
+    load?: { inertia: number; inertia_change: number | null; holding: number; friction: number }
   }>
   closures: Array<{ id: string; kind: 'point' | 'hinge' | 'slide'; gap_mm: number; gap_degrees: number }>
 }

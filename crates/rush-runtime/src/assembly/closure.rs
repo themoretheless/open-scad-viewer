@@ -4,6 +4,10 @@ use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 use value_codec::{Value, json};
 
+#[path = "load.rs"]
+mod load;
+use load::{Body, Driven};
+
 const MAX_JOINTS: usize = 16;
 const MAX_STEPS: usize = 200;
 /// Chains meet when their anchors are this close, in millimetres and in radians.
@@ -27,6 +31,7 @@ struct Mechanism<'a> {
     components: HashMap<&'a str, &'a Value>,
     joints: Vec<Joint<'a>>,
     closures: Vec<Closure<'a>>,
+    bodies: Vec<Body<'a>>,
     /// The size of the parts: how far a turn by one radian moves something.
     size: f64,
     path: &'a str,
@@ -48,20 +53,20 @@ impl Gap {
 }
 
 /// Gives every free joint the position that closes the chains, nearest to the one it has.
-/// Returns what was found, or nothing when the assembly has no closures.
+/// Returns what was found, or nothing when the assembly has neither closures nor masses.
 pub fn close(components: &mut [Value], closures: &[Value], path: &str) -> Result<Option<Value>> {
     let refused = |message: &str| Error::new("invalid_assembly", path, message);
     let free = components.iter().filter(|c| is_free(c)).count();
-    if closures.is_empty() {
-        return if free == 0 {
-            Ok(None)
-        } else {
-            Err(refused(
-                "A free joint needs a closure that decides its position.",
-            ))
-        };
+    if closures.is_empty() && free > 0 {
+        return Err(refused(
+            "A free joint needs a closure that decides its position.",
+        ));
     }
-    if !(1..=MAX_JOINTS).contains(&free) {
+    if closures.is_empty() && !load::loaded(components) {
+        return Ok(None);
+    }
+    super::check(components, path)?;
+    if !closures.is_empty() && !(1..=MAX_JOINTS).contains(&free) {
         return Err(refused("Closures need from 1 to 16 free joints."));
     }
     let (report, found) = {
@@ -140,8 +145,10 @@ impl<'a> Mechanism<'a> {
                 ));
             }
         }
+        let bodies = load::bodies(components, path)?;
         let components = components_by_id(components, path)?;
         Ok(Self {
+            bodies,
             components,
             joints,
             closures,
@@ -150,15 +157,20 @@ impl<'a> Mechanism<'a> {
         })
     }
 
-    /// World frames of both ends of every closure.
-    fn ends(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<[Matrix; 2]>> {
+    /// Places parts with the free joints, and maybe a driven one, moved.
+    fn solver(&self, positions: &[f64], drive: Drive<'a>) -> Solver<'a> {
         let positions = self
             .joints
             .iter()
             .map(|j| j.component)
             .zip(positions.iter().copied())
             .chain(drive);
-        let mut solver = Solver::new(self.components.clone(), positions.collect(), self.path);
+        Solver::new(self.components.clone(), positions.collect(), self.path)
+    }
+
+    /// World frames of both ends of every closure.
+    fn ends(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<[Matrix; 2]>> {
+        let mut solver = self.solver(positions, drive);
         let mut world = |(component, anchor): (&'a str, &'a str)| -> Result<Matrix> {
             Ok(multiply(
                 solver.solve(component)?,
@@ -171,12 +183,8 @@ impl<'a> Mechanism<'a> {
             .collect()
     }
 
-    fn residuals(&self, positions: &[f64]) -> Result<Vec<f64>> {
-        self.driven(positions, None)
-    }
-
-    /// How far the closures are open when a joint that is not free is moved.
-    fn driven(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<f64>> {
+    /// How far the closures are open, maybe with a joint moved that is not free.
+    fn residuals(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<f64>> {
         let mut out = Vec::with_capacity(6 * self.closures.len());
         for (closure, [a, b]) in self.closures.iter().zip(self.ends(positions, drive)?) {
             let apart: [f64; 3] = std::array::from_fn(|i| b[4 * i + 3] - a[4 * i + 3]);
@@ -195,8 +203,8 @@ impl<'a> Mechanism<'a> {
         Ok(out)
     }
 
-    fn gaps(&self, positions: &[f64]) -> Result<Vec<Gap>> {
-        let residuals = self.residuals(positions)?;
+    fn gaps(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<Gap>> {
+        let residuals = self.residuals(positions, drive)?;
         let mut rest = residuals.as_slice();
         let mut take = |count: usize| {
             let (now, later) = rest.split_at(count);
@@ -215,12 +223,12 @@ impl<'a> Mechanism<'a> {
     }
 
     /// Columns of derivatives by the steps of every joint.
-    fn derivatives(&self, positions: &[f64]) -> Result<Vec<Vec<f64>>> {
+    fn derivatives(&self, positions: &[f64], drive: Drive<'a>) -> Result<Vec<Vec<f64>>> {
         let half = 1e-5 * self.size;
         let moved = |i: usize, by: f64| {
             let mut positions = positions.to_vec();
             positions[i] += by * self.joints[i].unit;
-            self.residuals(&positions)
+            self.residuals(&positions, drive)
         };
         (0..positions.len())
             .map(|i| {
@@ -240,7 +248,7 @@ impl<'a> Mechanism<'a> {
             let position = self.components[joint.component]["mate"]["joint"]["position"].as_f64();
             at.push(position.unwrap_or(0.).clamp(joint.low, joint.high));
         }
-        let (mut best, mut steps) = self.descend(at.clone())?;
+        let (mut best, mut steps) = self.descend(at.clone(), None)?;
         // Stretched or folded chains pull along themselves only, so a search from there may
         // not start at all. Bent a little to either side they show what is possible.
         for bend in [0.1, -0.1, 0.7, -0.7] {
@@ -255,14 +263,14 @@ impl<'a> Mechanism<'a> {
                     let side = if i % 2 == 0 { bend } else { -bend / 2. };
                     (position + side * self.size * joint.unit).clamp(joint.low, joint.high)
                 });
-            let (other, more) = self.descend(bent.collect())?;
+            let (other, more) = self.descend(bent.collect(), None)?;
             steps += more;
-            if square(&self.residuals(&other)?) < square(&self.residuals(&best)?) {
+            if square(&self.residuals(&other, None)?) < square(&self.residuals(&best, None)?) {
                 best = other;
             }
         }
         let at = best;
-        let gaps = self.gaps(&at)?;
+        let gaps = self.gaps(&at, None)?;
         for (closure, gap) in self.closures.iter().zip(&gaps) {
             if !gap.met() {
                 let message = format!(
@@ -278,19 +286,19 @@ impl<'a> Mechanism<'a> {
     }
 
     fn met(&self, at: &[f64]) -> Result<bool> {
-        Ok(self.gaps(at)?.iter().all(Gap::met))
+        Ok(self.gaps(at, None)?.iter().all(Gap::met))
     }
 
     /// Follows the slope down to a place where the chains come no closer.
-    fn descend(&self, mut at: Vec<f64>) -> Result<(Vec<f64>, usize)> {
-        let mut open = self.residuals(&at)?;
+    fn descend(&self, mut at: Vec<f64>, drive: Drive<'a>) -> Result<(Vec<f64>, usize)> {
+        let mut open = self.residuals(&at, drive)?;
         let mut damping = 1e-3;
         let mut steps = 0;
         while steps < MAX_STEPS && square(&open) > (1e-10 * self.size).powi(2) {
             steps += 1;
-            let columns = self.derivatives(&at)?;
+            let columns = self.derivatives(&at, drive)?;
             let next = self.moved(&at, &columns, &open, damping);
-            let left = self.residuals(&next)?;
+            let left = self.residuals(&next, drive)?;
             if square(&left) < square(&open) {
                 let gained = 1. - square(&left) / square(&open);
                 (at, open) = (next, left);
@@ -350,9 +358,30 @@ impl<'a> Mechanism<'a> {
         next
     }
 
-    /// How fast the free joints follow each of the others, in units of their positions.
+    /// How the ends of the closures move apart when only the driven joint moves.
+    fn pull(&self, at: &[f64], driven: Driven<'a>) -> Result<Vec<f64>> {
+        let half = 1e-5 * self.size;
+        let step = half * unit(self.size, driven.turns);
+        let moved = |by: f64| self.residuals(at, Some((driven.id, driven.position + by)));
+        Ok(moved(step)?
+            .iter()
+            .zip(moved(-step)?)
+            .map(|(a, b)| (a - b) / (2. * half))
+            .collect())
+    }
+
+    /// Units of every free joint per unit of the driven one, or nothing when it is locked.
+    fn rates(&self, at: &[f64], driven: Driven<'a>) -> Result<Option<Vec<f64>>> {
+        let columns = self.derivatives(at, Some((driven.id, driven.position)))?;
+        let scale = unit(self.size, driven.turns);
+        let steps = self.follow(&columns, &self.pull(at, driven)?);
+        let rate = |(joint, step): (&Joint, f64)| step * joint.unit / scale;
+        Ok(steps.map(|steps| self.joints.iter().zip(steps).map(rate).collect()))
+    }
+
+    /// How fast the free joints follow each of the others, in units of their positions,
+    /// and what the masses and the friction ask of it.
     fn drives(&self, at: &[f64], freedom: usize) -> Result<Vec<Value>> {
-        let columns = self.derivatives(at)?;
         let mut drives = Vec::new();
         for (id, component) in &self.components {
             let joint = &component["mate"]["joint"];
@@ -360,39 +389,41 @@ impl<'a> Mechanism<'a> {
                 continue;
             };
             let kind = &joint["kind"];
-            let scale = unit(self.size, kind.as_str() == Some("revolute"));
-            let half = 1e-5 * self.size;
-            let moved = |by: f64| self.driven(at, Some((*id, position + by * scale)));
-            let pull: Vec<f64> = moved(half)?
-                .iter()
-                .zip(moved(-half)?)
-                .map(|(a, b)| (a - b) / (2. * half))
-                .collect();
-            // The joint is not part of the closed chains.
-            if square(&pull) < 1e-16 {
-                continue;
-            }
+            let driven = Driven {
+                id,
+                position,
+                turns: kind.as_str() == Some("revolute"),
+            };
             let rates = if freedom == 0 {
-                self.follow(&columns, &pull)
+                self.rates(at, driven)?
             } else {
                 None
             };
+            let load = match &rates {
+                Some(rates) => self.load(at, driven, rates)?,
+                None => None,
+            };
+            // The joint is not part of the closed chains and carries nothing.
+            if load.is_none() && square(&self.pull(at, driven)?) < 1e-16 {
+                continue;
+            }
             let status = match (&rates, freedom) {
                 (Some(_), _) => "moves",
                 (None, 0) => "locked",
                 _ => "undecided",
             };
-            let rate = |(joint, step): (&Joint, f64)| json!({"component": joint.component, "rate": step * joint.unit / scale});
-            let rates: Vec<Value> = self
-                .joints
-                .iter()
+            let rate =
+                |(joint, rate): (&Joint, f64)| json!({"component": joint.component, "rate": rate});
+            let rates: Vec<Value> = (self.joints.iter())
                 .zip(rates.unwrap_or_default())
                 .map(rate)
                 .collect();
-            drives.push((
-                *id,
-                json!({"component": id, "kind": kind, "status": status, "rates": rates}),
-            ));
+            let mut drive =
+                json!({"component": id, "kind": kind, "status": status, "rates": rates});
+            if let Some(load) = load {
+                drive["load"] = load;
+            }
+            drives.push((*id, drive));
         }
         drives.sort_by_key(|(id, _)| *id);
         Ok(drives.into_iter().map(|(_, drive)| drive).collect())
@@ -420,7 +451,7 @@ impl<'a> Mechanism<'a> {
 
     /// Directions in which the closed mechanism can still move.
     fn freedom(&self, at: &[f64]) -> Result<usize> {
-        let columns = self.derivatives(at)?;
+        let columns = self.derivatives(at, None)?;
         let mut normal = [[0.; MAX_JOINTS]; MAX_JOINTS];
         for (i, a) in columns.iter().enumerate() {
             for (j, b) in columns.iter().enumerate() {

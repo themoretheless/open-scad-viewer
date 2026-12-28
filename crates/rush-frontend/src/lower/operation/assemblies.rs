@@ -111,7 +111,24 @@ fn anchor(owner: &str, id: &str, value: V) -> R<J> {
     Ok(json!({"id": id, "origin": origin, "rotation": rotation}))
 }
 
-/// `hinge: angle` or `slide: length` with `limits` and `free`.
+/// `mass: 120`, or `mass: {grams: 120, center: [x, y, z], inertia: [x, y, z]}`.
+fn mass_of(owner: &str, value: V) -> R<J> {
+    if !matches!(value, V::Record(..)) {
+        return Ok(json!({"grams": raw(value)?, "center": zero()}));
+    }
+    let mut record = Record::new(format!("{owner} mass"), value)?;
+    let mut mass = json!({
+        "grams": raw(record.need("grams")?)?,
+        "center": record.raw("center")?.unwrap_or_else(zero),
+    });
+    if let Some(inertia) = record.raw("inertia")? {
+        mass["inertia"] = inertia;
+    }
+    record.end()?;
+    Ok(mass)
+}
+
+/// `hinge: angle` or `slide: length` with `limits`, `free` and `friction`.
 fn joint(record: &mut Record) -> R<Option<J>> {
     let (kind, position) = match (record.raw("hinge")?, record.raw("slide")?) {
         (None, None) => return Ok(None),
@@ -140,6 +157,9 @@ fn joint(record: &mut Record) -> R<Option<J>> {
     let mut joint = json!({"kind": kind, "position": position, "min": raw(min)?, "max": raw(max)?});
     if record.truth("free")? == Some(true) {
         joint["free"] = json!(true);
+    }
+    if let Some(friction) = record.raw("friction")? {
+        joint["friction"] = friction;
     }
     Ok(Some(joint))
 }
@@ -275,6 +295,9 @@ impl Compiler {
         } else {
             let origin = record.raw("at")?.unwrap_or_else(zero);
             component["placement"] = json!({"origin": origin, "rotation": turn});
+        }
+        if let Some(mass) = record.take("mass") {
+            component["mass"] = mass_of(&record.owner, mass)?;
         }
         record.end()?;
         Ok(component)

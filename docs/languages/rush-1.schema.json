@@ -1118,6 +1118,9 @@
                             },
                             "free": {
                               "type": "boolean"
+                            },
+                            "friction": {
+                              "$ref": "#/$defs/__schema1"
                             }
                           },
                           "required": [
@@ -1135,6 +1138,53 @@
                         "own_anchor",
                         "gap",
                         "rotation"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "mass": {
+                      "type": "object",
+                      "properties": {
+                        "grams": {
+                          "$ref": "#/$defs/__schema1"
+                        },
+                        "center": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            },
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            },
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "inertia": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            },
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            },
+                            {
+                              "$ref": "#/$defs/__schema1"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      },
+                      "required": [
+                        "grams",
+                        "center"
                       ],
                       "additionalProperties": false
                     }
@@ -3489,6 +3539,9 @@
                                       },
                                       "free": {
                                         "type": "boolean"
+                                      },
+                                      "friction": {
+                                        "$ref": "#/$defs/__schema1"
                                       }
                                     },
                                     "required": [
@@ -3506,6 +3559,53 @@
                                   "own_anchor",
                                   "gap",
                                   "rotation"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "mass": {
+                                "type": "object",
+                                "properties": {
+                                  "grams": {
+                                    "$ref": "#/$defs/__schema1"
+                                  },
+                                  "center": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      },
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      },
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "inertia": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      },
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      },
+                                      {
+                                        "$ref": "#/$defs/__schema1"
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  }
+                                },
+                                "required": [
+                                  "grams",
+                                  "center"
                                 ],
                                 "additionalProperties": false
                               }

@@ -145,22 +145,28 @@ fn components_by_id<'a>(
     }
     Ok(by_id)
 }
-pub fn place(components: &[Value], path: &str) -> Result<Vec<Value>> {
-    let mut s = Solver::new(components_by_id(components, path)?, HashMap::new(), path);
+/// Every component has distinct anchors and one way to stand.
+fn check(components: &[Value], path: &str) -> Result<()> {
+    let refused = |message: String| Err(Error::new("invalid_assembly", path, message));
     for c in components {
         let id = c["id"].as_str().unwrap();
         let mut anchors = HashSet::new();
         for a in c["anchors"].as_array().unwrap() {
             if !anchors.insert(a["id"].as_str().unwrap()) {
-                return Err(s.err(format!("Duplicate anchor in {id}.")));
+                return refused(format!("Duplicate anchor in {id}."));
             }
         }
         if c["placement"].is_null() == c["mate"].is_null() {
-            return Err(s.err(format!(
+            return refused(format!(
                 "Component {id} must have exactly one placement or mate."
-            )));
+            ));
         }
     }
+    Ok(())
+}
+pub fn place(components: &[Value], path: &str) -> Result<Vec<Value>> {
+    let mut s = Solver::new(components_by_id(components, path)?, HashMap::new(), path);
+    check(components, path)?;
     let mut out = Vec::with_capacity(components.len());
     for c in components {
         let id = c["id"].as_str().unwrap();

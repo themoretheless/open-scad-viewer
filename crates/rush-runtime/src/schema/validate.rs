@@ -32,6 +32,7 @@ pub(super) enum Rule {
     Anchor,
     Mate,
     Joint,
+    Mass,
     Closure,
     ClosureEnd,
     SketchPoint,
@@ -442,6 +443,7 @@ pub(super) fn rule(value: &mut Value, path: &str, expected: Rule) -> Result<()> 
                 required("anchors", Rule::Array(&Rule::Anchor, 0, 32)),
                 optional("placement", Rule::Frame),
                 optional("mate", Rule::Mate),
+                optional("mass", Rule::Mass),
             ],
         )?,
         Rule::Anchor => object(
@@ -474,6 +476,16 @@ pub(super) fn rule(value: &mut Value, path: &str, expected: Rule) -> Result<()> 
                 required("min", Rule::Expr),
                 required("max", Rule::Expr),
                 optional("free", Rule::Bool),
+                optional("friction", Rule::Expr),
+            ],
+        )?,
+        Rule::Mass => object(
+            value,
+            path,
+            &[
+                required("grams", Rule::Expr),
+                required("center", Rule::Vector(3)),
+                optional("inertia", Rule::Vector(3)),
             ],
         )?,
         Rule::Closure => object(

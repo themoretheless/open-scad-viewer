@@ -89,3 +89,24 @@ fn mistakes_name_the_part_and_the_field() {
     assert!(refused(&sketch("{horizontal: \"a\"}")).contains("holds 2 names"));
     assert!(refused(&sketch("{distance: [\"a\", \"b\"]}")).contains("needs value"));
 }
+
+#[test]
+fn masses_and_friction_are_written_beside_the_joint() {
+    let source = r#"// @rush/1
+bar = box([10mm, 2mm, 2mm])
+show assembly(
+  base: {part: bar, anchors: {pin: [0mm, 0mm, 0mm]}},
+  arm: {part: bar, on: "base.pin", by: "end", hinge: 10deg, limits: [0deg, 90deg], friction: 4,
+    mass: {grams: 20, center: [5mm, 0mm, 0mm], inertia: [10, 20, 20]}, anchors: {end: {}}},
+  tip: {part: bar, on: "arm.end", by: "end", mass: 3, anchors: {end: {}}}
+)
+"#;
+    let found = rush_frontend::compile(source).unwrap();
+    let nodes = found["nodes"].as_array().unwrap();
+    let node = nodes.iter().find(|n| n["op"] == "assembly").unwrap();
+    let parts = node["components"].as_array().unwrap();
+    assert_eq!(parts[1]["mate"]["joint"]["friction"], 4);
+    assert_eq!(parts[1]["mass"]["grams"], 20);
+    assert_eq!(parts[1]["mass"]["inertia"][0], 10);
+    assert_eq!(parts[2]["mass"]["center"][2], 0);
+}
