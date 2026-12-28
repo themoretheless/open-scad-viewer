@@ -15,7 +15,10 @@
 //! Units: millimetres. Each boundary face carries the group id of the nearest
 //! input triangle so boundary conditions can be chosen by face groups.
 
+mod search;
+
 use crate::{Error, Result};
+pub(crate) use search::Nearest;
 use std::collections::HashMap;
 
 pub const MAX_GRID_CELLS: usize = 400_000;
@@ -247,14 +250,9 @@ impl Surface {
         omega / (4. * std::f64::consts::PI)
     }
 
-    /// Distance to one triangle.
-    pub(crate) fn distance_to(&self, p: V, triangle: usize) -> f64 {
-        let [a, b, c] = self.tri(triangle);
-        norm(sub(closest_on_triangle(p, a, b, c), p))
-    }
-
     /// Closest surface point and the triangle it lies on.
-    pub fn closest_point(&self, p: V) -> (V, usize) {
+    #[cfg(test)]
+    pub(crate) fn closest_point(&self, p: V) -> (V, usize) {
         let mut best = (p, 0, f64::INFINITY);
         for t in 0..self.triangles.len() {
             let [a, b, c] = self.tri(t);
@@ -317,9 +315,10 @@ pub fn mesh_surface(surface: &Surface, options: MeshOptions) -> Result<MeshRepor
             on_boundary[v] = true;
         }
     }
+    let nearest = Nearest::new(surface);
     let origin = nodes.clone();
     let target: Vec<Option<V>> = (0..nodes.len())
-        .map(|v| on_boundary[v].then(|| surface.closest_point(origin[v]).0))
+        .map(|v| on_boundary[v].then(|| nearest.point(origin[v]).0))
         .collect();
     let mut alpha: Vec<f64> = target
         .iter()
@@ -383,7 +382,7 @@ pub fn mesh_surface(surface: &Surface, options: MeshOptions) -> Result<MeshRepor
             let c = scale(add(add(nodes[f[0]], nodes[f[1]]), nodes[f[2]]), 1. / 3.);
             BoundaryFace {
                 nodes: f,
-                group: surface.group(surface.closest_point(c).1),
+                group: surface.group(nearest.point(c).1),
             }
         })
         .collect();
@@ -406,7 +405,7 @@ pub fn mesh_surface(surface: &Surface, options: MeshOptions) -> Result<MeshRepor
         .sum();
     let max_gap = (0..nodes.len())
         .filter(|&v| on_boundary[v])
-        .map(|v| norm(sub(surface.closest_point(nodes[v]).0, nodes[v])))
+        .map(|v| norm(sub(nearest.point(nodes[v]).0, nodes[v])))
         .fold(0., f64::max);
     Ok(MeshReport {
         mesh: TetMesh {
@@ -454,6 +453,8 @@ fn build_interior_grid(surface: &Surface, target_size_mm: f64) -> Result<Interio
             "Grid exceeds MAX_GRID_CELLS; increase target_size_mm",
         ));
     }
+    let mut inside = surface.inside_grid(lo, h, n);
+    drop_crumbs(&mut inside, n);
     let node_id = |i: usize, j: usize, k: usize| (k * (n[1] + 1) + j) * (n[0] + 1) + i;
     let mut map: HashMap<usize, usize> = HashMap::new();
     let mut nodes: Vec<V> = Vec::new();
@@ -461,12 +462,7 @@ fn build_interior_grid(surface: &Surface, target_size_mm: f64) -> Result<Interio
     for k in 0..n[2] {
         for j in 0..n[1] {
             for i in 0..n[0] {
-                let centre = [
-                    lo[0] + (i as f64 + 0.5) * h[0],
-                    lo[1] + (j as f64 + 0.5) * h[1],
-                    lo[2] + (k as f64 + 0.5) * h[2],
-                ];
-                if surface.winding_number(centre) < 0.5 {
+                if !inside[i + n[0] * (j + n[1] * k)] {
                     continue;
                 }
                 let mut corner = [0usize; 8];
@@ -502,6 +498,44 @@ fn build_interior_grid(surface: &Surface, target_size_mm: f64) -> Result<Interio
         nodes,
         tets,
     })
+}
+
+/// Removes pieces of less than a hundredth of the cells that share no side with the rest.
+///
+/// A thin place between cells leaves such pieces behind; they hang on an edge or
+/// on nothing, and no force could be balanced on them.
+fn drop_crumbs(inside: &mut [bool], [nx, ny, nz]: [usize; 3]) {
+    let total = inside.iter().filter(|x| **x).count();
+    let mut seen = vec![false; inside.len()];
+    for first in 0..inside.len() {
+        if !inside[first] || seen[first] {
+            continue;
+        }
+        seen[first] = true;
+        let mut piece = vec![first];
+        let mut next = 0;
+        while let Some(&at) = piece.get(next) {
+            next += 1;
+            let mut visit = |cell: usize| {
+                if inside[cell] && !seen[cell] {
+                    seen[cell] = true;
+                    piece.push(cell);
+                }
+            };
+            for (step, size) in [(1, nx), (nx, ny), (nx * ny, nz)] {
+                let place = at / step % size;
+                if place > 0 {
+                    visit(at - step);
+                }
+                if place + 1 < size {
+                    visit(at + step);
+                }
+            }
+        }
+        if piece.len() * 100 < total {
+            piece.iter().for_each(|&cell| inside[cell] = false);
+        }
+    }
 }
 
 /// Test and example helpers: closed prisms with face groups.
@@ -631,6 +665,24 @@ mod tests {
             6,
             "all six faces keep their groups: {groups:?}"
         );
+    }
+
+    #[test]
+    fn a_crumb_beside_the_body_is_left_out() {
+        let mut s = extrude(&rectangle(10., 10.), 0, 10.);
+        let crumb = extrude(&rectangle(1., 1.), 0, 1.);
+        let first = s.vertices_mm.len();
+        let aside = crumb.vertices_mm.iter().map(|p| add(*p, [12., 0., 0.]));
+        s.vertices_mm.extend(aside);
+        s.triangles
+            .extend(crumb.triangles.iter().map(|t| t.map(|v| v + first)));
+        s.groups.extend(&crumb.groups);
+        let options = MeshOptions {
+            target_size_mm: 1.,
+            min_quality: 0.05,
+        };
+        let r = mesh_surface(&s, options).unwrap();
+        assert!((r.mesh_volume_mm3 - 1000.).abs() < 1e-9);
     }
 
     #[test]

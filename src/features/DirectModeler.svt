@@ -758,9 +758,15 @@ const selectedSurfacePair = computed(() => selectedIds.value.length === 2 && sel
 const profileBridgePanel=ref<InstanceType<typeof SurfacePairChecks>|null>(null)
 const frozenBodyPanel=ref<InstanceType<typeof FrozenGraphBodyPanel>|null>(null),frozenBodyDisplay=shallowRef<import('../kernel/frozenGraphBody').FrozenGraphDisplay|null>(null),frozenBodyEdge=ref<number|null>(null)
 function showFrozenBody(value:import('../kernel/frozenGraphBody').FrozenGraphDisplay|null){frozenBodyDisplay.value=value;if(value){mode.value='3d';if(!document.value.sketches.length)sketchPaneOpen.value=false;void nextTick(()=>fit('3d',false,true))}}
-const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,featureDisplay,showFeature,saveFeature,directEditDisplay,showDirectEdit}=useSurfaceBody(document,commitInWorker,
+const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,addMeshBody,featureDisplay,showFeature,saveFeature,directEditDisplay,showDirectEdit}=useSurfaceBody(document,commitInWorker,
   id=>{selection.value=id;extraSelection.value=[];mode.value='3d';sync();fit('3d',true)},
   ()=>{mode.value='3d';fit('3d')})
+/** The new body takes the place of the selected one, which is only hidden. */
+async function replaceWithMesh(mesh:DirectBody['mesh'],name:string){
+  const old=selection.value,done=await addMeshBody(mesh,name)
+  if(done)hiddenIds.value=[...hiddenIds.value,old]
+  return done
+}
 const surfaceAuditDisplay=shallowRef<import('../kernel/surfaceInspectionGuide').InspectionGuide|null>(null)
 const shapeDisplay=shallowRef<import('../kernel/surfaceShape').ShapeLines|null>(null)
 const shapeNeighbours=computed(()=>(document.value.surfaces??[]).filter(item=>item.id!==selection.value&&!hiddenIds.value.includes(item.id)).slice(0,64))

@@ -80,6 +80,26 @@ fn curve_of(asm: &Assembler<'_>, key: EKey) -> Result<Curve> {
     ))
 }
 
+/// Whether a trim curve still follows an edge when another curve takes its place.
+fn paced(
+    surface: &nurbs_core::surface::Surface,
+    pcurve: &Curve,
+    curve: &Curve,
+    near: f64,
+) -> Result<bool> {
+    let [a, b] = curve.domain();
+    for i in 1..8 {
+        let t = f64::from(i) / 8.;
+        let uv = crate::uv_regions::pcurve_point(pcurve, t)?;
+        let p = surface.evaluate(uv[0], uv[1])?.point;
+        let q = curve.evaluate(a + (b - a) * t)?.point;
+        if (0..3).any(|k| (p[k] - q[k]).abs() > 0.1 * near) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Find the stretches of edges that lie on faces of the other solid.
 pub(super) fn stretches(
     work: &Work<'_>,
@@ -144,6 +164,8 @@ pub(super) fn stretches(
             let uv = match site.carrier.foot(p, [0.; 3], start) {
                 Ok([uv, _]) => uv,
                 Err(_) if site.carrier.is_plane() => continue,
+                // Beyond the end of the surface, on the figure it lies on.
+                Err(_) if site.closest(p)?.1 > work.snap => continue,
                 Err(e) => return Err(e),
             };
             match site.holds(uv)? {
@@ -200,11 +222,17 @@ pub(super) fn divided(
             for wire in asm.boundary_loops(side, face)? {
                 for (from, to, mut pcurve, mut key, mut reversed) in wire {
                     if let Some(&(twin, turned)) = stretches.twin.get(&key) {
-                        if pcurve.degree > 1 {
-                            let mut curve = curve_of(asm, twin)?;
-                            if reversed ^ turned {
-                                curve = curve.reverse()?;
-                            }
+                        let mut curve = curve_of(asm, twin)?;
+                        if reversed ^ turned {
+                            curve = curve.reverse()?;
+                        }
+                        // The twin may run along the same line at another pace.
+                        if !paced(
+                            &work.models[side].faces[face].surface,
+                            &pcurve,
+                            &curve,
+                            work.snap,
+                        )? {
                             let at = crate::uv_regions::pcurve_point(&pcurve, 0.5)?;
                             let old = pcurve;
                             pcurve = arcs::lay(&site.carrier, &curve, at, work.snap, guard)?;

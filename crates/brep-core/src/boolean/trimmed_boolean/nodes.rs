@@ -172,6 +172,12 @@ impl Work<'_> {
         }
         let mut uv = None;
         let inside = inside(curve, site, self.snap)?;
+        if inside.is_empty() {
+            return Ok(false);
+        }
+        if let Some(figure) = self.figure(1 - side, face)? {
+            return figure.carries(curve, self.snap);
+        }
         for &p in &inside {
             let start = match uv {
                 Some(uv) => uv,
@@ -188,6 +194,11 @@ impl Work<'_> {
         Ok(inside.len() > 2)
     }
 
+    fn figure(&self, side: usize, face: usize) -> Result<Option<figures::Figure>> {
+        let surface = &self.models[side].faces[face].surface;
+        self.sites[side][face].figure(surface, self.snap)
+    }
+
     /// Whether two faces lie on one carrier where their boxes meet. A common
     /// point or a common tangent plane is not enough: a grid as dense as the
     /// poles of every piece has to lie on the other carrier.
@@ -198,6 +209,14 @@ impl Work<'_> {
             let size = both[0].size().max(both[1].size());
             let one = norm(cross(n, m)) * size <= self.snap && dot(n, sub(q, p)).abs() <= self.snap;
             return Ok(one.then(|| dot(n, m) > 0.));
+        }
+        if let (Some(one), Some(two)) = (self.figure(0, f)?, self.figure(1, g)?) {
+            let surfaces = [
+                &self.models[0].faces[f].surface,
+                &self.models[1].faces[g].surface,
+            ];
+            let size = both[0].size().max(both[1].size());
+            return one.shared(&two, surfaces, size, self.snap);
         }
         let mut same = None;
         let mut agreed = 0;
@@ -410,7 +429,19 @@ impl Work<'_> {
             if edge.degenerate || apart || !seen.insert(c.edge) {
                 continue;
             }
-            for [t, s] in contacts(curve, &edge.curve, self.snap, guard)? {
+            let pair = if side == 0 { [e, c.edge] } else { [c.edge, e] };
+            let known = self.met.borrow().get(&pair).cloned();
+            let met = match known {
+                Some(met) => met,
+                None => {
+                    let curves = [0, 1].map(|k| &self.models[k].edges[pair[k]].curve);
+                    let met = contacts(curves[0], curves[1], self.snap, guard)?;
+                    self.met.borrow_mut().insert(pair, met.clone());
+                    met
+                }
+            };
+            for at in met {
+                let [t, s] = [at[side], at[1 - side]];
                 let p = piece_of(curve, t)?;
                 let own = self.on_edge(model, e, t, p);
                 let theirs = self.on_edge(other, c.edge, s, p);

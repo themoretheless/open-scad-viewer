@@ -5,8 +5,9 @@ import { createBrepBox, tessellateNurbsBrep, type NurbsBrep } from '../src/kerne
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
 import { mainSolidExpectation, mainSolidResult, type MainSolidJob } from '../src/kernel/mainSolidProtocol'
 import { drillSolidHole } from '../src/kernel/solidHole'
+import { lightenSolid, type SolidLightenRequest } from '../src/kernel/solidLighten'
 import { solveSolidStrength, type SolidStrengthRequest, type StrengthMaterial } from '../src/kernel/solidStrength'
-import { lightestInfill, strengthEnvelope, strengthReserve } from '../src/kernel/strengthCases'
+import { lightestInfill, lightestShape, strengthEnvelope, strengthReserve } from '../src/kernel/strengthCases'
 import { projectStrengthField, strengthColor } from '../src/render/strengthMapPaint'
 
 beforeAll(() => warmGeometryKernel())
@@ -153,3 +154,43 @@ it('joins load cases and lists weak spots away from the clamp', () => {
   const other = solveSolidStrength(shelf({ cells: 800 }, body))
   expect(() => strengthEnvelope([results[0]!, other], body.mesh, contact)).toThrow()
 }, 60000)
+
+it('takes material out of a wide shelf and keeps its strength', () => {
+  const body = bodyOf(createBrepBox([0, 0, 0], [60, 6, 30]))
+  const full = shelf({}, body)
+  const { fixed, loaded, mesh, buildDir, material, forceN } = full
+  const request: SolidLightenRequest = {
+    ...{ mesh, fixed, buildDir, material, cells: 3000, share: 0.5 },
+    loaded: [loaded],
+    forcesN: [forceN],
+  }
+  const result = lightenSolid(request)
+  expect(Math.abs(result.volumeMm3 / 10800 - 0.5)).toBeLessThan(0.04)
+  const expected = mainSolidExpectation({ kind: 'solidLighten', request } as MainSolidJob)
+  expect(mainSolidResult(expected, result)).toBe(true)
+  expect(mainSolidResult(expected, { ...result, loaded: [] })).toBe(false)
+  expect(mainSolidResult(expected, { ...result, fixed: [1e9] })).toBe(false)
+  const light = solveSolidStrength({ ...full, mesh: result.mesh, fixed: result.fixed, loaded: result.loaded[0]! })
+  const sag = (r: typeof light) => r.levels[1].maxDisplacementMm
+  expect(light.bodyResolved).toBe(true)
+  expect(sag(light)).toBeLessThan(2 * sag(solveSolidStrength(full)))
+  expect(() => lightenSolid({ ...request, loaded: [fixed] })).toThrow()
+  expect(() => lightenSolid({ ...request, share: 0.06 })).toThrow(
+    expect.objectContaining({ code: 'SOLID_LAYOUT_TOO_LITTLE' }),
+  )
+}, 60000)
+
+it('finds the smallest share of the material that keeps the reserve', async () => {
+  const shares: number[] = []
+  const solve = (last: number) => async (share: number) => {
+    shares.push(share)
+    return share < last ? null : { share, reserve: 5 * share }
+  }
+  expect((await lightestShape(2.9, solve(0)))!.best!.share).toBe(0.6)
+  expect(shares).toEqual([0.5, 0.7, 0.6])
+  expect((await lightestShape(0.5, solve(0)))!.best!.share).toBe(0.2)
+  expect((await lightestShape(1, solve(0.4)))!.best!.share).toBe(0.4)
+  expect((await lightestShape(9, solve(0)))!.best).toBeNull()
+  expect((await lightestShape(1, solve(1)))!.tried).toEqual([])
+  expect(await lightestShape(1, async () => undefined)).toBeUndefined()
+})

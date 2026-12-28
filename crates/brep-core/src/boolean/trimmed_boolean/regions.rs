@@ -81,7 +81,7 @@ fn outline(
             stops.reverse();
         }
         let at = |t: f64| -> Result<Uv> {
-            let p = c.evaluate(t)?.point;
+            let p = c.evaluate_validated(t)?.point;
             Ok([p[0], p[1]])
         };
         let n = if c.degree == 1 { 1 } else { SAMPLES * finer };

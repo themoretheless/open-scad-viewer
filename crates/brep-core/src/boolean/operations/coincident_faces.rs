@@ -63,7 +63,7 @@ impl CarrierCoincidence {
     }
 }
 
-fn implicit(primitive: &AnalyticPrimitive, p: [f64; 3]) -> f64 {
+pub(crate) fn implicit(primitive: &AnalyticPrimitive, p: [f64; 3]) -> f64 {
     match *primitive {
         AnalyticPrimitive::Plane { normal, offset } => dot(normal, p) + offset,
         AnalyticPrimitive::Sphere { center, radius } => norm(sub(p, center)) - radius,
@@ -99,7 +99,7 @@ fn implicit(primitive: &AnalyticPrimitive, p: [f64; 3]) -> f64 {
     }
 }
 
-fn implicit_gradient(primitive: &AnalyticPrimitive, p: [f64; 3], h: f64) -> [f64; 3] {
+pub(crate) fn implicit_gradient(primitive: &AnalyticPrimitive, p: [f64; 3], h: f64) -> [f64; 3] {
     std::array::from_fn(|i| {
         let mut a = p;
         let mut b = p;
@@ -125,7 +125,7 @@ fn parallel(a: [f64; 3], b: [f64; 3]) -> bool {
 
 /// Parameter mismatch between two recognized primitives in millimetres, or
 /// `None` when they are of different kinds or not parallel.
-fn primitive_mismatch(a: &AnalyticPrimitive, b: &AnalyticPrimitive, size: f64) -> Option<f64> {
+pub(crate) fn primitive_mismatch(a: &AnalyticPrimitive, b: &AnalyticPrimitive, size: f64) -> Option<f64> {
     use AnalyticPrimitive::*;
     match (*a, *b) {
         (

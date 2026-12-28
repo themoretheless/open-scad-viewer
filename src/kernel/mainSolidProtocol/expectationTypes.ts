@@ -152,6 +152,7 @@ export type MainSolidExpectation =
   | { kind: 'trussScreening'; members: number; responses: number }
   | { kind: 'printStrengthProfile'; profile: PrintStrengthProfile }
   | { kind: 'trussTopology'; nodes: number; members: number; cases: number }
+  | { kind: 'solidLighten'; loads: number }
   | { kind: 'structuralSections'; axis: 'x' | 'y' | 'z'; stations: number[] }
   | { kind: 'bondedSolid'; nodes: number; tets: number; bonds: number }
   | {
@@ -215,6 +216,7 @@ export type MainSolidExpectation =
         | 'trussScreening'
         | 'printStrengthProfile'
         | 'trussTopology'
+        | 'solidLighten'
         | 'structuralSections'
         | 'bondedSolid'
         | 'meshContacts'

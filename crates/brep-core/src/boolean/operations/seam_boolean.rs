@@ -44,13 +44,17 @@ pub(super) fn normalize(
     // The proof composes every trimmed surface with its boundary curves in exact
     // numbers. With fitted curves that takes minutes, and no clock stops it.
     let heavy = source.faces.iter().any(|face| {
-        let bends = std::iter::once(&face.outer)
+        let curves = std::iter::once(&face.outer)
             .chain(&face.holes)
             .flat_map(|w| &source.loops[*w].coedges)
-            .map(|c| c.pcurve.degree)
-            .max()
-            .unwrap_or(1);
-        (face.surface.degree_u + face.surface.degree_v) * bends > 8
+            .map(|c| &c.pcurve);
+        let own = face.surface.degree_u + face.surface.degree_v;
+        // Bent trims with long numbers cost the most: every product doubles them.
+        let long = |p: &f64| (p * f64::from(1 << 24)).fract() != 0.;
+        curves.clone().any(|c| own * c.degree > 8)
+            || own > 2
+                && (curves.filter(|c| c.degree > 1))
+                    .any(|c| c.control_points.iter().flatten().any(long))
     });
     if heavy {
         return Err(Error::new(

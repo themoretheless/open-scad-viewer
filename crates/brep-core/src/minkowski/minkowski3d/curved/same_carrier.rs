@@ -65,8 +65,6 @@ pub fn certify_same_carrier_merge(
             "same-carrier merge needs 2..64 distinct faces and bounded source/depth",
         ));
     }
-    let boundary = atlas::boolean::source_boundary(source)?;
-    let source_atlas = certify_source_atlas(source, depth)?;
     let tol = 1e-8;
     let curves = |c: &[crate::Coedge]| c.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
     let mut original_profiles = Vec::new();
@@ -103,6 +101,9 @@ pub fn certify_same_carrier_merge(
             "merged UV domain needs exactly one outer ring and disjoint holes",
         ));
     }
+    // The long proof of the whole source comes after the refusals.
+    let boundary = atlas::boolean::source_boundary(source)?;
+    let source_atlas = certify_source_atlas(source, depth)?;
     loops.swap(0, outer[0]);
     let merged_profile = crate::profile_certificate::certify(
         &loops.iter().map(|c| curves(c)).collect::<Vec<_>>(),

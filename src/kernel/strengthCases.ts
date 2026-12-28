@@ -50,6 +50,35 @@ export async function lightestInfill<T extends { reserve: number }>(
   return { best: null, tried }
 }
 
+/** Shares of the material to try when the shape itself is made lighter. */
+export const SHAPE_SHARES = [0.7, 0.6, 0.5, 0.4, 0.3, 0.2] as const
+
+/**
+ * The smallest share of the material that keeps the reserve, found by halving:
+ * less material carries less. Each candidate is solved in full by `solve`, which
+ * gives `null` when there is no such shape and `undefined` when it was stopped.
+ */
+export async function lightestShape<T extends { reserve: number }>(
+  target: number,
+  solve: (share: number) => Promise<T | null | undefined>,
+): Promise<{ best: T | null; tried: T[] } | undefined> {
+  const tried: T[] = []
+  let best: T | null = null
+  let low = 0,
+    high = SHAPE_SHARES.length - 1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    const result = await solve(SHAPE_SHARES[middle]!)
+    if (result === undefined) return undefined
+    if (result) tried.push(result)
+    if (result && result.reserve >= target) {
+      best = result
+      low = middle + 1
+    } else high = middle - 1
+  }
+  return { best, tried }
+}
+
 /** How many times the loads may grow before the part breaks or folds, over all load cases. */
 export function strengthReserve(results: readonly SolidStrengthResult[]): number {
   return Math.min(...results.map(r => Math.min(1 / r.levels[1].maxUse, r.buckling.factor ?? Infinity)))

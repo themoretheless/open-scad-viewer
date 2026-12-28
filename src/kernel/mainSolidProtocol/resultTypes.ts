@@ -165,6 +165,7 @@ export interface MainSolidResults {
   printStrengthProfile: ValidatedPrintProfile
   thermalStrength: ThermalStrengthResult
   solidStrength: import('../solidStrength').SolidStrengthResult
+  solidLighten: import('../solidLighten').SolidLightenResult
   trussTopology: TrussTopologyResponse
   structuralProfiles: StructuralProfileProperties[]
   latticeGraph: NominalLatticeGraph

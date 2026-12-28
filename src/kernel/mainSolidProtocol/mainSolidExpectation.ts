@@ -364,6 +364,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
   if (job.kind === 'trussScreening')
     return { kind: job.kind, members: job.model.members.length, responses: job.responses.length }
   if (job.kind === 'printStrengthProfile') return { kind: job.kind, profile: { ...job.profile } }
+  if (job.kind === 'solidLighten') return { kind: job.kind, loads: job.request.loaded.length }
   if (job.kind === 'trussTopology')
     return {
       kind: job.kind,

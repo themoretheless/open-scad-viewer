@@ -18,6 +18,7 @@ pub mod operations;
 mod plane_seams;
 pub(crate) mod profile_imprint;
 pub mod retained_uv_boolean;
+mod round_seams;
 pub mod ruled;
 pub(crate) mod retained_uv_rim;
 pub(crate) mod revolution_section;

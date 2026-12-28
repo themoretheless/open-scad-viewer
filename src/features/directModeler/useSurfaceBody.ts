@@ -1,5 +1,5 @@
 import { shallowRef, type Ref } from 'svet'
-import type { DirectDocument } from '../../app/directModeling'
+import type { DirectBody, DirectDocument } from '../../app/directModeling'
 import { priorEditKey } from '../../app/directJournal'
 import { canEdit } from './directEditForm'
 import type { DirectEditPreview } from '../../kernel/directEditPreview'
@@ -31,13 +31,17 @@ export function useSurfaceBody(
     const mesh = result.mesh
     if (!brep?.bodies.length || !mesh || signal.aborted) return false
     if (result.type === 'patch' && !result.skin.solidGeometryCertified) return false
+    return addBody({ name, mesh, brep }, signal)
+  }
+  const addMeshBody = (mesh: DirectBody['mesh'], name: string) => addBody({ name, mesh }, new AbortController().signal)
+  async function addBody(body: Omit<DirectBody, 'id'>, signal: AbortSignal) {
     const base = document.value
     const id = crypto.randomUUID()
     let reason = ''
     const saved = await commit(
       () => {
         if (document.value !== base || signal.aborted) return
-        return { ...base, bodies: [...base.bodies, { id, name, mesh, brep }] }
+        return { ...base, bodies: [...base.bodies, { ...body, id }] }
       },
       () => select(id),
       message => {
@@ -91,6 +95,7 @@ export function useSurfaceBody(
     surfaceBodyDisplay,
     showSurfaceBody,
     addSurfaceBody,
+    addMeshBody,
     featureDisplay,
     showFeature,
     saveFeature,

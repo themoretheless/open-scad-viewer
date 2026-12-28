@@ -18,6 +18,7 @@ pub mod frame;
 pub mod print_strength;
 pub mod section;
 pub mod solid_fem;
+pub mod solid_layout;
 pub mod solid_mesh;
 pub mod solid_strength;
 pub mod structural_profiles;

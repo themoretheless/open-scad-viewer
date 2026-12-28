@@ -32,10 +32,12 @@ use parts::{assemble, divided};
 use patches::{Patch, Uv, crossings, patches, piercings};
 use regions::{Piece, Region, Walk, divide};
 use sections::{Found, Tip};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod arcs;
 mod contacts;
+mod figures;
 pub(crate) mod gap;
 mod nodes;
 mod parts;
@@ -80,6 +82,8 @@ struct Site {
     high: V3,
     /// Outward normal of the solid against that of the surface.
     reversed: bool,
+    /// The figure it lies on, looked for when an edge comes close.
+    figure: std::cell::OnceCell<Option<figures::Figure>>,
 }
 
 impl Site {
@@ -124,6 +128,7 @@ impl Site {
             low,
             high,
             reversed: face_reversed(model, face),
+            figure: std::cell::OnceCell::new(),
         })
     }
 
@@ -158,6 +163,41 @@ impl Site {
             }
         }
         Ok(best.1)
+    }
+
+    /// The closest point of the bare surface and its distance, by a search that also
+    /// stops at the border and at a pole.
+    fn closest(&self, p: V3) -> Result<(Uv, f64)> {
+        let mut uv = self.near(p)?;
+        let mut far = dist(self.carrier.point(uv)?, p);
+        let mut step = self.native.map(|[a, b]| (b - a) / 8.);
+        for _ in 0..200 {
+            let mut better = None;
+            for [i, j] in [
+                [1., 0.],
+                [-1., 0.],
+                [0., 1.],
+                [0., -1.],
+                [1., 1.],
+                [1., -1.],
+                [-1., 1.],
+                [-1., -1.],
+            ] {
+                let next: Uv = std::array::from_fn(|k| {
+                    (uv[k] + [i, j][k] * step[k]).clamp(self.native[k][0], self.native[k][1])
+                });
+                let d = dist(self.carrier.point(next)?, p);
+                if d < better.map_or(far, |b: (Uv, f64)| b.1) {
+                    better = Some((next, d));
+                }
+            }
+            match better {
+                Some(b) => (uv, far) = b,
+                None if step[0] <= 1e-9 * (self.native[0][1] - self.native[0][0]) => break,
+                None => step = step.map(|s| 0.5 * s),
+            }
+        }
+        Ok((uv, far))
     }
 
     /// Whether a point of the carrier belongs to the face; none on its edge.
@@ -199,7 +239,7 @@ impl Site {
 
 fn piece_of(edge: &Curve, t: f64) -> Result<V3> {
     let [a, b] = edge.domain();
-    let p = edge.evaluate(t.clamp(a, b))?.point;
+    let p = edge.evaluate_validated(t.clamp(a, b))?.point;
     Ok([p[0], p[1], p[2]])
 }
 
@@ -243,6 +283,8 @@ struct Work<'m> {
     snap: f64,
     /// How far an edge may lie from the faces it joins.
     near: f64,
+    /// Where an edge of the first solid meets one of the second.
+    met: RefCell<BTreeMap<[usize; 2], Vec<Uv>>>,
 }
 
 impl<'m> Work<'m> {
@@ -267,6 +309,7 @@ impl<'m> Work<'m> {
             uses,
             snap: 0.1 * tolerance,
             near: 10. * tolerance,
+            met: RefCell::default(),
         })
     }
 
@@ -287,6 +330,14 @@ impl<'m> Work<'m> {
         }
         Err(last)
     }
+}
+
+/// Whether the boundaries of two solids are known to have a point in common.
+pub(crate) fn touch(a: &Model, b: &Model) -> Result<bool> {
+    let budget = Budget::new(WORK, 8, u64::MAX)?;
+    let work = Work::new([a, b], a.tolerance_mm.max(b.tolerance_mm))?;
+    let contacts = work.contacts(&mut budget.guard("trimmed-boolean"))?;
+    Ok(!contacts.nodes.is_empty())
 }
 
 pub(crate) fn boolean(a: &Model, b: &Model, operation: &str, limit: f64) -> Result<Model> {

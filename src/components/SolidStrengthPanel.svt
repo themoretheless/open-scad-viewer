@@ -3,12 +3,13 @@ import {computed,onUnmounted,ref,shallowRef,watch} from 'svet'
 import type {DirectBody} from '../app/directModeling'
 import type {SolidFace} from '../app/directSolidTools'
 import type {SolidStrengthResult,StrengthInfill,StrengthMaterial,StrengthMode} from '../kernel/solidStrength'
+import type {LoadedPart} from '../kernel/solidLighten'
 import {latticeMaterials} from '../fabrication/latticeStrength'
 import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
 import {presentKernelError} from '../i18n/kernelErrors'
-import {INFILL_DENSITIES,lightestInfill,strengthEnvelope,strengthReserve,type StrengthEnvelope} from '../kernel/strengthCases'
+import {INFILL_DENSITIES,lightestInfill,lightestShape,strengthEnvelope,strengthReserve,type StrengthEnvelope} from '../kernel/strengthCases'
 import {projectStrengthField,strengthColor} from '../render/strengthMapPaint'
-const props=defineProps<{ru:boolean;body?:DirectBody|undefined;faces:readonly SolidFace[];picked:readonly number[]}>()
+const props=defineProps<{ru:boolean;body?:DirectBody|undefined;faces:readonly SolidFace[];picked:readonly number[];add?:(mesh:DirectBody['mesh'],name:string)=>Promise<boolean>}>()
 const label=(ru:string,en:string)=>props.ru?ru:en
 const SIZE=260
 const presets=latticeMaterials().filter(m=>m.process==='fdm')
@@ -36,14 +37,18 @@ interface Variant{axis:string;density:number}
 interface Solved extends Variant{solved:SolidStrengthResult[];reserve:number;deflection:number;plastic:number}
 /** Variants of the print under the same loads. */
 const compared=shallowRef<Solved[]>([]),noInfill=ref(false)
+/** The part itself with less material, under the same loads. */
+interface Shape extends Solved{share:number;part:LoadedPart}
+const shapes=shallowRef<Shape[]>([]),shape=shallowRef<Shape|null>(null),noShape=ref(false),shaping=ref(0),adding=ref(false)
 const yaw=ref(-0.6),pitch=ref(0.45),canvas=ref<HTMLCanvasElement|null>(null)
 const worker=createSolidPreviewWorker()
 let run=0
 function stop(){run++;worker.cancel();pending.value=false}
-function reset(){stop();results.value=[];envelope.value=null;error.value=''}
+function reset(){stop();results.value=[];envelope.value=null;error.value='';shape.value=null}
+function forget(){reset();compared.value=[];noInfill.value=false;shapes.value=[];noShape.value=false}
 onUnmounted(()=>{run++;worker.dispose()})
-watch(()=>props.body?.mesh,()=>{reset();fixed.value=[];cases.value=[newCase()];caseIndex.value=0})
-watch(()=>[JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),layers.value,fine.value,density.value,wallMm.value],()=>{reset();compared.value=[];noInfill.value=false},{flush:'sync'})
+watch(()=>props.body?.mesh,()=>{forget();fixed.value=[];cases.value=[newCase()];caseIndex.value=0})
+watch(()=>[JSON.stringify(material.value),fixed.value,JSON.stringify(cases.value),layers.value,fine.value,density.value,wallMm.value],forget,{flush:'sync'})
 watch(presetId,id=>{const preset=presets.find(m=>m.id===id);if(preset){material.value=propertiesOf(preset);source.value=''}})
 const typical=computed(()=>{const preset=presets.find(m=>m.id===presetId.value);return !!preset&&JSON.stringify(propertiesOf(preset))===JSON.stringify(material.value)})
 const sourceNote=computed(()=>typical.value?label('Типичные значения для печати, не паспорт пластика.','Typical values for printing, not a data sheet.'):source.value.trim()||label('Свои значения без указанного источника.','Your own values, no source given.'))
@@ -74,25 +79,35 @@ function infillOf(share:number):StrengthInfill|undefined{
  if(!(Number.isFinite(wallMm.value)&&wallMm.value>0))throw Error(label('Введите толщину стенки больше нуля.','Enter a wall thickness above zero.'))
  return {wallMm:wallMm.value,density:share}
 }
+/** The part as picked in the scene. */
+const whole=():LoadedPart=>({mesh:props.body!.mesh,fixed:triangles(fixed.value),loaded:cases.value.map(item=>triangles(item.loaded))})
+function forceOf({loaded:faces,force,direction}:LoadCase):[number,number,number]{
+ if(!(Number.isFinite(force)&&force>0))throw Error(label('Введите силу больше нуля.','Enter a force above zero.'))
+ const sign=direction[0]==='-'?-1:1
+ const along=direction==='inward'?inward(faces):AXES[direction.slice(1)]!.map(x=>x*sign)
+ return along.map(x=>x*force) as [number,number,number]
+}
 /** What to change here; the shared texts of these codes only name the family. */
 function explain(e:unknown):string{
  const code=e&&typeof e==='object'&&'code' in e?String(e.code):''
  if(code==='SOLID_STRENGTH_TOO_DETAILED')return label('У тела слишком много мелких граней для расчёта. Упростите его или выключите мелкую сетку.','The body has too many small faces to analyse. Simplify it or turn off the fine mesh.')
  if(code==='SOLID_STRENGTH_INVALID_INPUT')return label('Расчёт не принял данные. Проверьте силу и свойства материала; если выбранная грань очень мала, включите мелкую сетку.','The analysis refused the input. Check the force and the material; if a picked face is very small, turn on the fine mesh.')
+ if(code==='SOLID_LAYOUT_TOO_THIN')return label('Деталь тоньше клетки, на которых ищется форма. Включите мелкую сетку.','The part is thinner than the cells used to find the shape. Turn on the fine mesh.')
+ if(code==='SOLID_LAYOUT_TOO_LITTLE')return label('Закреплённые и нагруженные грани занимают почти всю деталь, убирать нечего. Выберите грани поменьше или включите мелкую сетку.','The fixed and loaded faces take almost the whole part, so there is nothing to remove. Pick smaller faces or turn on the fine mesh.')
+ if(code==='SOLID_LAYOUT_NOT_SOLVED')return label('Закреплённые грани не удерживают деталь. Закрепите ещё одну грань.','The fixed faces do not hold the part. Fix one more face.')
+ if(code==='SOLID_LAYOUT_TOO_DETAILED')return label('У тела слишком много мелких граней, чтобы искать форму. Упростите его.','The body has too many small faces to look for a shape. Simplify it.')
  if(code==='SOLID_MESH_INVALID_INPUT')return label('Не удалось заполнить тело сеткой: оно незамкнуто или тоньше клетки. Почините тело или включите мелкую сетку.','The body could not be meshed: it is open or thinner than a cell. Repair it or turn on the fine mesh.')
  return presentKernelError(e,props.ru?'ru':'en').message
 }
 /** All load cases for each variant of the print, or nothing when stopped. */
-async function solveVariants(variants:readonly Variant[]):Promise<Solved[]|undefined>{
+async function solveVariants(variants:readonly Variant[],given?:LoadedPart,cells=fine.value?5000:1500):Promise<Solved[]|undefined>{
  reset()
- const body=props.body;if(!body)return
+ if(!props.body)return
  const ticket=run
  try{
-  const requests=variants.flatMap(({axis,density:share})=>cases.value.map(({loaded:faces,force,direction})=>{
-   if(!(Number.isFinite(force)&&force>0))throw Error(label('Введите силу больше нуля.','Enter a force above zero.'))
-   const sign=direction[0]==='-'?-1:1
-   const along=direction==='inward'?inward(faces):AXES[direction.slice(1)]!.map(x=>x*sign)
-   return {mesh:body.mesh,fixed:triangles(fixed.value),loaded:triangles(faces),forceN:along.map(x=>x*force) as [number,number,number],buildDir:AXES[axis]!,cells:fine.value?5000:1500,material:{...material.value},infill:infillOf(share)}
+  const part=given??whole()
+  const requests=variants.flatMap(({axis,density:share})=>cases.value.map((item,i)=>{
+   return {mesh:part.mesh,fixed:part.fixed,loaded:part.loaded[i]!,forceN:forceOf(item),buildDir:AXES[axis]!,cells,material:{...material.value},infill:infillOf(share)}
   }))
   pending.value=true
   const solved:SolidStrengthResult[]=[]
@@ -108,8 +123,8 @@ async function solveVariants(variants:readonly Variant[]):Promise<Solved[]|undef
  }catch(e){if(ticket===run)error.value=explain(e)}
  finally{if(ticket===run)pending.value=false}
 }
-function show(solved:SolidStrengthResult[]){
- envelope.value=strengthEnvelope(solved,props.body!.mesh,triangles([...fixed.value,...cases.value.flatMap(item=>item.loaded)]))
+function show(solved:SolidStrengthResult[],part=whole()){
+ envelope.value=strengthEnvelope(solved,part.mesh,[...part.fixed,...part.loaded.flat()])
  results.value=solved
 }
 const now=():Variant=>({axis:layers.value,density:density.value})
@@ -120,8 +135,13 @@ async function compare(){
  choose(solved.find(item=>item.axis===layers.value)!,solved.sort((a,b)=>b.reserve-a.reserve))
 }
 /** Every candidate is solved in full; the strongest one is shown when none keeps the reserve. */
+const targetSet=()=>{
+ if(Number.isFinite(target.value)&&target.value>=1)return true
+ reset();error.value=label('Введите нужный запас, не меньше 1.','Enter the reserve to keep, at least 1.')
+ return false
+}
 async function lighten(){
- if(!(Number.isFinite(target.value)&&target.value>=1)){reset();error.value=label('Введите нужный запас, не меньше 1.','Enter the reserve to keep, at least 1.');return}
+ if(!targetSet())return
  const found=await lightestInfill(target.value,async share=>{trying.value=share;return (await solveVariants([{...now(),density:share}]))?.[0]})
  trying.value=0
  if(!found)return
@@ -132,7 +152,51 @@ async function lighten(){
 function choose(variant:Solved,list=compared.value){
  layers.value=variant.axis;density.value=variant.density
  compared.value=list
+ shape.value=null
  show(variant.solved)
+}
+let refusal=''
+/** One shape with this share of the material, solved in full with cells as small as those of the shape. */
+async function solveShape(share:number):Promise<Shape|null|undefined>{
+ reset();shaping.value=share
+ const ticket=run
+ let part:LoadedPart
+ try{
+  const forcesN=cases.value.map(forceOf)
+  pending.value=true
+  part=await worker.run({kind:'solidLighten',request:{...whole(),forcesN,buildDir:AXES[layers.value]!,cells:fine.value?20000:8000,material:{...material.value},share}},{timeoutMs:120000})
+  if(ticket!==run)return
+ }catch(e){
+  if(ticket!==run)return
+  pending.value=false
+  error.value=explain(e)
+  return (e as {code?:unknown}|null)?.code==='SOLID_LAYOUT_TOO_LITTLE'?refuse():undefined
+ }
+ const solved=(await solveVariants([now()],part,fine.value?6000:3500))?.[0]
+ if(!solved)return error.value?refuse():undefined
+ const found={...solved,share,part}
+ shapes.value=[...shapes.value,found].sort((a,b)=>b.share-a.share)
+ return found
+}
+/** This share makes no shape that can be solved; one with more material may. */
+function refuse(){refusal=error.value;error.value='';return null}
+async function lightenShape(){
+ if(!targetSet())return
+ shapes.value=[];noShape.value=false;refusal=''
+ const found=await lightestShape(target.value,solveShape)
+ shaping.value=0
+ if(!found)return
+ if(!found.tried.length){error.value=refusal;return}
+ chooseShape(found.best??found.tried.reduce((most,item)=>item.reserve>most.reserve?item:most))
+ noShape.value=!found.best
+}
+function chooseShape(item:Shape){shape.value=item;show(item.solved,item.part)}
+async function addShape(){
+ const item=shape.value;if(!item||!props.add||!props.body||adding.value)return
+ adding.value=true
+ try{await props.add(item.part.mesh,`${props.body.name} · ${percent(item.share)}`)}
+ catch(e){error.value=explain(e)}
+ finally{adding.value=false}
 }
 /** The part with the shown settings, for the program that prepares the print. */
 async function toSlicer(){
@@ -200,15 +264,21 @@ function key(e:KeyboardEvent){
   <button type="button" :disabled="pending||!ready" @click="solve">{{label('Рассчитать прочность','Analyse strength')}}</button>
   <button type="button" :disabled="pending||!ready" @click="compare">{{label('Сравнить укладку на столе','Compare print orientations')}}</button>
   <div class="row"><label>{{label('Нужный запас','Reserve to keep')}}<input v-model.number="target" type="number" min="1" step="any"></label><button type="button" :disabled="pending||!ready" @click="lighten">{{label('Подобрать лёгкое заполнение','Find the lightest infill')}}</button></div>
+  <div class="row"><button type="button" :disabled="pending||!ready" @click="lightenShape">{{label('Облегчить форму детали','Lighten the shape of the part')}}</button><small>{{label('Убирает материал, который почти не несёт эти нагрузки, пока держится нужный запас. Другие нагрузки такая деталь может не выдержать. Поиск занимает до нескольких минут.','Takes away the material that carries little under these loads while the reserve holds. Such a part may not stand other loads. The search takes up to a few minutes.')}}</small></div>
   <div><button type="button" :disabled="pending||!(wallMm>0)" @click="toSlicer">{{label('Сохранить для слайсера, 3MF','Save for a slicer, 3MF')}}</button>
   <small>{{label('Деталь в этой укладке, с этим заполнением и стенками. Bambu Studio и OrcaSlicer, PrusaSlicer; число стенок для сопла 0,4 мм.','The part in this orientation, with this infill and these walls. Bambu Studio and OrcaSlicer, PrusaSlicer; the number of walls is for a 0.4 mm nozzle.')}}</small></div>
   <button v-if="pending" type="button" @click="stop">{{label('Отмена','Cancel')}}</button>
-  <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}<template v-if="trying">{{label(' Заполнение ',' Infill ')}}{{percent(trying)}}</template></small>
+  <small v-if="pending" role="status">{{label('Считаю на двух сетках…','Solving on two meshes…')}}<template v-if="trying">{{label(' Заполнение ',' Infill ')}}{{percent(trying)}}</template><template v-if="shaping">{{label(' Форма из ',' Shape with ')}}{{percent(shaping)}}{{label(' материала',' of the material')}}</template></small>
   <p v-if="error" role="alert">{{error}}</p>
   <p v-if="noInfill" role="alert">{{label('Ни одно заполнение до 50 % не даёт нужного запаса. Сделайте стенки толще или печатайте деталь сплошной.','No infill up to 50% keeps the reserve. Make the walls thicker or print the part solid.')}}</p>
   <table v-if="compared.length"><caption>{{label('Проверенные варианты печати','Print variants solved')}}</caption>
    <thead><tr><th scope="col">{{label('Слои · заполнение','Layers · infill')}}</th><th scope="col">{{label('Пластик','Plastic')}}</th><th scope="col">{{label('Запас','Factor')}}</th><th scope="col">{{label('Прогиб, мм','Deflection, mm')}}</th></tr></thead>
    <tbody><tr v-for="row in compared" :key="row.axis+row.density"><th scope="row"><button type="button" :aria-pressed="chosen(row)" :title="label('Показать этот вариант','Show this variant')" @click="choose(row)">{{row.axis.toUpperCase()}} · {{infillName(row.density)}}</button></th><td>{{percent(row.plastic)}}</td><td :class="{bad:row.reserve<1}">{{times(row.reserve)}}</td><td>{{row.deflection.toPrecision(3)}}</td></tr></tbody></table>
+  <p v-if="noShape" role="alert">{{label('Уже форма из 70 % материала не даёт нужного запаса. Уменьшите запас или оставьте деталь как есть.','Even the shape with 70% of the material does not keep the reserve. Lower the reserve or leave the part as it is.')}}</p>
+  <table v-if="shapes.length"><caption>{{label('Проверенные облегчённые формы','Lighter shapes solved')}}</caption>
+   <thead><tr><th scope="col">{{label('Материал','Material')}}</th><th scope="col">{{label('Запас','Factor')}}</th><th scope="col">{{label('Прогиб, мм','Deflection, mm')}}</th></tr></thead>
+   <tbody><tr v-for="row in shapes" :key="row.share"><th scope="row"><button type="button" :disabled="pending" :aria-pressed="row===shape" :title="label('Показать эту форму','Show this shape')" @click="chooseShape(row)">{{percent(row.share)}}</button></th><td :class="{bad:row.reserve<1}">{{times(row.reserve)}}</td><td>{{row.deflection.toPrecision(3)}}</td></tr></tbody></table>
+  <button v-if="shape&&add" type="button" :disabled="adding" @click="addShape">{{label('Поставить эту форму на место детали','Put this shape in place of the part')}}</button>
   <section v-if="result&&last" :aria-label="label('Результат расчёта прочности','Strength result')">
    <p :role="reserve<1?'alert':'status'" :class="{bad:reserve<1}"><strong>{{reserve<1?label('Расчётный предел превышен, запас','Beyond the calculated limit, factor'):label('Запас прочности','Safety factor')}}: {{times(reserve)}}</strong></p>
    <p>{{label('Слабое место','Weak spot')}}: {{last.criticalMm.map(x=>x.toFixed(1)).join(', ')}} {{label('мм','mm')}} · {{modeName(last.mode)}}<template v-if="last.criticalInside">{{label(' внутри, в заполнении',' inside, in the infill')}}</template> · {{percent(last.maxUse)}}<template v-if="results.length>1"> · {{label('нагрузка ','load ')}}{{worst+1}}</template></p>

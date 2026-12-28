@@ -8,7 +8,7 @@
 
 use super::{EDGES, invalid};
 use crate::Result;
-use crate::solid_mesh::{Surface, TetMesh};
+use crate::solid_mesh::{Nearest, Surface, TetMesh};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Infill {
@@ -82,8 +82,8 @@ struct Parts {
 impl Parts {
     fn new(infill: Infill, surface: &Surface, mesh: &TetMesh) -> Self {
         let fine = fine_points();
-        let depth: Vec<f64> = mesh.nodes_mm.iter().map(|p| length(*p, surface.closest_point(*p).0)).collect();
-        let mut near = Vec::new();
+        let nearest = Nearest::new(surface);
+        let depth: Vec<f64> = mesh.nodes_mm.iter().map(|p| length(*p, nearest.point(*p).0)).collect();
         let walls = mesh
             .tets
             .iter()
@@ -96,15 +96,9 @@ impl Parts {
                 if depth[t[0]] + reach < infill.wall_mm {
                     return u32::MAX;
                 }
-                // No other triangle can be the closest one to a point of this element.
-                near.clear();
-                near.extend(
-                    (0..surface.triangles.len())
-                        .filter(|&i| surface.distance_to(start, i) <= depth[t[0]] + 2. * reach),
-                );
                 fine.iter().enumerate().fold(0, |bits, (point, l)| {
                     let p = std::array::from_fn(|k| (0..4).map(|i| l[i] * mesh.nodes_mm[t[i]][k]).sum());
-                    let solid = near.iter().any(|&i| surface.distance_to(p, i) < infill.wall_mm);
+                    let solid = length(p, nearest.point(p).0) < infill.wall_mm;
                     bits | u32::from(solid) << point
                 })
             })

@@ -952,7 +952,7 @@
             <SolidGcodePanel :meshes="manufacturingScene" :selection="manufacturingScene.length?[0]:[]" :source="'solid:'+manufacturingRevision" :ready="!restoringDraft" :locale="props.locale"/>
             <SolidLaserPanel :meshes="manufacturingScene" :selection="manufacturingScene.length?[0]:[]" :source="'solid:'+manufacturingRevision" :ready="!restoringDraft" :locale="props.locale"/>
             </template>
-            <SolidStrengthPanel :ru="ru" :body="selectedBody" :faces="topology.faces" :picked="openingFaces.length?openingFaces:faceIndex>=0?[faceIndex]:[]"/>
+            <SolidStrengthPanel :ru="ru" :body="selectedBody" :faces="topology.faces" :picked="openingFaces.length?openingFaces:faceIndex>=0?[faceIndex]:[]" :add="replaceWithMesh"/>
           </section>
         </template>
         <template #properties>

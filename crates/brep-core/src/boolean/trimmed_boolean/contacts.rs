@@ -1,6 +1,7 @@
 //! Where two curves come together: single crossings, common ends and common
 //! stretches. The whole length of both curves is searched.
-use super::patches::{Arc, arcs, divided};
+use super::nodes::around;
+use super::patches::{Arc, arcs, divided, meeting};
 use super::*;
 use nurbs_core::curve::Curve;
 
@@ -11,12 +12,13 @@ const DEPTH: usize = 40;
 /// Point and speed of a curve; next to a full knot when it has none there.
 fn moving(curve: &Curve, t: f64) -> Result<(V3, V3)> {
     let [a, b] = curve.domain();
-    let value = curve.evaluate(t.clamp(a, b))?;
+    // The curves of both solids are valid, which every call would check again.
+    let value = curve.evaluate_validated(t.clamp(a, b))?;
     let p = &value.point;
     let h = 1e-9 * (b - a);
     let d = match value.d1 {
         Some(d) => d,
-        None => (curve.evaluate(if t + h > b { t - h } else { t + h })?.d1)
+        None => (curve.evaluate_validated(if t + h > b { t - h } else { t + h })?.d1)
             .ok_or_else(|| unsupported("An edge stands still at one of its points"))?,
     };
     Ok(([p[0], p[1], p[2]], [d[0], d[1], d[2]]))
@@ -148,10 +150,13 @@ pub(super) fn contacts(
         }
     }
     let mut open: Vec<(Arc, Arc)> = Vec::new();
-    for x in arcs(c, c.domain())? {
-        for y in arcs(d, d.domain())? {
-            open.push((x.clone(), y));
-        }
+    let (first, second) = (arcs(c, c.domain())?, arcs(d, d.domain())?);
+    let [own, theirs] =
+        [&first, &second].map(|all| all.iter().map(|a| around(&a.hull)).collect::<Vec<_>>());
+    let pairs = meeting(&own, &theirs, near)
+        .ok_or_else(|| unsupported("Two edges have too many pieces next to each other"))?;
+    for (i, j) in pairs {
+        open.push((first[i].clone(), second[j].clone()));
     }
     let ends: Vec<V3> = (out.iter())
         .map(|x| Ok(moving(c, x[0])?.0))

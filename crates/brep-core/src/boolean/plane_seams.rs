@@ -10,10 +10,10 @@ use nurbs_core::curve::Curve;
 use nurbs_core::surface::Surface;
 use std::collections::{BTreeMap, BTreeSet};
 
-type V3 = [f64; 3];
+pub(super) type V3 = [f64; 3];
 
 /// The largest number of faces of one plane that are joined.
-const MOST: usize = 64;
+pub(super) const MOST: usize = 64;
 
 /// The plane of a face: unit normal out of the solid and the place along it.
 #[derive(Clone, Copy)]
@@ -22,16 +22,16 @@ struct Level {
     at: f64,
 }
 
-fn unit(v: V3) -> Option<V3> {
+pub(super) fn unit(v: V3) -> Option<V3> {
     let length = norm(v);
     (length.is_finite() && length > 0.).then(|| scale(v, 1. / length))
 }
 
-fn wires(face: &Face) -> impl Iterator<Item = usize> + '_ {
+pub(super) fn wires(face: &Face) -> impl Iterator<Item = usize> + '_ {
     std::iter::once(face.outer).chain(face.holes.iter().copied())
 }
 
-fn xyz(p: &[f64]) -> V3 {
+pub(super) fn xyz(p: &[f64]) -> V3 {
     [p[0], p[1], p[2]]
 }
 
@@ -331,7 +331,7 @@ impl Frame {
 }
 
 /// Twice the area that a curve sweeps about the corner of the rectangle.
-fn swept(curve: &Curve) -> Result<f64> {
+pub(super) fn swept(curve: &Curve) -> Result<f64> {
     let [a, b] = curve.domain();
     let steps = if curve.degree == 1 && curve.control_points.len() == 2 {
         1
@@ -354,7 +354,7 @@ fn swept(curve: &Curve) -> Result<f64> {
 }
 
 /// Take joined faces out of the model.
-fn remove(model: &mut Model, gone: &BTreeSet<usize>) {
+pub(super) fn remove(model: &mut Model, gone: &BTreeSet<usize>) {
     let mut new = vec![0; model.faces.len()];
     let mut loops = Vec::new();
     let mut faces = Vec::new();
@@ -396,14 +396,19 @@ fn straight(curve: &Curve) -> bool {
         && curve.weights[0] == curve.weights[1]
 }
 
-/// Join the two straight edges that go on through a corner of no other edge.
-/// The second one keeps no use.
-fn straighten(model: &mut Model, corner: usize) -> Result<()> {
+/// The two edges of a corner where no other edge comes.
+pub(super) fn corners(model: &Model, corner: usize) -> Option<[usize; 2]> {
     let used: BTreeSet<usize> = (model.loops.iter())
         .flat_map(|l| l.coedges.iter().map(|c| c.edge))
         .filter(|&e| model.edges[e].vertices.contains(&corner))
         .collect();
-    let Ok([one, two]) = <[usize; 2]>::try_from(used.into_iter().collect::<Vec<_>>()) else {
+    used.into_iter().collect::<Vec<_>>().try_into().ok()
+}
+
+/// Join the two straight edges that go on through a corner of no other edge.
+/// The second one keeps no use.
+pub(super) fn straighten(model: &mut Model, corner: usize) -> Result<()> {
+    let Some([one, two]) = corners(model, corner) else {
         return Ok(());
     };
     let far = |e: usize| {

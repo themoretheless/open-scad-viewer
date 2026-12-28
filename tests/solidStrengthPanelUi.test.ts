@@ -317,3 +317,39 @@ it('saves the part for a slicer with the settings that are shown', async () => {
     ui.app.unmount()
   }
 })
+
+it('lightens the shape while the reserve holds and adds the last one that does', async () => {
+  const ui = mount()
+  try {
+    const add = vi.fn(async () => true)
+    Object.assign(ui.props, { add })
+    await ui.assign()
+    const reserves: Record<number, number> = { 0.5: 4, 0.3: 2.5, 0.2: 1.5 }
+    let share = 0
+    mock.run.mockImplementation(async ({ kind, request }) => {
+      if (kind !== 'solidLighten') return answer(1 / reserves[share]!)
+      share = request.share
+      const { fixed, loaded } = request
+      return { mesh: { ...mesh }, fixed, loaded, bodyVolumeMm3: 1000, volumeMm3: 500 }
+    })
+    await ui.click('Облегчить форму')
+    for (let i = 0; i < 20; i++) await flush()
+    const asked = mock.run.mock.calls.map(([job]) => job)
+    expect(asked.filter(j => j.kind === 'solidLighten').map(j => j.request.share)).toEqual([0.5, 0.3, 0.2])
+    expect(asked[0].request.loaded).toEqual([faces[top]!.triangles])
+    expect(asked[0].request.forcesN[0][2]).toBeCloseTo(-50, 9)
+    expect(ui.text()).toContain('Запас прочности: 2.50')
+    expect(ui.text()).not.toContain('Уже форма')
+    await ui.click('Поставить эту форму')
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ positions: mesh.positions }), 'a · 30 %')
+    await ui.click('50 %')
+    expect(ui.text()).toContain('Запас прочности: 4.00')
+
+    mock.run.mockRejectedValue(Object.assign(Error('raw'), { code: 'SOLID_LAYOUT_TOO_LITTLE' }))
+    await ui.click('Облегчить форму')
+    for (let i = 0; i < 5; i++) await flush()
+    expect(ui.text()).toContain('убирать нечего')
+  } finally {
+    ui.app.unmount()
+  }
+})

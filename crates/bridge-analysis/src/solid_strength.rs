@@ -6,15 +6,13 @@ use mechanics_core::solid_mesh::Surface;
 use mechanics_core::solid_strength::{Case, Infill, Limits, Load, MAX_LOADS, SETTLED, study};
 use std::collections::BTreeMap;
 
-/// Grid cells times surface triangles: about ten seconds of sorting in from out.
-const MAX_MESHING_WORK: f64 = 4e8;
-/// The depth below the surface takes as long again.
-const MAX_INFILL_WORK: f64 = 2e8;
+/// Surface triangles that are searched and sorted within seconds.
+pub(crate) const MAX_TRIANGLES: usize = 400_000;
 /// Relative loss of volume from which the mesh no longer stands for the body.
 const LOST_VOLUME: f64 = 0.05;
 
 /// The editor repeats a vertex for each face; the solid mesh needs one.
-fn weld(positions: &[f64], indices: &[usize], groups: Vec<u32>) -> Result<Surface> {
+pub(crate) fn weld(positions: &[f64], indices: &[usize], groups: Vec<u32>) -> Result<Surface> {
     let mut seen = BTreeMap::new();
     let mut surface = Surface::default();
     let points = positions.as_chunks::<3>().0;
@@ -36,8 +34,30 @@ fn weld(positions: &[f64], indices: &[usize], groups: Vec<u32>) -> Result<Surfac
     Ok(surface)
 }
 
-fn number(v: &Value, key: &str) -> Result<f64> {
+pub(crate) fn number(v: &Value, key: &str) -> Result<f64> {
     v[key].as_f64().ok_or_else(|| input(format!("{key} must be a number")))
+}
+
+/// The stiffness part of the material record.
+pub(crate) fn elastic(m: &Value, build_dir: [f64; 3]) -> Result<Material> {
+    require_exact_fields(
+        m,
+        &[
+            "youngMpa", "layerYoungMpa", "poisson", "tensionMpa", "compressionMpa",
+            "layerTensionMpa", "layerShearMpa",
+        ],
+        "strength material",
+    )?;
+    let (young, layer_young, poisson) =
+        (number(m, "youngMpa")?, number(m, "layerYoungMpa")?, number(m, "poisson")?);
+    Ok(Material::TransverselyIsotropic {
+        young_in_plane_mpa: young,
+        young_build_mpa: layer_young,
+        poisson_in_plane: poisson,
+        poisson_build: poisson * layer_young / young,
+        shear_build_mpa: layer_young / (2. * (1. + poisson)),
+        build_dir,
+    })
 }
 
 pub(crate) fn solve(v: Value) -> Result<Value> {
@@ -50,14 +70,8 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         "solid strength request",
     )?;
     let m = &v["material"];
-    require_exact_fields(
-        m,
-        &[
-            "youngMpa", "layerYoungMpa", "poisson", "tensionMpa", "compressionMpa",
-            "layerTensionMpa", "layerShearMpa",
-        ],
-        "strength material",
-    )?;
+    let build_dir = field(&v, "buildDir")?;
+    let material = elastic(m, build_dir)?;
     if array_field(&v, "loads")?.len() > MAX_LOADS {
         return Err(input("Give 1 to 32 loads"));
     }
@@ -66,9 +80,6 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         require_exact_fields(load, &["group", "forceN"], "strength load")?;
         loads.push(Load { group: field(load, "group")?, force_n: field(load, "forceN")? });
     }
-    let (young, layer_young, poisson) =
-        (number(m, "youngMpa")?, number(m, "layerYoungMpa")?, number(m, "poisson")?);
-    let build_dir = field(&v, "buildDir")?;
     let infill = match &v["infill"] {
         Value::Null => None,
         i => {
@@ -77,14 +88,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
         }
     };
     let case = Case {
-        material: Material::TransverselyIsotropic {
-            young_in_plane_mpa: young,
-            young_build_mpa: layer_young,
-            poisson_in_plane: poisson,
-            poisson_build: poisson * layer_young / young,
-            shear_build_mpa: layer_young / (2. * (1. + poisson)),
-            build_dir,
-        },
+        material,
         limits: Limits {
             tension_mpa: number(m, "tensionMpa")?,
             compression_mpa: number(m, "compressionMpa")?,
@@ -109,15 +113,7 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
     }
     let volume = surface.volume();
     let cell_mm = (volume / cells).cbrt();
-    let boxed: f64 = (0..3)
-        .map(|k| {
-            let along = surface.vertices_mm.iter().map(|p| p[k]);
-            let size = along.clone().fold(f64::MIN, f64::max) - along.fold(f64::MAX, f64::min);
-            (size / cell_mm).ceil()
-        })
-        .product();
-    let allowed = if infill.is_some() { MAX_INFILL_WORK } else { MAX_MESHING_WORK };
-    if boxed * surface.triangles.len() as f64 > allowed {
+    if surface.triangles.len() > MAX_TRIANGLES {
         return Err(Error::new(
             "SOLID_STRENGTH_TOO_DETAILED",
             "The body has too many triangles for a strength mesh; use a coarser display or a simpler body",
@@ -157,11 +153,11 @@ pub(crate) fn solve(v: Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A box as the editor sends it: four vertices of its own for every side.
-    fn box_request(size: [f64; 3]) -> Value {
+    pub(crate) fn box_request(size: [f64; 3]) -> Value {
         let (mut positions, mut indices, mut groups) = (Vec::new(), Vec::new(), Vec::new());
         for side in 0..6usize {
             let (axis, high) = (side / 2, side % 2 == 1);

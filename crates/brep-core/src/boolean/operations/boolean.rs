@@ -27,7 +27,20 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
             .flatten()
             .unwrap_or(result),
     };
+    // Faces of one cylinder or cone go on in the same way.
+    let result = (crate::boolean::round_seams::joined(&result, [a, b]))
+        .ok()
+        .flatten()
+        .filter(|joined| layered(joined) || !layered(&result))
+        .unwrap_or(result);
     Ok(result.with_sources(&[a, b]))
+}
+
+/// Whether a solid is a stack of extruded layers along some axis, which the exact
+/// constructions take. A face joined around a step would hide that.
+fn layered(model: &Model) -> bool {
+    model.faces.len() <= 128
+        && matches!(crate::prism_frame::localize(model, model), Ok(Some(_)))
 }
 /// [`boolean`] without the final coplanar face merge: adjacent coplanar
 /// fragments produced by the Boolean are kept as separate faces.
@@ -297,8 +310,10 @@ fn curved_boolean_with_proofs(
                 Some(Err(e)) => format!("; tolerant fallback: {}", e.message),
                 None => String::new(),
             };
-            // This proof takes much longer than following the edges.
+            // This proof takes much longer than following the edges, and it is of no use
+            // for boundaries with a point in common.
             if retry_seams
+                && !matches!(crate::boolean::trimmed_boolean::touch(a, b), Ok(true))
                 && let Some(model) =
                     crate::minkowski3d::curved::try_nonintersecting_nurbs_boolean(a, b, operation)?
             {

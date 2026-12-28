@@ -15,6 +15,7 @@ import { validIsolatedSsContactReport } from '../isolatedSsContact'
 import { validPeriodicBandReport, validPeriodicStockIntersectionReport } from '../periodicBand'
 import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
 import { isBondedSolidResult } from '../bondedSolidProtocol'
+import { isSolidLightenResult } from '../solidLighten'
 import { isSolidStrengthResult } from '../solidStrength'
 import { validExpressionShell } from '../expressionShell'
 import { validExpressionInspection } from '../expressionShellInspection'
@@ -205,6 +206,7 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   printStrengthProfile: (job, value) => isValidatedPrintProfile(value, job.profile),
   thermalStrength: (_job, value) => isThermalStrengthResult(value),
   solidStrength: (_job, value) => isSolidStrengthResult(value),
+  solidLighten: (job, value) => isSolidLightenResult(value, job.loads),
   trussTopology: (job, value) => isTrussTopologyResponse(value, job.nodes, job.members, job.cases),
   structuralProfiles: (_job, value) => isStructuralProfileCatalog(value),
   truss: validTrussResult,

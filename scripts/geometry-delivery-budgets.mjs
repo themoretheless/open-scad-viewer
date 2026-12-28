@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v264: raw 25,165,389 bytes; joined round faces, shared carriers, lighter shapes under loads
+  // Raised over v263: geometry chunk +40,000 and total +50,000: the build is 18,168,904 bytes.
+  '7f011e4cfb1b8188cc8c42caa3acacc215059b8c83980f3dd66ae747a92f2046': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 280,
+    geometryChunkBytes: 9_230_000,
+    // Linux Node 20 packs about 5,600 bytes more than macOS.
+    totalAssetBytes: 18_180_000,
+    rawGeometryBytes: 25_165_824,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 375_000,
+    }),
+  }),
   // Runtime v263: raw 25,165,295 bytes; helpers with one result for x64 engines, faster numerics
   // Raised over v262: geometry chunk +165,000 and total +165,000: the build is 18,120,660 bytes.
   d4111e08d97b706c8793bf95bcc18c8ba32b4a959280e2eaf81c9d01789be5c8: Object.freeze({

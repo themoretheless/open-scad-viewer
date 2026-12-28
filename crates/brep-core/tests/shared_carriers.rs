@@ -1,0 +1,72 @@
+//! Booleans of solids that share a cone, a sphere or a torus, also with the patches of
+//! one turned against those of the other: neither has an edge where the other has one.
+use brep_core::analysis::mass_properties;
+use brep_core::{Model, boolean, cuboid, frustum, sphere, torus};
+
+fn turned(model: &Model, angle: f64) -> Model {
+    let (s, c) = angle.sin_cos();
+    let mut out = model.clone();
+    let put = |p: &mut [f64]| {
+        let (x, y) = (p[0], p[1]);
+        p[0] = c * x - s * y;
+        p[1] = s * x + c * y;
+    };
+    out.vertices.iter_mut().for_each(|v| put(&mut v.point));
+    for e in &mut out.edges {
+        e.curve.control_points.iter_mut().for_each(|p| put(p));
+    }
+    for f in &mut out.faces {
+        (f.surface.control_points.iter_mut().flatten()).for_each(|p| put(p));
+    }
+    out.validate().unwrap();
+    out
+}
+
+fn volume(model: &Model) -> f64 {
+    model.validate().unwrap();
+    mass_properties(model, 1e-5, 20_000_000)
+        .unwrap()
+        .signed_volume_mm3
+}
+
+fn slab(low: f64, high: f64) -> Model {
+    cuboid([-40., -40., low], [40., 40., high]).unwrap()
+}
+
+/// Takes a slice out, puts it back turned, joins a lower part with the whole and takes
+/// it away again. Returns the number of faces after the refill.
+fn round_trip(solid: &Model, slice: [f64; 2], angle: f64) -> usize {
+    let whole = volume(solid);
+    let near = |found: f64, wanted: f64| {
+        assert!((found - wanted).abs() < 2e-4 * whole, "{found} {wanted}");
+    };
+    let slab = slab(slice[0], slice[1]);
+    let cut = boolean(solid, &slab, "difference").unwrap();
+    let mid = boolean(solid, &slab, "intersection").unwrap();
+    near(volume(&cut) + volume(&mid), whole);
+    let full = boolean(&cut, &turned(&mid, angle), "union").unwrap();
+    near(volume(&full), whole);
+    let again = turned(solid, angle);
+    near(volume(&boolean(&cut, &again, "union").unwrap()), whole);
+    let rest = boolean(&again, &cut, "difference").unwrap();
+    near(volume(&rest), volume(&mid));
+    full.faces.len()
+}
+
+#[test]
+fn a_slice_of_a_cone_goes_back() {
+    let cone = frustum(8., 3., 10.).unwrap();
+    assert_eq!(round_trip(&cone, [4., 6.], 0.3), 6);
+}
+
+#[test]
+fn a_slice_of_a_sphere_goes_back() {
+    round_trip(&sphere(8.).unwrap(), [4., 6.], 0.3);
+}
+
+#[test]
+fn a_slice_of_a_torus_goes_back() {
+    let ring = torus(12., 6.).unwrap();
+    round_trip(&ring, [2., 3.], 0.);
+    round_trip(&ring, [2., 3.], 0.3);
+}
