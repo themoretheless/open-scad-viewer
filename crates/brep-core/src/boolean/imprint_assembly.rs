@@ -339,6 +339,11 @@ impl<'m> Assembler<'m> {
             .map(|(_, &id)| id)
     }
 
+    /// An edge of the result so far.
+    pub(crate) fn known_edge(&self, key: EKey) -> Option<usize> {
+        self.emap.get(&key).copied()
+    }
+
     pub(crate) fn edge(&mut self, key: EKey) -> Result<usize> {
         if let Some(&id) = self.emap.get(&key) {
             return Ok(id);
@@ -658,6 +663,12 @@ impl<'m> Assembler<'m> {
     /// Close the result: several edge-connected components become several
     /// bodies. Validation failures are reported as refusals.
     pub(crate) fn finish(self, tolerance: f64) -> Result<Model> {
+        let sources = self.src;
+        imprint_pipeline::with_cavities(self.shells(tolerance)?, &[sources[0], sources[1]])
+    }
+
+    /// The same with every shell as a body, cavities too.
+    pub(crate) fn shells(self, tolerance: f64) -> Result<Model> {
         match imprint_pipeline::assemble_imprint_components(
             self.vertices,
             self.edges,

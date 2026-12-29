@@ -182,3 +182,33 @@ it('publishes the separated authored-surface pair and clears it on close', async
     ui.app.unmount()
   }
 })
+
+it('tells whether imported bodies share material and shows the point inside', async () => {
+  mock.run.mockReset()
+  const { result } = cases[1]
+  const reachMm = [0.04, 0.04]
+  const answers = [
+    {
+      distanceIntervalMm: [0, 0.3],
+      reachMm,
+      overlap: true,
+      inner: { side: 1 as const, face: 0, point: [1, 2, 3] as [number, number, number] },
+    },
+    { distanceIntervalMm: [2, 2.001], reachMm, overlap: false, inner: null },
+  ]
+  for (const sewn of answers) mock.run.mockResolvedValueOnce({ ...result, sewn })
+  const ui = mount()
+  try {
+    await ui.click('Расстояние между объёмами')
+    expect(ui.text()).toContain('Тела занимают общее место.')
+    expect(ui.text()).toContain('щелей до 0.04 мм')
+    expect(ui.states.at(-1)).toEqual([true, [[1, 2, 3]]])
+    expect(ui.text()).not.toContain('Повторить')
+    await ui.click('Закрыть')
+    await ui.click('Расстояние между объёмами')
+    expect(ui.text()).toContain('Общего материала нет.')
+    expect(ui.text()).toContain('2 … 2.001 mm')
+  } finally {
+    ui.app.unmount()
+  }
+})

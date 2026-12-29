@@ -8,6 +8,8 @@ use nurbs_core::curve::Curve;
 const SEEDS: usize = 8;
 const CELLS: usize = 8_000;
 const DEPTH: usize = 40;
+/// How often a piece is divided before the curves are taken for touching.
+const BESIDE: usize = 10;
 /// Curves that touch at a known point come apart slowly; a crossing beside it that rises
 /// less than this many times over the distance of one point is not told from it.
 const RISE: f64 = 1e4;
@@ -105,6 +107,30 @@ fn passing(c: &Curve, d: &Curve, start: Uv) -> Result<(Uv, f64)> {
     Ok((x, far))
 }
 
+/// Where two curves touch: next to a piece of the first one its direction turns over that
+/// of the second one while they are within `near`.
+fn touch(c: &Curve, d: &Curve, piece: Uv, near: f64) -> Result<Option<Uv>> {
+    let [a, b] = c.domain();
+    let wide = piece[1] - piece[0];
+    let mut range = [(piece[0] - wide).max(a), (piece[1] + wide).min(b)];
+    let turn = |t: f64| -> Result<V3> {
+        let (p, along) = moving(c, t)?;
+        let (s, _) = nearest(d, p)?;
+        Ok(cross(along, moving(d, s)?.1))
+    };
+    let first = turn(range[0])?;
+    if dot(first, turn(range[1])?) >= 0. {
+        return Ok(None);
+    }
+    for _ in 0..60 {
+        let t = range[0].midpoint(range[1]);
+        range[usize::from(dot(first, turn(t)?) < 0.)] = t;
+    }
+    let t = range[0].midpoint(range[1]);
+    let (s, far) = nearest(d, moving(c, t)?.0)?;
+    Ok((far <= near).then_some([t, s]))
+}
+
 /// Pairs of parameters where two curves are within `near`: every crossing,
 /// and the ends of every common stretch.
 pub(super) fn contacts(
@@ -166,7 +192,7 @@ pub(super) fn contacts(
     for (i, j) in pairs {
         open.push((first[i].clone(), second[j].clone()));
     }
-    let ends: Vec<V3> = (out.iter())
+    let mut ends: Vec<V3> = (out.iter())
         .map(|x| Ok(moving(c, x[0])?.0))
         .collect::<Result<_>>()?;
     let mut cells = 0usize;
@@ -201,6 +227,16 @@ pub(super) fn contacts(
         }
         if meeting_there(&x, &y, &ends, RISE * near) {
             continue;
+        }
+        // Side by side for long: they may touch in between.
+        if x.depth.max(y.depth) == BESIDE
+            && let Some(at) = touch(c, d, x.range, near)?
+        {
+            let p = moving(c, at[0])?.0;
+            if !ends.iter().any(|q| dist(p, *q) <= 2. * near) {
+                ends.push(p);
+                out.push(at);
+            }
         }
         if x.size() >= y.size() {
             open.extend(x.split().map(|x| (x, y.clone())));

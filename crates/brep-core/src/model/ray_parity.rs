@@ -2,6 +2,7 @@
 //! that a model is a closed embedded geometric boundary of a valid volume.
 use crate::{Error, Model, Result, face_domain::FaceDomain};
 use nurbs_core::{ray_surface, trim_domain::Location};
+use std::cell::OnceCell;
 #[derive(Debug)]
 pub struct Crossing {
     pub face: usize,
@@ -32,6 +33,63 @@ pub struct PointReport {
     pub cells: usize,
     pub domain_cells: usize,
 }
+
+/// Domains of the faces that rays have come to.
+struct Domains<'m> {
+    model: &'m Model,
+    ready: Vec<OnceCell<FaceDomain>>,
+    make: fn(&Model, usize, f64) -> Result<FaceDomain>,
+}
+
+impl<'m> Domains<'m> {
+    fn new(model: &'m Model, make: fn(&Model, usize, f64) -> Result<FaceDomain>) -> Self {
+        let ready = model.faces.iter().map(|_| OnceCell::new()).collect();
+        Self { model, ready, make }
+    }
+
+    fn of(&self, face: usize, tolerance_uv: f64) -> Result<&FaceDomain> {
+        if let Some(ready) = self.ready[face].get() {
+            return Ok(ready);
+        }
+        let made = (self.make)(self.model, face, tolerance_uv)?;
+        Ok(self.ready[face].get_or_init(|| made))
+    }
+}
+
+/// Many points against one closed boundary, in ordinary numbers. The domains of its faces
+/// are cut once.
+pub(crate) struct Caster<'m>(Domains<'m>);
+
+impl<'m> Caster<'m> {
+    const TOLERANCE_UV: f64 = 1e-7;
+
+    pub(crate) fn new(model: &'m Model) -> Self {
+        let made = |model: &Model, face: usize, tolerance_uv: f64| {
+            FaceDomain::rounded(model, face, tolerance_uv)
+                .or_else(|_| FaceDomain::new(model, face, tolerance_uv))
+        };
+        Self(Domains::new(model, made))
+    }
+
+    /// Whether a point lies inside; none where the ray does not tell.
+    pub(crate) fn parity(&self, point: [f64; 3], ray: [f64; 3]) -> Result<Option<bool>> {
+        let surfaces: Vec<_> = (self.0.model.faces.iter()).map(|f| &f.surface).collect();
+        let found = classify_surface_ray(
+            &surfaces,
+            point,
+            ray,
+            Self::TOLERANCE_UV,
+            1_000_000,
+            8_000_000,
+            |face, uv, work| {
+                let c = self.0.of(face, Self::TOLERANCE_UV)?.classify(uv, work)?;
+                Ok((c.location, c.cells))
+            },
+        )?;
+        Ok(found.parity)
+    }
+}
+
 pub fn classify_point(
     model: &Model,
     point: [f64; 3],
@@ -64,14 +122,12 @@ pub fn classify_point(
         cells: 0,
         domain_cells: 0,
     };
-    let face_domains = (0..model.faces.len())
-        .map(|i| FaceDomain::new(model, i, tolerance_uv))
-        .collect::<Result<Vec<_>>>()?;
+    let domains = Domains::new(model, FaceDomain::new);
     let surfaces: Vec<_> = model.faces.iter().map(|f| &f.surface).collect();
     for (i, &direction) in directions.iter().enumerate() {
         let cells = max_cells - result.cells;
-        let domains = max_domain_cells - result.domain_cells;
-        if cells == 0 || domains == 0 {
+        let domain_cells = max_domain_cells - result.domain_cells;
+        if cells == 0 || domain_cells == 0 {
             break;
         }
         // Reserve work for later directions instead of letting a tangent ray
@@ -83,9 +139,9 @@ pub fn classify_point(
             direction,
             tolerance_uv,
             (cells / remaining).max(1),
-            (domains / remaining).max(1),
+            (domain_cells / remaining).max(1),
             |face, uv, work| {
-                let c = face_domains[face].classify(uv, work)?;
+                let c = domains.of(face, tolerance_uv)?.classify(uv, work)?;
                 Ok((c.location, c.cells))
             },
         )?;
@@ -121,9 +177,7 @@ pub fn classify_ray(
             "Ray parity needs a nonempty model, finite point and nonzero direction, positive UV tolerance and bounded work",
         ));
     }
-    let domains = (0..model.faces.len())
-        .map(|i| FaceDomain::new(model, i, tolerance_uv))
-        .collect::<Result<Vec<_>>>()?;
+    let domains = Domains::new(model, FaceDomain::new);
     let surfaces: Vec<_> = model.faces.iter().map(|f| &f.surface).collect();
     classify_surface_ray(
         &surfaces,
@@ -133,7 +187,7 @@ pub fn classify_ray(
         max_cells,
         max_domain_cells,
         |face, uv, work| {
-            let c = domains[face].classify(uv, work)?;
+            let c = domains.of(face, tolerance_uv)?.classify(uv, work)?;
             Ok((c.location, c.cells))
         },
     )

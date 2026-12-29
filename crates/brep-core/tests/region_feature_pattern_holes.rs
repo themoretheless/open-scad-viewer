@@ -102,20 +102,21 @@ fn original_feature_with_two_holes_patterns_its_material_without_filling_holes()
     )
     .unwrap();
     assert!((volume(cut.model()) - 192.).abs() < 1e-5);
-    // Cutting directly below the original boss leaves an unsupported upper
-    // annulus touching the stock only along edges. That result must refuse.
-    assert!(
-        region_pattern::pattern(
-            &s,
-            &f,
-            &[shift("unsupported", 0., -1.)],
-            PatternMode::Cut,
-            "edge-contact",
-            Limits::default(),
-            &budget()
-        )
-        .is_err()
-    );
+    // Cutting directly below the original boss leaves an upper annulus that
+    // touches the stock only along edges: a body of its own.
+    let apart = region_pattern::pattern(
+        &s,
+        &f,
+        &[shift("unsupported", 0., -1.)],
+        PatternMode::Cut,
+        "edge-contact",
+        Limits::default(),
+        &budget(),
+    )
+    .unwrap();
+    assert!((volume(apart.model()) - 192.).abs() < 1e-5);
+    assert_eq!(apart.model().bodies.len(), 2);
+    apart.model().validate().unwrap();
     let scarce = Limits {
         max_cells: 1,
         ..Limits::default()

@@ -201,7 +201,7 @@ impl<'a> Boundary<'a> {
         if self.faces.is_empty() {
             return Model::empty(self.tol);
         }
-        assemble_imprint_components(
+        let shells = assemble_imprint_components(
             self.vertices,
             self.edges,
             self.loops,
@@ -209,6 +209,7 @@ impl<'a> Boundary<'a> {
             self.uses,
             self.tol,
             &[],
-        )
+        )?;
+        super::super::spatial_relation::with_cavities(shells, &[])
     }
 }

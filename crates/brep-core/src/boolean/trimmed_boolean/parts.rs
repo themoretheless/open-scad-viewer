@@ -4,7 +4,10 @@ use super::contacts::{heading, nearest};
 use super::nodes::{Contacts, boundary};
 use super::sections::Found;
 use super::shells::{Probe, group};
+use super::twofold::{self, Seam, find};
 use super::*;
+use crate::FaceUse;
+use std::ops::Range;
 
 /// Place of a part of a face against the other solid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,12 +212,13 @@ pub(super) fn divided(
     cuts: &BTreeMap<(usize, usize), Vec<(usize, Curve)>>,
     found: &[Found],
     contacts: &Contacts,
+    sides: Range<usize>,
     guard: &mut BudgetGuard,
 ) -> Result<Divided> {
     let stretches = stretches(work, asm, contacts, guard)?;
     let mut all = Pieces::new();
     let mut parts: Vec<Part> = Vec::new();
-    for side in 0..2 {
+    for side in sides.clone() {
         for face in 0..work.models[side].faces.len() {
             let site = &work.sites[side][face];
             let mut chart = ChartVertices::default();
@@ -316,7 +320,9 @@ pub(super) fn divided(
             all.insert((side, face), pieces);
         }
     }
-    spread(work, &all, &stretches.touching, &mut parts)?;
+    if sides.len() == 2 {
+        spread(work, &all, &stretches.touching, &mut parts)?;
+    }
     Ok(Divided { pieces: all, parts })
 }
 
@@ -453,12 +459,19 @@ fn spread(
     Ok(())
 }
 
-fn find(parent: &mut [usize], mut i: usize) -> usize {
-    while parent[i] != i {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
+impl Divided {
+    /// Whether the result takes all faces of a solid whole, for both of them; none
+    /// when it takes a part.
+    pub(super) fn whole(&self, operation: &str) -> Option<[bool; 2]> {
+        let mut all = [None; 2];
+        for part in &self.parts {
+            let kept = part.place?.kept(part.side, operation);
+            if *all[part.side].get_or_insert(kept) != kept {
+                return None;
+            }
+        }
+        Some([all[0]?, all[1]?])
     }
-    i
 }
 
 /// The result from the parts it keeps; none when it keeps nothing.
@@ -471,48 +484,21 @@ pub(super) fn assemble(
     limit: f64,
     guard: &mut BudgetGuard,
 ) -> Result<Option<Model>> {
-    // Material on both sides of a touching edge would meet along a line only.
-    let mut keys = BTreeSet::new();
+    // Edges that touch a face without dividing it.
     let mut idle = Vec::new();
-    for part in &parts {
-        if part.place.is_some_and(|p| p.kept(part.side, operation)) {
-            let at = (part.side, part.face);
-            let touching = part.region.idle.iter();
-            idle.extend(touching.map(|&i| (1 - part.side, pieces[&at][i].key)));
-            let walks = std::iter::once(&part.region.outer).chain(&part.region.holes);
-            keys.extend(walks.flatten().map(|w| (part.side, pieces[&at][w.0].key)));
-        }
-    }
-    if idle.iter().any(|x| keys.contains(x)) {
-        return Err(unsupported("The result would hold together along a line"));
-    }
-    let mut any = false;
+    let mut taken = Vec::new();
     let mut probes = Vec::new();
     for part in &parts {
         let (side, face) = (part.side, part.face);
         if !part.place.is_some_and(|p| p.kept(side, operation)) {
             continue;
         }
-        any = true;
         let pieces = &pieces[&(side, face)];
-        let wire = |asm: &mut Assembler<'_>, walk: &Walk| -> Result<Vec<Coedge>> {
-            walk.iter()
-                .map(|&(i, forward)| {
-                    let piece = &pieces[i];
-                    let edge = asm.edge(piece.key)?;
-                    Ok(if forward {
-                        Coedge::new(edge, piece.reversed, piece.pcurve.clone())
-                    } else {
-                        Coedge::new(edge, !piece.reversed, piece.pcurve.reverse()?)
-                    })
-                })
-                .collect()
-        };
-        let outer = wire(&mut asm, &part.region.outer)?;
-        let holes = (part.region.holes.iter())
-            .map(|h| wire(&mut asm, h))
-            .collect::<Result<Vec<_>>>()?;
+        let (outer, holes) = wires(&mut asm, pieces, &part.region)?;
         let reversed = face_reversed(asm.src[side], face);
+        let touching = part.region.idle.iter();
+        idle.extend(touching.map(|&i| (taken.len(), pieces[i].key)));
+        taken.push((side, reversed ^ asm.flip[side]));
         asm.emit_face(side, face, reversed, outer, holes, None)?;
         let site = &work.sites[side][face];
         let out = site.outward(part.region.middle)?;
@@ -522,21 +508,108 @@ pub(super) fn assemble(
             outward: if turned { scale(out, -1.) } else { out },
         });
     }
-    if !any {
+    if taken.is_empty() {
         return Ok(None);
     }
-    let mut last = unsupported("Nothing of the solids is left");
-    let mut at = tolerance;
-    let changed: BTreeSet<usize> = asm.changed_edges().collect();
-    let mut model = asm.finish(limit)?;
+    let mut changed: BTreeSet<usize> = asm.changed_edges().collect();
+    let mut seams = twofold::part(&mut asm, &taken, operation)?;
+    for seam in &seams {
+        if let Seam::Copies(edge, copy) = *seam
+            && changed.contains(&edge)
+        {
+            changed.insert(copy);
+        }
+    }
+    let used = |key| asm.known_edge(key);
+    seams.extend((idle.iter()).filter_map(|&(face, key)| {
+        let edge = used(key)?;
+        Some(Seam::Touch { face, edge })
+    }));
+    let mut model = asm.shells(limit)?;
     group(&mut model, &probes, tolerance, &work.models)?;
+    twofold::settle(&model, &seams)?;
+    model.tolerance_mm = tolerance;
+    proved(model, &changed, limit, guard).map(Some)
+}
+
+/// A model with the least tolerance that its new edges keep.
+fn proved(
+    mut model: Model,
+    changed: &BTreeSet<usize>,
+    limit: f64,
+    guard: &mut BudgetGuard,
+) -> Result<Model> {
+    let mut last = unsupported("Nothing of the solids is left");
+    let mut at = model.tolerance_mm;
     while at <= limit * (1. + 1e-12) {
         model.tolerance_mm = at;
-        match certify(&model, &changed, None, at, guard).and_then(|_| model.validate()) {
-            Ok(_) => return Ok(Some(model)),
+        match certify(&model, changed, None, at, guard).and_then(|_| model.validate()) {
+            Ok(_) => return Ok(model),
             Err(e) => last = e,
         }
         at *= 2.;
     }
     Err(last)
+}
+
+type Wires = (Vec<Coedge>, Vec<Vec<Coedge>>);
+
+fn wires(asm: &mut Assembler<'_>, pieces: &[Piece], region: &Region) -> Result<Wires> {
+    let mut wire = |walk: &Walk| -> Result<Vec<Coedge>> {
+        walk.iter()
+            .map(|&(i, forward)| {
+                let piece = &pieces[i];
+                let edge = asm.edge(piece.key)?;
+                Ok(if forward {
+                    Coedge::new(edge, piece.reversed, piece.pcurve.clone())
+                } else {
+                    Coedge::new(edge, !piece.reversed, piece.pcurve.reverse()?)
+                })
+            })
+            .collect()
+    };
+    let outer = wire(&region.outer)?;
+    let holes = region.holes.iter().map(wire).collect::<Result<_>>()?;
+    Ok((outer, holes))
+}
+
+/// The model with one face in the parts found on it alone; the other faces take over the
+/// new corners on their edges.
+pub(super) fn divided_face<'m>(
+    mut asm: Assembler<'m>,
+    Divided { pieces, parts }: &Divided,
+    model: &'m Model,
+    face: usize,
+    limit: f64,
+    guard: &mut BudgetGuard,
+) -> Result<Model> {
+    asm.src[0] = model;
+    let mut now = Vec::new();
+    for f in 0..model.faces.len() {
+        let from = asm.faces.len();
+        if f == face {
+            for part in parts {
+                let (outer, holes) = wires(&mut asm, &pieces[&(0, 0)], &part.region)?;
+                asm.emit_face(0, f, false, outer, holes, None)?;
+            }
+        } else {
+            asm.emit_whole(0, f, false)?;
+        }
+        now.push(from..asm.faces.len());
+    }
+    let changed = asm.changed_edges().collect();
+    let mut out = model.clone();
+    (out.vertices, out.edges) = (asm.vertices, asm.edges);
+    (out.loops, out.faces) = (asm.loops, asm.faces);
+    for shell in &mut out.shells {
+        let uses = shell.faces.iter().flat_map(|u| {
+            let reversed = u.reversed;
+            now[u.face]
+                .clone()
+                .map(move |face| FaceUse { face, reversed })
+        });
+        shell.faces = uses.collect();
+    }
+    out.inherit_topology_ids(&[model]);
+    proved(out, &changed, limit, guard)
 }

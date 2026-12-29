@@ -112,6 +112,12 @@ fn a_block_inside_of_a_cylinder_and_balls_that_touch() {
         0.243_310_434_412_261_63,
     ];
     let ball = moved(&sphere(3.).unwrap(), within);
-    let error = boolean(&sphere(5.).unwrap(), &ball, "intersection").unwrap_err();
-    assert!(error.message.contains("touch along a line or at a point"));
+    let outer = sphere(5.).unwrap();
+    let common = boolean(&outer, &ball, "intersection").unwrap();
+    assert!((volume(&common) - 36. * PI).abs() < 1e-5);
+    let union = boolean(&outer, &ball, "union").unwrap();
+    assert!((volume(&union) - 500. / 3. * PI).abs() < 1e-5);
+    // The wall between the two spheres would come down to nothing at that point.
+    let error = boolean(&outer, &ball, "difference").unwrap_err();
+    assert!(error.message.contains("hold together along a line"));
 }

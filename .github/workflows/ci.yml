@@ -178,12 +178,20 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
+      # Two full checkouts with their recorded artifacts would take half of the time limit.
       - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            crates
+            tools/manifold-bench
       - name: Check out the comparison base
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.before }}
           path: baseline
+          sparse-checkout: |
+            crates
+            tools/manifold-bench
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-09-16

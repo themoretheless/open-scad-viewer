@@ -1,5 +1,5 @@
-//! Faces of one cylinder or cone that continue each other after a Boolean become
-//! one face. The seams along the generators of the first solid stay, those of the
+//! Faces of one cylinder, cone, sphere or torus that continue each other after a Boolean
+//! become one face. The seams along the generators of the first solid stay, those of the
 //! second one and the rings between the two go, and the arcs that met at their
 //! ends become one arc. Whatever does not fit is left as it was.
 use super::plane_seams::{MOST, V3, corners, remove, straighten, swept, unit, wires, xyz};
@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod arcs;
 mod carrier;
+mod chart;
 mod square;
-use carrier::{Round, Sector};
+use carrier::{Reach, Round, Sector};
 
 /// The most surfaces looked at in one result.
 const LOOKS: usize = 512;
@@ -175,14 +176,24 @@ fn changed(
         .collect()
 }
 
+/// Whether a net may be a patch of a sphere or a torus: arcs both ways.
+fn arched(surface: &nurbs_core::surface::Surface) -> bool {
+    let (net, w) = (&surface.control_points, &surface.weights);
+    surface.degree_u == 2
+        && surface.degree_v == 2
+        && net.len() * net[0].len() <= POLES
+        && w.iter().any(|row| row[0] != w[0][0])
+        && w[0].iter().any(|x| *x != w[0][0])
+}
+
 /// The carrier of a face with the side of the material.
 fn carrier(model: &Model, face: usize, near: f64) -> Option<Round> {
     let surface = &model.faces[face].surface;
-    if !ruled(&surface.control_points, near) {
+    if !ruled(&surface.control_points, near) && !arched(surface) {
         return None;
     }
     let found = recognize_analytic_surface(surface, near).ok()??;
-    Round::new(&found.primitive).filter(|r| r.miss_side(surface).is_some())
+    Round::new(&found.primitive, surface).filter(|r| r.miss_side(surface).is_some())
 }
 
 /// The result of an operation on two solids with such faces joined; none when
@@ -348,9 +359,9 @@ fn owned(uses: &Uses, e: usize, group: &[usize]) -> bool {
     uses[e].iter().all(|(f, _)| group.contains(f))
 }
 
-/// The angles of a face around a carrier.
-fn turn(model: &Model, face: usize, round: &Round) -> Result<[f64; 2]> {
-    let mut range: Option<[f64; 2]> = None;
+/// The angles and the places along the side of a face on a carrier.
+fn turn(model: &Model, face: usize, round: &Round) -> Result<Reach> {
+    let mut range: Option<Reach> = None;
     for c in wires(&model.faces[face]).flat_map(|w| &model.loops[w].coedges) {
         for p in places(&model.edges[c.edge].curve)? {
             range = Some(round.wider(p, range));
@@ -360,7 +371,7 @@ fn turn(model: &Model, face: usize, round: &Round) -> Result<[f64; 2]> {
 }
 
 fn quarter(model: &Model, face: usize, round: &Round) -> bool {
-    turn(model, face, round).is_ok_and(|[a, b]| b - a > std::f64::consts::FRAC_PI_2 - 1e-6)
+    turn(model, face, round).is_ok_and(|[[a, b], _]| b - a > std::f64::consts::FRAC_PI_2 - 1e-6)
 }
 
 /// Parts of a group that are no wider than [`WIDE`] and hold no seam of a source inside,
@@ -372,15 +383,16 @@ fn parts(
     kept: &BTreeSet<usize>,
     uses: &Uses,
 ) -> Result<Vec<Vec<usize>>> {
-    let mut parts: Vec<(Vec<usize>, [f64; 2])> = Vec::new();
+    let mut parts: Vec<(Vec<usize>, Reach)> = Vec::new();
     for &f in group {
         parts.push((vec![f], turn(model, f, round)?));
     }
-    // Lines first: they make whole quarters, which the rings then join.
+    // Generators first: they make whole quarters, which the rings then join.
     let mut edges = Vec::new();
     for (e, two) in uses.iter().enumerate() {
         if two.len() == 2 && !kept.contains(&e) && owned(uses, e, group) {
-            edges.push((model.edges[e].curve.degree != 1, e));
+            let at = places(&model.edges[e].curve)?;
+            edges.push((round.generator(at, 0.1 * model.tolerance_mm).is_none(), e));
         }
     }
     edges.sort_unstable();
@@ -394,7 +406,10 @@ fn parts(
         }
         let range = round.both(parts[i].1, parts[j].1);
         let faces = [&parts[i].0[..], &parts[j].0[..]].concat();
-        if range[1] - range[0] > WIDE || kept.iter().any(|&e| owned(uses, e, &faces)) {
+        if range[0][1] - range[0][0] > WIDE
+            || round.long(range[1])
+            || kept.iter().any(|&e| owned(uses, e, &faces))
+        {
             continue;
         }
         parts[i] = (faces, range);
@@ -446,7 +461,7 @@ fn join(
         let mut wire: Vec<Step> = Vec::new();
         loop {
             let (edge, back) = at;
-            let last = wire.last().and_then(|s| s.track.last()).map(|p| p[0]);
+            let last = wire.last().and_then(|s| s.track.last()).copied();
             let Some(track) = round.track(&model.edges[edge].curve, back, last)? else {
                 return Ok(None);
             };
@@ -460,17 +475,35 @@ fn join(
             };
             at = following;
         }
-        let turn = wire[wire.len() - 1].track.last().map_or(0., |p| p[0]) - wire[0].track[0][0];
-        // A rim around the whole carrier leaves no place for a seam.
-        if turn.abs() > 1e-6 {
+        // A rim around the whole carrier leaves no place for a seam. From a pole the first
+        // edge goes on as if it came after the last one.
+        let (first, last) = (wire[0].track[0], wire[wire.len() - 1].track.last().copied());
+        let last = if round.pole(model.vertices[start].point) {
+            let step = &wire[0];
+            let again = round.track(&model.edges[step.edge].curve, step.back, last)?;
+            again.map(|t| t[0])
+        } else {
+            last
+        };
+        if last.is_none_or(|l| (0..2).any(|k| (l[k] - first[k]).abs() > 1e-6)) {
             return Ok(None);
         }
         loops.push(wire);
     }
-    let Some(sector) = Sector::around(round, outward, &mut loops) else {
-        return Ok(None);
+    let chart = match round.chart(outward, &loops, chart::CLOSE * model.tolerance_mm) {
+        Some(None) => return Ok(None),
+        Some(chart) => chart,
+        None => None,
     };
-    let surface = sector.surface();
+    let sector = match chart {
+        Some(_) => None,
+        None => Sector::around(round, outward, &mut loops),
+    };
+    let surface = match (&chart, &sector) {
+        (Some(chart), _) => chart.surface(),
+        (None, Some(sector)) => sector.surface(),
+        (None, None) => return Ok(None),
+    };
     let mut outer = Vec::new();
     let mut holes = Vec::new();
     for wire in &loops {
@@ -478,9 +511,17 @@ fn join(
         let mut area = 0.;
         for step in wire {
             let curve = &model.edges[step.edge].curve;
-            let ends = [step.track[0], step.track[step.track.len() - 1]].map(|p| sector.uv(p));
-            let ends = if step.back { [ends[1], ends[0]] } else { ends };
-            let Some(pcurve) = arcs::written(curve, &surface, ends, model.tolerance_mm)? else {
+            let trim = match (&chart, &sector) {
+                (Some(chart), _) => chart.trim(curve, &surface, model.tolerance_mm)?,
+                (None, Some(sector)) => {
+                    let ends = [step.track[0], step.track[step.track.len() - 1]];
+                    let ends = ends.map(|p| sector.uv(p));
+                    let ends = if step.back { [ends[1], ends[0]] } else { ends };
+                    arcs::written(curve, &surface, ends, model.tolerance_mm)?
+                }
+                (None, None) => None,
+            };
+            let Some(pcurve) = trim else {
                 return Ok(None);
             };
             let pcurve = if step.back { pcurve.reverse()? } else { pcurve };

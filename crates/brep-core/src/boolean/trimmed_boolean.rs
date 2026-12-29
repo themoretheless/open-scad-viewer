@@ -22,7 +22,7 @@ use crate::features::direct_edit::{add, cross, dist, dot, mul as scale, norm, su
 use crate::imprint_assembly::{Assembler, ChartVertices, EKey, VKey, face_reversed};
 use crate::imprint_pipeline::{SpatialRelation, regularized_empty_algebra};
 use crate::model::face_domain::FaceDomain;
-use crate::model::ray_parity::classify_point;
+use crate::model::ray_parity::Caster;
 use crate::{Coedge, Error, Model, Result};
 use arcs::{End, Pair, Spot};
 use nurbs_core::curve::Curve;
@@ -45,8 +45,10 @@ mod parts;
 mod patches;
 mod regions;
 mod sections;
-mod shells;
+pub(crate) mod shells;
 mod symmetry;
+mod touch;
+mod twofold;
 
 type V3 = [f64; 3];
 
@@ -121,11 +123,14 @@ impl Site {
         let bounds: Vec<[V3; 2]> = patches.iter().map(Patch::bounds).collect();
         let [low, high] = nodes::around(bounds.iter().flatten());
         let extent = (box_uv.iter()).fold(0f64, |m, [a, b]| m.max(b - a));
+        let tolerance = 1e-9 * extent;
+        let domain = FaceDomain::rounded(model, face, tolerance)
+            .or_else(|_| FaceDomain::new(model, face, tolerance))?;
         Ok(Self {
             carrier: Carrier::new(surface)?,
             patches,
             bounds,
-            domain: FaceDomain::new(model, face, 1e-9 * extent)?,
+            domain,
             native,
             low,
             high,
@@ -297,6 +302,21 @@ struct Work<'m> {
     near: f64,
     /// Where an edge of the first solid meets one of the second.
     met: RefCell<BTreeMap<[usize; 2], Vec<Uv>>>,
+    casters: [Caster<'m>; 2],
+}
+
+/// Whether a point lies inside a closed boundary. A ray along a surface may leave the
+/// numbers; another one does not.
+fn decided(solid: &Caster, point: V3) -> Result<bool> {
+    let mut last = unsupported("No ray decides whether a point lies inside a solid");
+    for ray in RAYS {
+        match solid.parity(point, ray) {
+            Ok(Some(parity)) => return Ok(parity),
+            Ok(None) => {}
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 impl<'m> Work<'m> {
@@ -322,25 +342,13 @@ impl<'m> Work<'m> {
             snap: 0.1 * tolerance,
             near: 10. * tolerance,
             met: RefCell::default(),
+            casters: models.map(Caster::new),
         })
     }
 
     /// Whether a point of one solid lies inside the other.
     fn inside(&self, side: usize, point: V3) -> Result<bool> {
-        let model = self.models[1 - side];
-        let mut last = unsupported("No ray decides whether a point lies inside a solid");
-        for ray in RAYS {
-            // A ray along a surface may leave the numbers; another one does not.
-            match classify_point(model, point, &[ray], 1e-7, 1_000_000, 8_000_000) {
-                Ok(found) => {
-                    if let Some(parity) = found.parity {
-                        return Ok(parity);
-                    }
-                }
-                Err(e) => last = e,
-            }
-        }
-        Err(last)
+        decided(&self.casters[1 - side], point)
     }
 }
 
@@ -383,7 +391,67 @@ pub(crate) fn boundaries(a: &Model, b: &Model, operation: &str) -> Result<Option
     }
 }
 
-impl Work<'_> {
+impl<'m> Work<'m> {
+    /// Divide the faces of both solids by the sections and by the edges that touch
+    /// them.
+    fn cut(
+        &self,
+        operation: &str,
+        contacts: &nodes::Contacts,
+        found: Vec<Found>,
+        tolerance: f64,
+        sides: std::ops::Range<usize>,
+        guard: &mut BudgetGuard,
+    ) -> Result<(Assembler<'m>, parts::Divided)> {
+        let mut asm = Assembler::new(self.models[0], self.models[1], operation)?;
+        if !asm.specials.is_empty() {
+            return Err(unsupported("An edge is used in part by a face"));
+        }
+        let keys: Vec<VKey> = (contacts.nodes.iter())
+            .map(|n| asm.node(n.point, n.on))
+            .collect();
+        let mut loops: BTreeMap<usize, VKey> = BTreeMap::new();
+        let mut cuts: BTreeMap<(usize, usize), Vec<(usize, Curve)>> = BTreeMap::new();
+        // A long section may need more pieces than one curve holds; then it is
+        // divided, and only then.
+        let mut open: Vec<(Found, usize)> = found.into_iter().rev().map(|f| (f, 0)).collect();
+        let mut found = Vec::new();
+        let mut tips = 2 * open.len();
+        while let Some((f, depth)) = open.pop() {
+            let ends = [0, 1].map(|k| match f.ends[k] {
+                Tip::Node(i) => keys[i],
+                Tip::Loop(i) => {
+                    *(loops.entry(i)).or_insert_with(|| VKey::Special(asm.special(f.points[k])))
+                }
+            });
+            let points = ends.map(|k| asm.point_of(asm.chart_key(k)));
+            let pair = self.pair(f.faces);
+            let written = pair.write(&f.spots, points, f.uv, tolerance, guard);
+            let (curve, sides) = match written {
+                Ok(written) => written,
+                Err(e) if e.code == REPLACE_UNSUPPORTED && depth < 4 && f.spots.len() > 8 => {
+                    let [first, second] = f.halves(Tip::Loop(tips));
+                    tips += 1;
+                    open.extend([(second, depth + 1), (first, depth + 1)]);
+                    continue;
+                }
+                Err(e) => {
+                    let [f, g] = f.faces;
+                    let message = format!("{} (faces {f} and {g})", e.message);
+                    return Err(Error::new(e.code, message));
+                }
+            };
+            let k = asm.push_net(ends, curve);
+            for (side, mut pcurve) in sides.into_iter().enumerate() {
+                self.sites[side][f.faces[side]].settle(&mut pcurve);
+                (cuts.entry((side, f.faces[side])).or_default()).push((k, pcurve));
+            }
+            found.push(f);
+        }
+        let parts = divided(self, &asm, &cuts, &found, contacts, sides, guard)?;
+        Ok((asm, parts))
+    }
+
     /// The result for two solids whose boundaries have no point in common.
     fn apart(&self, operation: &str, tolerance: f64) -> Result<Model> {
         let [a, b] = self.models;
@@ -398,6 +466,52 @@ impl Work<'_> {
         whole.tolerance_mm = whole.tolerance_mm.max(tolerance);
         Ok(whole)
     }
+}
+
+/// The result where every face of a solid stays whole or goes; none for a cavity.
+fn untouched(
+    [a, b]: [&Model; 2],
+    taken: [bool; 2],
+    operation: &str,
+    tolerance: f64,
+) -> Result<Option<Model>> {
+    let mut whole = match (taken, operation) {
+        ([false, false], _) => return Ok(Some(Model::empty(tolerance)?)),
+        ([true, false], _) => a.clone(),
+        ([false, true], "union" | "intersection") => b.clone(),
+        ([true, true], "union") => crate::boolean_support::separated_union(a, b)?,
+        _ => return Ok(None),
+    };
+    whole.tolerance_mm = whole.tolerance_mm.max(tolerance);
+    Ok(Some(whole))
+}
+
+/// Whether two solids have no room in common; they may touch.
+pub(crate) fn clear(a: &Model, b: &Model) -> Result<bool> {
+    let bare = |a: &Model, b: &Model| {
+        let budget = Budget::new(WORK, 8, u64::MAX)?;
+        let mut guard = budget.guard("trimmed-boolean");
+        let tolerance = a.tolerance_mm.max(b.tolerance_mm);
+        let work = Work::new([a, b], tolerance)?;
+        let contacts = work.contacts(&mut guard)?;
+        let found = work.sections(&contacts, &mut guard)?;
+        let (_, parts) = work.cut(
+            "intersection",
+            &contacts,
+            found,
+            tolerance,
+            0..2,
+            &mut guard,
+        )?;
+        Ok(parts.whole("intersection") == Some([false, false]))
+    };
+    let first = bare(a, b);
+    if first.is_err()
+        && let Some([a, b]) = touch::drawn([a, b], a.tolerance_mm.max(b.tolerance_mm))?
+    {
+        return bare(&a, &b);
+    }
+    first
 }
 
 pub(crate) fn boolean(a: &Model, b: &Model, operation: &str, limit: f64) -> Result<Model> {
@@ -418,64 +532,66 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str, limit: f64) -> Resu
     if !solid(a) || !solid(b) {
         return Err(unsupported("This operation takes closed solids"));
     }
-    let single = [a, b]
-        .iter()
-        .all(|m| m.bodies.len() == 1 && m.shells.len() == 1);
+    let fine = a.tolerance_mm.max(b.tolerance_mm);
+    let first = searched([a, b], operation, [fine, limit]);
+    // Solids placed by numbers of their own meet a little beside each other: neither apart
+    // nor in contact. The result says how near its edges are, up to the same limit.
+    let Err(error) = &first else { return first };
+    let undecided = error.code == "BREP_UNSUPPORTED_OPERATION" && !error.message.contains(PINCHED);
+    for step in COARSER.into_iter().filter(|_| undecided) {
+        if step * fine > limit * (1. + 1e-9) {
+            break;
+        }
+        match searched([a, b], operation, [step * fine, limit]) {
+            Err(e) if e.code == "BREP_UNSUPPORTED_OPERATION" => {}
+            done => return done,
+        }
+    }
+    first
+}
+
+/// Steps of the tolerance to look again with.
+const COARSER: [f64; 2] = [3., 10.];
+/// What a result is told that no tolerance changes.
+pub(super) const PINCHED: &str = "hold together along a line";
+
+fn searched([a, b]: [&Model; 2], operation: &str, [tolerance, limit]: [f64; 2]) -> Result<Model> {
+    match combined([a, b], [a, b], operation, [tolerance, limit]) {
+        // Faces that touch where they have no edge get one there.
+        Err(e) if e.code == "BREP_UNSUPPORTED_OPERATION" => match touch::drawn([a, b], limit) {
+            Ok(Some([one, two])) => combined([&one, &two], [a, b], operation, [tolerance, limit]),
+            _ => Err(e),
+        },
+        done => done,
+    }
+}
+
+/// The result for two solids; where one of them stays whole it is taken from `given`,
+/// which has no edges drawn for the search.
+fn combined(
+    [a, b]: [&Model; 2],
+    given: [&Model; 2],
+    operation: &str,
+    [tolerance, limit]: [f64; 2],
+) -> Result<Model> {
     let budget = Budget::new(WORK, 8, u64::MAX)?;
     let mut guard = budget.guard("trimmed-boolean");
-    let tolerance = a.tolerance_mm.max(b.tolerance_mm);
+    let tolerance = tolerance.max(a.tolerance_mm).max(b.tolerance_mm);
     let work = Work::new([a, b], tolerance)?;
     let contacts = work.contacts(&mut guard)?;
     let found = work.sections(&contacts, &mut guard)?;
-    if single && found.is_empty() && contacts.nodes.is_empty() && contacts.shared.is_empty() {
+    let single = |m: &Model| m.bodies.len() == 1 && m.shells.len() == 1;
+    let none = found.is_empty() && contacts.nodes.is_empty() && contacts.shared.is_empty();
+    if none && single(a) && single(b) {
         return work.apart(operation, tolerance);
     }
-    let mut asm = Assembler::new(a, b, operation)?;
-    if !asm.specials.is_empty() {
-        return Err(unsupported("An edge is used in part by a face"));
+    let (asm, parts) = work.cut(operation, &contacts, found, tolerance, 0..2, &mut guard)?;
+    // Solids that only touch, or touch from inside, stay as they are.
+    if let Some(taken) = parts.whole(operation)
+        && let Some(whole) = untouched(given, taken, operation, tolerance)?
+    {
+        return Ok(whole);
     }
-    let keys: Vec<VKey> = (contacts.nodes.iter())
-        .map(|n| asm.node(n.point, n.on))
-        .collect();
-    let mut loops: BTreeMap<usize, VKey> = BTreeMap::new();
-    let mut cuts: BTreeMap<(usize, usize), Vec<(usize, Curve)>> = BTreeMap::new();
-    // A long section may need more pieces than one curve holds; then it is
-    // divided, and only then.
-    let mut open: Vec<(Found, usize)> = found.into_iter().rev().map(|f| (f, 0)).collect();
-    let mut found = Vec::new();
-    let mut tips = 2 * open.len();
-    while let Some((f, depth)) = open.pop() {
-        let ends = [0, 1].map(|k| match f.ends[k] {
-            Tip::Node(i) => keys[i],
-            Tip::Loop(i) => {
-                *(loops.entry(i)).or_insert_with(|| VKey::Special(asm.special(f.points[k])))
-            }
-        });
-        let points = ends.map(|k| asm.point_of(asm.chart_key(k)));
-        let pair = work.pair(f.faces);
-        let written = pair.write(&f.spots, points, f.uv, tolerance, &mut guard);
-        let (curve, sides) = match written {
-            Ok(written) => written,
-            Err(e) if e.code == REPLACE_UNSUPPORTED && depth < 4 && f.spots.len() > 8 => {
-                let [first, second] = f.halves(Tip::Loop(tips));
-                tips += 1;
-                open.extend([(second, depth + 1), (first, depth + 1)]);
-                continue;
-            }
-            Err(e) => {
-                let [f, g] = f.faces;
-                let message = format!("{} (faces {f} and {g})", e.message);
-                return Err(Error::new(e.code, message));
-            }
-        };
-        let k = asm.push_net(ends, curve);
-        for (side, mut pcurve) in sides.into_iter().enumerate() {
-            work.sites[side][f.faces[side]].settle(&mut pcurve);
-            (cuts.entry((side, f.faces[side])).or_default()).push((k, pcurve));
-        }
-        found.push(f);
-    }
-    let parts = divided(&work, &asm, &cuts, &found, &contacts, &mut guard)?;
     let Some(mut model) = assemble(&work, asm, parts, operation, tolerance, limit, &mut guard)?
     else {
         return Model::empty(tolerance);

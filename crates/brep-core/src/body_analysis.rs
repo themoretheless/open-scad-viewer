@@ -6,6 +6,7 @@ pub mod defects;
 pub mod edge_chords;
 pub mod face_curvature;
 pub(crate) mod model_validation;
+pub mod sewn_relation;
 pub mod shell_distance;
 pub mod shell_nesting;
 pub mod shell_orientation;

@@ -1,6 +1,9 @@
 //! Distance of filled volumes after independent geometry validation. Shell
 //! distance alone is insufficient: a boundary may lie inside the other solid.
-use crate::{Error, Model, Result, shell_relation, solid_audit, volume_validity};
+use crate::{
+    Error, Model, Result, sewn_relation, shell_distance, shell_relation, solid_audit,
+    volume_validity,
+};
 use nurbs_core::numerics::progress::Stage;
 
 /// What whoever watches the measurement is told.
@@ -34,6 +37,50 @@ pub struct Report {
     pub contact_pairs_visited: usize,
     pub converged: bool,
     pub reason: &'static str,
+    /// What holds for bodies whose edges follow their faces within a tolerance only; given
+    /// when a volume is not proven.
+    pub sewn: Option<Sewn>,
+}
+/// The distance of the faces and the place of the material up to the open edges.
+pub struct Sewn {
+    pub distance_interval_mm: [f64; 2],
+    pub reach_mm: [f64; 2],
+    pub overlap: Option<bool>,
+    pub inner: Option<sewn_relation::Inner>,
+}
+fn sewn(
+    a: &Model,
+    b: &Model,
+    [tolerance_mm, tolerance_uv]: [f64; 2],
+    limits: Limits,
+) -> Result<Option<Sewn>> {
+    let (cells, domain_cells) = (limits.cells, limits.domain_cells);
+    let halves = sewn_relation::Limits {
+        cells: cells - cells / 2,
+        domain_cells: domain_cells - domain_cells / 2,
+    };
+    let whole = |m: &Model| m.shells.iter().all(|s| s.closed);
+    if !whole(a) || !whole(b) {
+        return Ok(None);
+    }
+    let faces = shell_distance::distance(
+        a,
+        b,
+        tolerance_mm,
+        tolerance_uv,
+        cells / 2,
+        domain_cells / 2,
+    )?;
+    let found = sewn_relation::relate(a, b, faces.lower_bound_mm, halves)?;
+    let (Some(reach_mm), Some(upper)) = (found.reach_mm, faces.upper_bound_mm) else {
+        return Ok(None);
+    };
+    Ok(Some(Sewn {
+        distance_interval_mm: [faces.lower_bound_mm, upper],
+        reach_mm,
+        overlap: found.overlap,
+        inner: found.inner,
+    }))
 }
 /// An admitted pair on the original authored faces that supplies the reported
 /// separation upper bound. Containment/contact do not reuse boundary witnesses.
@@ -117,8 +164,12 @@ pub fn distance(
         contact_pairs_visited: 0,
         converged: false,
         reason: "volume-validity-unproven",
+        sewn: None,
     };
     if out.validity.iter().any(|r| !r.proven) {
+        // A refusal here leaves the answer above as it is.
+        out.sewn = sewn(a, b, [tolerance_mm, tolerance_uv], limits).unwrap_or(None);
+        parts.step()?;
         return Ok(out);
     }
     let shells = [a, b].map(|m| {

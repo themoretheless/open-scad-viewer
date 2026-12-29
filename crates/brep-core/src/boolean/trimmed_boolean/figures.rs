@@ -85,11 +85,43 @@ impl Figure {
             return Ok(None);
         }
         for (surface, figure) in [(own, other), (theirs, self)] {
-            if certify_primitive(surface, &figure.primitive)?.is_none_or(|d| d > slack(size, snap))
-            {
+            if !figure.holds(surface, slack(size, snap))? {
                 return Ok(None);
             }
         }
         Ok(Some(self.within == other.within))
+    }
+
+    fn holds(&self, surface: &Surface, slack: f64) -> Result<bool> {
+        Ok(certify_primitive(surface, &self.primitive)?.is_some_and(|d| d <= slack))
+    }
+
+    /// The same for a face too small to tell its figure from its own surface: it lies on
+    /// the figure of a larger face, whatever its own looks like.
+    pub(super) fn takes(
+        &self,
+        small: &Site,
+        surface: &Surface,
+        size: f64,
+        snap: f64,
+    ) -> Result<Option<bool>> {
+        let slack = slack(size, snap);
+        let [[a, b], [c, d]] = small.carrier.native;
+        let middle = [a.midpoint(b), c.midpoint(d)];
+        for uv in [middle, [a, c], [b, d], [a, d], [b, c]] {
+            if implicit(&self.primitive, small.carrier.point(uv)?).abs() > slack {
+                return Ok(None);
+            }
+        }
+        if !self.holds(surface, slack)? {
+            return Ok(None);
+        }
+        let up = implicit_gradient(
+            &self.primitive,
+            small.carrier.point(middle)?,
+            1e-6 * small.size(),
+        );
+        let turn = dot(up, small.outward(middle)?);
+        Ok((turn.abs() > 0.5).then_some(self.within == (turn > 0.)))
     }
 }

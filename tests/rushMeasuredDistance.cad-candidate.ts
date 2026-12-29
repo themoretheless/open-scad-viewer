@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { warmGeometryKernel } from '../src/kernel/geometry/kernel'
+import type { SewnRelation } from '../src/kernel/solidDistance'
 import type { ShellDistanceResult } from '../src/kernel/solidMeasurements'
 import { warmLanguageKernel } from '../src/language/languages/kernel'
 import { compileRushFrontend } from '../src/language/rushFrontend'
@@ -15,7 +16,10 @@ const source = readFileSync('examples/rush/measured-distance.r', 'utf8')
 function measured(text: string) {
   const built = buildOwnNurbs(compileRushFrontend(text).document, { action: 'build' })
   const { construction } = built.report as {
-    construction: Record<string, { measurement?: { operation: string; report: ShellDistanceResult } }>
+    construction: Record<
+      string,
+      { measurement?: { operation: string; report: ShellDistanceResult & { sewn: SewnRelation | null } } }
+    >
   }
   return Object.values(construction).find(entry => entry.measurement?.operation === 'brep_measure_distance')!
     .measurement!.report
@@ -38,10 +42,11 @@ it('swings a lid past a post and stops when the gap is too small', () => {
 })
 
 it('measures to the rim of a hole, not to the plane that was cut away', () => {
-  const { distanceIntervalMm, converged, containment } = measured(source)
+  const { distanceIntervalMm, converged, containment, sewn } = measured(source)
   expect(converged).toBe(true)
   // The edges of a cylinder and a sphere are rounded, so their boundaries were measured.
   expect(containment).toBe('not-classified')
+  expect(sewn).toMatchObject({ overlap: false, inner: null })
   // From (1, 0, 4) to the rim point (4, 0, 0) is 5 mm; the ball takes 1 mm of it. The plane is 3 mm away.
   expect(distanceIntervalMm![0]).toBeLessThanOrEqual(4)
   expect(distanceIntervalMm![1]).toBeGreaterThanOrEqual(4)

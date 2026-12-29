@@ -57,18 +57,20 @@ fn plain(curve: &Curve, surface: &Surface, [a, b]: [[f64; 2]; 2]) -> Result<Opti
     let lift = |q: [f64; 2]| -> Result<V3> { Ok(xyz(&surface.evaluate(q[0], q[1])?.point)) };
     let clock = curve.domain();
     let mut stops = vec![(clock[0], a)];
-    if a[1] == b[1] {
-        let mut inner = surface.knots_u.clone();
+    if let Some(k) = (0..2).find(|&k| a[1 - k] == b[1 - k]) {
+        let mut inner = [&surface.knots_u, &surface.knots_v][k].clone();
         inner.dedup();
-        inner.retain(|&u| u > a[0].min(b[0]) + 1e-9 && u < a[0].max(b[0]) - 1e-9);
-        if a[0] > b[0] {
+        inner.retain(|&u| u > a[k].min(b[k]) + 1e-9 && u < a[k].max(b[k]) - 1e-9);
+        if a[k] > b[k] {
             inner.reverse();
         }
         let along = sub(lift(b)?, lift(a)?);
         for u in inner {
-            let goal = dot(along, lift([u, a[1]])?);
+            let mut on = a;
+            on[k] = u;
+            let goal = dot(along, lift(on)?);
             let t = crossing(clock, |t| Ok(dot(along, point(t)?) < goal))?;
-            stops.push((t, [u, a[1]]));
+            stops.push((t, on));
         }
     }
     stops.push((clock[1], b));

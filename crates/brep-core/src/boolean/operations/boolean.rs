@@ -79,10 +79,16 @@ pub(crate) fn boolean_keeping_coplanar_faces(
     // Reuse the source-exact merge proof as a post-pass. It also compacts all
     // edges/vertices orphaned by canceled seams. A merely unavailable optional
     // simplification leaves the already-certified Boolean result unchanged.
-    let result = match super::seam_boolean::normalize(&result, 0) {
-        Ok((model, _)) => model,
-        Err(error) if super::seam_boolean::refusal(error.code) => result,
-        Err(error) => return Err(error),
+    // Pieces of planes, quadrics and tori are joined by their figures, without that proof:
+    // it takes minutes between fitted curves.
+    let result = if figures(&result) {
+        result
+    } else {
+        match super::seam_boolean::normalize(&result, 0) {
+            Ok((model, _)) => model,
+            Err(error) if super::seam_boolean::refusal(error.code) => result,
+            Err(error) => return Err(error),
+        }
     };
     validate_boolean_tolerance(a, b, &result).map_err(|error| {
         Error::new(
@@ -144,13 +150,33 @@ pub(super) fn boolean_impl(
                 a, b, operation, crate::imprint_pipeline::SpatialRelation::Disjoint,
             );
         }
-        if (a.bodies.len() > 1 || b.bodies.len() > 1)
-            && let Some(result) = super::components::combine(a, b, operation, retry_seams)?
-        {
-            return Ok(result);
+        if a.bodies.len() > 1 || b.bodies.len() > 1 {
+            match super::components::combine(a, b, operation, retry_seams) {
+                Ok(Some(result)) => return Ok(result),
+                Ok(None) => {}
+                // One of the pairs is beyond the exact ways: whole faces go then.
+                Err(error) if retry_seams && passes(error.code) => {
+                    return general_boolean(a, b, operation).map_err(|_| error);
+                }
+                Err(error) => return Err(error),
+            }
         }
         return curved_boolean_with_proofs(a, b, operation, retry_seams);
     }
+    flat_boolean(a, b, operation).or_else(|error| {
+        // Solids that touch along an edge are separate bodies there; polygons cannot tell
+        // which of the four faces belong together.
+        let pinched = error.message.contains("on-manifold edge");
+        if retry_seams && (pinched || error.code == "BREP_RESOURCE_LIMIT") {
+            general_boolean(a, b, operation).map_err(|_| error)
+        } else {
+            Err(error)
+        }
+    })
+}
+
+/// The Boolean of solids with flat faces and straight edges.
+fn flat_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     // Convex planar CSG is built directly from clipped boundary polygons,
     // independent of face orientation in world axes.
     if operation != "xor"
@@ -171,11 +197,7 @@ pub(super) fn boolean_impl(
         });
     }
     if orthogonal(a).is_err() || orthogonal(b).is_err() {
-        // Whole faces go where there are too many convex pieces.
-        return planar_boolean(a, b, operation).or_else(|e| match e.code {
-            "BREP_RESOURCE_LIMIT" => general_boolean(a, b, operation).map_err(|_| e),
-            _ => Err(e),
-        });
+        return planar_boolean(a, b, operation);
     }
     orthogonal(a)?;
     orthogonal(b)?;
@@ -238,9 +260,29 @@ pub(super) fn boolean_impl(
 pub(super) fn proof_refusal(code: &str) -> bool {
     code == "BREP_UNSUPPORTED_OPERATION"
         || code == "BREP_UNSUPPORTED_PLANAR_TRIM"
+        || code == "BREP_AMBIGUOUS_PLANAR_TRIM"
         || code.ends_with("_REFUSED")
         || code.ends_with("_UNPROVED")
         || code.ends_with("_UNRESOLVED")
+}
+
+/// Whether every face lies on a plane, sphere, cylinder, cone or torus.
+fn figures(model: &Model) -> bool {
+    use nurbs_core::analysis::analytic_recognition::recognize_analytic_surface;
+    model.faces.iter().all(|face| {
+        let net = &face.surface.control_points;
+        net.len() * net[0].len() <= 256
+            && matches!(
+                recognize_analytic_surface(&face.surface, model.tolerance_mm),
+                Ok(Some(_))
+            )
+    })
+}
+
+/// Refusals of one construction that say nothing about the pair: besides missing proofs
+/// too many cells, or a result with two entities that are the same to look at.
+fn passes(code: &str) -> bool {
+    proof_refusal(code) || matches!(code, "BREP_RESOURCE_LIMIT" | "BREP_INVALID_TOPOLOGY")
 }
 
 fn curved_boolean_with_proofs(
@@ -298,6 +340,15 @@ fn curved_boolean_with_proofs(
                 Err(e) if nurbs_core::numerics::progress::is_cancelled(&e) => return Err(e),
                 Ok(None) | Err(_) => false,
             };
+            // Between planes, quadrics and tori whole faces are the shorter way; the proofs
+            // for free surfaces may take minutes there.
+            let mut general = (retry_seams && figures(a) && figures(b))
+                .then(|| general_boolean(a, b, operation));
+            if let Some(Ok(_)) = general
+                && let Some(done) = general.take()
+            {
+                return done;
+            }
             if let Some(model) = crate::minkowski3d::curved::try_graph_box_boolean(a, b, operation)?
             {
                 return Ok(model);
@@ -335,7 +386,9 @@ fn curved_boolean_with_proofs(
             {
                 return Ok(model);
             }
-            let general = retry_seams.then(|| general_boolean(a, b, operation));
+            if retry_seams && general.is_none() {
+                general = Some(general_boolean(a, b, operation));
+            }
             let fallback = match general {
                 Some(Ok(model)) => return Ok(model),
                 Some(Err(e)) => format!("; tolerant fallback: {}", e.message),
@@ -357,6 +410,11 @@ fn curved_boolean_with_proofs(
                     error.message
                 ),
             ))
+        }
+        // Whole faces go where there are too many cells of one construction, or where
+        // its result has two entities that are the same to look at.
+        Err(error) if retry_seams && passes(error.code) => {
+            general_boolean(a, b, operation).map_err(|_| error)
         }
         Err(error) => Err(error),
     }
@@ -390,15 +448,25 @@ fn retained_boolean(
 /// The last way, when no exact construction knows the pair: new edges are
 /// followed on the surfaces themselves, within the tolerance hand-off.
 fn general_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    // Whole faces are taken as if bodies of one solid shared no room.
+    crate::solid_audit::audit_bodies_apart(a)?;
+    crate::solid_audit::audit_bodies_apart(b)?;
     let limit = cad_predicates::BREP_RESULT_TOLERANCE_ALLOWANCE * a.tolerance_mm.max(b.tolerance_mm);
     let limit = limit.min(crate::tolerant_boolean::CEILING);
-    let part = |a: &Model, b: &Model, operation: &str| {
+    let whole = |a: &Model, b: &Model, operation: &str| {
         crate::boolean::trimmed_boolean::boolean(a, b, operation, limit).map_err(|e| {
             if !e.message.contains("exhausted its iteration budget") {
                 return e;
             }
             let told = "The solids meet in too many places, or touch along a line; move or resize one of them slightly";
             Error::new(e.code, told)
+        })
+    };
+    // Bodies of one solid may touch each other where they meet the other solid.
+    let part = |a: &Model, b: &Model, operation: &str| {
+        whole(a, b, operation).or_else(|e| {
+            let apart = super::components::one_by_one(a, b, operation, &whole);
+            apart.ok().flatten().ok_or(e)
         })
     };
     let result = if operation == "xor" {

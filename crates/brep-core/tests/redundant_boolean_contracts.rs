@@ -316,11 +316,12 @@ fn shared_boundary_contacts_do_not_create_nonmanifold_or_duplicate_faces() {
     let intersection = boolean(&a, &b, "intersection").unwrap();
     assert!(intersection.is_empty());
 
-    // Edge-only contact has a non-manifold union edge and must refuse. A
-    // corner-only contact can remain two independently closed bodies.
+    // Bodies that touch along an edge or in a corner only remain two
+    // independently closed bodies.
     let edge_touching = cuboid([2., 2., 0.], [4., 4., 2.]).unwrap();
-    let error = boolean(&a, &edge_touching, "union").unwrap_err();
-    assert_eq!(error.code, "BREP_UNSUPPORTED_OPERATION");
+    let result = boolean(&a, &edge_touching, "union").unwrap();
+    assert_volume(volume(&result), 16., "edge contact union");
+    assert_closed_result(&result, Some(2));
     let corner_touching = cuboid([2., 2., 2.], [4., 4., 4.]).unwrap();
     let result = boolean(&a, &corner_touching, "union").unwrap();
     assert_volume(volume(&result), 16., "corner contact union");

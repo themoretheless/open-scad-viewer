@@ -34,7 +34,7 @@ it('keeps historical manifests byte-identical when current evidence changes', as
   }
 })
 
-it('keeps v6 through v264 runtime records immutable when current v265 evidence changes', async () => {
+it('keeps v6 through v265 runtime records immutable when current v266 evidence changes', async () => {
   const oldMesh = GEOMETRY_MANIFEST_ARCHIVE['own-rust-node-v6']
   const oldBrep = GEOMETRY_MANIFEST_ARCHIVE['brep-closed-v6']
   const oldMeshV7 = GEOMETRY_MANIFEST_ARCHIVE['own-rust-node-v7']
@@ -788,10 +788,12 @@ it('keeps v6 through v264 runtime records immutable when current v265 evidence c
       'brep-closed-v263',
       'own-rust-node-v264',
       'brep-closed-v264',
+      'own-rust-node-v265',
+      'brep-closed-v265',
     ] as const) {
       expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
     }
-    expect(refreshed['own-rust-node-v265'].qualification.recordId).toBe('candidate-test')
+    expect(refreshed['own-rust-node-v266'].qualification.recordId).toBe('candidate-test')
   } finally {
     vi.doUnmock('../src/core/currentRuntimeGeometryEvidence')
     vi.resetModules()

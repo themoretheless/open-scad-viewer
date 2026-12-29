@@ -103,25 +103,31 @@ impl Model {
     pub(crate) fn refresh_change_set(&mut self, sources: &[&Model]) {
         let mut change_set = ChangeSet::default();
         let mut inherited = HashSet::new();
-        for source in sources {
+        let mut descent = Descent::default();
+        for (order, source) in sources.iter().enumerate() {
             let set = &source.1.change_set;
             change_set
                 .nodes
                 .extend(set.nodes.iter().map(|(id, kind)| (*id, *kind)));
             for change in &set.changes {
-                if inherited.insert(change) {
-                    change_set.changes.push(change.clone());
+                if inherited.contains(change) {
+                    continue;
                 }
+                // Each history is in order by itself. Two of them may name the same pair
+                // in opposite order, when one body returned to an identity the other left.
+                if order == 0 {
+                    descent.record(change);
+                } else if !descent.add(change) {
+                    continue;
+                }
+                inherited.insert(change);
+                change_set.changes.push(change.clone());
             }
         }
         for (kind, ids) in self.identity_groups() {
             for id in ids {
                 change_set.nodes.insert(*id, kind);
             }
-        }
-        let mut descent = Descent::default();
-        for change in &change_set.changes {
-            descent.record(change);
         }
         let mut lineage = Vec::new();
         let mut added = HashSet::new();

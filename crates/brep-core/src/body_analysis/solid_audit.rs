@@ -8,7 +8,10 @@ mod box_containment;
 mod revolution;
 
 use crate::Model;
-use crate::boolean::trimmed_boolean::gap::{Place, place};
+use crate::boolean::trimmed_boolean::{
+    clear,
+    gap::{Place, place},
+};
 use crate::trim_sew::{SewCertificate, sew_closed_model_edges};
 use nurbs_core::{Error, Result};
 
@@ -436,16 +439,19 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
                 if a.high + model.tolerance_mm < b.low || b.high + model.tolerance_mm < a.low {
                     continue;
                 }
-                if !crate::planar_trim::boolean(
+                // Profiles that touch may be beyond this proof; the last one below takes them.
+                match crate::planar_trim::boolean(
                     &a.profile,
                     &b.profile,
                     "intersection",
                     model.tolerance_mm,
-                )?
-                .is_empty()
-                {
-                    disjoint = false;
-                    break;
+                ) {
+                    Ok(common) if common.is_empty() => {}
+                    Err(e) if nurbs_core::numerics::progress::is_cancelled(&e) => return Err(e),
+                    _ => {
+                        disjoint = false;
+                        break;
+                    }
                 }
             }
         }
@@ -492,8 +498,31 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
         Some(Place::Apart) => Ok(true),
         Some(Place::Holds) => in_cavity(bodies[0], &right),
         Some(Place::Within) => in_cavity(bodies[1], &left),
-        None => Ok(false),
+        // They may touch, if they share no room.
+        None => Ok(clear(&left, &right).unwrap_or(false)),
     }
+}
+
+fn told_apart(model: &Model, pairs: impl IntoIterator<Item = (usize, usize)>) -> Result<()> {
+    for (i, j) in pairs {
+        if !supported_body_separation(model, i, j)? {
+            return Err(refuse("Two bodies overlap, or could not be told apart"));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a solid with two bodies that share room.
+pub(crate) fn audit_bodies_apart(model: &Model) -> Result<()> {
+    if model.bodies.len() < 2 {
+        return Ok(());
+    }
+    let bounds = (model.bodies.iter())
+        .map(|body| shell_aabb(model, body.outer_shell))
+        .collect::<Result<Vec<_>>>()?;
+    let near = |&(i, j): &(usize, usize)| !bounds[i].interiors_disjoint(bounds[j]);
+    let all = (0..bounds.len()).flat_map(|j| (0..j).map(move |i| (i, j)));
+    told_apart(model, all.filter(near))
 }
 
 /// A4 audit after imprint / empty-algebra authorship.
@@ -627,13 +656,7 @@ fn audit_with_material_roles(
     if pair_count > max_pairs {
         return Err(refuse("Bounded self-intersection pair budget exceeded"));
     }
-    for (i, j) in narrow_pairs {
-        if !supported_body_separation(model, i, j)? {
-            return Err(refuse(
-                "Two bodies touch or overlap, or could not be told apart",
-            ));
-        }
-    }
+    told_apart(model, narrow_pairs)?;
     notes.push(if check_material_roles {
         "finite_matrix_bounds_ok"
     } else {

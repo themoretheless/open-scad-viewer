@@ -185,13 +185,20 @@ fn decoded_curved_union_can_be_reused_as_a_boolean_operand() {
 
 #[test]
 #[cfg(feature = "codec")]
-fn near_coincident_curved_boundaries_fail_explicitly_without_mutating_inputs() {
+fn near_coincident_curved_boundaries_are_one_within_the_tolerance() {
     let a = cylinder(3., [0., 0.], 0., 2.);
     let b = cylinder(3., [1e-10, 0.], 0., 2.);
     let before_a = value_codec::to_string(&a).unwrap();
     let before_b = value_codec::to_string(&b).unwrap();
-    let error = boolean(&a, &b, "union").unwrap_err();
-    assert_eq!(error.code, "BREP_AMBIGUOUS_PLANAR_TRIM", "{error:?}");
+    for operation in ["union", "intersection"] {
+        let joined = boolean(&a, &b, operation).unwrap();
+        joined.validate().unwrap();
+        let volume = mass_properties(&joined, 1e-7, 20_000_000)
+            .unwrap()
+            .signed_volume_mm3;
+        assert!((volume - 18. * PI).abs() < 1e-6);
+    }
+    assert!(boolean(&a, &b, "difference").unwrap().faces.is_empty());
     assert_eq!(before_a, value_codec::to_string(&a).unwrap());
     assert_eq!(before_b, value_codec::to_string(&b).unwrap());
 }

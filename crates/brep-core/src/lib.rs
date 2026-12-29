@@ -141,6 +141,7 @@ pub use crate::body_analysis::shell_orientation;
 pub use crate::body_analysis::shell_relation;
 pub use crate::body_analysis::shell_thickness;
 pub use crate::body_analysis::solid_audit;
+pub use crate::body_analysis::sewn_relation;
 pub use crate::body_analysis::solid_distance;
 pub use crate::body_analysis::clearance;
 pub use crate::body_analysis::volume_validity;

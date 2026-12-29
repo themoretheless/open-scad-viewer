@@ -318,3 +318,28 @@ it('converges oblique sphere clearances with original-face witnesses in actual W
     expect(options).toEqual(before)
   }
 })
+
+it('takes the answer for sewn bodies only beside an unproven volume', () => {
+  const { request, result } = cases[1]
+  const e = solidDistanceExpectation(request)
+  const apart = { distanceIntervalMm: [2, 2.001], reachMm: [0.04, 0.0004], overlap: false, inner: null }
+  const shared = {
+    distanceIntervalMm: [0, 0.3],
+    reachMm: [0.04, 0.04],
+    overlap: true,
+    inner: { side: 1, face: 0, point: [1, 2, 3] },
+  }
+  for (const sewn of [null, apart, shared, { ...shared, overlap: null, inner: null }])
+    expect(validSolidDistance(e, { ...result, sewn })).toBe(true)
+  for (const sewn of [
+    { ...apart, distanceIntervalMm: [0, 1] },
+    { ...apart, reachMm: [0.04] },
+    { ...shared, overlap: null },
+    { ...shared, inner: { side: 2, face: 0, point: [1, 2, 3] } },
+    { ...shared, inner: { side: 1, face: 99, point: [1, 2, 3] } },
+  ])
+    expect(validSolidDistance(e, { ...result, sewn })).toBe(false)
+  // A proven volume needs no such answer.
+  const proven = cases[3]
+  expect(validSolidDistance(solidDistanceExpectation(proven.request), { ...proven.result, sewn: apart })).toBe(false)
+})

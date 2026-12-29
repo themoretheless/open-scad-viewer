@@ -63,12 +63,12 @@ fn artificial_join(a: &Model, b: &Model) -> nurbs_core::Result<Model> {
 }
 
 #[test]
-fn touches_nesting_and_small_overlaps_cannot_claim_solid_separation() {
+fn touching_rings_are_two_bodies_but_small_overlaps_and_nesting_are_not() {
     // At x=3.5 the minor radii sum to the distance between the central circles.
-    for x in [3.5, 3.51, 3.5 - 1e-10] {
+    for (x, apart) in [(3.5, true), (3.5 - 1e-10, true), (3.51, false)] {
         let (a, b) = pair(x);
         let joined = artificial_join(&a, &b).unwrap();
-        assert!(audit_solid(&joined).is_err(), "x={x}");
+        assert_eq!(audit_solid(&joined).is_ok(), apart, "x={x}");
     }
     let outer = analytic::torus(3., 1.).unwrap();
     let inner = analytic::torus(3., 0.5).unwrap();

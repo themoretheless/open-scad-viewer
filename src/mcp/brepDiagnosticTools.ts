@@ -124,6 +124,16 @@ function registerBrepSolidDistanceTool(server: McpServer): void {
           distance_upper_mm: z.number().nullable(),
           certified: z.boolean(),
           material_overlap: z.boolean().nullable(),
+          sewn: z
+            .object({
+              overlap: z.boolean().nullable(),
+              face_distance_mm: z.tuple([z.number(), z.number()]),
+              reach_mm: z.tuple([z.number(), z.number()]),
+            })
+            .nullable()
+            .describe(
+              'For imported bodies whose edges follow their faces within a tolerance: the answer for any closing of the gaps within reach_mm of the edges; self-intersections are not checked',
+            ),
           relation: z.enum([
             'volume-validity-unproven',
             'shell-pairs-incomplete',
@@ -170,8 +180,18 @@ function registerBrepSolidDistanceTool(server: McpServer): void {
           `# Exact B-rep Solid Distance`,
           `- Relation: \`${result.reason}\` (certified=${certified}, overlap=${String(result.materialOverlap)})`,
           `- Interval: ${lower === null || upper === null ? 'unavailable' : `[${lower}, ${upper}] mm`}`,
+          ...(result.sewn
+            ? [
+                `- Up to gaps of ${Math.max(...result.sewn.reachMm)} mm at the edges: overlap=${String(result.sewn.overlap)}, faces [${result.sewn.distanceIntervalMm.join(', ')}] mm apart`,
+              ]
+            : []),
         ].join('\n')
         return textResult({
+          sewn: result.sewn && {
+            overlap: result.sewn.overlap,
+            face_distance_mm: result.sewn.distanceIntervalMm,
+            reach_mm: result.sewn.reachMm,
+          },
           distance_lower_mm: lower,
           distance_upper_mm: upper,
           certified,

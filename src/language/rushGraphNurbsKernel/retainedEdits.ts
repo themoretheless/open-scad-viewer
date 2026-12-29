@@ -157,7 +157,10 @@ function clearanceEdit(
         validityLimits: DEFAULT_VOLUME_VALIDITY_LIMITS,
       })
       // Rounded edges leave a volume unproved. Its boundary can still be measured; the report says so.
-      const report = solid.reason === 'volume-validity-unproven' ? measureShellDistance(common) : solid
+      const report =
+        solid.reason === 'volume-validity-unproven'
+          ? { ...measureShellDistance(common), sewn: solid.sewn ?? null }
+          : solid
       return { model, report }
     }
   }

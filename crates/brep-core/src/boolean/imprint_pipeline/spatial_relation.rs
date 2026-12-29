@@ -84,10 +84,8 @@ pub(crate) fn assemble_imprint_solid(
 }
 
 /// Like `assemble_imprint_solid`, but the authored faces may form several
-/// edge-connected components; each becomes its own closed outer shell and
-/// body. Used when a regularized difference splits an operand into pieces.
-/// Nested (cavity) components are not produced by imprint families, since
-/// every component touches the shared intersection network.
+/// edge-connected components; each becomes its own closed shell and body.
+/// A cavity that the operation did not reach goes back by [`with_cavities`].
 pub(crate) fn assemble_imprint_components(
     vertices: Vec<Vertex>,
     edges: Vec<Edge>,
@@ -166,6 +164,16 @@ pub(crate) fn assemble_imprint_components(
     );
     model.inherit_topology_ids(sources);
     model.validate()?;
+    Ok(model)
+}
+
+/// The same model with every cavity in the body around it.
+pub(crate) fn with_cavities(mut model: Model, sources: &[&Model]) -> Result<Model> {
+    if model.shells.len() > 1
+        && crate::boolean::trimmed_boolean::shells::regroup(&mut model, sources)?
+    {
+        model.validate()?;
+    }
     Ok(model)
 }
 

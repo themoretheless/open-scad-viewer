@@ -40,6 +40,16 @@ interface Validity {
   nestingRolesConsistent: boolean | null
   orientations: Array<{ shell: number; expectedOutward: boolean; outward: boolean | null }>
 }
+export interface SewnRelation {
+  /** Distance of the faces. */
+  distanceIntervalMm: Interval
+  /** How far from its edges the boundary of each body is not known. */
+  reachMm: [number, number]
+  /** Whether the bodies share material; null when not decided. */
+  overlap: boolean | null
+  /** A point of a face of one body inside the other one. */
+  inner: { side: 0 | 1; face: number; point: [number, number, number] } | null
+}
 export interface SolidDistanceResult {
   method: 'certified-volume-distance'
   scope: 'closed-material-sets'
@@ -68,6 +78,8 @@ export interface SolidDistanceResult {
     pointIntervalMm: [Interval, Interval, Interval]
     contractionUpper: number
   } | null
+  /** What holds up to the open edges of sewn bodies; given only when a volume is not proven. */
+  sewn?: SewnRelation | null
   totalShellPairs: number
   visitedShellPairs: number
   contactPairsVisited: number
@@ -111,6 +123,26 @@ const integer = (x: unknown, max: number): x is number =>
 const interval = (x: unknown): x is Interval =>
   Array.isArray(x) && x.length === 2 && x.every(Number.isFinite) && x[0] <= x[1]
 const nullableBool = (x: unknown) => x === null || typeof x === 'boolean'
+function validSewn(faces: [number, number], s: SewnRelation): boolean {
+  const p = s.inner
+  return (
+    interval(s.distanceIntervalMm) &&
+    s.distanceIntervalMm[0] >= 0 &&
+    Array.isArray(s.reachMm) &&
+    s.reachMm.length === 2 &&
+    s.reachMm.every(x => Number.isFinite(x) && x > 0) &&
+    nullableBool(s.overlap) &&
+    // Bodies share no material only where their faces are proven apart.
+    (s.overlap !== false || s.distanceIntervalMm[0] > 0) &&
+    (p === null ||
+      (s.overlap === true &&
+        (p.side === 0 || p.side === 1) &&
+        integer(p.face, faces[p.side] - 1) &&
+        Array.isArray(p.point) &&
+        p.point.length === 3 &&
+        p.point.every(Number.isFinite)))
+  )
+}
 export function validSolidDistance(
   e: ReturnType<typeof solidDistanceExpectation>,
   value: unknown,
@@ -263,7 +295,13 @@ export function validSolidDistance(
     )
       return false
   }
-  if (r.validity.some(v => !v.proven))
+  const unproven = r.validity.some(v => !v.proven)
+  // Reports written before this field have none.
+  if ((r.sewn ?? null) !== null) {
+    const faces: [number, number] = [e.models[0]!.domains.length, e.models[1]!.domains.length]
+    if (!r.sewn || !unproven || !validSewn(faces, r.sewn)) return false
+  }
+  if (unproven)
     return (
       r.reason === 'volume-validity-unproven' &&
       d === null &&

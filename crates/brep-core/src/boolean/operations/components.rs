@@ -14,6 +14,62 @@ fn split(model: &Model) -> Result<Vec<Model>> {
         .collect()
 }
 
+/// The result from the bodies of both solids, one pair after another; none for single
+/// bodies. Bodies of one solid share no room, so every operation distributes over them.
+pub(super) fn one_by_one(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+    whole: &dyn Fn(&Model, &Model, &str) -> Result<Model>,
+) -> Result<Option<Model>> {
+    if a.bodies.len() + b.bodies.len() < 3 {
+        return Ok(None);
+    }
+    let (left, right) = (split(a)?, split(b)?);
+    let side_by_side = |all: Vec<Model>| -> Result<Model> {
+        let mut all = all.into_iter().filter(|m| !m.is_empty());
+        let Some(first) = all.next() else {
+            return Model::empty(a.tolerance_mm.max(b.tolerance_mm));
+        };
+        all.try_fold(first, |done, m| {
+            crate::boolean_support::concatenate_bodies(&done, &m)
+        })
+    };
+    let mut parts = Vec::new();
+    match operation {
+        // Bodies that touch come together through the other solid.
+        "union" => {
+            let (one, rest) = if left.len() <= right.len() {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            let mut all = one.into_iter().chain(rest);
+            if let Some(first) = all.next() {
+                parts.push(all.try_fold(first, |done, m| whole(&done, &m, operation))?);
+            }
+        }
+        "difference" => {
+            for mut part in left {
+                for cut in &right {
+                    if !part.is_empty() {
+                        part = whole(&part, cut, operation)?;
+                    }
+                }
+                parts.push(part);
+            }
+        }
+        _ => {
+            for one in &left {
+                for two in &right {
+                    parts.push(whole(one, two, operation)?);
+                }
+            }
+        }
+    }
+    side_by_side(parts).map(Some)
+}
+
 pub(super) fn combine(
     a: &Model,
     b: &Model,

@@ -236,7 +236,8 @@ it('rounds all rotated cuboid edges with constant radii through the real body-ed
   const captured = new Promise<MessageEvent>(resolve => {
     release = resolve
   })
-  heldPort.onmessage = event => release(event)
+  // A busy machine sends word of its progress before the reply.
+  heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
   const event = await captured
   expect(event.data.ok).toBe(true)
   heldClient.cancel()
@@ -1582,7 +1583,8 @@ it('certifies every parameter of an offset contact band through the actual worke
   const captured = new Promise<MessageEvent>(resolve => {
     release = resolve
   })
-  heldPort.onmessage = event => release(event)
+  // A busy machine sends word of its progress before the reply.
+  heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
   const event = await captured
   expect(event.data.ok).toBe(true)
   heldClient.cancel()
@@ -1981,7 +1983,8 @@ it('keeps envelope cancellation final after a genuine successful late worker res
   const captured = new Promise<MessageEvent>(resolve => {
     release = resolve
   })
-  heldPort.onmessage = event => release(event)
+  // A busy machine sends word of its progress before the reply.
+  heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
   const event = await captured
   expect(event.data.ok).toBe(true)
   expect(event.data.result.envelopeRegularityProven).toBe(true)
@@ -2039,7 +2042,8 @@ it('refuses a captured successful finite-patch response after cancellation', asy
   const captured = new Promise<MessageEvent>(resolve => {
     release = resolve
   })
-  heldPort.onmessage = event => release(event)
+  // A busy machine sends word of its progress before the reply.
+  heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
   const event = await captured
   expect(event.data.ok).toBe(true)
   expect(event.data.result.qualification.finiteNurbsPatchProven).toBe(true)
@@ -2153,7 +2157,8 @@ it('discards a genuine late duplicate reply after cancellation and commits only 
   const captured = new Promise<MessageEvent>(resolve => {
     release = resolve
   })
-  heldPort.onmessage = event => release(event)
+  // A busy machine sends word of its progress before the reply.
+  heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
   const event = await captured
   expect(event.data.ok).toBe(true)
   client.cancel()
@@ -2207,7 +2212,8 @@ it('keeps replacement profile coverage after a genuine cancelled worker reply ar
     const captured = new Promise<MessageEvent>(resolve => {
       release = resolve
     })
-    heldPort.onmessage = event => release(event)
+    // A busy machine sends word of its progress before the reply.
+    heldPort.onmessage = event => ('progress' in event.data ? callback(event) : release(event))
     const event = await captured
     expect(event.data.ok).toBe(true)
     expect(event.data.result.coverage.completeExclusion).toBe(true)

@@ -105,6 +105,39 @@ impl FaceDomain {
         Ok(domain)
     }
 
+    /// The domain with the used parts of the boundary curves cut in ordinary numbers. Fit for
+    /// numerical work only: the rounding is far below any tolerance, but not proven.
+    pub(crate) fn rounded(model: &Model, face: usize, tolerance_uv: f64) -> Result<Self> {
+        let face = &model.faces[face];
+        let used = |c: &crate::Coedge| -> Result<Curve> {
+            let Some(trim) = c.trim() else {
+                return Ok(c.pcurve.clone());
+            };
+            let [a, b] = trim.pcurve_parameter;
+            let mut part = c.pcurve.trim(a.min(b), a.max(b))?;
+            if a > b {
+                let [low, high] = part.domain();
+                part.control_points.reverse();
+                part.weights.reverse();
+                part.knots = part.knots.iter().rev().map(|k| low + (high - k)).collect();
+            }
+            Ok(part)
+        };
+        let plain = |wire: &usize| {
+            let wire = &model.loops[*wire].coedges;
+            wire.iter().all(|c| c.trim().is_none() || !c.pcurve.periodic)
+        };
+        let wires = || std::iter::once(&face.outer).chain(&face.holes);
+        let periodic = face.surface.periodic_u || face.surface.periodic_v;
+        if periodic || !wires().all(plain) {
+            return Err(Error::new("BREP_INVALID_INPUT", "Rounded cutting needs plain curves"));
+        }
+        let loops = wires()
+            .map(|w| model.loops[*w].coedges.iter().map(used).collect())
+            .collect::<Result<Vec<Vec<_>>>>()?;
+        Self::from_pcurves(&face.surface, &loops, tolerance_uv)
+    }
+
     pub(crate) fn nonperiodic_outer(model: &Model, face: usize, tolerance_uv: f64) -> Result<Self> {
         let face = &model.faces[face];
         if face.surface.periodic_u || face.surface.periodic_v {

@@ -172,7 +172,11 @@ pub(super) type Touches = BTreeMap<[usize; 2], Vec<V3>>;
 
 impl Work<'_> {
     /// Whether a whole edge stays on the carrier of a face of the other solid.
-    fn lies(&self, side: usize, edge: usize, face: usize) -> Result<bool> {
+    fn lies(
+        &self,
+        [side, edge, face]: [usize; 3],
+        shared: &BTreeMap<[usize; 2], bool>,
+    ) -> Result<bool> {
         let curve = &self.models[side].edges[edge].curve;
         let site = &self.sites[1 - side][face];
         // A plane has no ends: an edge may leave its patch on both sides.
@@ -187,8 +191,24 @@ impl Work<'_> {
         if inside.is_empty() {
             return Ok(false);
         }
+        // An edge lies on the carriers of its own faces, as near as it was made.
+        let pair = |own: usize| if side == 0 { [own, face] } else { [face, own] };
+        if (self.uses[side][edge].iter()).any(|(own, _)| shared.contains_key(&pair(*own))) {
+            return Ok(true);
+        }
         if let Some(figure) = self.figure(1 - side, face)? {
-            return figure.carries(curve, self.snap);
+            if figure.carries(curve, self.snap)? {
+                return Ok(true);
+            }
+            // A larger face on the same carrier knows the figure better.
+            for pair in shared.keys().filter(|pair| pair[1 - side] == face) {
+                if let Some(figure) = self.figure(side, pair[side])?
+                    && figure.carries(curve, self.snap)?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
         }
         for &p in &inside {
             let start = match uv {
@@ -228,7 +248,15 @@ impl Work<'_> {
                 &self.models[1].faces[g].surface,
             ];
             let size = both[0].size().max(both[1].size());
-            return one.shared(&two, surfaces, size, self.snap);
+            if let Some(same) = one.shared(&two, surfaces, size, self.snap)? {
+                return Ok(Some(same));
+            }
+            let (large, k) = if both[0].size() < both[1].size() {
+                (two, 0)
+            } else {
+                (one, 1)
+            };
+            return large.takes(both[k], surfaces[k], size, self.snap);
         }
         let mut same = None;
         let mut agreed = 0;
@@ -379,7 +407,17 @@ impl Work<'_> {
             let (model, others) = (self.models[side], &self.sites[1 - side]);
             // Corners first; then an edge has nothing to find at its ends.
             let mut touched = BTreeSet::new();
+            // A single face may stand here for its solid.
+            let mut used = vec![false; model.vertices.len()];
+            for (edge, uses) in model.edges.iter().zip(&self.uses[side]) {
+                for v in edge.vertices {
+                    used[v] |= !uses.is_empty();
+                }
+            }
             for (v, vertex) in model.vertices.iter().enumerate() {
+                if !used[v] {
+                    continue;
+                }
                 let p = vertex.point;
                 for (g, site) in others.iter().enumerate() {
                     guard.tick()?;
@@ -399,7 +437,7 @@ impl Work<'_> {
                 }
             }
             for (e, edge) in model.edges.iter().enumerate() {
-                if edge.degenerate {
+                if edge.degenerate || self.uses[side][e].is_empty() {
                     continue;
                 }
                 for (g, site) in others.iter().enumerate() {
@@ -408,7 +446,7 @@ impl Work<'_> {
                     if !site.meets(low, high, self.snap) {
                         continue;
                     }
-                    if self.lies(side, e, g)? {
+                    if self.lies([side, e, g], &out.shared)? {
                         out.lying.insert((side, e, g));
                         self.along(side, e, g, &mut out.nodes, guard)?;
                         continue;
@@ -575,6 +613,13 @@ impl Work<'_> {
                 let theirs = self.on_edge(self.models[1 - side], c, r, p);
                 ends.push((p, own, theirs));
             }
+            for (t, uv) in self.grazes(curve, site)? {
+                let p = piece_of(curve, t)?;
+                let known = ends.iter().any(|x| dist(x.0, p) <= 2. * self.near);
+                if !known && let Some(on) = self.place_on(1 - side, g, uv, p)? {
+                    ends.push((p, self.on_edge(self.models[side], e, t, p), on));
+                }
+            }
             let tips = self.models[side].edges[e].vertices;
             let at: Vec<V3> = (ends.iter().map(|x| x.0))
                 .chain(
@@ -603,6 +648,45 @@ impl Work<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Where an edge comes to a face and turns back.
+    fn grazes(&self, curve: &Curve, site: &Site) -> Result<Vec<(f64, Uv)>> {
+        const PARTS: usize = 64;
+        let [a, b] = curve.domain();
+        // Its way along the normal of the carrier under it.
+        let climb = |t: f64| -> Option<(f64, f64, Uv)> {
+            let p = piece_of(curve, t).ok()?;
+            let [uv, _] = site.carrier.foot(p, [0.; 3], site.near(p).ok()?).ok()?;
+            let n = site.outward(uv).ok()?;
+            let far = dist(site.carrier.point(uv).ok()?, p);
+            Some((dot(super::contacts::heading(curve, t).ok()?, n), far, uv))
+        };
+        let mut out = Vec::new();
+        let mut last = None;
+        for i in 0..=PARTS {
+            // Off the middle, where an edge is often even.
+            let t = a + (b - a) * ((i as f64 + 0.31) / (PARTS as f64 + 0.62));
+            let now = climb(t).map(|x| (t, x.0));
+            if let (Some((from, up)), Some((to, down))) = (last, now)
+                && up * down < 0.
+            {
+                let mut range = [from, to];
+                for _ in 0..60 {
+                    let t = range[0].midpoint(range[1]);
+                    let Some((slope, ..)) = climb(t) else { break };
+                    range[usize::from(slope * up < 0.)] = t;
+                }
+                let t = range[0].midpoint(range[1]);
+                if let Some((_, far, uv)) = climb(t)
+                    && far <= self.snap
+                {
+                    out.push((t, uv));
+                }
+            }
+            last = now;
+        }
+        Ok(out)
     }
 
     /// The parts of the faces of one solid around a node.

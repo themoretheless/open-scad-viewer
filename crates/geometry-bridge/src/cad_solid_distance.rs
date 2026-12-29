@@ -51,10 +51,14 @@ pub fn measure(v: Value) -> Result<Value> {
     });
     let separation=r.separation_witness(&a,&b).map(|w|json!({"faces":w.faces,
         "parameters":w.geometry.parameters,"points":w.geometry.points,"pointEnclosures":w.geometry.point_enclosures}));
+    let sewn = r.sewn.as_ref().map(|s| {
+        json!({"distanceIntervalMm":s.distance_interval_mm,"reachMm":s.reach_mm,"overlap":s.overlap,
+        "inner":s.inner.map(|p| json!({"side":p.side,"face":p.face,"point":p.point}))})
+    });
     Ok(
         json!({"method":"certified-volume-distance","scope":"closed-material-sets",
         "validity":validity,"distanceIntervalMm":r.distance_interval_mm,"materialOverlap":r.material_overlap,
-        "converged":r.converged,"reason":r.reason,"contact":contact,"separationWitness":separation,
+        "converged":r.converged,"reason":r.reason,"contact":contact,"separationWitness":separation,"sewn":sewn,
         "totalShellPairs":r.total_pairs,"visitedShellPairs":r.pairs.len(),"contactPairsVisited":r.contact_pairs_visited,
         "cells":r.cells,"domainCells":r.domain_cells,"toleranceMm":tolerance_mm,"toleranceUv":tolerance_uv,
         "limits":{"maxPairs":limits.pairs,"maxContactPairs":limits.contact_pairs,"maxCells":limits.cells,"maxDomainCells":limits.domain_cells,"validity":config}}),

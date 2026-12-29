@@ -212,12 +212,16 @@ fn a_curved_original_uv_seam_preserves_standard_operation_authority() {
         operations::verify_seam_normalized_boolean(&split.model, &b, r.model(), r.certificate())
             .unwrap();
     }
-    // The existing orthogonal author refuses this touching-component XOR;
-    // exact seam removal must not turn that refusal into a proof of authorship.
-    let expected = operations::boolean(&cube, &b, "xor").unwrap_err();
+    // Here the parts only touch along edges and stay two bodies. The orthogonal author
+    // refuses that; removing the seam must not turn its refusal into a proof.
+    for a in [&cube, &split.model] {
+        let apart = operations::boolean(a, &b, "xor").unwrap();
+        assert_eq!(apart.bodies.len(), 2);
+        apart.validate().unwrap();
+    }
     let refused =
         operations::certify_seam_normalized_boolean(&split.model, &b, "xor", 0).unwrap_err();
-    assert_eq!(refused.code, expected.code);
+    assert_eq!(refused.code, "BREP_UNSUPPORTED_OPERATION");
 }
 
 #[test]

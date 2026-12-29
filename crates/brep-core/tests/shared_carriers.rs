@@ -1,7 +1,7 @@
 //! Booleans of solids that share a cone, a sphere or a torus, also with the patches of
 //! one turned against those of the other: neither has an edge where the other has one.
 use brep_core::analysis::mass_properties;
-use brep_core::{Model, boolean, cuboid, frustum, sphere, torus};
+use brep_core::{Model, boolean, cuboid, frustum, sphere, torus, transform::affine};
 
 fn turned(model: &Model, angle: f64) -> Model {
     let (s, c) = angle.sin_cos();
@@ -59,14 +59,48 @@ fn a_slice_of_a_cone_goes_back() {
     assert_eq!(round_trip(&cone, [4., 6.], 0.3), 6);
 }
 
+/// The solid along another axis and away from the origin.
+fn tilted(model: &Model) -> Model {
+    let (s, c) = 0.7f64.sin_cos();
+    let row = [
+        [c, 0., s, 5.],
+        [0., 1., 0., -3.],
+        [-s, 0., c, 2.],
+        [0., 0., 0., 1.],
+    ];
+    affine(model, row).unwrap()
+}
+
 #[test]
 fn a_slice_of_a_sphere_goes_back() {
-    round_trip(&sphere(8.).unwrap(), [4., 6.], 0.3);
+    let ball = sphere(8.).unwrap();
+    assert_eq!(round_trip(&ball, [4., 6.], 0.3), 8);
+    // The part with the pole.
+    assert_eq!(round_trip(&ball, [6., 9.], 0.), 8);
 }
 
 #[test]
 fn a_slice_of_a_torus_goes_back() {
     let ring = torus(12., 6.).unwrap();
-    round_trip(&ring, [2., 3.], 0.);
-    round_trip(&ring, [2., 3.], 0.3);
+    assert_eq!(round_trip(&ring, [2., 3.], 0.), 16);
+    assert_eq!(round_trip(&ring, [2., 3.], 0.3), 16);
+}
+
+#[test]
+fn round_faces_join_in_any_position() {
+    for (solid, slice, faces) in [
+        (sphere(8.).unwrap(), [4., 6.], 8),
+        (torus(12., 6.).unwrap(), [2., 3.], 16),
+    ] {
+        let slab = tilted(&slab(slice[0], slice[1]));
+        let solid = tilted(&solid);
+        let cut = boolean(&solid, &slab, "difference").unwrap();
+        let mid = boolean(&solid, &slab, "intersection").unwrap();
+        let full = boolean(&cut, &mid, "union").unwrap();
+        assert_eq!(full.faces.len(), faces);
+        assert!((volume(&full) - volume(&solid)).abs() < 1e-5);
+        // The joined faces take part in the next operation.
+        let again = boolean(&full, &slab, "difference").unwrap();
+        assert!((volume(&again) - volume(&cut)).abs() < 1e-5);
+    }
 }
