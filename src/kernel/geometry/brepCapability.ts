@@ -451,4 +451,5 @@ export const BREP_CAPABILITY_MATRIX: readonly BrepCapabilityDescriptor[] = Objec
   Object.freeze(filletCapabilities.simple as BrepCapabilityDescriptor),
   Object.freeze(filletCapabilities.annular as BrepCapabilityDescriptor),
   Object.freeze(filletCapabilities.layered as BrepCapabilityDescriptor),
+  Object.freeze(filletCapabilities.general as BrepCapabilityDescriptor),
 ])

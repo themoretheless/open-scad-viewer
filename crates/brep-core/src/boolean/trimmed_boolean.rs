@@ -17,7 +17,7 @@
 //! at all. Carriers that touch without an edge there are refused.
 use crate::features::direct_edit::REPLACE_UNSUPPORTED;
 use crate::features::direct_edit::replace::reproject::certify;
-use crate::features::direct_edit::replace::section::{Carrier, Section, Station};
+use crate::features::direct_edit::replace::section::{Carrier, Section, Station, Touch};
 use crate::features::direct_edit::{add, cross, dist, dot, mul as scale, norm, sub};
 use crate::imprint_assembly::{Assembler, ChartVertices, EKey, VKey, face_reversed};
 use crate::imprint_pipeline::{SpatialRelation, regularized_empty_algebra};
@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod arcs;
 mod contacts;
+pub mod edge_finish;
 mod figures;
 pub(crate) mod gap;
 mod nodes;
@@ -45,6 +46,7 @@ mod patches;
 mod regions;
 mod sections;
 mod shells;
+mod symmetry;
 
 type V3 = [f64; 3];
 
@@ -217,6 +219,16 @@ impl Site {
         })
     }
 
+    /// Whether a whole cell of the carrier is outside of the face for certain.
+    fn lacks(&self, cell: [Uv; 2]) -> Result<bool> {
+        let within = std::array::from_fn(|k| {
+            let [a, b] = self.native[k];
+            cell[k].map(|x| x.clamp(a, b))
+        });
+        let found = self.domain.classify(within, TRIM_CELLS)?;
+        Ok(matches!(found.location, Location::Outside))
+    }
+
     /// Rounding may put a pole beside the border of the surface.
     fn settle(&self, pcurve: &mut Curve) {
         for p in &mut pcurve.control_points {
@@ -332,12 +344,60 @@ impl<'m> Work<'m> {
     }
 }
 
-/// Whether the boundaries of two solids are known to have a point in common.
-pub(crate) fn touch(a: &Model, b: &Model) -> Result<bool> {
+/// How the boundaries of two solids stand to each other.
+pub(crate) enum Boundaries {
+    /// No point in common: the result consists of whole solids.
+    Apart(Box<Model>),
+    /// A point in common is known.
+    Meet,
+}
+
+/// Whether the boundaries of two solids have a point in common; none if this is not known.
+pub(crate) fn boundaries(a: &Model, b: &Model, operation: &str) -> Result<Option<Boundaries>> {
+    let single = |m: &Model| m.bodies.len() == 1 && m.shells.len() == 1;
+    let closed = |m: &Model| m.shells.iter().all(|s| s.closed);
+    if !matches!(operation, "union" | "difference" | "intersection") || !closed(a) || !closed(b) {
+        return Ok(None);
+    }
     let budget = Budget::new(WORK, 8, u64::MAX)?;
-    let work = Work::new([a, b], a.tolerance_mm.max(b.tolerance_mm))?;
-    let contacts = work.contacts(&mut budget.guard("trimmed-boolean"))?;
-    Ok(!contacts.nodes.is_empty())
+    let mut guard = budget.guard("trimmed-boolean");
+    let tolerance = a.tolerance_mm.max(b.tolerance_mm);
+    let work = Work::new([a, b], tolerance)?;
+    let contacts = match work.contacts(&mut guard) {
+        Ok(found) => found,
+        Err(e) if patches::is_touching(&e) => return Ok(Some(Boundaries::Meet)),
+        Err(e) => return Err(e),
+    };
+    if !contacts.nodes.is_empty() || !contacts.shared.is_empty() {
+        return Ok(Some(Boundaries::Meet));
+    }
+    match work.sections(&contacts, &mut guard) {
+        Ok(found) if found.is_empty() && !(single(a) && single(b)) => Ok(None),
+        Ok(found) if found.is_empty() => {
+            let whole = work.apart(operation, tolerance)?;
+            Ok(Some(Boundaries::Apart(Box::new(whole))))
+        }
+        Ok(_) => Ok(Some(Boundaries::Meet)),
+        Err(e) if patches::is_touching(&e) => Ok(Some(Boundaries::Meet)),
+        Err(e) => Err(e),
+    }
+}
+
+impl Work<'_> {
+    /// The result for two solids whose boundaries have no point in common.
+    fn apart(&self, operation: &str, tolerance: f64) -> Result<Model> {
+        let [a, b] = self.models;
+        let relation = if self.inside(0, a.vertices[0].point)? {
+            SpatialRelation::BContainsA
+        } else if self.inside(1, b.vertices[0].point)? {
+            SpatialRelation::AContainsB
+        } else {
+            SpatialRelation::Disjoint
+        };
+        let mut whole = regularized_empty_algebra(a, b, operation, relation)?;
+        whole.tolerance_mm = whole.tolerance_mm.max(tolerance);
+        Ok(whole)
+    }
 }
 
 pub(crate) fn boolean(a: &Model, b: &Model, operation: &str, limit: f64) -> Result<Model> {
@@ -368,16 +428,7 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str, limit: f64) -> Resu
     let contacts = work.contacts(&mut guard)?;
     let found = work.sections(&contacts, &mut guard)?;
     if single && found.is_empty() && contacts.nodes.is_empty() && contacts.shared.is_empty() {
-        let relation = if work.inside(0, a.vertices[0].point)? {
-            SpatialRelation::BContainsA
-        } else if work.inside(1, b.vertices[0].point)? {
-            SpatialRelation::AContainsB
-        } else {
-            SpatialRelation::Disjoint
-        };
-        let mut whole = regularized_empty_algebra(a, b, operation, relation)?;
-        whole.tolerance_mm = whole.tolerance_mm.max(tolerance);
-        return Ok(whole);
+        return work.apart(operation, tolerance);
     }
     let mut asm = Assembler::new(a, b, operation)?;
     if !asm.specials.is_empty() {

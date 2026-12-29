@@ -18,7 +18,14 @@ const CROSSING: f64 = 2e-3;
 /// A side this much shorter than the other is not divided for its bend.
 const SHORT: f64 = 1e-2;
 /// Smallest cell relative to its surface piece.
-const DEPTH: usize = 40;
+const DEPTH: usize = 64;
+
+const TOUCHING: &str = "Two faces touch along a line or at a point instead of crossing";
+
+/// Whether a refusal says that two faces have a common point without crossing there.
+pub(super) fn is_touching(error: &Error) -> bool {
+    error.message.starts_with(TOUCHING)
+}
 
 /// Directions around an axis, up to an angle.
 #[derive(Clone, Copy)]
@@ -197,6 +204,19 @@ impl Patch {
 
     fn spread(&self) -> f64 {
         self.normal.map_or(std::f64::consts::PI, |n| n.spread)
+    }
+
+    /// The point at a share of both sides.
+    fn inner(&self, [u, v]: Uv) -> V3 {
+        let at = |mut row: Vec<[f64; 4]>, t: f64| {
+            while row.len() > 1 {
+                row = (row.windows(2))
+                    .map(|w| std::array::from_fn(|k| (1. - t) * w[0][k] + t * w[1][k]))
+                    .collect();
+            }
+            row[0]
+        };
+        drop(&at(self.net.iter().map(|r| at(r.clone(), v)).collect(), u))
     }
 
     /// Lengths of the two sides.
@@ -488,36 +508,81 @@ fn within(
     Ok(None)
 }
 
-/// Whether a small cell lies at an edge that both faces know already and is
-/// too flat to hide a section of its own that rises over `height`.
-fn known((p, q): (&Patch, &Patch), common: &[&Curve], height: f64) -> Result<bool> {
-    let size = p.size().max(q.size());
+/// Whether a narrow strip of a surface follows a known edge from end to end. Both surfaces
+/// hold the edge, so between them only the width of the strip counts, not its length.
+fn beside(strip: &Patch, other: &Patch, common: &[&Curve], height: f64) -> Result<bool> {
+    let [u, v] = strip.sides();
+    let wide = u.min(v);
     if common.is_empty()
-        || size > 2e-3 * p.root.min(q.root)
-        || size * (p.spread() + q.spread()).min(1.) > height
+        || wide > 2e-3 * strip.root.min(other.root)
+        || wide * (strip.spread() + other.spread()).min(1.) > height
     {
         return Ok(false);
     }
-    let at = common_middle(&p.hull, &q.hull);
+    let along = [0., 0.25, 0.5, 0.75, 1.].map(|t| if u < v { [0.5, t] } else { [t, 0.5] });
     for curve in common {
-        if nearest(curve, at)?.1 <= 2. * (p.size() + q.size()) {
+        let mut follows = true;
+        for at in along {
+            follows = follows && nearest(curve, strip.inner(at))?.1 <= 2. * wide;
+        }
+        if follows {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
+/// Whether a small cell lies at an edge or at a point of contact that both faces know
+/// already and is too flat to hide a section of its own that rises over `height`.
+fn known(
+    (p, q): (&Patch, &Patch),
+    (common, touches): (&[&Curve], &[V3]),
+    height: f64,
+) -> Result<bool> {
+    if beside(p, q, common, height)? || beside(q, p, common, height)? {
+        return Ok(true);
+    }
+    let size = p.size().max(q.size());
+    if (common.is_empty() && touches.is_empty())
+        || size > 2e-3 * p.root.min(q.root)
+        || size * (p.spread() + q.spread()).min(1.) > height
+    {
+        return Ok(false);
+    }
+    let at = common_middle(&p.hull, &q.hull);
+    let reach = 2. * (p.size() + q.size());
+    if touches.iter().any(|t| dist(*t, at) <= reach) {
+        return Ok(true);
+    }
+    for curve in common {
+        if nearest(curve, at)?.1 <= reach {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether the middle of a tiny piece is outside of its face for certain.
+fn outside(site: &Site, piece: &Patch, height: f64) -> bool {
+    piece.size() <= 0.16 * height && matches!(site.holds(piece.middle()), Ok(Some(false)))
+}
+
 /// Every place where two surfaces meet, one point for each small cell.
 pub(super) fn crossings(
-    first: &Site,
-    second: &Site,
-    common: &[&Curve],
+    [first, second]: [&Site; 2],
+    common: (&[&Curve], &[V3]),
     height: f64,
     guard: &mut BudgetGuard,
 ) -> Result<Vec<Cell>> {
-    let touching = || unsupported("Two faces touch along a line or at a point instead of crossing");
+    let touching = || unsupported(TOUCHING);
     let pairs = meeting(&first.bounds, &second.bounds, 0.)
         .ok_or_else(|| unsupported("Two faces have too many pieces next to each other"))?;
+    // A line of contact that runs across the nets of both faces takes many small cells.
+    let most = if common.0.is_empty() {
+        CELLS
+    } else {
+        8 * CELLS
+    };
     let (mut found, mut cells) = (Vec::new(), 0usize);
     let mut open: Vec<(Patch, Patch)> = Vec::new();
     let mut pairs = pairs.into_iter().rev();
@@ -545,21 +610,36 @@ pub(super) fn crossings(
                 }
             }
         }
-        if known((&p, &q), common, height)? {
+        // Pieces that share no more than a corner stay together however small they are. A
+        // section that only passes there goes on in the cells beside them.
+        let corner = !bent && p.size().max(q.size()) <= 0.16 * height;
+        if corner || known((&p, &q), common, height)? {
+            continue;
+        }
+        if outside(first, &p, height) || outside(second, &q, height) {
+            continue;
+        }
+        // Surfaces that touch go on touching beyond their faces.
+        if bent && (first.lacks(p.range)? || second.lacks(q.range)?) {
             continue;
         }
         cells += 1;
-        if cells > CELLS || p.depth.max(q.depth) > DEPTH {
+        if cells > most || p.depth.max(q.depth) > DEPTH {
             return Err(touching());
         }
-        let first = p.size() >= q.size();
-        if bent && p.spread().max(q.spread()) > CROSSING {
-            if p.spread() > q.spread() || (first && p.spread() == q.spread()) {
+        let larger = p.size() >= q.size();
+        // Beside an edge that both know, a strip gets narrow before it gets short.
+        let round = |x: &Patch| {
+            let [u, v] = x.sides();
+            x.spread() > CROSSING || (!common.0.is_empty() && u.min(v) * x.spread() > 0.5 * height)
+        };
+        if bent && (round(&p) || round(&q)) {
+            if p.spread() > q.spread() || (larger && p.spread() == q.spread()) {
                 open.extend(p.unbend().map(|p| (p, q.clone())));
             } else {
                 open.extend(q.unbend().map(|q| (p.clone(), q)));
             }
-        } else if first {
+        } else if larger {
             open.extend(p.split().map(|p| (p, q.clone())));
         } else {
             open.extend(q.split().map(|q| (p.clone(), q)));
@@ -568,10 +648,37 @@ pub(super) fn crossings(
     Ok(found)
 }
 
-/// Every point of a curve on a surface: curve and surface parameters.
+/// Whether two small pieces of edges lie at one of the points where the edges are known
+/// to meet, and are too flat to hide a crossing of their own that rises over `height`.
+pub(super) fn meeting_there(x: &Arc, y: &Arc, ends: &[V3], height: f64) -> bool {
+    let size = x.size().max(y.size());
+    let bend = [x, y].map(|a| a.tangent.map_or(f64::INFINITY, |t| t.spread));
+    if size * (bend[0] + bend[1]).min(1.) > height {
+        return false;
+    }
+    let at = common_middle(&x.hull, &y.hull);
+    (ends.iter()).any(|p| dist(*p, at) <= 2. * (x.size() + y.size()))
+}
+
+/// Whether a small piece of an edge lies at a point where it meets the boundary of the
+/// face, and is too flat to hide a crossing that rises over `height`.
+fn touching(arc: &Arc, patch: &Patch, ends: &[V3], height: f64) -> bool {
+    let size = arc.size().max(patch.size());
+    let bend = arc.tangent.map_or(f64::INFINITY, |t| t.spread)
+        + patch.normal.map_or(f64::INFINITY, |n| n.spread);
+    if size > 2e-3 * patch.root || size * bend.min(1.) > height {
+        return false;
+    }
+    let at = common_middle(&arc.hull, &patch.hull);
+    (ends.iter()).any(|p| dist(*p, at) <= 2. * (arc.size() + patch.size()))
+}
+
+/// Every point of a curve on a surface: curve and surface parameters. The curve meets
+/// the boundary of the face at the points `ends`, where it may touch the surface.
 pub(super) fn piercings(
     (curve, range): (&Curve, Uv),
     site: &Site,
+    (ends, height): (&[V3], f64),
     guard: &mut BudgetGuard,
 ) -> Result<Vec<(f64, Uv)>> {
     let arcs = arcs(curve, range)?;
@@ -610,6 +717,9 @@ pub(super) fn piercings(
                     continue;
                 }
             }
+        }
+        if touching(&arc, &patch, ends, height) || outside(site, &patch, height) {
+            continue;
         }
         if arc.size() >= patch.size() {
             open.extend(arc.split().map(|a| (a, patch.clone())));

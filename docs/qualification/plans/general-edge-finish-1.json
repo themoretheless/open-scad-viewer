@@ -1,0 +1,121 @@
+{
+  "$schema": "./brep-capability-qualification-plan-v7.schema.json",
+  "schema": "open-scad-viewer/brep-capability-qualification-plan",
+  "schemaVersion": 7,
+  "planId": "general-edge-finish-1",
+  "gate": {
+    "id": "g8-full",
+    "name": "brep-full-closed-matrix",
+    "version": 7
+  },
+  "lifecycle": {
+    "status": "executing",
+    "qualificationClaim": "none"
+  },
+  "claimBoundary": {
+    "candidateClaim": "Constant-size rounds and equal-distance bevels of straight edges and arcs between planes, cylinders, cones, spheres and tori that follow the edge, on bodies of any shape, convex and concave, together with every edge that goes on smoothly, a ball in a corner of three planes with three rounds, and mixed corners where one edge can go first.",
+    "forbiddenClaims": [
+      "Edges beside free surfaces, edges that are neither straight nor arcs, and walls that do not follow the edge.",
+      "Corners of more than three rounded edges, edges that end at a free surface, a size that changes around a whole circle or beside a wall that bends across the edge, and new faces that run past a wall, into an opening or into each other."
+    ]
+  },
+  "capability": "general-edge-finish/1",
+  "successorOf": "exact-layered-prism-edge-fillet/1",
+  "dependencies": [
+    {
+      "capability": "numeric-evidence-curved-brep/1",
+      "requiredMaturity": "Qualified"
+    },
+    {
+      "capability": "boundary-correspondence/1",
+      "requiredMaturity": "Qualified"
+    },
+    {
+      "capability": "exact-sew/1",
+      "requiredMaturity": "Qualified"
+    },
+    {
+      "capability": "global-solid-audit/1",
+      "requiredMaturity": "Qualified"
+    },
+    {
+      "capability": "persistent-naming/1",
+      "requiredMaturity": "Qualified"
+    }
+  ],
+  "scope": {
+    "included": [
+      "Exact tool between the edge and the new face, applied by the general Boolean.",
+      "Contact lines proved to lie on the faces of the body before the tool is applied.",
+      "Audited result with the topology changes of every step."
+    ],
+    "excluded": [
+      "Edges beside free surfaces, edges that are neither straight nor arcs, and walls that do not follow the edge.",
+      "Corners of more than three rounded edges, edges that end at a free surface, a size that changes around a whole circle or beside a wall that bends across the edge, and new faces that run past a wall, into an opening or into each other."
+    ]
+  },
+  "matrix": [
+    {
+      "id": "GEF1-VOLUME-MATRIX",
+      "expected": "Complete",
+      "blocksQualification": true
+    },
+    {
+      "id": "GEF1-OVERSIZE-AND-CARRIER-REFUSAL",
+      "expected": "typed-refuse",
+      "blocksQualification": true
+    },
+    {
+      "id": "GEF1-IDENTITY-HISTORY",
+      "expected": "Complete",
+      "blocksQualification": true
+    },
+    {
+      "id": "GEF1-STEP-INDEPENDENT-ORACLE",
+      "expected": "Complete",
+      "blocksQualification": true
+    }
+  ],
+  "bindings": {
+    "implementation": [
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish.rs",
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/section.rs",
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/ball.rs",
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/bodies.rs",
+      "crates/brep-core/src/features/analytic_features/edge_runs.rs",
+      "crates/geometry-bridge/src/dispatch/nurbs/booleans_and_features.rs",
+      "src/kernel/solidExactEdgeFeature.ts"
+    ],
+    "registry": "src/kernel/geometry/brepCapability.ts",
+    "evidenceJson": "docs/qualification/general-edge-finish-1-progress.json"
+  },
+  "evidence": {
+    "state": "executing",
+    "notes": [
+      "Native volume tests in crates/brep-core/tests/edge_finish.rs, edge_finish_corners.rs, edge_finish_arcs.rs and edge_finish_taper.rs, edge_finish_taper_arcs.rs; registry AnalyticComplete, full qualification remains open."
+    ]
+  },
+  "resetPolicy": "false-Complete freezes this capability and transitively stales all dependents; recovery requires a successor capability ID",
+  "unresolvedRows": [
+    {
+      "id": "GEF1-VOLUME-MATRIX",
+      "status": "open",
+      "resolution": "Complete and record the native, WASM and product matrix before qualification."
+    },
+    {
+      "id": "GEF1-OVERSIZE-AND-CARRIER-REFUSAL",
+      "status": "open",
+      "resolution": "Complete and record the native, WASM and product matrix before qualification."
+    },
+    {
+      "id": "GEF1-IDENTITY-HISTORY",
+      "status": "open",
+      "resolution": "Complete and record the native, WASM and product matrix before qualification."
+    },
+    {
+      "id": "GEF1-STEP-INDEPENDENT-ORACLE",
+      "status": "open",
+      "resolution": "Complete and record the native, WASM and product matrix before qualification."
+    }
+  ]
+}

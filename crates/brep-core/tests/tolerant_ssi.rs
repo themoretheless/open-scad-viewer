@@ -408,15 +408,17 @@ fn a_transverse_operand_vertex_on_the_other_surface_is_shared_by_the_imprint() {
 }
 
 #[test]
-fn a_tangential_operand_vertex_remains_an_explicit_refusal() {
+fn a_cap_that_a_ball_touches_from_below_is_refused() {
     // The sphere's +z pole touches the cylinder cap from below. Both surface
     // normals are vertical there, so this is a tangency, not a transverse arc.
     let c = cylinder(3., 10.).unwrap();
     let s = translate(&sphere(1.5).unwrap(), [1., 0., 8.5]);
-    for (a, b) in [(&c, &s), (&s, &c)] {
-        let err = candidate_boolean(a, b, "difference").unwrap_err();
-        assert_eq!(err.code, "BREP_UNSUPPORTED_OPERATION");
-    }
+    // The audit refuses the cap that would hang on the ball by one point.
+    let err = candidate_boolean(&c, &s, "difference").unwrap_err();
+    assert_eq!(err.code, "BREP_SOLID_AUDIT_REFUSED");
+    // The ball lies in the cylinder.
+    let rest = candidate_boolean(&s, &c, "difference").unwrap();
+    assert!(rest.bodies.is_empty());
 }
 
 #[test]

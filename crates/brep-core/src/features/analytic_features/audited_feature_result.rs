@@ -119,7 +119,19 @@ pub(super) fn certify_blend_result(
     scale: f64,
     refusal_code: &'static str,
 ) -> Result<AuditedFeatureResult> {
-    result.validate()?;
+    let audit = audit_solid(&result)?;
+    certify_audited_blend(result, audit, capability, notes, scale, refusal_code)
+}
+
+/// The same for a result that passed its audit already.
+pub(super) fn certify_audited_blend(
+    result: Model,
+    audit: SolidAuditCertificate,
+    capability: &'static str,
+    notes: Vec<&'static str>,
+    scale: f64,
+    refusal_code: &'static str,
+) -> Result<AuditedFeatureResult> {
     let context = result.tolerance_context()?;
     let evidence = compose_predicate_evidence(
         &context,
@@ -132,7 +144,6 @@ pub(super) fn certify_blend_result(
             )?,
         ],
     )?;
-    let audit = audit_solid(&result)?;
     let naming_complete = result.persistent_naming_complete()
         && result.1.faces.len() == result.faces.len()
         && result.1.edges.len() == result.edges.len();

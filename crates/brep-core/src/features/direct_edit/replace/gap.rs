@@ -533,6 +533,7 @@ impl<'a> Meeting<'a> {
                 old: &curve,
                 shift: [[0.; 3]; 2],
                 stations,
+                touches: Vec::new(),
             };
             let across = section.pcurve(&curve, 1, fine, guard)?;
             (curve.clone(), across)
@@ -544,6 +545,7 @@ impl<'a> Meeting<'a> {
                 old,
                 shift,
                 stations: Vec::new(),
+                touches: Vec::new(),
             };
             let start = [
                 self.uv(side, 0, 0.)?,

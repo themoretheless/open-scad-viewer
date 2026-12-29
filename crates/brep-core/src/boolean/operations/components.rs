@@ -70,9 +70,10 @@ pub(super) fn combine(
         );
     }
     let mut out = Model::empty(tolerance)?;
+    let mut joints = body_edit::Joints::new();
     for part in &fragments {
         out.tolerance_mm = out.tolerance_mm.max(part.tolerance_mm);
-        body_edit::append(&mut out, part);
+        body_edit::append_at(&mut out, part, &mut joints);
     }
     let mut history = vec![a, &second];
     history.extend(fragments.iter());

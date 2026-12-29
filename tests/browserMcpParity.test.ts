@@ -55,7 +55,7 @@ const refusals: [name: string, source: string, message: string][] = [
   [
     'Rush exact round',
     '// @rush/1\nbase = brep_box([0,0,0],[10,10,10])\nshow base.brep_fillet([0],30mm).brep_tessellate(8)\n',
-    'Edge size consumes an adjacent face',
+    'The size runs past a face beside the edge or into an opening in it; choose a smaller one',
   ],
   ['unknown language', '// @language openscad/unknown-9\ncube(1);', 'openscad/unknown-9'],
 ]

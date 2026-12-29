@@ -22,6 +22,7 @@ export interface AuditedBrepFeature {
       | 'exact-simple-prism-convex-edge-fillet/1'
       | 'exact-annular-circular-edge-fillet/1'
       | 'exact-layered-prism-edge-fillet/1'
+      | 'general-edge-finish/1'
       | 'analytic-solid-loft/2'
       | 'exact-parallel-frame-sweep/2'
       | 'exact-variable-radius-fillet/1'
@@ -60,6 +61,20 @@ export const auditedMultiEdgeFillet = (model: NurbsBrep, edges: number[], radius
 /** Exact equal-distance chamfer on a connected open/closed convex edge selection. */
 export const exactConvexChamfer = (model: NurbsBrep, edges: number[], distance: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_exact_convex_chamfer', { model, edges, distance })
+/** Rounds or bevels edges of any body beside planes and figures around one axis, with every edge that goes on smoothly. */
+export const generalEdgeFinish = (
+  model: NurbsBrep,
+  edges: number[],
+  size: number,
+  kind: 'fillet' | 'chamfer',
+): AuditedBrepFeature => callGeometryRust('brep_nurbs_general_edge_finish', { model, edges, size, kind })
+/** Rounds a straight edge or an arc of any body; the radius changes from its first vertex to its second. */
+export const taperedEdgeRound = (
+  model: NurbsBrep,
+  edge: number,
+  [size, endSize]: [number, number],
+): AuditedBrepFeature =>
+  callGeometryRust('brep_nurbs_general_edge_finish', { model, edges: [edge], size, endSize, kind: 'fillet' })
 /** Exact cylindrical rounds on selected longitudinal edges of a rigidly placed convex prism. */
 export const exactConvexPrismFillet = (model: NurbsBrep, edges: number[], radius: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_exact_convex_prism_fillet', { model, edges, radius })

@@ -630,7 +630,7 @@ fn audit_with_material_roles(
     for (i, j) in narrow_pairs {
         if !supported_body_separation(model, i, j)? {
             return Err(refuse(
-                "Body overlap is not admitted by the finite analytic matrix",
+                "Two bodies touch or overlap, or could not be told apart",
             ));
         }
     }

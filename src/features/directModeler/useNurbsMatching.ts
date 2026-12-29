@@ -583,6 +583,8 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
       code === 'BREP_LAYERED_FILLET_REFUSED' ||
       code === 'BREP_ANNULAR_FILLET_REFUSED' ||
       code === 'BREP_IMPRINT_PIPELINE_REFUSED' ||
+      code === 'BREP_ANALYTIC_FILLET_REFUSED' ||
+      code === 'BREP_ANALYTIC_CHAMFER_REFUSED' ||
       code === 'BREP_EXACT_FILLET_REFUSED' ||
       code === 'BREP_EXACT_CHAMFER_REFUSED' ||
       code === 'BREP_VARIABLE_RADIUS_FILLET_REFUSED' ||
@@ -619,7 +621,9 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
         )
       return (
         context +
-        (/collid|consum|radius.*(large|fit)|distance.*(large|fit)|too (small|short) for/i.test(message)
+        (/collid|consum|radius.*(large|fit)|distance.*(large|fit)|too (small|short) for|size (is too large|runs past|reaches|divides)|smaller (size|one|difference)/i.test(
+          message,
+        )
           ? label(
               'Размер сопряжения не помещается. Уменьшите радиус или размер фаски.',
               'The feature does not fit. Reduce the radius or chamfer size.',

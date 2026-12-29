@@ -41,7 +41,7 @@ describe('what stops a Rush program', () => {
       '// @rush/1\nbase = brep_box([0,0,0],[10,10,10])\nsoft = base.brep_fillet([0],30mm)\nshow soft.brep_tessellate(8)\n',
       'geometry',
       3,
-      'Rush line 3: Edge size consumes an adjacent face; use a smaller value',
+      'Rush line 3: The size runs past a face beside the edge or into an opening in it; choose a smaller one',
     ],
     [
       'a shape with no picture',

@@ -436,6 +436,7 @@ impl<'a> Together<'a> {
             old: &self.source.edges[edge].curve,
             shift,
             stations: Vec::new(),
+            touches: Vec::new(),
         }
     }
 

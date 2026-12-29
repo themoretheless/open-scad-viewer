@@ -23,6 +23,7 @@ pub(super) const OPS: &[&str] = &[
     "brep_nurbs_fillet_edges",
     "brep_nurbs_audited_multi_edge_fillet",
     "brep_nurbs_exact_convex_chamfer",
+    "brep_nurbs_general_edge_finish",
     "brep_nurbs_constant_fillet_family",
 ];
 
@@ -126,6 +127,30 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
                 &field::<Vec<usize>>(&v, "edges")?,
                 field(&v, "distance")?,
             )?)
+        }
+        "brep_nurbs_general_edge_finish" => {
+            use brep_core::analytic_features::{EdgeFinish, general_edge_finish, tapered_edge_round};
+            let size: f64 = field(&v, "size")?;
+            if v.get("endSize").is_some() {
+                let fields = ["op", "model", "edges", "kind", "size", "endSize"];
+                require_exact_fields(&v, &fields, "edge finish request")?;
+                let edges: Vec<usize> = field(&v, "edges")?;
+                let [edge] = edges[..] else {
+                    return Err(input("A radius that changes takes one edge"));
+                };
+                if v["kind"].as_str() != Some("fillet") {
+                    return Err(input("Only a fillet can change its size along the edge"));
+                }
+                let radii = [size, field(&v, "endSize")?];
+                return encode(tapered_edge_round(&field(&v, "model")?, edge, radii)?);
+            }
+            require_exact_fields(&v, &["op", "model", "edges", "kind", "size"], "edge finish request")?;
+            let finish = match v["kind"].as_str() {
+                Some("fillet") => EdgeFinish::Round { radius_mm: size },
+                Some("chamfer") => EdgeFinish::Chamfer { distance_mm: size },
+                _ => return Err(input("Choose a fillet or a chamfer")),
+            };
+            encode(general_edge_finish(&field(&v, "model")?, &field::<Vec<usize>>(&v, "edges")?, finish)?)
         }
         "brep_nurbs_constant_fillet_family" => encode(
             brep_core::feature_family::constant_fillet_family(

@@ -4,6 +4,7 @@ import { selectBrepEdges } from './selectBrepEdges'
 import type { NurbsCurve } from '../../kernel/nurbsCurve'
 import type { NurbsSurface } from '../../kernel/nurbsSurface'
 import { callGeometryRust, GeometryKernelError } from '../../kernel/geometry/kernel'
+import { rethrowUnlessRefusal } from '../../kernel/geometry/kernelRefusal'
 import { measureSolidDistance } from '../../kernel/solidDistance'
 import { measureShellDistance } from '../../kernel/solidMeasurements'
 import { DEFAULT_VOLUME_VALIDITY_LIMITS } from '../../kernel/solidDistanceLimits'
@@ -12,6 +13,7 @@ import {
   type BoreEnd,
   ridgeCorner,
   finishBore,
+  generalEdgeFinish,
   booleanNurbsBrep,
   checkSolidClearance,
   assembleSolids,
@@ -26,6 +28,15 @@ import {
   sliceRuledSolid,
   miterShell,
 } from '../../kernel/geometry/brep'
+/** Bodies that the constructor for convex prisms refuses are finished by the general one. */
+function orGeneral(m: NurbsBrep, edges: number[], size: number, kind: 'fillet' | 'chamfer', prism: () => NurbsBrep) {
+  try {
+    return prism()
+  } catch (error) {
+    rethrowUnlessRefusal(error)
+    return generalEdgeFinish(m, edges, size, kind).model
+  }
+}
 type Edit = Extract<
   ResolvedRushGraphNurbs['nodes'][number],
   {
@@ -192,11 +203,14 @@ export function retainedEdit(
       return { model: booleanNurbsBrep(body(n.inputs[0]), body(n.inputs[1]), n.operation) }
     case 'brep_chamfer': {
       const m = body(n.input)
-      return { model: chamferNurbsBrepEdges(m, selectBrepEdges(m, n.edges), n.size) }
+      const edges = selectBrepEdges(m, n.edges)
+      return { model: orGeneral(m, edges, n.size, 'chamfer', () => chamferNurbsBrepEdges(m, edges, n.size)) }
     }
     case 'brep_fillet': {
       const m = body(n.input)
-      return { model: filletNurbsBrepEdges(m, selectBrepEdges(m, n.edges), n.radius, n.segments) }
+      const edges = selectBrepEdges(m, n.edges)
+      const prism = () => filletNurbsBrepEdges(m, edges, n.radius, n.segments)
+      return { model: orGeneral(m, edges, n.radius, 'fillet', prism) }
     }
     case 'brep_ruled_solid': {
       const { model, ...report } = makeRuledSolid(

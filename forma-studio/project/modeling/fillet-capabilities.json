@@ -33,5 +33,12 @@
     "notes": "Exact equal-radius plane/cylinder/sphere valence-3 network at the max corner of an audited AA cuboid: three rational quarter-cylinders and one stereographic spherical octant with sew/audit/ChangeSet naming",
     "qualificationPlan": "docs/qualification/plans/exact-valence3-corner-blend-1-qualified.json",
     "permitsTopologyChange": true
+  },
+  "general": {
+    "id": "general-edge-finish/1",
+    "maturity": "AnalyticComplete",
+    "notes": "Rounds and bevels of any body beside planes and figures around one axis; smooth chains; a ball in a corner of three planes; outer and inner edges of one corner follow each other.",
+    "qualificationPlan": "docs/qualification/plans/general-edge-finish-1.json",
+    "permitsTopologyChange": true
   }
 }

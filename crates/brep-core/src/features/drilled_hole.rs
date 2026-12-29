@@ -708,9 +708,10 @@ mod tests {
         let edge = drill(&one, hole(11., None, 0.), corner(1.5, 16.5)).unwrap();
         let segment = 4. * 0.75_f64.acos() - 1.5 * 1.75_f64.sqrt();
         close(mass(&one) - mass(&edge), 10. * (PI * 4. - segment));
-        // Across the first hole with the same radius their sections cross each other.
+        // Across the first hole with the same radius: their walls meet in two ellipses.
         let side = [[0., 0., 1., 0.], [1., 0., 0., 10.], [0., 1., 0., 5.], DOWN[3]];
-        assert!(drill(&one, hole(11., None, 0.), side).is_err());
+        let across = drill(&one, hole(11., None, 0.), side).unwrap();
+        close(mass(&one) - mass(&across), PI * 4. * 11. - 16. * 8. / 3.);
         let (s, c) = 0.3_f64.sin_cos();
         let turn = [[c, 0., s, 3.], [0., 1., 0., -7.], [-s, 0., c, 2.], [0., 0., 0., 1.]];
         let frame: [[f64; 4]; 4] =

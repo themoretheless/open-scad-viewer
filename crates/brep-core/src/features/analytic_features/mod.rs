@@ -27,6 +27,8 @@ pub const EXACT_CONVEX_CHAMFER_CAPABILITY: &str = "exact-convex-straight-edge-ch
 pub const EXACT_CONVEX_PRISM_FILLET_CAPABILITY: &str = "exact-convex-prism-edge-fillet/1";
 /// Convex longitudinal corners of a simple (possibly concave) planar prism.
 pub const EXACT_SIMPLE_PRISM_FILLET_CAPABILITY: &str = "exact-simple-prism-convex-edge-fillet/1";
+/// Rounds and bevels of edges between planes and figures around one axis on any body.
+pub const GENERAL_EDGE_FINISH_CAPABILITY: &str = "general-edge-finish/1";
 pub const EXACT_ANNULAR_FILLET_CAPABILITY: &str = "exact-annular-circular-edge-fillet/1";
 /// Finite successor cell: a straight translation sweep. Bent Frenet/RMF paths
 /// remain refused because this author does not construct their exact frame law.
@@ -65,6 +67,9 @@ pub use frame_law_ruled_sweep::*;
 
 mod independent_corners;
 pub use independent_corners::*;
+
+mod edge_runs;
+pub use edge_runs::{general_edge_finish, tapered_edge_round};
 
 mod single_edge;
 pub use single_edge::{EdgeFinish, finish_edge};

@@ -164,26 +164,50 @@ fn extract_range(model: &Model, bodies: std::ops::Range<usize>) -> (Model, BTree
     (out, faces)
 }
 
+/// Vertices and edges of a model by identity. Bodies that touch share them, and their
+/// parts share them again once they are put together.
+pub(crate) type Joints = BTreeMap<crate::TopoId, usize>;
+
 pub(crate) fn append(out: &mut Model, part: &Model) {
-    let (v, e, l, f, s) = (
-        out.vertices.len(),
-        out.edges.len(),
-        out.loops.len(),
-        out.faces.len(),
-        out.shells.len(),
-    );
-    out.0.vertices.extend(part.vertices.iter().cloned());
-    out.0
-        .edges
-        .extend(part.edges.iter().cloned().map(|mut item| {
-            item.vertices = item.vertices.map(|i| i + v);
-            item
-        }));
+    append_at(out, part, &mut Joints::new());
+}
+
+/// [`append`] that keeps what the part shares with the parts before it.
+pub(crate) fn append_at(out: &mut Model, part: &Model, joints: &mut Joints) {
+    let (l, f, s) = (out.loops.len(), out.faces.len(), out.shells.len());
+    let mut vertices = Vec::with_capacity(part.vertices.len());
+    for (item, id) in part.vertices.iter().zip(&part.1.vertices) {
+        let known = joints.get(id).copied();
+        vertices.push(match known.filter(|&v| out.vertices[v].point == item.point) {
+            Some(v) => v,
+            None => {
+                out.0.vertices.push(item.clone());
+                out.1.vertices.push(*id);
+                out.vertices.len() - 1
+            }
+        });
+    }
+    let mut edges = Vec::with_capacity(part.edges.len());
+    for (item, id) in part.edges.iter().zip(&part.1.edges) {
+        let mut item = item.clone();
+        item.vertices = item.vertices.map(|v| vertices[v]);
+        let known = joints.get(id).copied();
+        edges.push(match known.filter(|&e| out.edges[e].vertices == item.vertices) {
+            Some(e) => e,
+            None => {
+                out.0.edges.push(item);
+                out.1.edges.push(*id);
+                out.edges.len() - 1
+            }
+        });
+    }
+    let ids = (part.1.vertices.iter().zip(vertices)).chain(part.1.edges.iter().zip(edges.clone()));
+    joints.extend(ids.map(|(id, i)| (*id, i)));
     out.0
         .loops
         .extend(part.loops.iter().cloned().map(|mut item| {
             for u in &mut item.coedges {
-                u.edge += e;
+                u.edge = edges[u.edge];
             }
             item
         }));
@@ -213,8 +237,6 @@ pub(crate) fn append(out: &mut Model, part: &Model) {
             }
             item
         }));
-    out.1.vertices.extend(&part.1.vertices);
-    out.1.edges.extend(&part.1.edges);
     out.1.loops.extend(&part.1.loops);
     out.1.faces.extend(&part.1.faces);
     out.1.shells.extend(&part.1.shells);
@@ -258,22 +280,19 @@ pub(crate) fn edit_face(
     edited.validate()?;
     // Copy untouched topology in at most two ranges. Extracting each body
     // separately cloned the entire assembly and naming history N times.
-    let mut out = if owner == 0 {
-        edited.clone()
-    } else {
-        let mut prefix = extract_range(model, 0..owner).0;
-        append(&mut prefix, &edited);
-        prefix
-    };
+    let mut joints = Joints::new();
+    let mut out = Model::empty(model.tolerance_mm.max(edited.tolerance_mm))?;
+    if owner > 0 {
+        append_at(&mut out, &extract_range(model, 0..owner).0, &mut joints);
+    }
+    append_at(&mut out, &edited, &mut joints);
     if owner + 1 < model.bodies.len() {
-        append(
-            &mut out,
-            &extract_range(model, owner + 1..model.bodies.len()).0,
-        );
+        let rest = extract_range(model, owner + 1..model.bodies.len()).0;
+        append_at(&mut out, &rest, &mut joints);
     }
     let owned_shells: usize = model.bodies.iter().map(|b| 1 + b.inner_shells.len()).sum();
     if owned_shells < model.shells.len() {
-        append(&mut out, &extract_range(model, 0..0).0);
+        append_at(&mut out, &extract_range(model, 0..0).0, &mut joints);
     }
     out.refresh_change_set(&[model, &edited]);
     out.validate()?;

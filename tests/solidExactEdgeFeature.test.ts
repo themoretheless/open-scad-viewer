@@ -9,6 +9,7 @@ import {
   transformNurbsBrep,
 } from '../src/kernel/geometry/brep'
 import { DirectHistory, parseDirectDocument } from '../src/app/directModeling'
+import { watchKernel } from '../src/kernel/geometry/kernelWatch'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
 
 function fixture() {
@@ -119,6 +120,34 @@ it('authors a linear radius law and a three-edge spherical corner', () => {
     solidExactEdgeFeature(body, [vertical], 1, 'fillet', 'brep', { mode: 'variable', endRadius: 1 }),
   ).toThrow()
   expect(() => solidExactEdgeFeature(body, [vertical], 1, 'fillet', 'brep', { mode: 'corner', endRadius: 1 })).toThrow()
+})
+
+it('changes the radius along an edge of a body that is no cuboid', async () => {
+  const { extrudeSketchProfile } = await import('../src/app/directExtrusion')
+  const points: [number, number][] = [
+    [0, 0],
+    [20, 0],
+    [20, 8],
+    [8, 8],
+    [8, 20],
+    [0, 20],
+  ]
+  const brep = extrudeSketchProfile([{ id: 'ell', name: 'Ell', closed: true, points }], 12)
+  const body = { id: 'ell', name: 'Ell', brep, mesh: tessellateNurbsBrep(brep) }
+  const upright = (x: number, y: number) =>
+    brep.edges.findIndex(edge =>
+      edge.vertices.every(i => brep.vertices[i].point.every((p, k) => k > 1 || p === [x, y][k])),
+    )
+  const volume = analyzeNurbsBrep(brep).signedVolumeMm3
+  // The area of the corner outside of a circle times the integral of the squared radius.
+  const change = ((1 - Math.PI / 4) * 12 * (1 + 3 + 9)) / 3
+  const taper = { mode: 'variable', endRadius: 3 } as const
+  const outer = solidExactEdgeFeature(body, [upright(0, 0)], 1, 'fillet', 'brep', taper)
+  expect(outer.evidence.certificate.capability).toBe('general-edge-finish/1')
+  expect(analyzeNurbsBrep(outer.body.brep).signedVolumeMm3).toBeCloseTo(volume - change, 4)
+  const inner = solidExactEdgeFeature(body, [upright(8, 8)], 1, 'fillet', 'brep', taper)
+  expect(analyzeNurbsBrep(inner.body.brep).signedVolumeMm3).toBeCloseTo(volume + change, 4)
+  expect(() => solidExactEdgeFeature(body, [upright(0, 0), upright(20, 0)], 1, 'fillet', 'brep', taper)).toThrow()
 })
 
 it('exposes audited concave-prism convex-edge rounds through the WASM bridge without widening the old capability', async () => {
@@ -296,7 +325,10 @@ it('rounds complete circular rims of the roadmap flange through the annular WASM
   const command = solidExactEdgeFeature(body, outerTop, 1, 'fillet', 'brep')
   expect(command.evidence.certificate.capability).toBe('exact-annular-circular-edge-fillet/1')
   expect(command.body.id).toBe(body.id)
-  expect(() => solidExactEdgeFeature(body, outerTop.slice(0, 1), 1, 'fillet', 'brep')).toThrow('Partial circular rim')
+  // One arc of the rim stands for the whole of it.
+  const single = solidExactEdgeFeature(body, outerTop.slice(0, 1), 1, 'fillet', 'brep')
+  expect(single.evidence.certificate.capability).toBe('general-edge-finish/1')
+  expect(single.body.brep.faces).toHaveLength(model.faces.length + 4)
   for (const radius of [0.25, 1, 2.5]) {
     const result = exactAnnularFillet(model, outerTop, radius)
     expect(result.certificate.capability).toBe('exact-annular-circular-edge-fillet/1')
@@ -377,4 +409,71 @@ it('rounds complete enclosure chains without opening its cavity through the WASM
   // The complete chain is one authored edge after cap sewing, so it is also
   // a valid selection on its own; there is no artificial partial-edge split.
   expect(stringifyMeshJson(model)).toBe(before)
+})
+
+it('finishes rims, bosses and inner corners of any body with the general route', async () => {
+  const { booleanNurbsBrep, createBrepCylinder } = await import('../src/kernel/geometry/brep')
+  const at = (z: number, r: number) => (body: { brep: ReturnType<typeof createBrepBox> }) =>
+    body.brep.edges.findIndex(({ vertices }) =>
+      vertices.every(v => {
+        const p = body.brep.vertices[v].point
+        return Math.abs(p[2] - z) < 1e-6 && Math.abs(Math.hypot(p[0], p[1]) - r) < 1e-6
+      }),
+    )
+  const block = createBrepBox([-10, -8, 0], [10, 8, 5])
+  const drilled = booleanNurbsBrep(block, createBrepCylinder(4, 5), 'difference')
+  const boss = booleanNurbsBrep(block, createBrepCylinder(4, 9), 'union')
+  const area = { fillet: 1 - Math.PI / 4, chamfer: 0.5 }
+  const middle = { fillet: (5 / 6 - Math.PI / 4) / (1 - Math.PI / 4), chamfer: 1 / 3 }
+  for (const kind of ['fillet', 'chamfer'] as const)
+    for (const [brep, z, sign, side] of [
+      [drilled, 5, -1, 1],
+      [boss, 9, -1, -1],
+      [boss, 5, 1, 1],
+    ] as const) {
+      const body = { id: 'part', name: 'Part', brep, mesh: tessellateNurbsBrep(brep) }
+      const result = solidExactEdgeFeature(body, [at(z, 4)(body)], 1, kind, 'brep')
+      expect(result.evidence.certificate.capability).toBe('general-edge-finish/1')
+      expect(result.body.brep.faces).toHaveLength(brep.faces.length + 4)
+      const change = 2 * Math.PI * (4 + side * middle[kind]) * area[kind]
+      expect(analyzeNurbsBrep(result.body.brep).signedVolumeMm3).toBeCloseTo(
+        analyzeNurbsBrep(brep).signedVolumeMm3 + sign * change,
+        4,
+      )
+      const history = new DirectHistory({ version: 1, sketches: [], bodies: [body] })
+      history.commit({ ...history.document, bodies: [result.body] })
+      expect(parseDirectDocument(stringifyMeshJson(history.document)).bodies[0].brep).toEqual(result.body.brep)
+    }
+  const body = { id: 'part', name: 'Part', brep: drilled, mesh: tessellateNurbsBrep(drilled) }
+  expect(() => solidExactEdgeFeature(body, [at(5, 4)(body)], 7, 'fillet', 'brep')).toThrow('choose a smaller one')
+}, 60_000)
+
+it('puts balls into the corners of a box with all edges rounded', () => {
+  const { body } = fixture()
+  const all = body.brep.edges.map((_, i) => i)
+  const result = solidExactEdgeFeature(body, all, 1, 'fillet', 'brep')
+  expect(result.body.brep.faces).toHaveLength(6 + 12 + 8)
+  const [a, b, c] = [8, 6, 4]
+  const want = a * b * c + 2 * (a * b + b * c + c * a) + Math.PI * (a + b + c) + (4 / 3) * Math.PI
+  expect(analyzeNurbsBrep(result.body.brep).signedVolumeMm3).toBeCloseTo(want, 4)
+  expect(inspectNurbsBrep(result.body.brep).topologyValid).toBe(true)
+}, 60_000)
+
+it('does not start again in another way once it is stopped', () => {
+  const { body } = fixture()
+  const asked: string[] = []
+  const release = watchKernel(
+    stage => {
+      asked.push(stage)
+      return false
+    },
+    () => new Error('Stopped by the user'),
+  )
+  try {
+    const all = body.brep.edges.map((_, i) => i)
+    expect(() => solidExactEdgeFeature(body, all, 1, 'fillet', 'brep')).toThrow('Stopped by the user')
+    expect(asked).toHaveLength(1)
+  } finally {
+    release()
+  }
 })

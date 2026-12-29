@@ -125,6 +125,29 @@ pub(crate) fn edit_edge_body(
             )
         }
     };
+    let mut general = json!({"op":"brep_nurbs_general_edge_finish","model":brep,"edges":edges,"kind":"fillet","size":size});
+    match feature {
+        EdgeFeature::Constant => {}
+        EdgeFeature::Chamfer => general["kind"] = json!("chamfer"),
+        // One radius stays with the constant rounds, and other bodies take one edge at a time.
+        EdgeFeature::Variable(end) if edges.len() == 1 && end != size => {
+            general["endSize"] = json!(end);
+        }
+        _ => return replace_brep(body, audited(cap, request)?),
+    }
+    // The constructors of single families come first: saved histories repeat their results.
+    let model = audited(cap, request).or_else(|error| {
+        // A stopped command does not start again in another way.
+        if error.ends_with("was cancelled") {
+            return Err(error);
+        }
+        audited(&registry["general"], general)
+    })?;
+    replace_brep(body, model)
+}
+
+/// The model of an edge feature that passed its audit.
+fn audited(cap: &Value, request: Value) -> Result<Value, String> {
     if matches!(
         cap["maturity"].as_str(),
         Some("Unavailable" | "ResearchOnly")
@@ -140,7 +163,7 @@ pub(crate) fn edit_edge_body(
     {
         return Err("The exact edge feature did not pass its geometry and identity audit.".into());
     }
-    replace_brep(body, result["model"].clone())
+    Ok(result["model"].clone())
 }
 
 pub(crate) fn open_rim_strip(

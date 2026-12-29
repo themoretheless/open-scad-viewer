@@ -15,7 +15,8 @@
 //!   `cos^2 a rho^2 - sin^2 a h^2 = (rho cos a - h sin a)(rho cos a + h sin a)`,
 //!   distance `<= |G| / (W^2 h_min sin a)`;
 //! * ring torus `T = (s - r^2)(s' - r^2)`, `s' - r^2 >= R^2 - r^2`:
-//!   distance `<= |T| / (W^4 r (R^2 - r^2))`.
+//!   distance `<= |T| / (W^4 r (R^2 - r^2))`, with `T` taken from the distances to the
+//!   centre circle where that rounds less.
 //!
 //! Floating-point rounding of the Bernstein products is covered by a
 //! relative slack on the tracked coefficient magnitudes; the decomposition
@@ -69,8 +70,9 @@ pub struct Recognition {
     pub distance_upper: f64,
 }
 
-/// Relative rounding slack applied to the tracked coefficient magnitudes.
-const SLACK: f64 = 1e-12;
+/// Relative rounding slack applied to the tracked coefficient magnitudes. The longest chain
+/// of products and sums below rounds a coefficient about a hundred times, by 1.2e-16 each.
+const SLACK: f64 = 5e-14;
 const GRID: usize = 13;
 
 /// Tensor Bernstein polynomial with tracked magnitude (sum of |terms|).
@@ -111,6 +113,26 @@ impl Poly {
             }
         }
         Poly { p, q, c, m }
+    }
+    /// [`Self::mul`] whose rounding is measured by the factors themselves instead of
+    /// the terms they are sums of: less where a factor comes from a cancellation.
+    fn product(&self, o: &Poly) -> Poly {
+        let size = |p: &Poly, m: &[f64]| Poly {
+            p: p.p,
+            q: p.q,
+            c: m.to_vec(),
+            m: m.to_vec(),
+        };
+        let abs = |p: &Poly| size(p, &p.c.iter().map(|x| x.abs()).collect::<Vec<_>>());
+        let (a, b, am, bm) = (abs(self), abs(o), size(self, &self.m), size(o, &o.m));
+        let mut out = self.mul(o);
+        out.m = a
+            .mul(&bm)
+            .lin(1., &am.mul(&b), 1.)
+            .lin(1., &a.mul(&b), 1.)
+            .lin(1., &am.mul(&bm), SLACK)
+            .c;
+        out
     }
     fn lin(&self, a: f64, o: &Poly, b: f64) -> Poly {
         debug_assert!(self.p == o.p && self.q == o.q);
@@ -184,6 +206,7 @@ fn homogeneous(patch: &Surface, origin: [f64; 3]) -> [Poly; 4] {
         for i in 0..=p {
             for j in 0..=q {
                 let w = patch.weights[i][j] / scale;
+                // The difference rounds by its own size, however far the patch lies.
                 c.push(if k == 3 {
                     w
                 } else {
@@ -270,7 +293,20 @@ fn patch_bound(patch: &Surface, primitive: &AnalyticPrimitive) -> Option<f64> {
             let rho2 = s.lin(1., &a.mul(&a), -1.);
             let aa = s.lin(1., &w2, big * big - r * r);
             let t = aa.mul(&aa).lin(1., &rho2.mul(&w2), -4. * big * big);
-            t.abs_max() / (w_min.powi(4) * r * (big * big - r * r))
+            // The terms above are of the size R^4 however thin the ring is. The same
+            // polynomial from the distances to the centre circle, with h = z^2 - r^2 and
+            // e = rho^2 - R^2, is 4 R^2 h + (e + h)^2 and cancels nothing that large.
+            let aa = a.product(&a);
+            let h = aa.lin(1., &w2, -r * r);
+            let e = d[0]
+                .product(&d[0])
+                .lin(1., &d[1].product(&d[1]), 1.)
+                .lin(1., &d[2].product(&d[2]), 1.)
+                .lin(1., &aa, -1.)
+                .lin(1., &w2, -big * big);
+            let g = e.lin(1., &h, 1.);
+            let near = h.product(&w2).lin(4. * big * big, &g.product(&g), 1.);
+            t.abs_max().min(near.abs_max()) / (w_min.powi(4) * r * (big * big - r * r))
         }
     };
     bound.is_finite().then_some(bound)

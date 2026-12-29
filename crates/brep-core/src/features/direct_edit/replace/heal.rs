@@ -348,6 +348,7 @@ impl<'a> Strip<'a> {
             old,
             shift,
             stations: Vec::new(),
+            touches: Vec::new(),
         }
     }
 

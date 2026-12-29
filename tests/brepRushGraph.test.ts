@@ -51,6 +51,7 @@ it.each([
   'a=brep_box([0mm,0mm,0mm],[3mm,3mm,3mm])\nb=brep_box([1mm,1mm,1mm],[4mm,4mm,4mm])\nshow a.brep_subtract(b).brep_tessellate(2)',
   'show brep_box([0mm,0mm,0mm],[3mm,3mm,3mm]).brep_chamfer([0],0.2mm).brep_tessellate(2)',
   'show brep_box([0mm,0mm,0mm],[3mm,3mm,3mm]).brep_fillet([0],0.2mm,8).brep_tessellate(2)',
+  'show brep_box([-5mm,-5mm,0mm],[5mm,5mm,3mm]).brep_subtract(brep_cylinder(2mm,3mm)).brep_fillet({face:{normal:[0,0,1]},max_length:4mm},0.5mm).brep_tessellate(4)',
   'show brep_box([0mm,0mm,0mm],[3mm,3mm,3mm]).brep_chamfer({face:{normal:[0,0,1]}},0.2mm).brep_tessellate(2)',
   'show brep_box([0mm,0mm,0mm],[3mm,3mm,3mm]).brep_fillet({face:{normal:[0,0,-1]},convexity:"convex",min_length:1mm},0.2mm,8).brep_tessellate(2)',
 ])('runs authored B-rep through the text compiler: %s', async source => {

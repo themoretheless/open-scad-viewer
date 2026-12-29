@@ -48,10 +48,7 @@ type Components = Vec<(usize, Vec<usize>)>;
 
 /// A profile of general rational curves as single spans, at least three for
 /// every boundary, with its outer boundaries and their holes.
-fn general_spans(
-    loops: &[Vec<Curve>],
-    tolerance: f64,
-) -> Result<Option<(Spans, Components)>> {
+fn general_spans(loops: &[Vec<Curve>], tolerance: f64) -> Result<Option<(Spans, Components)>> {
     use crate::bezier_profile;
     let general = loops.iter().flatten().any(|curve| {
         curve.control_points.len() > curve.degree + 1
@@ -222,6 +219,11 @@ pub fn revolve_wire_angle(wire: &[Curve], tolerance: f64, angle_degrees: f64) ->
     }
     planar_trim::validate(&[wire.to_vec()], tolerance)?;
     revolve_wire_assembly(wire, tolerance, angle_degrees)
+}
+/// The same for a wire of lines and arcs that is known to be simple: its joints may be
+/// cusps, which the general checks cannot tell from overlaps.
+pub(crate) fn revolve_simple_wire(wire: &[Curve], degrees: f64) -> Result<Model> {
+    revolve_wire_assembly(wire, 1e-7, degrees)
 }
 pub(super) fn revolve_g2_annular_meridian(
     source: &g2_annular::Meridian,

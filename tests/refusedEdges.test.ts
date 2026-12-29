@@ -81,7 +81,7 @@ it('keeps the kernel code of a refusal that passes through the Forma Solid modul
   expect(answers).toHaveLength(1)
   expect(answers[0]).toMatchObject({
     ok: false,
-    error: { name: 'GeometryKernelError', code: 'BREP_EXACT_CHAMFER_REFUSED', edges: [0] },
+    error: { name: 'GeometryKernelError', code: 'BREP_ANALYTIC_CHAMFER_REFUSED', edges: [0] },
   })
 })
 

@@ -4,13 +4,20 @@
 //! which sections leave it follow from the corners of the faces around it.
 use super::contacts::{contacts, heading, nearest};
 use super::patches::Uv;
+use super::symmetry::frame;
 use super::*;
+
+mod leaving;
 
 /// Smallest angle between a section and an edge of its face.
 const BESIDE: f64 = 1e-4;
 /// Faces closer to tangent than this have no section of their own at a node.
 const TANGENT: f64 = 1e-5;
+/// Faces that bend apart both ways at a node by less than this share do not cross there.
+const SADDLE: f64 = 1e-3;
 const SAMPLES: usize = 16;
+/// Where a section that starts along an edge is looked at, in sizes of the smaller face.
+const STEPS: [f64; 4] = [1e-3, 4e-3, 1.6e-2, 6.4e-2];
 
 /// Place of a node on one solid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +64,7 @@ pub(super) struct Contacts {
 }
 
 /// A point and the outward normal of a plane face.
-fn plane_at(site: &Site) -> Result<(V3, V3)> {
+pub(super) fn plane_at(site: &Site) -> Result<(V3, V3)> {
     let uv = site.patches[0].middle();
     Ok((site.carrier.point(uv)?, site.outward(uv)?))
 }
@@ -158,6 +165,11 @@ pub(super) fn boundary(model: &Model, face: usize) -> impl Iterator<Item = &Coed
     (std::iter::once(&face.outer).chain(&face.holes)).flat_map(|w| &model.loops[*w].coedges)
 }
 
+/// Sections that leave nodes, by pairs of faces.
+pub(super) type Leaving = BTreeMap<[usize; 2], Vec<End>>;
+/// Points where pairs of faces have one tangent plane.
+pub(super) type Touches = BTreeMap<[usize; 2], Vec<V3>>;
+
 impl Work<'_> {
     /// Whether a whole edge stays on the carrier of a face of the other solid.
     fn lies(&self, side: usize, edge: usize, face: usize) -> Result<bool> {
@@ -194,7 +206,7 @@ impl Work<'_> {
         Ok(inside.len() > 2)
     }
 
-    fn figure(&self, side: usize, face: usize) -> Result<Option<figures::Figure>> {
+    pub(super) fn figure(&self, side: usize, face: usize) -> Result<Option<figures::Figure>> {
         let surface = &self.models[side].faces[face].surface;
         self.sites[side][face].figure(surface, self.snap)
     }
@@ -419,8 +431,28 @@ impl Work<'_> {
         guard: &mut BudgetGuard,
     ) -> Result<()> {
         let (model, other) = (self.models[side], self.models[1 - side]);
+        for (t, c, s) in self.meetings(side, e, g, guard)? {
+            let p = piece_of(&model.edges[e].curve, t)?;
+            let own = self.on_edge(model, e, t, p);
+            let theirs = self.on_edge(other, c, s, p);
+            self.add_node(nodes, p, side, own, theirs)?;
+        }
+        Ok(())
+    }
+
+    /// Where an edge meets the edges of a face of the other solid: its parameter, the
+    /// other edge and the parameter there.
+    fn meetings(
+        &self,
+        side: usize,
+        e: usize,
+        g: usize,
+        guard: &mut BudgetGuard,
+    ) -> Result<Vec<(f64, usize, f64)>> {
+        let (model, other) = (self.models[side], self.models[1 - side]);
         let curve = &model.edges[e].curve;
         let (low, high) = reach(curve);
+        let mut out = Vec::new();
         let mut seen = BTreeSet::new();
         for c in boundary(other, g) {
             let edge = &other.edges[c.edge];
@@ -440,15 +472,9 @@ impl Work<'_> {
                     met
                 }
             };
-            for at in met {
-                let [t, s] = [at[side], at[1 - side]];
-                let p = piece_of(curve, t)?;
-                let own = self.on_edge(model, e, t, p);
-                let theirs = self.on_edge(other, c.edge, s, p);
-                self.add_node(nodes, p, side, own, theirs)?;
-            }
+            out.extend(met.iter().map(|at| (at[side], c.edge, at[1 - side])));
         }
-        Ok(())
+        Ok(out)
     }
 
     fn on_edge(&self, model: &Model, e: usize, t: f64, p: V3) -> On {
@@ -457,13 +483,72 @@ impl Work<'_> {
             .map_or(On::Edge(e, t), On::Vertex)
     }
 
+    /// An edge that turns back beside a node would cross the face there once more, unseen:
+    /// its direction at the node then says the opposite of where it goes. So does an edge
+    /// that ends there before it has left the face.
+    fn touches_there(&self, curve: &Curve, site: &Site, p: V3) -> Result<()> {
+        let t = super::contacts::nearest(curve, p)?.0;
+        // None beyond the end of a carrier: there is no face to cross there.
+        let height = |t: f64| -> Result<Option<f64>> {
+            let p = piece_of(curve, t)?;
+            let Ok([uv, _]) = site.carrier.foot(p, [0.; 3], site.near(p)?) else {
+                return Ok(None);
+            };
+            let far = dot(sub(p, site.carrier.point(uv)?), site.outward(uv)?);
+            Ok(Some(far))
+        };
+        let [a, b] = curve.domain();
+        let [uv, _] = site.carrier.foot(p, [0.; 3], site.near(p)?)?;
+        let slope = dot(super::contacts::heading(curve, t)?, site.outward(uv)?);
+        for way in [-1., 1.] {
+            let room = if way < 0. { t - a } else { b - t };
+            let mut step = 1e-4 * (b - a);
+            while step < room.min(0.05 * (b - a)) {
+                match height(t + way * step)? {
+                    Some(far) if far.abs() < 100. * self.near => step *= 2.,
+                    Some(_) => break,
+                    None => {
+                        step *= 0.5;
+                        break;
+                    }
+                }
+            }
+            if step > room {
+                let end = piece_of(curve, if way < 0. { a } else { b })?;
+                let Ok([uv, _]) = site.carrier.foot(end, [0.; 3], site.near(end)?) else {
+                    continue;
+                };
+                if dist(end, p) > self.snap
+                    && height(t + way * room)?.is_some_and(|far| far.abs() <= self.snap)
+                    && site.holds(uv)? == Some(true)
+                {
+                    return Err(unsupported("An edge touches a face instead of crossing it"));
+                }
+                continue;
+            }
+            // The rise is a line and a parabola together; they cancel at the other crossing.
+            let Some(rise) = height(t + way * step)? else {
+                continue;
+            };
+            let far = dist(piece_of(curve, t + way * step)?, p);
+            let line = way * slope * far;
+            if rise.abs() > self.near
+                && line * rise < 0.
+                && far * line.abs() > self.near * (rise - line).abs()
+            {
+                return Err(unsupported("An edge touches a face instead of crossing it"));
+            }
+        }
+        Ok(())
+    }
+
     /// Nodes of an edge that passes through the carrier of a face.
     fn through(
         &self,
         side: usize,
         e: usize,
         g: usize,
-        ends: [bool; 2],
+        touches: [bool; 2],
         nodes: &mut Vec<Node>,
         guard: &mut BudgetGuard,
     ) -> Result<()> {
@@ -473,13 +558,44 @@ impl Work<'_> {
         let [a, b] = range;
         // The end itself is a node already.
         for k in 0..2 {
-            if ends[k] {
+            if touches[k] {
                 let speed = dist(piece_of(curve, a)?, piece_of(curve, a.midpoint(b))?).max(1e-9);
                 let step = (4. * self.snap / speed).min(0.05) * 0.5 * (b - a);
                 range[k] += if k == 0 { step } else { -step };
             }
         }
-        for (t, uv) in piercings((curve, range), site, guard)? {
+        let height = 100. * self.near;
+        let mut found = piercings((curve, range), site, (&[], height), guard);
+        if found.is_err() {
+            // It may touch the face where it meets the boundary of that face.
+            let mut ends = Vec::new();
+            for (s, c, r) in self.meetings(side, e, g, guard)? {
+                let p = piece_of(curve, s)?;
+                let own = self.on_edge(self.models[side], e, s, p);
+                let theirs = self.on_edge(self.models[1 - side], c, r, p);
+                ends.push((p, own, theirs));
+            }
+            let tips = self.models[side].edges[e].vertices;
+            let at: Vec<V3> = (ends.iter().map(|x| x.0))
+                .chain(
+                    (0..2)
+                        .filter(|&k| touches[k])
+                        .map(|k| self.models[side].vertices[tips[k]].point),
+                )
+                .collect();
+            if !at.is_empty() {
+                found = piercings((curve, range), site, (&at, height), guard);
+            }
+            if found.is_ok() {
+                for (p, ..) in &ends {
+                    self.touches_there(curve, site, *p)?;
+                }
+                for (p, own, theirs) in ends {
+                    self.add_node(nodes, p, side, own, theirs)?;
+                }
+            }
+        }
+        for (t, uv) in found? {
             let p = piece_of(curve, t)?;
             let own = self.on_edge(self.models[side], e, t, p);
             if let Some(on) = self.place_on(1 - side, g, uv, p)? {
@@ -543,82 +659,6 @@ impl Work<'_> {
                 Ok(out)
             }
         }
-    }
-
-    /// Whether a direction points into the part of a face next to a node.
-    fn enters(&self, side: usize, corner: &Corner, along: V3) -> Result<bool> {
-        let Some([from, to]) = corner.sector else {
-            return Ok(true);
-        };
-        let [_, du, dv] = self.sites[side][corner.face].carrier.jet(corner.uv)?;
-        let normal =
-            unit(cross(du, dv)).ok_or_else(|| unsupported("A face has no normal at a corner"))?;
-        let turn = |d: V3| {
-            let angle = dot(normal, cross(from, d)).atan2(dot(from, d));
-            angle.rem_euclid(std::f64::consts::TAU)
-        };
-        let mut full = turn(to);
-        if full < BESIDE {
-            full = std::f64::consts::TAU;
-        }
-        let at = turn(along);
-        Ok(at > BESIDE && at < full - BESIDE)
-    }
-
-    /// The sections that leave every node, by pairs of faces.
-    pub(super) fn ends(&self, contacts: &Contacts) -> Result<BTreeMap<[usize; 2], Vec<End>>> {
-        let mut out: BTreeMap<[usize; 2], Vec<End>> = BTreeMap::new();
-        for (i, node) in contacts.nodes.iter().enumerate() {
-            let [first, second] = [self.corners(0, node)?, self.corners(1, node)?];
-            for a in &first {
-                for b in &second {
-                    let faces = [a.face, b.face];
-                    if contacts.shared.contains_key(&faces) {
-                        continue;
-                    }
-                    let n = self.sites[0][a.face].outward(a.uv)?;
-                    let m = self.sites[1][b.face].outward(b.uv)?;
-                    let across = cross(n, m);
-                    if norm(across) < TANGENT {
-                        continue;
-                    }
-                    let along = scale(across, 1. / norm(across));
-                    for into in [along, scale(along, -1.)] {
-                        if self.enters(0, a, into)? && self.enters(1, b, into)? {
-                            out.entry(faces).or_default().push(End {
-                                hit: i,
-                                point: node.point,
-                                uv: [a.uv, b.uv],
-                                into,
-                                used: false,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// Edges of two faces that lie on the carrier of the other one.
-    pub(super) fn common(&self, contacts: &Contacts, faces: [usize; 2]) -> Vec<&Curve> {
-        let mut out = Vec::new();
-        for side in 0..2 {
-            for c in boundary(self.models[side], faces[side]) {
-                if contacts.lying.contains(&(side, c.edge, faces[1 - side])) {
-                    out.push(&self.models[side].edges[c.edge].curve);
-                }
-            }
-        }
-        out
-    }
-
-    /// Faces of the other solid on the carrier of a face, with their sense.
-    pub(super) fn partners(contacts: &Contacts, side: usize, face: usize) -> Vec<(usize, bool)> {
-        (contacts.shared.iter())
-            .filter(|(faces, _)| faces[side] == face)
-            .map(|(faces, same)| (faces[1 - side], *same))
-            .collect()
     }
 }
 

@@ -430,6 +430,15 @@ pub(crate) struct Station {
     pub(crate) uv: [Uv; 2],
 }
 
+/// An end of a section where both carriers have one tangent plane.
+#[derive(Clone, Copy)]
+pub(crate) struct Touch {
+    pub(crate) at: Station,
+    pub(crate) point: V3,
+    /// Direction of the section there.
+    pub(crate) along: V3,
+}
+
 /// The two carriers and the edge whose place their section takes.
 pub(crate) struct Section<'a> {
     pub(crate) carriers: [&'a Carrier; 2],
@@ -437,6 +446,7 @@ pub(crate) struct Section<'a> {
     /// Displacement of the two ends of the edge.
     pub(crate) shift: [V3; 2],
     pub(crate) stations: Vec<Station>,
+    pub(crate) touches: Vec<Touch>,
 }
 
 impl Section<'_> {
@@ -471,6 +481,11 @@ impl Section<'_> {
     pub(crate) fn station(&mut self, t: f64, start: Option<[Uv; 2]>) -> Result<(V3, V3)> {
         let [origin, normal, speed, turn] = self.plane(t)?;
         let [first, second] = self.carriers;
+        if let Some(touch) = self.touches.iter().find(|x| x.at.t == t) {
+            let speed = dot(normal, speed) - dot(turn, sub(touch.point, origin));
+            let across = dot(normal, touch.along);
+            return Ok((touch.point, mul(touch.along, speed / across)));
+        }
         let slot = self.stations.partition_point(|s| s.t < t);
         let near = || {
             let around = self.stations[slot.saturating_sub(1)..].iter().take(2);
@@ -478,7 +493,18 @@ impl Section<'_> {
                 .min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
                 .map(|s| s.uv)
         };
+        // Beside a common tangent plane two sections run close together: the old edge
+        // tells them apart better than a station farther away.
+        let far = |s: f64| (s - t).abs();
+        let known = (self.stations.iter()).fold(f64::INFINITY, |m, s| m.min(far(s.t)));
+        let beside = (self.touches.iter())
+            .find(|x| far(x.at.t) < known)
+            .and_then(|x| {
+                let foot = |k: usize| self.carriers[k].foot(origin, [0.; 3], x.at.uv[k]);
+                Some([foot(0).ok()?[0], foot(1).ok()?[0]])
+            });
         let [p, q] = start
+            .or(beside)
             .or_else(near)
             .ok_or_else(|| refused("A section has no start"))?;
         let system = |x: &mut [f64; 4]| plane_system([first, second], x, origin, normal);

@@ -17,6 +17,22 @@ fn validate_boolean_tolerance(
 /// no placeholder topology. Unsupported curved intersections remain explicit.
 pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let result = boolean_keeping_coplanar_faces(a, b, operation)?;
+    Ok(tidy(result, [a, b]))
+}
+
+/// [`boolean`] that follows whole faces first. Between flat faces this is much faster than
+/// cutting them into convex pieces.
+pub(crate) fn boolean_by_faces(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    match general_boolean(a, b, operation) {
+        Ok(result) => Ok(tidy(result, [a, b])),
+        Err(error) if nurbs_core::numerics::progress::is_cancelled(&error) => Err(error),
+        // The other ways do not know what is wrong with a whole face.
+        Err(error) => boolean(a, b, operation).map_err(|_| error),
+    }
+}
+
+/// Joins the faces that go on in each other.
+fn tidy(result: Model, [a, b]: [&Model; 2]) -> Model {
     // Approximate coplanar cleanup: merge adjacent faces on one plane and drop
     // their shared edges and collinear vertices. Optional, like the seam pass.
     let result = match super::coincident_faces::merge_coplanar_faces(&result) {
@@ -33,7 +49,7 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
         .flatten()
         .filter(|joined| layered(joined) || !layered(&result))
         .unwrap_or(result);
-    Ok(result.with_sources(&[a, b]))
+    result.with_sources(&[a, b])
 }
 
 /// Whether a solid is a stack of extruded layers along some axis, which the exact
@@ -155,7 +171,11 @@ pub(super) fn boolean_impl(
         });
     }
     if orthogonal(a).is_err() || orthogonal(b).is_err() {
-        return planar_boolean(a, b, operation);
+        // Whole faces go where there are too many convex pieces.
+        return planar_boolean(a, b, operation).or_else(|e| match e.code {
+            "BREP_RESOURCE_LIMIT" => general_boolean(a, b, operation).map_err(|_| e),
+            _ => Err(e),
+        });
     }
     orthogonal(a)?;
     orthogonal(b)?;
@@ -258,23 +278,35 @@ fn curved_boolean_with_proofs(
             if let Some(result) = cylindrical {
                 return Ok(result);
             }
-            if retry_seams {
-                if let Some(model) =
+            if retry_seams
+                && let Some(model) =
                     super::seam_boolean::try_seam_normalized_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
+            {
+                return Ok(model);
             }
+            // Whole solids need no other proof, and the next ones may take minutes. The
+            // attempt with other seams leaves all this to the pair as it is.
+            use crate::boolean::trimmed_boolean::{Boundaries, boundaries};
+            let known = if retry_seams {
+                boundaries(a, b, operation)
+            } else {
+                Ok(None)
+            };
+            let meet = match known {
+                Ok(Some(Boundaries::Apart(whole))) => return Ok(*whole),
+                Ok(Some(Boundaries::Meet)) => true,
+                Err(e) if nurbs_core::numerics::progress::is_cancelled(&e) => return Err(e),
+                Ok(None) | Err(_) => false,
+            };
             if let Some(model) = crate::minkowski3d::curved::try_graph_box_boolean(a, b, operation)?
             {
                 return Ok(model);
             }
-            if operation == "intersection" {
-                if let Some(model) =
+            if operation == "intersection"
+                && let Some(model) =
                     crate::minkowski3d::curved::try_graph_box_boolean(b, a, operation)?
-                {
-                    return Ok(model);
-                }
+            {
+                return Ok(model);
             }
             if let Some(model) =
                 crate::minkowski3d::curved::try_nurbs_boundary_only_boolean(a, b, operation)?
@@ -303,7 +335,6 @@ fn curved_boolean_with_proofs(
             {
                 return Ok(model);
             }
-            // The attempt with other seams leaves this to the pair as it is.
             let general = retry_seams.then(|| general_boolean(a, b, operation));
             let fallback = match general {
                 Some(Ok(model)) => return Ok(model),
@@ -313,7 +344,7 @@ fn curved_boolean_with_proofs(
             // This proof takes much longer than following the edges, and it is of no use
             // for boundaries with a point in common.
             if retry_seams
-                && !matches!(crate::boolean::trimmed_boolean::touch(a, b), Ok(true))
+                && !meet
                 && let Some(model) =
                     crate::minkowski3d::curved::try_nonintersecting_nurbs_boolean(a, b, operation)?
             {
@@ -362,7 +393,13 @@ fn general_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let limit = cad_predicates::BREP_RESULT_TOLERANCE_ALLOWANCE * a.tolerance_mm.max(b.tolerance_mm);
     let limit = limit.min(crate::tolerant_boolean::CEILING);
     let part = |a: &Model, b: &Model, operation: &str| {
-        crate::boolean::trimmed_boolean::boolean(a, b, operation, limit)
+        crate::boolean::trimmed_boolean::boolean(a, b, operation, limit).map_err(|e| {
+            if !e.message.contains("exhausted its iteration budget") {
+                return e;
+            }
+            let told = "The solids meet in too many places, or touch along a line; move or resize one of them slightly";
+            Error::new(e.code, told)
+        })
     };
     let result = if operation == "xor" {
         // Two bodies side by side: their common edges stay apart.

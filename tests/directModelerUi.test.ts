@@ -1237,7 +1237,7 @@ it('binds an edge selection to chamfer and creates a shell with the selected ope
   await ui.click('Apply · Enter')
   expect(inspectPolygonMesh(ui.doc().bodies[0].mesh).signedVolumeMm3).toBeCloseTo(1000 - 6 * 6 * 8)
 })
-it('runs authored B-rep boolean and refuses unsupported fillet edge combinations without mutation', async () => {
+it('fillets two edges of a united body and refuses them in a mode for one corner', async () => {
   const ui = await mount()
   await ui.click('Box')
   await ui.click('Box')
@@ -1262,11 +1262,21 @@ it('runs authored B-rep boolean and refuses unsupported fillet edge combinations
   connected.props.onPointerdown({ ...ui.event(connected), shiftKey: true })
   await nextTick()
   await ui.click('Fillet 3D')
+  const mode = () => ui.all().find(n => n.tag === 'select' && n.props['aria-label'] === 'Fillet type')!
+  mode().props['onUpdate:modelValue']('corner')
+  await flushClearance()
   await ui.click('Apply · Enter')
   expect(ui.text(ui.all()[0])).toContain('The feature is unproven for this geometry')
   expect(ui.text(ui.all()[0])).toContain('select suitable edges')
   expect(ui.button('Apply · Enter').props.disabled).toBe(true)
   expect(ui.doc()).toEqual(before)
+  mode().props['onUpdate:modelValue']('constant')
+  await flushClearance()
+  await ui.click('Apply · Enter')
+  const faces = (doc: typeof before) => doc.bodies.find(b => b.brep)!.brep!.faces.length
+  expect(faces(ui.doc())).toBe(faces(before) + 2)
+  await ui.click('↶')
+  expect(ui.doc().bodies).toEqual(before.bodies)
 })
 it('previews, applies and undoes a qualified exact fillet from an edge pick', async () => {
   const ui = await mount()

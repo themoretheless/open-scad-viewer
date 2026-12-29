@@ -1,13 +1,16 @@
 //! Where two curves come together: single crossings, common ends and common
 //! stretches. The whole length of both curves is searched.
 use super::nodes::around;
-use super::patches::{Arc, arcs, divided, meeting};
+use super::patches::{Arc, arcs, divided, meeting, meeting_there};
 use super::*;
 use nurbs_core::curve::Curve;
 
 const SEEDS: usize = 8;
 const CELLS: usize = 8_000;
 const DEPTH: usize = 40;
+/// Curves that touch at a known point come apart slowly; a crossing beside it that rises
+/// less than this many times over the distance of one point is not told from it.
+const RISE: f64 = 1e4;
 
 /// Point and speed of a curve; next to a full knot when it has none there.
 fn moving(curve: &Curve, t: f64) -> Result<(V3, V3)> {
@@ -144,8 +147,13 @@ pub(super) fn contacts(
     };
     settled(&mut out)?;
     for w in out.windows(2) {
-        let middle = moving(c, w[0][0].midpoint(w[1][0]))?.0;
-        if nearest(d, middle)?.1 <= near {
+        // A line through the start of a circle meets it again halfway around.
+        let mut common = true;
+        for part in [0.5, 0.29, 0.77] {
+            let p = moving(c, w[0][0] + part * (w[1][0] - w[0][0]))?.0;
+            common = common && nearest(d, p)?.1 <= near;
+        }
+        if common {
             return Ok(out);
         }
     }
@@ -164,7 +172,11 @@ pub(super) fn contacts(
     let mut cells = 0usize;
     while let Some((x, y)) = open.pop() {
         guard.tick()?;
-        let axes = [x.across(&y), None];
+        let middles = [&x.hull, &y.hull].map(|h| {
+            let [low, high] = around(h);
+            [0, 1, 2].map(|k| low[k].midpoint(high[k]))
+        });
+        let axes = [x.across(&y), unit(sub(middles[1], middles[0]))];
         if divided(&x.hull, &y.hull, &axes, near) {
             continue;
         }
@@ -186,6 +198,9 @@ pub(super) fn contacts(
                 out.push(at);
                 continue;
             }
+        }
+        if meeting_there(&x, &y, &ends, RISE * near) {
+            continue;
         }
         if x.size() >= y.size() {
             open.extend(x.split().map(|x| (x, y.clone())));

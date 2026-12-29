@@ -1,4 +1,4 @@
-//! The sphere, cylinder, cone or torus a face lies on. A patch of it ends, the figure
+//! The plane, sphere, cylinder, cone or torus a face lies on. A patch of it ends, the figure
 //! does not: an edge or a face beyond the end of a patch still lies on its carrier.
 use super::*;
 use crate::operations::{implicit, implicit_gradient, primitive_mismatch};
@@ -24,19 +24,19 @@ fn slack(size: f64, snap: f64) -> f64 {
 }
 
 impl Site {
-    /// The figure of a face with a bend; none for a plane and for a free surface.
+    /// The figure of a face; none for a free surface.
     pub(super) fn figure(&self, surface: &Surface, snap: f64) -> Result<Option<Figure>> {
         if let Some(found) = self.figure.get() {
             return Ok(*found);
         }
         let poles = surface.control_points.len() * surface.control_points[0].len();
-        let found = if self.carrier.is_plane() || poles > POLES {
+        let found = if poles > POLES {
             None
         } else {
             recognize_analytic_surface(surface, 0.5 * slack(self.size(), snap)).unwrap_or(None)
         };
         let found = match found.map(|r| r.primitive) {
-            None | Some(AnalyticPrimitive::Plane { .. }) => None,
+            None => None,
             Some(primitive) => {
                 let uv = self.patches[0].middle();
                 let step = 1e-6 * self.size();
@@ -53,6 +53,10 @@ impl Site {
 }
 
 impl Figure {
+    pub(super) fn primitive(&self) -> AnalyticPrimitive {
+        self.primitive
+    }
+
     /// Whether a whole curve lies on the figure.
     pub(super) fn carries(&self, curve: &Curve, snap: f64) -> Result<bool> {
         let [a, b] = curve.domain();

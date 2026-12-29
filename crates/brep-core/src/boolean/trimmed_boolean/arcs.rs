@@ -20,6 +20,8 @@ pub(super) struct End {
     pub(super) uv: [Uv; 2],
     /// Direction of the section into both faces.
     pub(super) into: V3,
+    /// Both faces have one tangent plane there.
+    pub(super) touch: bool,
     pub(super) used: bool,
 }
 
@@ -28,6 +30,20 @@ pub(super) struct Spot {
     pub(super) uv: [Uv; 2],
     pub(super) point: V3,
     pub(super) along: V3,
+    /// Both faces have one tangent plane there.
+    pub(super) touch: bool,
+}
+
+impl End {
+    /// The start of the section that leaves here.
+    pub(super) fn start(&self) -> Spot {
+        Spot {
+            uv: self.uv,
+            point: self.point,
+            along: self.into,
+            touch: self.touch,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -63,16 +79,40 @@ impl Pair<'_> {
             uv,
             point: p,
             along,
+            touch: false,
         })
     }
 
     fn ahead(&self, here: &Spot, to: V3) -> Result<Option<Spot>> {
-        let Some(uv) = Carrier::across(self.carriers, here.uv, to, here.along)? else {
+        let start = if here.touch {
+            self.feet(here.uv, to)?
+        } else {
+            here.uv
+        };
+        let Some(uv) = Carrier::across(self.carriers, start, to, here.along)? else {
             return Ok(None);
         };
         let next = self.spot(uv, Some(here.along))?;
         let turn = norm(cross(here.along, next.along)).atan2(dot(here.along, next.along));
         Ok((turn <= TURN).then_some(next))
+    }
+
+    /// The points of both carriers under a point near a common tangent plane.
+    pub(super) fn feet(&self, from: [Uv; 2], p: V3) -> Result<[Uv; 2]> {
+        let [first, second] = self.carriers;
+        Ok([
+            first.foot(p, [0.; 3], from[0])?[0],
+            second.foot(p, [0.; 3], from[1])?[0],
+        ])
+    }
+
+    /// The end of a section at a common tangent plane, seen from close by.
+    fn arrival(here: &Spot, end: &End) -> Option<Spot> {
+        let mut there = end.start();
+        there.along = scale(there.along, -1.);
+        let way = unit(sub(there.point, here.point))?;
+        let straight = |d: V3| norm(cross(way, d)).atan2(dot(way, d)) <= TURN;
+        (straight(here.along) && straight(there.along)).then_some(there)
     }
 
     /// Follow the section from a spot to the first end that it reaches, or
@@ -108,6 +148,13 @@ impl Pair<'_> {
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut target = None;
             for (_, i) in near {
+                if ends[i].touch {
+                    if let Some(there) = Self::arrival(&here, &ends[i]) {
+                        target = Some((i, there));
+                        break;
+                    }
+                    continue;
+                }
                 let there = self.ahead(&here, ends[i].point)?;
                 if let Some(there) = there.filter(|t| dist(t.point, ends[i].point) <= self.near) {
                     target = Some((i, there));
@@ -204,10 +251,18 @@ impl Pair<'_> {
             }
         }
         breaks.push(length);
-        let stations = (clock.iter().zip(&kept))
-            .map(|(&t, s)| Station {
-                t,
-                uv: order.map(|k| s.uv[k]),
+        let at = |t: f64, s: &Spot| Station {
+            t,
+            uv: order.map(|k| s.uv[k]),
+        };
+        let (touching, plain): (Vec<_>, Vec<_>) =
+            (clock.iter().zip(&kept)).partition(|(_, s)| s.touch);
+        let stations = plain.iter().map(|(t, s)| at(**t, s)).collect();
+        let touches = (touching.iter())
+            .map(|(t, s)| Touch {
+                at: at(**t, s),
+                point: s.point,
+                along: s.along,
             })
             .collect();
         let mut section = Section {
@@ -215,6 +270,7 @@ impl Pair<'_> {
             old: &guide,
             shift: [[0.; 3]; 2],
             stations,
+            touches,
         };
         let curve = section.curve_over(&breaks, ends, 0.2 * tolerance, guard)?;
         let mut sides = Vec::new();
@@ -261,6 +317,7 @@ pub(super) fn lay(
         old: curve,
         shift: [[0.; 3]; 2],
         stations: stations.into_iter().flatten().collect(),
+        touches: Vec::new(),
     };
     let pcurve = section.pcurve(curve, 0, tolerance, guard)?;
     Ok(crate::uv_regions::normalized(pcurve))

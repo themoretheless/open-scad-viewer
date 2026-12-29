@@ -32,6 +32,7 @@ mod fibered_body;
 mod parametric_edges;
 mod profile_loft;
 mod revolve_region_angle;
+pub(crate) mod revolve_sized;
 mod sphere_poles;
 pub use cylinder::*;
 pub use fibered_body::{

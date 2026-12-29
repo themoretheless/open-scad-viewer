@@ -70,8 +70,8 @@ impl EdgeFinish {
     }
 }
 
-/// Finish one selected edge without silently extending the selection across
-/// tangential seams. A full rim is a separate explicit chain selection.
+/// Finish one selected edge. Where no constructor for a single edge fits, the edge is
+/// finished together with all that go on smoothly from it.
 pub fn finish_edge(m: &Model, i: usize, finish: EdgeFinish) -> Result<(Model, FeatureCertificate)> {
     let refusal = match finish {
         EdgeFinish::Round { .. } => "BREP_ANALYTIC_FILLET_REFUSED",
@@ -91,7 +91,9 @@ pub fn finish_edge(m: &Model, i: usize, finish: EdgeFinish) -> Result<(Model, Fe
     if matches!(finish, EdgeFinish::Round { .. }) {
         crate::admit_operation_input(cad_predicates::OperationBoundary::Fillet, m.tolerance_mm)?;
     }
-    audit_solid(m)?;
+    if audit_solid(m).is_err() {
+        return general(m, i, finish);
+    }
     if edge.curve.degree == 1
         && m.edges.iter().all(|e| e.curve.degree == 1)
         && m.faces
@@ -107,7 +109,9 @@ pub fn finish_edge(m: &Model, i: usize, finish: EdgeFinish) -> Result<(Model, Fe
         }
         return match finish.planar(m, i) {
             Ok(out) => Ok((out.model, out.feature)),
-            Err(planar) => finish.retained(m, i, false).map_err(|_| planar),
+            Err(_) => finish
+                .retained(m, i, false)
+                .or_else(|_| general(m, i, finish)),
         };
     }
     // Higher-degree representations may still be straight lines. Each
@@ -117,5 +121,12 @@ pub fn finish_edge(m: &Model, i: usize, finish: EdgeFinish) -> Result<(Model, Fe
     {
         return Ok(result);
     }
-    finish.retained(m, i, false)
+    finish
+        .retained(m, i, false)
+        .or_else(|_| general(m, i, finish))
+}
+
+fn general(m: &Model, i: usize, finish: EdgeFinish) -> Result<(Model, FeatureCertificate)> {
+    let out = general_edge_finish(m, &[i], finish)?;
+    Ok((out.model, out.feature))
 }

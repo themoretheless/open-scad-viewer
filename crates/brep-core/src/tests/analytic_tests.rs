@@ -185,7 +185,11 @@ fn round_solids_have_exact_rational_boundaries_and_shared_topology() {
             Some(45. * std::f64::consts::PI + 4.),
         ),
         (frustum(3., 1., 5.).unwrap(), None),
-        (tube(3., 1., 5.).unwrap(), None),
+        // The block touches the hole along four lines and fills it between them.
+        (
+            tube(3., 1., 5.).unwrap(),
+            Some(41. * std::f64::consts::PI + 4.),
+        ),
     ] {
         let report = model.validate().unwrap();
         assert_eq!(report.boundary_edge_count, 0);

@@ -52,6 +52,57 @@ fn leaving(curve: &Curve, first: bool) -> Result<f64> {
     Err(unsupported("A piece of a face boundary has no direction"))
 }
 
+/// A piece as it leaves a vertex: its tangent, and the direction to its point a little
+/// farther out.
+#[derive(Clone)]
+struct Way {
+    angle: f64,
+    beside: f64,
+    piece: usize,
+    forward: bool,
+}
+
+/// Tangents closer than this are one.
+const TIE: f64 = 1e-5;
+/// How far out touching pieces are compared, in lengths of the shortest one.
+const ASIDE: f64 = 1e-2;
+
+fn length(curve: &Curve) -> f64 {
+    (curve.control_points.windows(2))
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
+}
+
+/// Direction from an end of a piece to its point at a distance from it.
+fn farther(curve: &Curve, first: bool, reach: f64) -> Result<f64> {
+    if curve.degree == 1 && curve.control_points.len() == 2 {
+        return leaving(curve, first);
+    }
+    let [a, b] = curve.domain();
+    let at = |s: f64| -> Result<Uv> {
+        let t = if first {
+            a + s * (b - a)
+        } else {
+            b - s * (b - a)
+        };
+        let p = curve.evaluate_validated(t.clamp(a, b))?.point;
+        Ok([p[0], p[1]])
+    };
+    let from = at(0.)?;
+    let (mut low, mut high) = (0., 0.5);
+    for _ in 0..50 {
+        let s = f64::midpoint(low, high);
+        let p = at(s)?;
+        if (p[0] - from[0]).hypot(p[1] - from[1]) < reach {
+            low = s;
+        } else {
+            high = s;
+        }
+    }
+    let p = at(high)?;
+    Ok((p[1] - from[1]).atan2(p[0] - from[0]))
+}
+
 /// Points of a loop with the distance that the curve may keep from the chord
 /// after each of them.
 struct Outline {
@@ -191,27 +242,59 @@ fn holds(polygon: &[Uv], p: Uv) -> bool {
 /// The loops around all parts, with a set of pieces left out.
 fn walks(pieces: &[Piece], vertices: usize, left_out: &BTreeSet<usize>) -> Result<Vec<Walk>> {
     // Every way out of a vertex.
-    let mut out: Vec<Vec<(f64, usize, bool)>> = vec![Vec::new(); vertices];
+    let mut out: Vec<Vec<Way>> = vec![Vec::new(); vertices];
     let kept = |i: &usize| !left_out.contains(i);
+    let mut reach = vec![f64::INFINITY; vertices];
+    for (_, p) in pieces.iter().enumerate().filter(|(i, _)| kept(i)) {
+        for v in p.ends {
+            reach[v] = reach[v].min(ASIDE * length(&p.pcurve));
+        }
+    }
+    let way = |i: usize, forward: bool| -> Result<Way> {
+        let p = &pieces[i];
+        Ok(Way {
+            angle: leaving(&p.pcurve, forward)?,
+            beside: farther(&p.pcurve, forward, reach[p.ends[usize::from(!forward)]])?,
+            piece: i,
+            forward,
+        })
+    };
     for (i, p) in pieces.iter().enumerate().filter(|(i, _)| kept(i)) {
-        out[p.ends[0]].push((leaving(&p.pcurve, true)?, i, true));
+        out[p.ends[0]].push(way(i, true)?);
         if p.both {
-            out[p.ends[1]].push((leaving(&p.pcurve, false)?, i, false));
+            out[p.ends[1]].push(way(i, false)?);
         }
     }
     let next = |(i, forward): (usize, bool)| -> Result<(usize, bool)> {
         let p = &pieces[i];
-        let back = leaving(&p.pcurve, !forward)?;
-        let turn = |angle: f64| {
-            let t = (back - angle).rem_euclid(std::f64::consts::TAU);
-            if t < 1e-9 {
-                t + std::f64::consts::TAU
-            } else {
-                t
-            }
+        let back = way(i, !forward)?;
+        let full = std::f64::consts::TAU;
+        let all = &out[p.ends[usize::from(forward)]];
+        // Ways that leave along one tangent are told apart a little farther out.
+        let apart = |a: &Way, b: &Way| (a.angle - b.angle).rem_euclid(full);
+        let tied = |a: &Way, b: &Way| {
+            let d = apart(a, b);
+            d < TIE || d > full - TIE
         };
-        let mut ways: Vec<_> = (out[p.ends[usize::from(forward)]].iter())
-            .map(|&(angle, j, f)| (turn(angle), j, f))
+        let mut ways: Vec<_> = (all.iter())
+            .map(|w| {
+                if w.piece == i && w.forward != forward {
+                    return (full, w.piece, w.forward);
+                }
+                let close = tied(&back, w)
+                    || (all.iter())
+                        .any(|o| (o.piece, o.forward) != (w.piece, w.forward) && tied(o, w));
+                let turn = if close {
+                    (back.beside - w.beside).rem_euclid(full)
+                } else {
+                    apart(&back, w)
+                };
+                (
+                    if turn < 1e-9 { turn + full } else { turn },
+                    w.piece,
+                    w.forward,
+                )
+            })
             .collect();
         ways.sort_by(|a, b| a.0.total_cmp(&b.0));
         match ways[..] {

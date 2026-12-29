@@ -1,0 +1,13 @@
+{
+  "capability": "general-edge-finish/1",
+  "status": "in-progress",
+  "qualificationClaim": "none",
+  "passed": [
+    "Native volume matrix: rims, boss feet and ends, straight edges with square and leaning ends, pockets, steps, smooth outlines, three edges at a corner, leaning and bent walls",
+    "Native refusals: size past a wall, into an opening or past the axis, smooth seams, free walls"
+  ],
+  "pending": [
+    "STEP export read by an independent kernel",
+    "Full qualification matrix"
+  ]
+}

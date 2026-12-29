@@ -411,6 +411,7 @@ impl<'a> Reprojection<'a> {
             old: &self.source.edges[rim.edge].curve,
             shift,
             stations: Vec::new(),
+            touches: Vec::new(),
         })
     }
 

@@ -59,7 +59,7 @@ impl Work<'_> {
         contacts: &Contacts,
         guard: &mut BudgetGuard,
     ) -> Result<Vec<Found>> {
-        let mut ends = self.ends(contacts)?;
+        let (mut ends, touches) = self.ends(contacts)?;
         let mut out = Vec::new();
         for (f, first) in self.sites[0].iter().enumerate() {
             for (g, second) in self.sites[1].iter().enumerate() {
@@ -69,7 +69,8 @@ impl Work<'_> {
                 if apart || contacts.shared.contains_key(&[f, g]) {
                     continue;
                 }
-                self.pair_sections([f, g], contacts, &mut list, &mut out, guard)
+                let touches = touches.get(&[f, g]).map_or(&[][..], Vec::as_slice);
+                self.pair_sections([f, g], (contacts, touches), &mut list, &mut out, guard)
                     .map_err(|e| {
                         Error::new(e.code, format!("{} (faces {f} and {g})", e.message))
                     })?;
@@ -81,20 +82,27 @@ impl Work<'_> {
     fn pair_sections(
         &self,
         faces: [usize; 2],
-        contacts: &Contacts,
+        (contacts, touches): (&Contacts, &[V3]),
         ends: &mut [End],
         out: &mut Vec<Found>,
         guard: &mut BudgetGuard,
     ) -> Result<()> {
         let pair = self.pair(faces);
         let sites = [&self.sites[0][faces[0]], &self.sites[1][faces[1]]];
+        if ends.is_empty() && self.settled(contacts, faces, guard)? {
+            return Ok(());
+        }
         let mut traces = Vec::new();
         while let Some(i) = ends.iter().position(|e| !e.used) {
             ends[i].used = true;
             let begin = ends[i].clone();
-            let uv = Carrier::across(pair.carriers, begin.uv, begin.point, begin.into)?
-                .ok_or_else(|| unsupported("A section has no start on an edge"))?;
-            let start = pair.spot(uv, Some(begin.into))?;
+            let start = if begin.touch {
+                begin.start()
+            } else {
+                let uv = Carrier::across(pair.carriers, begin.uv, begin.point, begin.into)?
+                    .ok_or_else(|| unsupported("A section has no start on an edge"))?;
+                pair.spot(uv, Some(begin.into))?
+            };
             if dist(start.point, begin.point) > self.near {
                 return Err(unsupported("An edge lies too far from the faces it joins"));
             }
@@ -111,7 +119,12 @@ impl Work<'_> {
             traces.push(trace);
         }
         let common = self.common(contacts, faces);
-        let cells = crossings(sites[0], sites[1], &common, 100. * self.near, guard)?;
+        let cells = crossings(
+            [sites[0], sites[1]],
+            (&common, touches),
+            100. * self.near,
+            guard,
+        )?;
         'cells: for cell in cells {
             guard.tick()?;
             for trace in &traces {

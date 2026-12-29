@@ -130,3 +130,54 @@ fn coefficient_overflow_cannot_certify_far_geometry_as_a_zero_residual() {
     };
     assert!(certify_primitive(&s, &huge).unwrap().is_none());
 }
+
+/// The bound does not grow where the ring is thin beside its radius.
+#[test]
+fn thin_ring_patches_are_tori() {
+    let c = std::f64::consts::FRAC_1_SQRT_2;
+    let knots = vec![0., 0., 0., 1., 1., 1.];
+    for r in [0.05, 0.2, 2., 8.] {
+        let profile = [([22., r], 1.), ([22., 0.], c), ([22. + r, 0.], 1.)];
+        let turn = [([1., 0.], 1.), ([1., 1.], c), ([0., 1.], 1.)];
+        let surface = Surface {
+            degree_u: 2,
+            degree_v: 2,
+            knots_u: knots.clone(),
+            knots_v: knots.clone(),
+            control_points: turn
+                .iter()
+                .map(|(d, _)| {
+                    let row = profile.iter();
+                    row.map(|(p, _)| vec![p[0] * d[0], p[0] * d[1], p[1]])
+                        .collect()
+                })
+                .collect(),
+            weights: turn
+                .iter()
+                .map(|(_, a)| profile.iter().map(|(_, b)| a * b).collect())
+                .collect(),
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let found = recognize_analytic_surface(&surface, 2.5e-8)
+            .unwrap()
+            .unwrap();
+        let P::Torus {
+            major_radius,
+            minor_radius,
+            ..
+        } = found.primitive
+        else {
+            panic!("{found:?}");
+        };
+        assert!((minor_radius - r).abs() < 1e-9 && (major_radius - 22. - r).abs() < 1e-9);
+        // A ring that is off by a micrometre is told from it.
+        let off = P::Torus {
+            center: [0., 0., r],
+            axis: [0., 0., 1.],
+            major_radius: 22. + r,
+            minor_radius: r + 1e-3,
+        };
+        assert!(certify_primitive(&surface, &off).unwrap().unwrap() > 9e-4);
+    }
+}
