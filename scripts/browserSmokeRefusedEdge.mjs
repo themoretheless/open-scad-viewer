@@ -28,7 +28,7 @@ export async function refusedChamferMarksItsEdge({ browser, origin, errors }) {
     await ui.command('Фаска')
     const card = ui.solid.locator('.operation-card')
     const size = card.locator('input').first()
-    await size.fill('5 mm')
+    await size.fill('50 mm')
     await card
       .getByText(/Размер сопряжения не помещается/)
       .first()

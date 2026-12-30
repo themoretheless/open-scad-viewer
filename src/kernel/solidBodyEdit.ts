@@ -3,13 +3,12 @@ import { expectIndependentGeometry } from '../app/directHistoryGuards'
 import { pushPullFace, bevelBrepBody, shellSolid, splitSolid } from '../app/directSolidTools'
 import {
   miterShell,
-  openRimG2Body,
   openRimG2Strip,
   roundedRimG2Body,
   roundedRimG2Candidate,
   tessellateNurbsBrep,
 } from './geometry/brep'
-import { solidExactEdgeFeature } from './solidExactEdgeFeature'
+import { smoothEdgeBody, solidExactEdgeFeature } from './solidExactEdgeFeature'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { drillSolidHole } from './solidHole'
 import type { SolidHoleOptions } from './solidHoleOptions'
@@ -64,9 +63,9 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
         break
       }
       if (p.filletMode === 'open-rim-g2-body') {
-        if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1)
+        if (p.operation !== 'edge-fillet' || !b.brep || !p.edges.length)
           throw Error('Select one open B-rep edge for the G2 body.')
-        const brep = openRimG2Body(b.brep, p.edges[0]!, [p.radius, p.endRadius])
+        const brep = smoothEdgeBody(b.brep, p.edges, [p.radius, p.endRadius])
         d.bodies[index] = { ...b, brep, mesh: tessellateNurbsBrep(brep, 12) }
         break
       }

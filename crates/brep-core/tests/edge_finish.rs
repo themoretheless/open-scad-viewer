@@ -396,10 +396,19 @@ fn a_size_that_does_not_fit_is_refused() {
     let rim = edges(&hole, on_circle(5., 5.));
     let side = edges(&hole, |p| near(p[0], 20.) && near(p[2], 5.));
     let round = |r: f64| Finish::Round { radius_mm: r };
-    // Past the lower face, over the side face, into the hole.
-    assert!(refuses(&hole, &rim, round(11.)).contains("smaller"));
-    assert!(refuses(&hole, &side, round(12.)).contains("smaller"));
-    assert!(refuses(&hole, &rim, round(16.)).contains("smaller"));
+    // Larger than the plate is thick: the round ends at its lower face.
+    // The last one also leaves the plate over the middle of its sides.
+    for (chosen, radius, taken) in [
+        (&rim, 11., 1216.17186),
+        (&side, 12., 1231.64343),
+        (&rim, 16., 2882.05696),
+    ] {
+        let out = finish_edges(&hole, chosen, round(radius)).unwrap().model;
+        out.validate().unwrap();
+        assert!((volume(&hole) - volume(&out) - taken).abs() < 1e-3);
+    }
+    // Past the corners of the plate and its lower face.
+    assert!(refuses(&hole, &rim, round(30.)).contains("smaller"));
     let thin = finish_edges(&hole, &rim, round(9.)).unwrap();
     thin.model.validate().unwrap();
     assert!(refuses(&hole, &[], ROUND).contains("at least one"));
@@ -407,7 +416,7 @@ fn a_size_that_does_not_fit_is_refused() {
     // The seam between two quarters of the hole is no edge.
     let seam = edges(&hole, |p| near(p[0].hypot(p[1]), 5.) && near(p[2], 0.));
     assert!(refuses(&hole, &seam[..1], ROUND).contains("smooth"));
-    // The rim of a cross hole is no circle.
+    // The rim of a cross hole bends both ways.
     let rod = cylinder(8., 30.).unwrap();
     let turned = affine(
         &cylinder(3., 40.).unwrap(),
@@ -424,7 +433,11 @@ fn a_size_that_does_not_fit_is_refused() {
         near(p[0].hypot(p[1]), 8.) && (p[2] - 15.).abs() < 3.5 && p[1].abs() < 3.1 && p[0] > 0.
     });
     assert!(!rim.is_empty());
-    refuses(&cross, &rim[..1], ROUND);
+    let out = finish_edges(&cross, &rim[..1], ROUND).unwrap().model;
+    out.validate().unwrap();
+    assert!(volume(&out) < volume(&cross) - 0.1);
+    let wide = round(9.);
+    assert!(refuses(&cross, &rim[..1], wide).contains("smaller"));
 }
 
 #[test]

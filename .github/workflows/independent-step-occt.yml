@@ -22,6 +22,7 @@ on:
       - 'scripts/verify-guided-loft-step.py'
       - 'scripts/verify-loft-step-matrix.py'
       - 'scripts/verify-advanced-loft-solid.py'
+      - 'scripts/verify-bracket-g2-sections.py'
       - 'scripts/verify-source-capped-body-step.py'
       - 'scripts/verify-step-roundtrip-corpus.py'
       - 'tests/fixtures/step-v*/**'
@@ -48,6 +49,7 @@ on:
       - 'scripts/verify-guided-loft-step.py'
       - 'scripts/verify-loft-step-matrix.py'
       - 'scripts/verify-advanced-loft-solid.py'
+      - 'scripts/verify-bracket-g2-sections.py'
       - 'scripts/verify-source-capped-body-step.py'
       - 'scripts/verify-step-roundtrip-corpus.py'
       - 'tests/fixtures/step-v*/**'
@@ -153,10 +155,13 @@ jobs:
       - name: Generate edited STEP round-trip corpus
         env:
           STEP_CORPUS_OUTPUT: ${{ github.workspace }}/output/qualification/independent-step/roundtrip-corpus
-        run: cargo test --locked --manifest-path crates/Cargo.toml -p cad-step --test exchange_round_trip_corpus
+        run: cargo test --locked --manifest-path crates/Cargo.toml -p cad-step --test exchange_round_trip_corpus --test finished_parts_step
 
       - name: Verify edited STEP round-trip corpus with OCCT
         run: python scripts/verify-step-roundtrip-corpus.py "$STEP_OUTPUT_ROOT/roundtrip-corpus"
+
+      - name: Verify the sections of the bracket with a G2 transition in OCCT
+        run: python scripts/verify-bracket-g2-sections.py "$STEP_OUTPUT_ROOT/roundtrip-corpus/bracket-g2.step" 1.5
 
       - name: Upload fresh fixtures and OCCT reports
         if: always()

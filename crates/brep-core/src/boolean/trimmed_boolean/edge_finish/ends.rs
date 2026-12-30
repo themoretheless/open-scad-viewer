@@ -97,7 +97,11 @@ impl Tool<'_> {
         let (face, normal) = match self.ending(run, run.tips[k])?[..] {
             [end] => end,
             [] => return Err(refused("The edge fades out where its faces become smooth")),
-            _ => return Err(refused("More than one face ends the edge")),
+            _ => {
+                return Err(refused(
+                    "More than three faces meet at an end of the edge; leave the edge out",
+                ));
+            }
         };
         let turn = dot(normal, Self::ahead(run, k));
         if turn.abs() < SLOPE {
@@ -123,7 +127,10 @@ impl Tool<'_> {
         let end = self.end(run, k)?;
         // An arc bends away from the plane of its end, a line does not.
         if end.flat && end.turn.abs() > 1. - 1e-12 {
-            return Ok(Reach::default());
+            return Ok(Reach {
+                face: Some(end.face),
+                ..Reach::default()
+            });
         }
         let wall = (end.turn < 0.) != run.corner.inner;
         let per = run.per(cut);
@@ -170,9 +177,7 @@ impl Tool<'_> {
                 }
                 return Ok(b);
             }
-            Err(refused(
-                "The size runs past the face at the end of the edge; choose a smaller one",
-            ))
+            Err(refused(strip::SHORT))
         };
         let (mut rim, mut inside) = (Vec::new(), Vec::new());
         for c in wire {

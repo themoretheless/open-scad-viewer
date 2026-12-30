@@ -1,12 +1,14 @@
 import { expect, it } from 'vitest'
-import { solidExactEdgeFeature } from '../src/kernel/solidExactEdgeFeature'
+import { smoothEdgeBody, solidExactEdgeFeature } from '../src/kernel/solidExactEdgeFeature'
 import { solidTopology } from '../src/app/directSolidTools'
 import {
   createBrepBox,
   tessellateNurbsBrep,
   analyzeNurbsBrep,
   inspectNurbsBrep,
+  smoothEdgeFinish,
   transformNurbsBrep,
+  type NurbsBrep,
 } from '../src/kernel/geometry/brep'
 import { DirectHistory, parseDirectDocument } from '../src/app/directModeling'
 import { watchKernel } from '../src/kernel/geometry/kernelWatch'
@@ -445,7 +447,10 @@ it('finishes rims, bosses and inner corners of any body with the general route',
       expect(parseDirectDocument(stringifyMeshJson(history.document)).bodies[0].brep).toEqual(result.body.brep)
     }
   const body = { id: 'part', name: 'Part', brep: drilled, mesh: tessellateNurbsBrep(drilled) }
-  expect(() => solidExactEdgeFeature(body, [at(5, 4)(body)], 7, 'fillet', 'brep')).toThrow('choose a smaller one')
+  // Past the side walls and the lower end of the hole; the corners of the top still hold the round.
+  const wide = solidExactEdgeFeature(body, [at(5, 4)(body)], 7, 'fillet', 'brep')
+  expect(analyzeNurbsBrep(wide.body.brep).signedVolumeMm3).toBeCloseTo(995.1514, 3)
+  expect(() => solidExactEdgeFeature(body, [at(5, 4)(body)], 9, 'fillet', 'brep')).toThrow('choose a smaller one')
 }, 60_000)
 
 it('puts balls into the corners of a box with all edges rounded', () => {
@@ -476,4 +481,23 @@ it('does not start again in another way once it is stopped', () => {
   } finally {
     release()
   }
+})
+
+it('replaces edges by faces with the curvature of their neighbours', () => {
+  const box = createBrepBox([0, 0, 0], [10, 8, 6])
+  const upright = box.edges.flatMap((edge, i) => {
+    const [a, b] = edge.vertices.map(v => box.vertices[v]!.point)
+    return a![2] !== b![2] ? [i] : []
+  })
+  expect(upright).toHaveLength(4)
+  const taken = (model: NurbsBrep) => 480 - Math.abs(analyzeNurbsBrep(model).signedVolumeMm3)
+  // The part of the square of the setback that is cut off a right corner.
+  const area = 0.1609126984
+  expect(taken(smoothEdgeBody(box, upright, [1.5, 1.5]))).toBeCloseTo(4 * 6 * area * 1.5 ** 2, 3)
+  // A setback from 1 to 2 mm along the edge.
+  const first = upright.slice(0, 1)
+  expect(taken(smoothEdgeFinish(box, first, [1, 2]).model)).toBeCloseTo((6 * area * 7) / 3, 2)
+  // A single open edge keeps the section that saved histories have.
+  expect(taken(smoothEdgeBody(box, first, [1, 1]))).toBeCloseTo(6 * 0.17456, 3)
+  expect(() => smoothEdgeBody(box, upright, [5, 5])).toThrow()
 })

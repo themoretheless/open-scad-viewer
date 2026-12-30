@@ -42,6 +42,22 @@ pub fn tapered_edge_round(
     )
 }
 
+/// Faces that come to both neighbours with their curvature, for edges with all that go on
+/// smoothly from them. Two different sizes take one edge, from its first vertex to its
+/// second.
+pub fn smooth_edge_finish(
+    model: &Model,
+    edges: &[usize],
+    [from_mm, to_mm]: [f64; 2],
+) -> Result<AuditedFeatureResult> {
+    finished(
+        model,
+        edges,
+        Finish::Smooth { from_mm, to_mm },
+        ("BREP_ANALYTIC_FILLET_REFUSED", from_mm.max(to_mm)),
+    )
+}
+
 fn finished(
     model: &Model,
     edges: &[usize],

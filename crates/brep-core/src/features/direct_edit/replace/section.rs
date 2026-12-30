@@ -6,13 +6,13 @@
 //! is a quintic spline checked against both surfaces; the caller certifies it.
 use super::spline::{breaks, fit};
 use super::*;
-use nurbs_core::curve_extension::{Continuity, End};
-use nurbs_core::editing::surface_extension::extend_surface_to_parameter;
-use nurbs_core::surface::Axis as SurfaceAxis;
 
 #[path = "section/rulings.rs"]
 mod rulings;
+#[path = "section/turns.rs"]
+mod turns;
 use rulings::{center, image};
+pub(crate) use turns::{closed, seam_away, unrolled, widen};
 
 type V3 = [f64; 3];
 type Uv = [f64; 2];
@@ -104,87 +104,6 @@ pub(crate) struct Carrier {
     pub(crate) native: [Uv; 2],
     room: [Uv; 2],
     size: f64,
-}
-
-/// Continue a surface to the given parameters; what is inside stays as it is.
-pub(crate) fn widen(surface: &Surface, axis: usize, reach: Uv) -> Result<Surface> {
-    let mut out = surface.clone();
-    let clock = domains(surface)[axis];
-    let direction = [SurfaceAxis::U, SurfaceAxis::V][axis];
-    for (end, target, outside) in [
-        (End::Start, reach[0], reach[0] < clock[0]),
-        (End::Stop, reach[1], reach[1] > clock[1]),
-    ] {
-        if outside {
-            let report = extend_surface_to_parameter(&out, direction, end, target, Continuity::C2)?;
-            out = report.surface;
-        }
-    }
-    Ok(out)
-}
-
-pub(crate) fn closed(s: &Surface) -> [bool; 2] {
-    let rows = &s.control_points;
-    let near = |p: &[f64], q: &[f64]| dist(at(p), at(q)) <= 1e-9;
-    let turn_u = rows[0]
-        .iter()
-        .zip(&rows[rows.len() - 1])
-        .all(|(p, q)| near(p, q));
-    let turn_v = rows.iter().all(|r| near(&r[0], &r[r.len() - 1]));
-    [s.periodic_u || turn_u, s.periodic_v || turn_v]
-}
-
-/// A closed surface with its seam moved to `cut`.
-fn reseam(surface: &Surface, axis: usize, cut: f64) -> Result<Surface> {
-    surface.edit_axis([SurfaceAxis::U, SurfaceAxis::V][axis], |c| {
-        let [a, b] = c.domain();
-        let (mut first, second) = (c.trim(cut, b)?, c.trim(a, cut)?);
-        let joint = second.weights[0] / first.weights[first.weights.len() - 1];
-        if (joint - 1.).abs() > 1e-12 {
-            return Err(refused(
-                "The seam of the new surface cannot be moved off the face",
-            ));
-        }
-        first.knots.pop();
-        first
-            .knots
-            .extend(second.knots[c.degree + 1..].iter().map(|k| k - a + b));
-        first
-            .control_points
-            .extend(second.control_points.into_iter().skip(1));
-        first.weights.extend(second.weights.into_iter().skip(1));
-        Ok(first)
-    })
-}
-
-/// Turn a closed surface so that its seam is as far as possible from the
-/// points a face will pass near.
-pub(crate) fn seam_away(surface: &Surface, points: &[V3]) -> Result<Surface> {
-    let mut out = surface.clone();
-    for axis in 0..2 {
-        if !closed(&out)[axis] || out.periodic_u || out.periodic_v {
-            continue;
-        }
-        let carrier = Carrier::new(&out)?;
-        let [a, b] = domains(&out)[axis];
-        let mut used: Vec<f64> = points
-            .iter()
-            .map(|&p| carrier.near(p).map(|uv| uv[axis]))
-            .collect::<Result<_>>()?;
-        used.sort_by(f64::total_cmp);
-        let Some(&first) = used.first() else { continue };
-        let last = used[used.len() - 1];
-        let (mut gap, mut cut) = (first + (b - a) - last, None);
-        for w in used.windows(2) {
-            if w[1] - w[0] > gap {
-                (gap, cut) = (w[1] - w[0], Some(w[0].midpoint(w[1])));
-            }
-        }
-        if let Some(cut) = cut {
-            out = reseam(&out, axis, cut)?;
-        }
-    }
-    Ok(out)
 }
 
 impl Carrier {
@@ -280,25 +199,64 @@ impl Carrier {
         Ok(best.1)
     }
 
+    /// Second derivatives along a direction, from the tangents on both sides.
+    pub(crate) fn rise(&self, uv: Uv, along: V3) -> Result<[[f64; 2]; 2]> {
+        let mut out = [[0.; 2]; 2];
+        for (axis, row) in out.iter_mut().enumerate() {
+            let [a, b] = self.room[axis];
+            let h = 1e-5 * (self.native[axis][1] - self.native[axis][0]);
+            let place = |x: f64| {
+                let mut at = uv;
+                at[axis] = x.clamp(a, b);
+                at
+            };
+            let (from, to) = (place(uv[axis] - h), place(uv[axis] + h));
+            let [_, du, dv] = self.jet(from)?;
+            let [_, eu, ev] = self.jet(to)?;
+            let by = to[axis] - from[axis];
+            *row = [dot(sub(eu, du), along) / by, dot(sub(ev, dv), along) / by];
+        }
+        Ok(out)
+    }
+
     /// Parameters of the point of the surface under `p`, with their speeds
     /// when `p` moves with `speed`.
     pub(crate) fn foot(&self, p: V3, speed: V3, start: Uv) -> Result<[Uv; 2]> {
-        let mut metric = [[0.; 2]; 2];
-        let mut frame = [[0.; 3]; 2];
+        self.foot_by(p, speed, start, &[false])
+    }
+
+    /// The same for a point that may be far from a bent surface: its bend counts then. It
+    /// costs four more places a step.
+    pub(crate) fn far_foot(&self, p: V3, speed: V3, start: Uv) -> Result<[Uv; 2]> {
+        self.foot_by(p, speed, start, &[false, true])
+    }
+
+    fn foot_by(&self, p: V3, speed: V3, start: Uv, ways: &[bool]) -> Result<[Uv; 2]> {
         let mut nearest = (f64::INFINITY, start);
-        let found = newton(start, self.size, |uv| {
-            self.inside(uv);
-            let [q, du, dv] = self.jet(*uv)?;
-            frame = [du, dv];
-            metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
-            // Scaled to millimetres along each direction.
-            let scale = [norm(du).max(1e-300), norm(dv).max(1e-300)];
-            let r: Uv = std::array::from_fn(|i| dot(frame[i], sub(q, p)) / scale[i]);
-            if r[0].hypot(r[1]) < nearest.0 {
-                nearest = (r[0].hypot(r[1]), *uv);
+        let mut found = None;
+        for &bent in ways {
+            found = newton(nearest.1, self.size, |uv| {
+                self.inside(uv);
+                let [q, du, dv] = self.jet(*uv)?;
+                let mut metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
+                if bent {
+                    let rise = self.rise(*uv, sub(q, p))?;
+                    for (row, by) in metric.iter_mut().zip(rise) {
+                        *row = [row[0] + by[0], row[1] + by[1]];
+                    }
+                }
+                // Scaled to millimetres along each direction.
+                let scale = [norm(du).max(1e-300), norm(dv).max(1e-300)];
+                let r: Uv = std::array::from_fn(|i| dot([du, dv][i], sub(q, p)) / scale[i]);
+                if r[0].hypot(r[1]) < nearest.0 {
+                    nearest = (r[0].hypot(r[1]), *uv);
+                }
+                Ok((r, std::array::from_fn(|i| metric[i].map(|x| x / scale[i]))))
+            })?;
+            if found.is_some() || nearest.0 <= self.size * 1e-8 {
+                break;
             }
-            Ok((r, std::array::from_fn(|i| metric[i].map(|x| x / scale[i]))))
-        })?;
+        }
         // A point beside the seam of a closed surface has its foot beyond it.
         let mut uv = match found {
             Some(uv) => uv,
@@ -307,7 +265,7 @@ impl Carrier {
         };
         self.inside(&mut uv);
         let [_, du, dv] = self.jet(uv)?;
-        metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
+        let metric = [[dot(du, du), dot(du, dv)], [dot(du, dv), dot(dv, dv)]];
         let slope = solve(metric, [dot(du, speed), dot(dv, speed)])
             .ok_or_else(|| refused("A carrier is singular on the new boundary"))?;
         Ok([uv, slope])
@@ -616,7 +574,7 @@ impl Section<'_> {
         let across = 1 - axis;
         let rail = surface
             .iso(
-                [SurfaceAxis::U, SurfaceAxis::V][axis],
+                [turns::SurfaceAxis::U, turns::SurfaceAxis::V][axis],
                 domains(surface)[axis][0],
             )
             .ok()?;

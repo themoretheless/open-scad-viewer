@@ -272,7 +272,7 @@ impl Corner {
                 ([a.ok_or_else(big)?, b.ok_or_else(big)?], None)
             }
             // Of a radius that changes: the largest section.
-            Finish::Round { .. } | Finish::Taper { .. } => {
+            Finish::Round { .. } | Finish::Taper { .. } | Finish::Smooth { .. } => {
                 let size = finish.sizes()[1];
                 let by = if self.inner { size } else { -size };
                 let [a, b] = self.walls.map(|w| w.shifted(by, self.at));

@@ -8,6 +8,8 @@ import {
   exactVariableRadiusFillet,
   exactValence3CornerBlend,
   generalEdgeFinish,
+  openRimG2Body,
+  smoothEdgeFinish,
   taperedEdgeRound,
   tessellateNurbsBrep,
   type AuditedBrepFeature,
@@ -80,6 +82,19 @@ function authorEdgeFeature(
     assertBrepCapabilityAllowsTopology('general-edge-finish/1')
     return audited(generalEdgeFinish(model, edges, size, kind), 'general-edge-finish/1')
   }
+}
+
+/** Replaces edges by faces with the curvature of both neighbours. The transition of a single open edge comes first. */
+export function smoothEdgeBody(model: NurbsBrep, edges: number[], setbacks: [number, number]): NurbsBrep {
+  if (edges.length === 1) {
+    try {
+      return openRimG2Body(model, edges[0]!, setbacks)
+    } catch (error) {
+      rethrowUnlessRefusal(error)
+    }
+  }
+  assertBrepCapabilityAllowsTopology('general-edge-finish/1')
+  return audited(smoothEdgeFinish(model, edges, setbacks), 'general-edge-finish/1').model
 }
 
 /** Display edge indices are resolved uniquely to authored edges by the native kernel. */

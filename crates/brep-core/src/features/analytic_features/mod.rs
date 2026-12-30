@@ -69,7 +69,7 @@ mod independent_corners;
 pub use independent_corners::*;
 
 mod edge_runs;
-pub use edge_runs::{general_edge_finish, tapered_edge_round};
+pub use edge_runs::{general_edge_finish, smooth_edge_finish, tapered_edge_round};
 
 mod single_edge;
 pub use single_edge::{EdgeFinish, finish_edge};

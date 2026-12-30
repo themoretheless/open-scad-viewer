@@ -184,7 +184,7 @@ fn round_ends_and_tangent_neighbours() {
 }
 
 #[test]
-fn walls_that_bend_across_the_edge_are_refused() {
+fn a_wall_that_bends_across_the_edge_is_followed() {
     let taper = Finish::Taper {
         from_mm: 1.,
         to_mm: 2.,
@@ -198,18 +198,43 @@ fn walls_that_bend_across_the_edge_are_refused() {
     .unwrap();
     let side = (100f64 - 16.).sqrt();
     let (e, _) = edge(&rod, [4., side, 0.], [4., side, 20.], [1.; 2]);
-    let error = finish_edges(&rod, &[e], taper).unwrap_err();
-    assert!(error.message.contains("needs flat faces"), "{error:?}");
+    let out = finish_edges(&rod, &[e], taper).unwrap().model;
+    out.validate().unwrap();
+    // The space between the ball and the corner, one section after another.
+    let gone = |r: f64| {
+        let (x, n) = (4. - r, 400);
+        let y = ((10. - r) * (10. - r) - x * x).sqrt();
+        let from = x * 10. / (10. - r);
+        let step = (4. - from) / f64::from(n);
+        (0..n)
+            .map(|i| {
+                let u = from + step * (f64::from(i) + 0.5);
+                let ball = y + (r * r - (u - x) * (u - x)).max(0.).sqrt();
+                ((100. - u * u).sqrt() - ball) * step
+            })
+            .sum::<f64>()
+    };
+    let want: f64 = (0..400)
+        .map(|i| 20. / 400. * gone(1. + (f64::from(i) + 0.5) / 400.))
+        .sum();
+    let got = volume(&rod) - volume(&out);
+    assert!((got - want).abs() < 5e-3 * want, "{got} {want}");
     let m = block([0.; 3], [20., 10., 8.]);
     let (e, _) = edge(&m, [0., 0., 8.], [20., 0., 8.], [1.; 2]);
     let wide = Finish::Taper {
         from_mm: 1.,
         to_mm: 9.,
     };
-    assert_eq!(
-        finish_edges(&m, &[e], wide).unwrap_err().code,
-        "BREP_EDGE_FINISH_REFUSED"
-    );
+    // Past the lower face at the wide end, and past both faces.
+    let wider = Finish::Taper {
+        from_mm: 1.,
+        to_mm: 40.,
+    };
+    for (finish, gone) in [(wide, 130.1795), (wider, 1041.1191)] {
+        let out = finish_edges(&m, &[e], finish).unwrap().model;
+        out.validate().unwrap();
+        assert!((volume(&m) - volume(&out) - gone).abs() < 2e-3);
+    }
 }
 
 #[test]

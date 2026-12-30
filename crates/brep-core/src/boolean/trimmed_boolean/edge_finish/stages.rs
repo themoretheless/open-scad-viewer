@@ -101,6 +101,15 @@ pub(super) fn first(tool: &Tool, runs: &[Run], finish: Finish) -> Result<Vec<boo
         .map(|g| !before.iter().any(|(_, j)| group[*j] == *g))
         .collect();
     if !now.contains(&true) {
+        // Those that are the odd ones of some corner and wait at none, one by one.
+        let odd: Vec<bool> = (0..runs.len())
+            .map(|i| before.iter().any(|b| b.0 == i) && !before.iter().any(|b| b.1 == i))
+            .collect();
+        let mut used = BTreeSet::new();
+        let tips = runs.iter().zip(&odd).filter(|x| *x.1);
+        if odd.contains(&true) && tips.flat_map(|x| x.0.tips).all(|v| used.insert(v)) {
+            return Ok(odd);
+        }
         return Err(refused(
             "Inner and outer edges wait for each other; finish them one after another",
         ));
@@ -109,7 +118,7 @@ pub(super) fn first(tool: &Tool, runs: &[Run], finish: Finish) -> Result<Vec<boo
 }
 
 /// The edges of `next` that are left of an edge of `model`.
-fn left_of(model: &Model, next: &Model, edge: usize, near: f64) -> Result<Vec<usize>> {
+pub(super) fn left_of(model: &Model, next: &Model, edge: usize, near: f64) -> Result<Vec<usize>> {
     let old = &model.edges[edge].curve;
     let mut out = Vec::new();
     for (e, record) in next.edges.iter().enumerate().filter(|(_, r)| !r.degenerate) {

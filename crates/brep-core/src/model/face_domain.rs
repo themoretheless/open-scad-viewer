@@ -139,12 +139,22 @@ impl FaceDomain {
     }
 
     pub(crate) fn nonperiodic_outer(model: &Model, face: usize, tolerance_uv: f64) -> Result<Self> {
+        Self::nonperiodic_wire(model, face, model.faces[face].outer, tolerance_uv)
+    }
+
+    /// What lies inside of one loop of a face, be it the outer one or a hole.
+    pub(crate) fn nonperiodic_wire(
+        model: &Model,
+        face: usize,
+        wire: usize,
+        tolerance_uv: f64,
+    ) -> Result<Self> {
         let face = &model.faces[face];
         if face.surface.periodic_u || face.surface.periodic_v {
             return Err(Error::new("BREP_INVALID_INPUT", "Outer domain requires a nonperiodic chart"));
         }
-        let outer = wire_pcurves(&face.surface, &model.loops[face.outer])?;
-        Self::from_pcurves(&face.surface, &[outer], tolerance_uv)
+        let wire = wire_pcurves(&face.surface, &model.loops[wire])?;
+        Self::from_pcurves(&face.surface, &[wire], tolerance_uv)
     }
 
     pub(crate) fn from_pcurves(

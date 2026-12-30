@@ -133,12 +133,8 @@ fn outer_and_inner_edges_of_one_corner_follow_each_other() {
     check(&pocket, &edges(&pocket, hole), round(1.), 6.264_89, 20);
     let foot = cuboid([0.; 3], [20., 20., 6.]).unwrap();
     let step = joined(&foot, &cuboid([0., 0., 3.], [10., 10., 14.]).unwrap());
-    refuses(
-        &step,
-        &edges(&step, |_| true),
-        round(1.),
-        "one after another",
-    );
+    // 236 mm of outer and 20 mm of inner edges, eleven outer corners and two mixed ones.
+    check(&step, &edges(&step, |_| true), round(1.), -44.495_74, 35);
 }
 
 #[test]

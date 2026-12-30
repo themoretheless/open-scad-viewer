@@ -15,7 +15,7 @@ const BESIDE: usize = 10;
 const RISE: f64 = 1e4;
 
 /// Point and speed of a curve; next to a full knot when it has none there.
-fn moving(curve: &Curve, t: f64) -> Result<(V3, V3)> {
+pub(super) fn moving(curve: &Curve, t: f64) -> Result<(V3, V3)> {
     let [a, b] = curve.domain();
     // The curves of both solids are valid, which every call would check again.
     let value = curve.evaluate_validated(t.clamp(a, b))?;
@@ -62,7 +62,8 @@ pub(super) fn nearest(curve: &Curve, p: V3) -> Result<(f64, f64)> {
         if speed <= 0. {
             break;
         }
-        let mut by = (dot(sub(p, q), d) / speed).clamp(-step, step);
+        let full = dot(sub(p, q), d) / speed;
+        let mut by = full.clamp(-step, step);
         let mut moved = false;
         while by.abs() > 1e-16 * (b - a) {
             let t = (best.0 + by).clamp(a, b);
@@ -70,6 +71,10 @@ pub(super) fn nearest(curve: &Curve, p: V3) -> Result<(f64, f64)> {
             if far < best.1 {
                 best = (t, far);
                 moved = true;
+                // Beside narrow knots the first step may be far too short.
+                if by.abs() >= step && full.abs() > step {
+                    step *= 4.;
+                }
                 break;
             }
             by *= 0.5;

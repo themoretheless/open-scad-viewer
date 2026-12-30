@@ -105,6 +105,21 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v267: raw 25,165,173 bytes; rounds, bevels and smooth transitions of any edge
+  // Raised over v264: geometry chunk +80,000 and total +80,000: the build is 18,248,827 bytes.
+  '55ae9083421a8c1ea8b7793bec28aed27bea427ec58e9c212eb6d01a91004522': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 283,
+    geometryChunkBytes: 9_370_000,
+    // Linux Node 20 packs about 5,600 bytes more than macOS.
+    totalAssetBytes: 18_340_000,
+    rawGeometryBytes: 25_165_824,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 513_000,
+      index: 375_000,
+    }),
+  }),
   // Runtime v266: raw 25,165,159 bytes; bodies that touch, sphere and torus faces joined, sharing of imported bodies
   // Raised over v264: geometry chunk +80,000 and total +80,000: the build is 18,248,827 bytes.
   '438aeb08dc330ae99de2d6cae9959240611aebd808b5024511c093d345c62ec3': Object.freeze({

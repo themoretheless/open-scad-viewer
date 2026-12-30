@@ -13,10 +13,10 @@
     "qualificationClaim": "none"
   },
   "claimBoundary": {
-    "candidateClaim": "Constant-size rounds and equal-distance bevels of straight edges and arcs between planes, cylinders, cones, spheres and tori that follow the edge, on bodies of any shape, convex and concave, together with every edge that goes on smoothly, a ball in a corner of three planes with three rounds, and mixed corners where one edge can go first.",
+    "candidateClaim": "Constant-size rounds, equal-distance bevels, radii that change along an edge and smooth transitions of any edge of a body, convex and concave, together with every edge that goes on smoothly: with a tool body beside planes, cylinders, cones, spheres and tori that follow a straight edge or an arc, and with a fitted face of a rolling ball beside free surfaces; a ball in a corner of three planes with three rounds, mixed corners where one edge can go first, and sizes past the far side of a narrow face.",
     "forbiddenClaims": [
-      "Edges beside free surfaces, edges that are neither straight nor arcs, and walls that do not follow the edge.",
-      "Corners of more than three rounded edges, edges that end at a free surface, a size that changes around a whole circle or beside a wall that bends across the edge, and new faces that run past a wall, into an opening or into each other."
+      "New faces across a seam of a neighbouring free face, both edges at an inner corner beside a free wall, and sharp tips of one smooth outline.",
+      "Corners of more than three edges in one vertex, edges that end at a wall of a free shape, a size that changes around a closed chain, and new faces that would undercut or run into another part of the body."
     ]
   },
   "capability": "general-edge-finish/1",
@@ -50,8 +50,8 @@
       "Audited result with the topology changes of every step."
     ],
     "excluded": [
-      "Edges beside free surfaces, edges that are neither straight nor arcs, and walls that do not follow the edge.",
-      "Corners of more than three rounded edges, edges that end at a free surface, a size that changes around a whole circle or beside a wall that bends across the edge, and new faces that run past a wall, into an opening or into each other."
+      "New faces across a seam of a neighbouring free face, both edges at an inner corner beside a free wall, and sharp tips of one smooth outline.",
+      "Corners of more than three edges in one vertex, edges that end at a wall of a free shape, a size that changes around a closed chain, and new faces that would undercut or run into another part of the body."
     ]
   },
   "matrix": [
@@ -82,6 +82,8 @@
       "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/section.rs",
       "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/ball.rs",
       "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/bodies.rs",
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/chains.rs",
+      "crates/brep-core/src/boolean/trimmed_boolean/edge_finish/free.rs",
       "crates/brep-core/src/features/analytic_features/edge_runs.rs",
       "crates/geometry-bridge/src/dispatch/nurbs/booleans_and_features.rs",
       "src/kernel/solidExactEdgeFeature.ts"
@@ -92,7 +94,7 @@
   "evidence": {
     "state": "executing",
     "notes": [
-      "Native volume tests in crates/brep-core/tests/edge_finish.rs, edge_finish_corners.rs, edge_finish_arcs.rs and edge_finish_taper.rs, edge_finish_taper_arcs.rs; registry AnalyticComplete, full qualification remains open."
+      "Native volume tests in crates/brep-core/tests/edge_finish.rs, edge_finish_corners.rs, edge_finish_arcs.rs, edge_finish_taper.rs, edge_finish_taper_arcs.rs, edge_finish_free.rs, edge_finish_smooth.rs, edge_finish_neighbours.rs and edge_finish_groups.rs; registry AnalyticComplete, full qualification remains open."
     ]
   },
   "resetPolicy": "false-Complete freezes this capability and transitively stales all dependents; recovery requires a successor capability ID",

@@ -18,14 +18,18 @@ use nurbs_core::numerics::progress::is_cancelled;
 mod ball;
 mod bodies;
 mod build;
+mod chains;
 mod ends;
 mod finish;
+mod free;
 mod inside;
+mod pieces;
 mod section;
 mod stages;
 mod strip;
 mod taper;
 pub use finish::Finish;
+use pieces::{joined, tools};
 use section::{Corner, Cut, around, outline, rectangle, sector};
 
 /// Edges on one line or one circle that got one new face.
@@ -47,7 +51,7 @@ pub struct FinishedEdges {
 }
 
 /// Directions closer than this are one.
-const SMOOTH: f64 = 1e-4;
+const SMOOTH: f64 = 5e-4;
 const REFUSED: &str = "BREP_EDGE_FINISH_REFUSED";
 
 fn refused(message: impl Into<String>) -> Error {
@@ -170,6 +174,27 @@ impl Span {
     }
 }
 
+/// The normal of a surface, also where the rows of its net meet without a derivative.
+fn normal_at(surface: &nurbs_core::surface::Surface, uv: Uv) -> Result<V3> {
+    if let Some(normal) = surface.evaluate(uv[0], uv[1])?.unit_normal() {
+        return Ok(normal);
+    }
+    let domain = crate::features::direct_edit::replace::section::domains(surface);
+    let mut around = Vec::new();
+    for [x, y] in [[-1., -1.], [1., -1.], [-1., 1.], [1., 1.]] {
+        let at = [[uv[0], x], [uv[1], y]];
+        let at: Uv = std::array::from_fn(|k| {
+            let [low, high] = domain[k];
+            (at[k][0] + 1e-7 * (high - low) * at[k][1]).clamp(low, high)
+        });
+        around.extend(surface.evaluate(at[0], at[1])?.unit_normal());
+    }
+    let sum = around.iter().fold([0.; 3], |s, n| add(s, *n));
+    let smooth = |n: &V3| around.iter().all(|m| norm(sub(*n, *m)) < 1e-4);
+    (unit(sum).filter(|_| around.iter().all(smooth)))
+        .ok_or_else(|| refused("A face has no normal on its edge"))
+}
+
 /// The faces beside an edge at the share `s` of its length.
 fn beside(model: &Model, edge: usize, s: f64) -> Result<[Beside; 2]> {
     let curve = &model.edges[edge].curve;
@@ -180,9 +205,7 @@ fn beside(model: &Model, edge: usize, s: f64) -> Result<[Beside; 2]> {
         for wire in std::iter::once(&record.outer).chain(&record.holes) {
             for c in model.loops[*wire].coedges.iter().filter(|c| c.edge == edge) {
                 let (uv, _) = on_use(model, c, t)?;
-                let normal = (record.surface.evaluate(uv[0], uv[1])?)
-                    .unit_normal()
-                    .ok_or_else(|| refused("A face has no normal on its edge"))?;
+                let normal = normal_at(&record.surface, uv)?;
                 let d = super::contacts::heading(curve, t)?;
                 let d = if c.reversed { scale(d, -1.) } else { d };
                 // The material of a face lies on the left of its boundary.
@@ -278,6 +301,16 @@ struct Tool<'m> {
 }
 
 impl<'m> Tool<'m> {
+    fn new(model: &'m Model, near: f64) -> Self {
+        Self {
+            model,
+            sites: (0..model.faces.len())
+                .map(|_| std::cell::OnceCell::new())
+                .collect(),
+            near,
+        }
+    }
+
     fn site(&self, face: usize) -> Result<&Site> {
         if self.sites[face].get().is_none() {
             let site = Site::new(self.model, face)?;
@@ -538,95 +571,6 @@ fn collect(
     Ok((runs, links.into_keys().collect()))
 }
 
-/// A body to add or to take away for some edges.
-struct Piece {
-    body: Model,
-    inner: bool,
-    edges: Vec<usize>,
-}
-
-/// The tools for runs that do not wait for others.
-fn tools(
-    tool: &Tool,
-    runs: &[Run],
-    links: &BTreeSet<usize>,
-    finish: Finish,
-    guard: &mut BudgetGuard,
-) -> Result<Vec<Piece>> {
-    let named = |e: Error, run: &Run| crate::refusal::at_edges(e, run.edges.clone());
-    let cuts = (runs.iter())
-        .map(|run| {
-            let finish = (run.even).map_or(finish, |radius_mm| Finish::Round { radius_mm });
-            let mut cut = (run.corner.cut(finish, tool.near)).map_err(|e| named(e, run))?;
-            if run.frame.turned {
-                cut.settle(tool.near);
-            }
-            Ok(cut)
-        })
-        .collect::<Result<Vec<Cut>>>()?;
-    strip::apart(runs, &cuts, tool.near)?;
-    let tips: BTreeSet<usize> = (runs.iter())
-        .flat_map(|r| r.tips)
-        .filter(|v| !links.contains(v))
-        .collect();
-    let mut balls = BTreeMap::new();
-    if let Finish::Round { radius_mm } = finish {
-        for &v in &tips {
-            if let Some(found) = ball::ball(tool, runs, v, radius_mm)? {
-                balls.insert(v, found);
-            }
-        }
-    }
-    let mut turned = BTreeMap::new();
-    for &v in tips.iter().filter(|v| !balls.contains_key(v)) {
-        if let Some(found) = tool.turned_corner(runs, &cuts, v)? {
-            turned.insert(v, found);
-        }
-    }
-    let mut along = Vec::new();
-    for (run, cut) in runs.iter().zip(&cuts) {
-        let joined = run.tips.map(|v| links.contains(&v));
-        let taken = run.tips.map(|v| {
-            let ball = balls.get(&v);
-            ball.and_then(|b| b.taken.get(&run.edges[0]))
-                .map_or(0., |x| *x)
-        });
-        let body = tool.build(
-            run,
-            cut,
-            (joined, taken),
-            run.tips.map(|v| turned.contains_key(&v)),
-            guard,
-        );
-        along.push(Piece {
-            body: body.map_err(|e| named(e, run))?,
-            inner: run.corner.inner,
-            edges: run.edges.clone(),
-        });
-    }
-    let at = |v: usize| -> Vec<usize> {
-        let here = runs.iter().filter(|r| r.tips.contains(&v));
-        here.flat_map(|r| r.edges.iter().copied()).collect()
-    };
-    along.extend(turned.into_iter().map(|(v, (body, inner))| Piece {
-        body,
-        inner,
-        edges: at(v),
-    }));
-    // A ball comes first: the tools of its edges then end at its flat sides.
-    let mut out: Vec<_> = (balls.into_iter())
-        .map(|(v, b)| Piece {
-            body: b.tool,
-            inner: b.inner,
-            edges: at(v),
-        })
-        .collect();
-    out.extend(along);
-    // Material is added first: a cut then goes through what an inner corner brought.
-    out.sort_by_key(|t| !t.inner);
-    Ok(out)
-}
-
 /// Finish edges and all that go on smoothly from them.
 pub fn finish_edges(model: &Model, edges: &[usize], finish: Finish) -> Result<FinishedEdges> {
     model.validate()?;
@@ -638,13 +582,31 @@ pub fn finish_edges(model: &Model, edges: &[usize], finish: Finish) -> Result<Fi
     if edges.is_empty() {
         return Err(refused("Choose at least one edge"));
     }
+    if edges.iter().any(|e| *e >= model.edges.len()) {
+        return Err(refused("Choose an edge of the body"));
+    }
     if edges.iter().collect::<BTreeSet<_>>().len() != edges.len() {
         return Err(refused("An edge is chosen twice"));
     }
-    if model.bodies.len() > 1 {
-        return bodies::finish(model, edges, finish);
-    }
-    finish_body(model, edges, finish, &[])
+    let done = if model.bodies.len() > 1 {
+        bodies::finish(model, edges, finish)
+    } else {
+        finish_body(model, edges, finish, &[])
+    };
+    done.map_err(|e| {
+        if is_cancelled(&e) || e.code == REFUSED {
+            return e;
+        }
+        let edges = crate::refusal::take_edges(&e);
+        let error = refused(format!(
+            "The new faces do not fit into the body; choose a slightly different size ({})",
+            e.message
+        ));
+        match edges {
+            Some(edges) => crate::refusal::at_edges(error, edges),
+            None => error,
+        }
+    })
 }
 
 /// Finish edges of a model of one body beside others.
@@ -672,17 +634,40 @@ fn finish_body(
             let known = wanted.get(&e).copied();
             known.or_else(|| stages::stands_for(model, &out, e, near))
         };
-        let (next, runs, waiting) = stage(
-            &out,
-            &wanted,
-            (finish, near, others),
-            &mut lineage,
-            &mut guard,
-        )
-        .map_err(|e| {
+        let named = |e: Error| {
             let e = crate::refusal::renumber_edges(e, own);
             if given { e } else { stages::late(e, &wanted) }
-        })?;
+        };
+        let at = (&out, &wanted, near);
+        let (next, runs, waiting) =
+            match chains::in_place(at, (finish, others), &mut lineage, &mut guard) {
+                Ok(Some(done)) => done,
+                Ok(None) => {
+                    let sizes = (finish, near, others);
+                    let known = lineage.clone();
+                    match stage(&out, &wanted, sizes, &mut lineage, &mut guard) {
+                        // A new face laid onto the body itself may still fit.
+                        Err(e) if e.message.starts_with(pieces::JOIN) => {
+                            let e = named(e);
+                            let edges = crate::refusal::take_edges(&e).unwrap_or_default();
+                            lineage = known;
+                            let done = chains::all_in_place(
+                                at,
+                                (finish, others),
+                                &mut lineage,
+                                &mut guard,
+                            );
+                            match done {
+                                Ok(Some(done)) => done,
+                                Err(e) if is_cancelled(&e) => return Err(e),
+                                _ => return Err(crate::refusal::at_edges(e, edges)),
+                            }
+                        }
+                        done => done.map_err(named)?,
+                    }
+                }
+                Err(e) => return Err(named(e)),
+            };
         done.extend(runs.into_iter().map(|run| {
             let edges: BTreeSet<usize> = run.edges.iter().filter_map(|e| own(*e)).collect();
             FinishedRun {
@@ -709,6 +694,16 @@ fn finish_body(
     })
 }
 
+impl From<Run> for FinishedRun {
+    fn from(run: Run) -> Self {
+        Self {
+            edges: run.edges,
+            inner: run.corner.inner,
+            closed: run.closed,
+        }
+    }
+}
+
 /// Finish the edges that wait for no other: the new body, what was finished, and the
 /// edges of the old body that waited.
 fn stage(
@@ -717,14 +712,8 @@ fn stage(
     (finish, near, others): (Finish, f64, &[Model]),
     lineage: &mut ChangeSet,
     guard: &mut BudgetGuard,
-) -> Result<(Model, Vec<FinishedRun>, Vec<usize>)> {
-    let tool = Tool {
-        model,
-        sites: (0..model.faces.len())
-            .map(|_| std::cell::OnceCell::new())
-            .collect(),
-        near,
-    };
+) -> Result<chains::Stage> {
+    let tool = Tool::new(model, near);
     let tapered = match finish {
         Finish::Taper { from_mm, to_mm } => Some((taper::chosen(wanted)?, [from_mm, to_mm])),
         _ => None,
@@ -745,33 +734,12 @@ fn stage(
     }
     let mut out = model.clone();
     for piece in tools(&tool, &ready, &links, finish, guard)? {
-        let named = |e: Error| crate::refusal::at_edges(e, piece.edges.clone());
-        let operation = if piece.inner {
-            bodies::hits_none(&piece.body, others).map_err(named)?;
-            "union"
-        } else {
-            "difference"
-        };
-        out = boolean_by_faces(&out, &piece.body, operation).map_err(|e| {
-            if is_cancelled(&e) {
-                return e;
-            }
-            named(refused(format!(
-                "The new face could not be joined to the body; choose a slightly different size or finish the edges one after another ({})",
-                e.message
-            )))
-        })?;
+        out = joined(&out, &piece, others)?;
         lineage.nodes.extend(&out.1.change_set.nodes);
         lineage
             .changes
             .extend(out.1.change_set.changes.iter().cloned());
     }
-    let done = (ready.into_iter())
-        .map(|run| FinishedRun {
-            edges: run.edges,
-            inner: run.corner.inner,
-            closed: run.closed,
-        })
-        .collect();
+    let done = ready.into_iter().map(FinishedRun::from).collect();
     Ok((out, done, waiting))
 }

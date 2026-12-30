@@ -37,7 +37,7 @@
   "general": {
     "id": "general-edge-finish/1",
     "maturity": "AnalyticComplete",
-    "notes": "Rounds and bevels of any body beside planes and figures around one axis; smooth chains; a ball in a corner of three planes; outer and inner edges of one corner follow each other.",
+    "notes": "Rounds, bevels, changing radii and smooth transitions of any edge, free surfaces included; smooth chains; a ball in a corner of three planes; outer and inner edges of one corner follow each other.",
     "qualificationPlan": "docs/qualification/plans/general-edge-finish-1.json",
     "permitsTopologyChange": true
   }

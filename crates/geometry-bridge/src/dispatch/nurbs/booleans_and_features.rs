@@ -129,12 +129,18 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
             )?)
         }
         "brep_nurbs_general_edge_finish" => {
-            use brep_core::analytic_features::{EdgeFinish, general_edge_finish, tapered_edge_round};
+            use brep_core::analytic_features::{
+                EdgeFinish, general_edge_finish, smooth_edge_finish, tapered_edge_round,
+            };
             let size: f64 = field(&v, "size")?;
             if v.get("endSize").is_some() {
                 let fields = ["op", "model", "edges", "kind", "size", "endSize"];
                 require_exact_fields(&v, &fields, "edge finish request")?;
                 let edges: Vec<usize> = field(&v, "edges")?;
+                if v["kind"].as_str() == Some("smooth") {
+                    let sizes = [size, field(&v, "endSize")?];
+                    return encode(smooth_edge_finish(&field(&v, "model")?, &edges, sizes)?);
+                }
                 let [edge] = edges[..] else {
                     return Err(input("A radius that changes takes one edge"));
                 };
@@ -145,10 +151,14 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
                 return encode(tapered_edge_round(&field(&v, "model")?, edge, radii)?);
             }
             require_exact_fields(&v, &["op", "model", "edges", "kind", "size"], "edge finish request")?;
+            if v["kind"].as_str() == Some("smooth") {
+                let edges: Vec<usize> = field(&v, "edges")?;
+                return encode(smooth_edge_finish(&field(&v, "model")?, &edges, [size; 2])?);
+            }
             let finish = match v["kind"].as_str() {
                 Some("fillet") => EdgeFinish::Round { radius_mm: size },
                 Some("chamfer") => EdgeFinish::Chamfer { distance_mm: size },
-                _ => return Err(input("Choose a fillet or a chamfer")),
+                _ => return Err(input("Choose a fillet, a chamfer or a smooth face")),
             };
             encode(general_edge_finish(&field(&v, "model")?, &field::<Vec<usize>>(&v, "edges")?, finish)?)
         }

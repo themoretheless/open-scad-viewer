@@ -20,15 +20,11 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     Ok(tidy(result, [a, b]))
 }
 
-/// [`boolean`] that follows whole faces first. Between flat faces this is much faster than
-/// cutting them into convex pieces.
+/// [`boolean`] that follows whole faces only. Between flat faces this is much faster than
+/// cutting them into convex pieces, and the proofs for free surfaces, which may take
+/// minutes where one solid almost touches the other, are left out.
 pub(crate) fn boolean_by_faces(a: &Model, b: &Model, operation: &str) -> Result<Model> {
-    match general_boolean(a, b, operation) {
-        Ok(result) => Ok(tidy(result, [a, b])),
-        Err(error) if nurbs_core::numerics::progress::is_cancelled(&error) => Err(error),
-        // The other ways do not know what is wrong with a whole face.
-        Err(error) => boolean(a, b, operation).map_err(|_| error),
-    }
+    Ok(tidy(general_boolean(a, b, operation)?, [a, b]))
 }
 
 /// Joins the faces that go on in each other.

@@ -22,34 +22,44 @@ pub(super) fn breaks(curve: &Curve) -> Vec<f64> {
 }
 
 /// A value and its speed.
-type Jet = (Vec<f64>, Vec<f64>);
+pub(crate) type Jet = (Vec<f64>, Vec<f64>);
 
 /// A quintic spline with continuous tangent through the values and speeds of a
 /// function, divided until it is within `tolerance` between them.
-pub(super) fn fit(
+pub(crate) fn fit(
     breaks: &[f64],
     tolerance: f64,
     guard: &mut BudgetGuard,
     value: &mut dyn FnMut(f64) -> Result<Jet>,
     error_at: &mut Deviation<'_>,
 ) -> Result<Curve> {
+    fit_beside(breaks, tolerance, guard, &mut |s, _| value(s), error_at)
+}
+
+/// The same for a function whose speed may jump at the breaks: it is also told a place on
+/// the side it is asked for.
+pub(crate) fn fit_beside(
+    breaks: &[f64],
+    tolerance: f64,
+    guard: &mut BudgetGuard,
+    value: &mut dyn FnMut(f64, f64) -> Result<Jet>,
+    error_at: &mut Deviation<'_>,
+) -> Result<Curve> {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut open: Vec<[f64; 2]> = breaks.windows(2).rev().map(|w| [w[0], w[1]]).collect();
-    let mut left = value(breaks[0])?;
     while let Some([a, b]) = open.pop() {
         guard.tick()?;
-        let right = value(b)?;
+        let (left, right) = (value(a, b)?, value(b, a)?);
         let [low, high] = [0.3, 0.7].map(|s| a + (b - a) * s);
-        let inner = [value(low)?.0, value(high)?.0];
+        let inner = [value(low, b)?.0, value(high, a)?.0];
         let net = quintic(&left, &right, b - a, &inner);
         let mut worst = 0f64;
         for s in [0.12, 0.5, 0.88, 0.3, 0.7] {
             let t = a + (b - a) * s;
-            worst = worst.max(error_at(t, &bernstein(&net, s), &value(t)?.0)?);
+            worst = worst.max(error_at(t, &bernstein(&net, s), &value(t, b)?.0)?);
         }
         if worst <= tolerance {
             pieces.push(([a, b], net));
-            left = right;
             continue;
         }
         let middle = a.midpoint(b);
@@ -176,7 +186,7 @@ fn simplest(curve: Curve) -> Curve {
 type Piece = ([f64; 2], [Vec<f64>; 6]);
 
 /// The distance at a parameter between a fitted value and the true one.
-type Deviation<'a> = dyn FnMut(f64, &[f64], &[f64]) -> Result<f64> + 'a;
+pub(crate) type Deviation<'a> = dyn FnMut(f64, &[f64], &[f64]) -> Result<f64> + 'a;
 
 #[cfg(test)]
 mod tests {

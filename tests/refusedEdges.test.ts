@@ -76,7 +76,7 @@ it('keeps the kernel code of a refusal that passes through the Forma Solid modul
   const document = { ...emptyDirectDocument(), bodies: [{ id: 'b', name: 'b', brep, mesh: { positions, indices } }] }
   const answers: unknown[] = []
   const handle = createMainSolidWorkerHandler(message => answers.push(message))
-  const options = { operation: 'chamfer', id: 'b', edges: [0], radius: 5, segments: 8, filletMode: 'constant' }
+  const options = { operation: 'chamfer', id: 'b', edges: [0], radius: 50, segments: 8, filletMode: 'constant' }
   await handle({ version: 1, id: 1, job: { kind: 'bodyEdit', document, options } })
   expect(answers).toHaveLength(1)
   expect(answers[0]).toMatchObject({

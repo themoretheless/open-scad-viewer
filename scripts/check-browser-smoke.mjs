@@ -21,6 +21,7 @@ import { solidActionLatency, timingTable } from './browserSmokeLatency.mjs'
 import { buildRecovery } from './browserSmokeBuildRecovery.mjs'
 import { everyChunkLoadsFirst } from './browserSmokeChunks.mjs'
 import { refusedChamferMarksItsEdge } from './browserSmokeRefusedEdge.mjs'
+import { bracketTransition } from './browserSmokeBracketTransition.mjs'
 import { linkedArrayEditing } from './browserSmokeLinkedArray.mjs'
 import { printJobForMachine } from './browserSmokePrintJob.mjs'
 import { projectBuildsAndPersists } from './browserSmokeProject.mjs'
@@ -446,6 +447,15 @@ try {
     budgets.refusedEdge = await refusedChamferMarksItsEdge({
       browser,
       origin: `http://127.0.0.1:${server.address().port}`,
+      errors,
+    })
+  })
+
+  await step('a bracket gets a G2 transition that survives Undo, a reload and STEP', async () => {
+    budgets.bracketTransition = await bracketTransition({
+      browser,
+      origin: `http://127.0.0.1:${server.address().port}`,
+      directory,
       errors,
     })
   })

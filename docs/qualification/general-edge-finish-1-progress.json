@@ -3,8 +3,9 @@
   "status": "in-progress",
   "qualificationClaim": "none",
   "passed": [
-    "Native volume matrix: rims, boss feet and ends, straight edges with square and leaning ends, pockets, steps, smooth outlines, three edges at a corner, leaning and bent walls",
-    "Native refusals: size past a wall, into an opening or past the axis, smooth seams, free walls"
+    "Native volume matrix: rims, boss feet and ends, straight edges with square and leaning ends, pockets, steps, smooth outlines, three edges at a corner, leaning and bent walls, edges beside free surfaces, sizes past narrow faces",
+    "Native continuity check of smooth transitions: normals and curvature on both sides of the joint",
+    "Native refusals: size past a wall, into an opening or past the axis, smooth seams, material left without a hold"
   ],
   "pending": [
     "STEP export read by an independent kernel",

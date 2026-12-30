@@ -712,7 +712,7 @@ mod retrim;
 #[path = "replace/section.rs"]
 pub(crate) mod section;
 #[path = "replace/spline.rs"]
-mod spline;
+pub(crate) mod spline;
 
 /// Certify the curve/pcurve correspondence of one use of an edge (exact
 /// identity first, bounded agreement otherwise) and measure its sampled

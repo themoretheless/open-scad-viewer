@@ -88,7 +88,7 @@ pub(super) fn reproject(
 }
 
 /// A pcurve in the direction of the edge becomes the one of a coedge.
-pub(super) fn set_use(staged: &mut Model, wire: usize, slot: usize, along: Curve) -> Result<()> {
+pub(crate) fn set_use(staged: &mut Model, wire: usize, slot: usize, along: Curve) -> Result<()> {
     let old = &mut staged.loops[wire].coedges[slot];
     let pcurve = if old.reversed {
         along.reverse()?
@@ -101,7 +101,7 @@ pub(super) fn set_use(staged: &mut Model, wire: usize, slot: usize, along: Curve
 
 /// New trims of a face are found one by one. Let the ends of neighbouring ones
 /// be the same point again and take back what rounding put beyond a seam.
-pub(super) fn settle(staged: &mut Model, face: usize, renewed: &BTreeSet<usize>) {
+pub(crate) fn settle(staged: &mut Model, face: usize, renewed: &BTreeSet<usize>) {
     let closed = closed(&staged.faces[face].surface);
     let clock = domains(&staged.faces[face].surface);
     let loops: Vec<usize> = wires(&staged.faces[face]).collect();
@@ -140,7 +140,7 @@ pub(super) fn settle(staged: &mut Model, face: usize, renewed: &BTreeSet<usize>)
 }
 
 /// The surface of a face continued to all its trims.
-pub(super) fn room_for(
+pub(crate) fn room_for(
     staged: &Model,
     face: usize,
     surface: Option<&Surface>,
@@ -173,7 +173,7 @@ pub(super) fn room_for(
 
 /// The part of a curve between two shares of its length in parameters, which
 /// may lie past its ends.
-fn stretch(curve: &Curve, shares: [f64; 2]) -> Result<Curve> {
+pub(crate) fn stretch(curve: &Curve, shares: [f64; 2]) -> Result<Curve> {
     let [a, b] = curve.domain();
     let target = shares.map(|s| {
         if s == 0. {
@@ -224,11 +224,11 @@ pub(super) fn reach(
 }
 
 /// New places of vertices, with their parameters on a new carrier.
-pub(super) type Places = BTreeMap<usize, ([f64; 3], [f64; 2])>;
+pub(crate) type Places = BTreeMap<usize, ([f64; 3], [f64; 2])>;
 
 /// Shorten or continue the edges that led to the old corners. Gives the faces
 /// they lie on.
-pub(super) fn leading_away(
+pub(crate) fn leading_away(
     source: &Model,
     staged: &mut Model,
     shares: &BTreeMap<usize, [f64; 2]>,

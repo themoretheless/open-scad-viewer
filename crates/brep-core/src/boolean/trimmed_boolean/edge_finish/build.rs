@@ -1,8 +1,20 @@
 //! The body between the edges of a run and their new face.
 use super::super::contacts::contacts;
+use super::super::patches::piercings;
 use super::ends::{Limit, Reach};
 use super::*;
 use crate::parts::analytic::revolve_sized::revolve_sized;
+
+/// How much of a line along which the new face starts lies on faces of the body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    All,
+    Part,
+    None,
+}
+
+/// Where edges of the body cross these lines, as parameters of the edges.
+pub(super) type Crossed = BTreeMap<usize, Vec<f64>>;
 
 impl Run {
     /// Factor from lengths to places along the run, which are angles for an arc.
@@ -140,14 +152,28 @@ impl Tool<'_> {
         for k in (0..2).filter(|&k| !run.closed && !joined[k] && taken[k] == 0.) {
             ends[k] = self.reach(run, k, (cut, &wire), guard)?;
         }
+        let mut over = false;
+        let mut crossed = Crossed::new();
         let long = (0..2).all(|c| run.extent + ends[0].contacts[c] + ends[1].contacts[c] > 0.);
         if long || run.closed {
-            self.supported(run, cut, ends.map(|e| e.contacts), guard)?;
+            let (held, met) = self.supported(run, cut, ends.map(|e| e.contacts), guard)?;
+            over = held != [Held::All; 2];
+            if run.corner.inner && over || held == [Held::None; 2] {
+                return Err(too_far());
+            }
+            crossed = met;
         } else if turned != [true; 2] {
             // Between two turned corners their pieces go on from the edge itself.
             return Err(refused("The edge is too short for this size"));
         }
-        self.clear(run, cut, &ends)?;
+        if run.corner.inner {
+            self.clear(run, cut, (&ends, &crossed))?;
+        } else {
+            self.runs_out(run, cut, (&ends, &crossed), over)?;
+            for end in ends.iter().filter_map(|e| e.face) {
+                self.ends_whole(run, cut, end)?;
+            }
+        }
         let mut tool = if run.frame.turned && cut.contacts.iter().any(|p| p[0] == 0.) {
             self.turned_ball(run, cut, &ends)?
         } else {
@@ -175,6 +201,15 @@ impl Tool<'_> {
             };
         }
         tool.tolerance_mm = tool.tolerance_mm.max(self.model.tolerance_mm);
+        // Beyond a narrow face the tool must not reach another part of the body.
+        if over
+            && boolean_by_faces(self.model, &tool, "intersection")?
+                .bodies
+                .len()
+                != 1
+        {
+            return Err(too_far());
+        }
         Ok(tool)
     }
 
@@ -193,14 +228,16 @@ impl Tool<'_> {
         Ok(false)
     }
 
-    /// The lines along which the new face starts have to lie on the faces of the body.
+    /// Whether the lines along which the new face starts lie on the faces of the body.
     fn supported(
         &self,
         run: &Run,
         cut: &Cut,
         past: [Uv; 2],
         guard: &mut BudgetGuard,
-    ) -> Result<()> {
+    ) -> Result<([Held; 2], Crossed)> {
+        let mut all = [Held::All; 2];
+        let mut crossed = Crossed::new();
         let per = run.per(cut);
         for (c, &at) in cut.contacts.iter().enumerate() {
             if run.frame.turned && at[0] == 0. {
@@ -264,9 +301,20 @@ impl Tool<'_> {
                     }
                     let met = contacts(&line, &edge.curve, self.near, guard)?;
                     marks.extend(met.iter().map(|x| x[0]));
+                    (crossed.entry(c.edge).or_default()).extend(met.iter().map(|x| x[1]));
+                }
+                // The line may also go through the inside of a face.
+                let range = line.domain();
+                let through = piercings((&line, range), self.site(face)?, (&[], self.near), guard);
+                match through {
+                    Ok(met) => marks.extend(met.iter().map(|x| x.0)),
+                    Err(e) if is_cancelled(&e) => return Err(e),
+                    // It lies in the face.
+                    Err(_) => {}
                 }
             }
             marks.sort_by(f64::total_cmp);
+            let (mut some, mut none) = (false, false);
             for w in marks.windows(2) {
                 let p = piece_of(&line, w[0].midpoint(w[1]))?;
                 if dist(piece_of(&line, w[0])?, p) <= 4. * self.near {
@@ -293,12 +341,16 @@ impl Tool<'_> {
                         };
                     }
                 }
-                if !held {
-                    return Err(too_far());
-                }
+                some |= held;
+                none |= !held;
             }
+            all[c] = match (some, none) {
+                (_, false) => Held::All,
+                (true, true) => Held::Part,
+                (false, true) => Held::None,
+            };
         }
-        Ok(())
+        Ok((all, crossed))
     }
 }
 

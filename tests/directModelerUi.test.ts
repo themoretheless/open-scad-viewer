@@ -9515,6 +9515,8 @@ it.each(['variable', 'corner'])('locates an oversized %s fillet and recovers wit
     .props['onUpdate:modelValue'](mode)
   await flushClearance()
   quantityField(ui, mode === 'variable' ? 'Radius A, mm' : 'Radius / size, mm').props['onUpdate:modelValue']('30')
+  // One end inside its faces would be enough to hold the round.
+  if (mode === 'variable') quantityField(ui, 'Radius B, mm').props['onUpdate:modelValue']('40')
   await flushClearance()
   expect(ui.text(ui.all()[0])).toContain(body.name + ' · edges ')
   expect(ui.text(ui.all()[0])).toContain('Reduce the radius or chamfer size')
@@ -9525,6 +9527,7 @@ it.each(['variable', 'corner'])('locates an oversized %s fillet and recovers wit
       ui.all(ui.svg()).find(n => n.props['data-topology-edge'] === brep.topologyIds!.edges[index])!.props.stroke,
     ).toBe('#f87171')
   quantityField(ui, mode === 'variable' ? 'Radius A, mm' : 'Radius / size, mm').props['onUpdate:modelValue']('1')
+  if (mode === 'variable') quantityField(ui, 'Radius B, mm').props['onUpdate:modelValue']('2')
   await flushClearance()
   expect(ui.button('Apply · Enter').props.disabled).toBe(false)
   await ui.click('Apply · Enter')
