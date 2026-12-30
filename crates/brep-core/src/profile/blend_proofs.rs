@@ -199,17 +199,19 @@ pub(crate) fn stay_apart(a: [&Piece; 2], b: [&Piece; 2], cells: &mut usize) -> R
     let own = |p: [&Piece; 2]| p.map(Clone::clone);
     let mut stack = vec![(own(a), own(b), [0., 1.])];
     while let Some((a, b, t)) = stack.pop() {
-        let (ea, eb) = (extent(&a[0], &a[1], t), extent(&b[0], &b[1], t));
-        if ea
-            .iter()
-            .zip(&eb)
-            .any(|(a, b)| a[1] + 1e-6 < b[0] || b[1] + 1e-6 < a[0])
-        {
+        // Extents move evenly with t: pieces apart one way at both ends are so between.
+        let [first, last] = t.map(|t| {
+            let (ea, eb) = (extent(&a[0], &a[1], [t, t]), extent(&b[0], &b[1], [t, t]));
+            let below = std::array::from_fn::<_, 4, _>(|k| ea[k][1] + 1e-6 < eb[k][0]);
+            let above = std::array::from_fn::<_, 4, _>(|k| eb[k][1] + 1e-6 < ea[k][0]);
+            [below, above]
+        });
+        if (0..2).any(|way| (0..4).any(|k| first[way][k] && last[way][k])) {
             continue;
         }
         if *cells == 0 {
             return Err(refused(
-                "A hole could touch another boundary between two loft stations",
+                "Two boundaries could touch each other between two loft stations",
             ));
         }
         *cells -= 1;

@@ -83,10 +83,16 @@ pub(super) fn plane_frame(surface: &Surface) -> Option<PlaneFrame> {
         [p[0], p[1], p[2]]
     };
     let origin = cp(0, 0);
-    let du = sub(cp(1, 0), origin);
-    let dv = sub(cp(0, 1), origin);
+    let [du, dv] = [cp(1, 0), cp(0, 1)].map(|p| sub(p, origin));
     let (len_u, len_v) = (norm(du), norm(dv));
     if !(len_u.is_finite() && len_v.is_finite() && len_u > 0. && len_v > 0.) {
+        return None;
+    }
+    // Four corners may span a twisted wall.
+    let (normal, far) = (cross(du, dv), cp(1, 1));
+    let rounding = 1e-15 * far.iter().chain(&origin).fold(0f64, |m, x| m.max(x.abs()));
+    let least = (1e-9 * (len_u + len_v) + rounding) * norm(normal);
+    if dot(normal, sub(far, origin)).abs() > least {
         return None;
     }
     Some(PlaneFrame {

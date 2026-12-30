@@ -295,3 +295,85 @@ fn a_ring_between_two_parts_of_one_tube_is_closed() {
     let report = close(&Model::sheet_compound(parts).unwrap().0, 0.05);
     assert!((volume(&report) - PI * 4.03).abs() < 1e-5);
 }
+
+/// The wall of a tube that goes round but for `open` radians.
+fn slit_wall(open: f64, height: f64, radius: impl Fn(f64) -> f64) -> Surface {
+    let turn = std::f64::consts::TAU - open;
+    let half = turn / 8.;
+    let row = |k: usize| -> Vec<V3> {
+        let angle = open / 2. + half * k as f64;
+        let r = radius(k as f64 / 8.) * if k % 2 == 1 { 1. / half.cos() } else { 1. };
+        vec![
+            [r * angle.cos(), r * angle.sin(), 0.],
+            [r * angle.cos(), r * angle.sin(), height],
+        ]
+    };
+    let mut wall = patch(&(0..3).map(row).collect::<Vec<_>>());
+    let knot = |k: usize| k as f64 / 4.;
+    wall.knots_u = [
+        vec![0.; 3],
+        vec![knot(1); 2],
+        vec![knot(2); 2],
+        vec![knot(3); 2],
+        vec![1.; 3],
+    ]
+    .concat();
+    wall.control_points = (0..9)
+        .map(|k| row(k).iter().map(|p| p.to_vec()).collect())
+        .collect();
+    wall.weights = (0..9)
+        .map(|k| vec![if k % 2 == 1 { half.cos() } else { 1. }; 2])
+        .collect();
+    wall
+}
+
+#[test]
+fn a_rolled_wall_is_closed_along_its_own_seam() {
+    use std::f64::consts::PI;
+    let wall = |open| freeform::sheet(&slit_wall(open, 2., |_| 1.), 1e-6).unwrap();
+    let report = close(&wall(0.03), 0.05);
+    assert_eq!(
+        (report.met.len(), report.sewn_edges),
+        (1, 1),
+        "{:?}",
+        report.skipped
+    );
+    assert_eq!((report.model.edges.len(), report.free_edges), (3, 2));
+    for turn in [[0.6, 0.8], [1., 0.], [0.001f64.cos(), 0.001f64.sin()]] {
+        let lids = [lid(1, -0.02, turn, 1.), lid(2, 2.02, turn, 1.)];
+        let parts = [vec![wall(0.03)], lids.to_vec()].concat();
+        let report = close(&Model::sheet_compound(parts).unwrap().0, 0.05);
+        assert!((volume(&report) - PI * 2.04).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn a_notch_in_a_flat_sheet_is_no_seam() {
+    // Its sides belong to one plane and lie side by side on it.
+    let sheet = freeform::sheet(&flat([0.; 3], [0.04, 0., 0.], [0., 5., 0.]), 1e-6).unwrap();
+    let report = close(&sheet, 0.05);
+    assert_eq!((report.met.len(), report.free_edges), (0, 4));
+}
+
+#[test]
+fn a_slanted_parting_line_ends_at_its_walls() {
+    // The top is parted by a gap; its rim is short of the walls or lies on them.
+    for (slope, rim) in [(0.3, 0.02), (1.2, 0.02), (0.8, 0.), (0., 0.)] {
+        let at = |y: f64, side: f64| 5. + slope * (y - 4.) + side * 0.015;
+        let [a, b] = [rim, 8. - rim];
+        let quad = |p: [[f64; 2]; 4]| {
+            let [p, q, r, s] = p.map(|[x, y]| [x, y, 6.]);
+            patch(&[vec![p, s], vec![q, r]])
+        };
+        let mut surfaces = sides([10., 8., 6.], 0.);
+        surfaces[1] = quad([[a, a], [at(a, -1.), a], [at(b, -1.), b], [a, b]]);
+        surfaces.push(quad([
+            [at(a, 1.), a],
+            [10. - rim, a],
+            [10. - rim, b],
+            [at(b, 1.), b],
+        ]));
+        let report = close(&joined(&surfaces), 0.05);
+        assert!((volume(&report) - 480.).abs() < 1e-6, "{slope} {rim}");
+    }
+}

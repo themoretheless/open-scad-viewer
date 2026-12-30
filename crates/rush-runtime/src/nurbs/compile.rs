@@ -460,6 +460,7 @@ fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
         "loft_match_surface",
         "brep_rational_loft",
         "brep_natural_loft",
+        "brep_profile_loft",
         "brep_capped_loft",
     ]
     .contains(&s(node, "op"))

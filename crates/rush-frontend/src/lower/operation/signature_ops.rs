@@ -91,7 +91,7 @@ const MODIFIER_OPS: &[&str] = &[
     "brep_smooth_sweep_stations",
     "brep_extrude",
     "brep_revolve",
-    "brep_chamfer",
+    "brep_chamfer", "brep_smooth_edge",
     "brep_fillet",
     "brep_graph_column", "brep_finish_bore",
     "brep_miter_shell",

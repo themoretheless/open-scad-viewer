@@ -13,6 +13,7 @@ const LOFT_OPS: &[&str] = &[
     "loft_match_surface",
     "brep_rational_loft",
     "brep_natural_loft",
+    "brep_profile_loft",
     "brep_capped_loft",
     "loft_embedding_limits",
     "loft_parameter_map",

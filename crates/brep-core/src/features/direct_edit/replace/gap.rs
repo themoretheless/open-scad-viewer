@@ -11,6 +11,8 @@ use std::collections::btree_map::Entry;
 const FIT_SHARE: f64 = 0.25;
 /// Sine of the angle below which two faces continue each other.
 const SMOOTH: f64 = 0.02;
+/// The same where a bent surface may turn on its way across the gap.
+const BENT: f64 = 0.5;
 const SAMPLES: usize = 32;
 
 fn refused(message: impl Into<String>) -> Error {
@@ -190,7 +192,7 @@ impl<'a> Meeting<'a> {
             ));
             turn = [turn[0].min(sine), turn[1].max(sine)];
         }
-        if turn[0] > SMOOTH {
+        if turn[1] > BENT {
             return Ok(None);
         }
         let fine = self.source.tolerance_mm;
@@ -199,7 +201,10 @@ impl<'a> Meeting<'a> {
         for kept in [first, 1 - first] {
             let curve = CurveSampler::new(&self.source.edges[side.gap.edges[kept]].curve)?;
             let other = self.carrier(side, 1 - kept);
-            let mut near = None;
+            // Of a face rolled up to its seam the other end is meant.
+            let seam = side.uses[0][0] == side.uses[1][0];
+            let share = Self::across(side.gap, 0.);
+            let mut near = seam.then(|| self.uv(side, 1 - kept, share)).transpose()?;
             let mut on = true;
             for k in 0..=SAMPLES {
                 let p = curve.point_at_fraction3(k as f64 / SAMPLES as f64)?;
@@ -215,6 +220,9 @@ impl<'a> Meeting<'a> {
             if on {
                 return Ok(Some(kept));
             }
+        }
+        if turn[0] > SMOOTH {
+            return Ok(None);
         }
         let [a, b] = side.gap.edges;
         let how = if turn[1] <= SMOOTH {

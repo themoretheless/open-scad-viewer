@@ -221,7 +221,11 @@ pub fn sew_closed_model_edges(model: &crate::Model) -> Result<SewCertificate> {
                 shell: None,
             }
         } else {
-            sew_edge_key(endpoints[0], endpoints[1], scale)?
+            // Both uses name this one edge, so the key only has to tell it from
+            // others: an edge shorter than the tolerance takes a finer grid.
+            let [a, b] = endpoints;
+            let apart = (0..3).map(|i| (a[i] - b[i]).abs()).fold(0., f64::max);
+            sew_edge_key(a, b, scale.min(apart / 4.).max(1e-9))?
         };
         key.shell = Some(uses[0].4);
         key.definition = Some(authority_key(&correspondence.authority));

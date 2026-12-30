@@ -198,7 +198,7 @@ pub use crate::sweep_offset::sweep_station_reconstruction;
 pub use analytic::{
     AffinePose, AffineStationLimits, AffineStationWalls, FiberedBody, FiberedBodyAttempt,
     FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, LoftPlane, LoftSection, LoftStation, SmoothStationWalls,
-    affine_station_walls, capped_loft_surfaces, capped_loft_with_caps,
+    affine_station_walls, branching_loft, capped_loft_surfaces, capped_loft_with_caps,
     capped_loft_with_caps_checked, construct_fibered_body, cylinder, frustum, natural_section_loft,
     periodic_section_loft, progressive_affine_profile_body, progressive_authored_profile_body,
     progressive_guided_profile_body, progressive_profile_body, rational_section_loft, revolve,

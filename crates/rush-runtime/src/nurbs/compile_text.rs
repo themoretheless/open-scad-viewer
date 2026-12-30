@@ -213,7 +213,7 @@ fn lower_text(
             "surface_loft",
             "ruled_surface",
             "coons_patch",
-            "guided_loft_surface", "auto_guided_loft_surface", "loft_match_surface", "brep_rational_loft","brep_natural_loft", "brep_capped_loft", "control_tangent_loft_surface", "clamped_loft_surface", "boundary_fill", "triangular_patch", "gordon_surface", "closed_loft_surface", "natural_loft_surface", "grid_spline_surface", "hermite_patch", "closed_spline_curve", "clamped_spline_curve", "natural_spline_curve", "hermite_curve", "formula_curve", "brep_section_blade", "wing_loft_surface", "approximate_function_surface", "formula_surface",
+            "guided_loft_surface", "auto_guided_loft_surface", "loft_match_surface", "brep_rational_loft","brep_natural_loft","brep_profile_loft", "brep_capped_loft", "control_tangent_loft_surface", "clamped_loft_surface", "boundary_fill", "triangular_patch", "gordon_surface", "closed_loft_surface", "natural_loft_surface", "grid_spline_surface", "hermite_patch", "closed_spline_curve", "clamped_spline_curve", "natural_spline_curve", "hermite_curve", "formula_curve", "brep_section_blade", "wing_loft_surface", "approximate_function_surface", "formula_surface",
             "extrude",
             "revolve",
             "triangle_mesh",
@@ -255,7 +255,7 @@ fn lower_text(
             "brep_extrude_curves",
             "brep_revolve",
             "brep_boolean", "brep_require_clearance", "brep_measure_distance", "brep_turn_with_clearance", "brep_assemble_solids", "brep_move_with_clearance", "brep_ruled_boolean", "brep_ruled_solid", "brep_ruled_slice", "brep_ruled_between", "brep_ruled_trim", "brep_ruled_ellipse",
-            "brep_chamfer",
+            "brep_chamfer", "brep_smooth_edge",
             "brep_fillet",
             "brep_graph_column", "brep_miter_shell", "brep_thicken_surface", "brep_finish_bore", "brep_ridge_corner",
             "brep_full_round_exact",
@@ -300,7 +300,7 @@ fn lower_text(
         let clothoid=s(&node,"op")=="clothoid_curve";
         let pipe=["profile_sweep","framed_sweep","pipe_surface","variable_pipe_surface","ribbon_surface"].contains(&s(&node,"op"));
         let mechanical_profile=["finite_za_wheel","finite_za_worm","brep_rack","rack_profile","planet_gear_occurrences","planet_occurrences_step","planetary_gear_set_step","verified_bevel_gear","radial_cam_profile","radial_cam_walls","finite_external_thread","finite_internal_thread"].contains(&s(&node,"op"));
-        let loft_refs=["loft_match_surface","brep_rational_loft","brep_natural_loft","brep_capped_loft"].contains(&s(&node,"op"));
+        let loft_refs=["loft_match_surface","brep_rational_loft","brep_natural_loft","brep_profile_loft","brep_capped_loft"].contains(&s(&node,"op"));
         let sphere_envelope = s(&node,"op") == "sphere_envelope_surface";
         let function_surface = s(&node,"op") == "approximate_function_surface";
         let fillet_surface = matches!(s(&node,"op"), "rolling_ball_fillet_surface" | "variable_radius_fillet_surface");
@@ -550,6 +550,7 @@ fn lower_text(
                     "height", "tip_height_mm",
                     "width",
                     "z_min",
+                    "heights",
                     "z_max",
                     "outer",
                     "holes",
@@ -578,7 +579,7 @@ fn lower_text(
                     "size",
                     "major_radius",
                     "minor_radius",
-                    "distance", "setback",
+                    "distance", "setback", "end_setback",
                     "min",
                     "max",
                     "control_points",

@@ -10,11 +10,13 @@
 //! Holes are proved clear of every other boundary by the same subdivision.
 use super::*;
 
+mod branching;
 mod matching;
 mod planes;
 use crate::profile::blend_proofs::{
     P2, Piece, difference, refused, side, standard, stay_apart, stays_simple, turns_one_way,
 };
+pub use branching::branching_loft;
 use matching::Matching;
 use planes::{Images, face_along, layers_apart};
 pub use planes::{LoftPlane, LoftSection};
@@ -251,6 +253,15 @@ fn elevate(mut piece: Piece, degree: usize) -> Piece {
 
 /// Oriented outer boundary and holes of a station, all counterclockwise.
 fn station_rings(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Ring>> {
+    let mut regions = station_regions(loops, tolerance)?;
+    match (regions.pop(), regions.is_empty()) {
+        (Some(only), true) => Ok(only),
+        _ => Err(refused("Every loft section must be one region")),
+    }
+}
+
+/// The same for every region of a station.
+fn station_regions(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Ring>>> {
     use crate::bezier_profile;
     let mut spans = Vec::with_capacity(loops.len());
     for wire in loops {
@@ -278,24 +289,24 @@ fn station_rings(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Ring>> {
         spans = planar_trim::orient_even_odd(&spans, tolerance)?;
         planar_trim::components(&spans, tolerance)?
     };
-    let [(outer, holes)] = components.as_slice() else {
-        return Err(refused("Every loft section must be one region"));
-    };
-    std::iter::once(outer)
-        .chain(holes)
-        .enumerate()
-        .map(|(i, &index)| {
-            let wire = &spans[index];
-            Ring::new(if i == 0 {
-                wire.clone()
-            } else {
-                wire.iter()
-                    .rev()
-                    .map(Curve::reverse)
-                    .collect::<Result<_>>()?
+    let region = |(outer, holes): &(usize, Vec<usize>)| {
+        std::iter::once(outer)
+            .chain(holes)
+            .enumerate()
+            .map(|(i, &index)| {
+                let wire = &spans[index];
+                Ring::new(if i == 0 {
+                    wire.clone()
+                } else {
+                    wire.iter()
+                        .rev()
+                        .map(Curve::reverse)
+                        .collect::<Result<_>>()?
+                })
             })
-        })
-        .collect()
+            .collect()
+    };
+    components.iter().map(region).collect()
 }
 
 /// Pair every hole with the nearest one of the previous station, as seen from

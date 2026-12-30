@@ -1,6 +1,6 @@
 import type { ResolvedRushGraphNurbs } from '../rushGraphNurbs'
 import { evaluateRuledRegions } from './ruledRegions'
-import { selectBrepEdges } from './selectBrepEdges'
+import { type BrepEdgeQuery, selectBrepEdges } from './selectBrepEdges'
 import type { NurbsCurve } from '../../kernel/nurbsCurve'
 import type { NurbsSurface } from '../../kernel/nurbsSurface'
 import { callGeometryRust, GeometryKernelError } from '../../kernel/geometry/kernel'
@@ -14,6 +14,8 @@ import {
   ridgeCorner,
   finishBore,
   generalEdgeFinish,
+  smoothEdgeFinish,
+  taperedEdgeRound,
   booleanNurbsBrep,
   checkSolidClearance,
   assembleSolids,
@@ -37,6 +39,23 @@ function orGeneral(m: NurbsBrep, edges: number[], size: number, kind: 'fillet' |
     return generalEdgeFinish(m, edges, size, kind).model
   }
 }
+/**
+ * The sizes at the first and the second vertex of one edge. A query with a direction names its ends:
+ * the first size is where the direction starts.
+ */
+function alongEdge(
+  m: NurbsBrep,
+  selection: number[] | BrepEdgeQuery,
+  edges: number[],
+  sizes: [number, number],
+): [number, number] {
+  if (edges.length !== 1) throw Error(`Two different sizes need exactly one edge; ${edges.length} are selected`)
+  const direction = Array.isArray(selection) ? undefined : selection.direction
+  if (!direction) return sizes
+  const [a, b] = m.edges[edges[0]!]!.vertices.map(v => m.vertices[v]!.point)
+  const ahead = direction.reduce((sum, d, i) => sum + d * (b![i]! - a![i]!), 0)
+  return ahead < 0 ? [sizes[1], sizes[0]] : sizes
+}
 type Edit = Extract<
   ResolvedRushGraphNurbs['nodes'][number],
   {
@@ -49,6 +68,7 @@ type Edit = Extract<
       | 'brep_boolean'
       | 'brep_chamfer'
       | 'brep_fillet'
+      | 'brep_smooth_edge'
       | 'brep_graph_column'
       | 'brep_ruled_solid'
       | 'brep_ruled_between'
@@ -212,8 +232,19 @@ export function retainedEdit(
     case 'brep_fillet': {
       const m = body(n.input)
       const edges = selectBrepEdges(m, n.edges)
+      if (n.end_radius !== undefined && n.end_radius !== n.radius) {
+        const radii = alongEdge(m, n.edges, edges, [n.radius, n.end_radius])
+        return { model: taperedEdgeRound(m, edges[0]!, radii).model }
+      }
       const prism = () => filletNurbsBrepEdges(m, edges, n.radius, n.segments)
       return { model: orGeneral(m, edges, n.radius, 'fillet', prism) }
+    }
+    case 'brep_smooth_edge': {
+      const m = body(n.input)
+      const edges = selectBrepEdges(m, n.edges)
+      const sizes: [number, number] = [n.setback, n.end_setback ?? n.setback]
+      const setbacks = sizes[0] === sizes[1] ? sizes : alongEdge(m, n.edges, edges, sizes)
+      return { model: smoothEdgeFinish(m, edges, setbacks).model }
     }
     case 'brep_ruled_solid': {
       const { model, ...report } = makeRuledSolid(

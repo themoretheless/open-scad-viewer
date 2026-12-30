@@ -244,6 +244,7 @@ fn partition_impl(
             .splice(coedge..=coedge, replacements);
     }
     model.inherit_topology_ids(&[source]);
+    keep_names(source, &mut model, &child_edges, vertex);
     if authored.is_some() {
         // Rebuilding identity must not discard unrelated tolerance/sew policy.
         let ids: std::collections::BTreeSet<_> = model
@@ -303,6 +304,50 @@ fn partition_impl(
         source_parameter: parameter,
         cells,
     })
+}
+
+/// A piece may lie on another free edge that is not sewn to it yet. Geometry
+/// alone then takes one for the other, but here every entity except the pieces
+/// and their common vertex is known to be the one it was. Where no edges are mixed up,
+/// the names stay as geometry gave them.
+fn keep_names(source: &Model, model: &mut Model, pieces: &[usize; 2], vertex: usize) {
+    let old = &source.1;
+    let made = [
+        model.1.vertices[vertex],
+        model.1.edges[pieces[0]],
+        model.1.edges[pieces[1]],
+    ];
+    let kept =
+        (0..old.edges.len()).all(|i| pieces.contains(&i) || model.1.edges[i] == old.edges[i]);
+    let parent = old.edges[pieces[0]];
+    let mut new = (model.1.lineage.iter())
+        .filter(|record| record.entity_kind == "edge" && !old.lineage.contains(record));
+    let mixed = new.any(|record| {
+        let piece = |id: &crate::TopoId| made.contains(id);
+        let (own, all) = (
+            record.parents == [parent],
+            record.children.iter().all(piece),
+        );
+        if own {
+            !all
+        } else {
+            record.children.iter().any(piece)
+        }
+    });
+    if !mixed && kept {
+        return;
+    }
+    if made
+        .iter()
+        .any(|id| old.vertices.contains(id) || old.edges.contains(id))
+    {
+        return;
+    }
+    let mut names = old.clone();
+    names.vertices.push(made[0]);
+    names.edges[pieces[0]] = made[1];
+    names.edges.push(made[2]);
+    model.1 = names;
 }
 
 #[cfg(test)]

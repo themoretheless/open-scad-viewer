@@ -164,6 +164,31 @@ fn has_boundary(model: &Model, shell: usize) -> Result<bool> {
     }))
 }
 
+/// Share of the parameters of a face its two sides at a seam lie apart at least.
+const SEAM_APART: f64 = 0.01;
+
+/// Two uses of one loop become a seam when they are the far ends of one face.
+/// A slit, whose sides lie on each other on the surface too, does not.
+fn own_loop(source: &Model, own: Use, other: Use, links: usize) -> Result<()> {
+    if own.wire != other.wire {
+        return Ok(());
+    }
+    let surface = &source.faces[own.face].surface;
+    let middle = |at: Use| -> Result<[f64; 2]> {
+        let coedge = &source.loops[at.wire].coedges[at.slot];
+        source.coedge_uv_sampler(coedge).and_then(|uv| uv(0.5)).map_err(wrap)
+    };
+    let [a, b] = [middle(own)?, middle(other)?];
+    let clock = [&surface.knots_u, &surface.knots_v].map(|k| k[k.len() - 1] - k[0]);
+    let apart = (0..2).any(|i| (a[i] - b[i]).abs() > SEAM_APART * clock[i]);
+    if links == 1 && apart {
+        return Ok(());
+    }
+    Err(refuse(
+        "Sewing two uses of one loop needs explicit seam ownership",
+    ))
+}
+
 /// Author the candidate. Directions are chosen by the nearer end and nothing
 /// here is trusted: `verify_sewn_chain` re-derives every expectation.
 fn build(source: &Model, dropped: usize, links: &[usize]) -> Result<(Model, SewnChain, usize)> {
@@ -189,10 +214,8 @@ fn build(source: &Model, dropped: usize, links: &[usize]) -> Result<(Model, Sewn
     if links.iter().any(|&link| table[link][0].shell != kept_shell) {
         return Err(refuse("Chain links belong to different shells"));
     }
-    if links.iter().any(|&link| table[link][0].wire == own.wire) {
-        return Err(refuse(
-            "Sewing two uses of one loop needs explicit seam ownership",
-        ));
+    for &link in links {
+        own_loop(source, own, table[link][0], count)?;
     }
     let mut touched = links.to_vec();
     touched.push(dropped);

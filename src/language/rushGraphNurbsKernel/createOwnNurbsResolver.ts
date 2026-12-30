@@ -34,6 +34,7 @@ import {
   createCappedBrepLoftSurfaces,
   createCappedBrepLoftWithCaps,
   createNaturalBrepSectionLoft,
+  createProfileBrepLoft,
   createRationalBrepSectionLoft,
   createProgressiveBrepProfileBody,
   createProgressiveMiterBrepProfileBody,
@@ -3083,6 +3084,15 @@ export function createOwnNurbsResolver(
               data: createRationalBrepSectionLoft(n.sections.map(section => section.map(loop => loop.map(needCurve)))),
             }
             break
+          case 'brep_profile_loft':
+            result = {
+              kind: 'brep',
+              data: createProfileBrepLoft(
+                n.sections.map(s => s.map(r => r.map(needCurve))),
+                n.heights,
+              ),
+            }
+            break
           case 'brep_natural_loft':
             result = {
               kind: 'brep',
@@ -4139,6 +4149,7 @@ export function createOwnNurbsResolver(
           case 'brep_boolean':
           case 'brep_chamfer':
           case 'brep_fillet':
+          case 'brep_smooth_edge':
           case 'brep_ruled_solid':
           case 'brep_ruled_boolean':
           case 'brep_ruled_slice':

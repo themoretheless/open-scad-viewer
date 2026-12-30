@@ -163,7 +163,9 @@ pub(super) fn boolean_impl(
         // Solids that touch along an edge are separate bodies there; polygons cannot tell
         // which of the four faces belong together.
         let pinched = error.message.contains("on-manifold edge");
-        if retry_seams && (pinched || error.code == "BREP_RESOURCE_LIMIT") {
+        // Straight edges may bound a twisted wall.
+        let twisted = error.message.contains("requires planar faces");
+        if retry_seams && (pinched || twisted || error.code == "BREP_RESOURCE_LIMIT") {
             general_boolean(a, b, operation).map_err(|_| error)
         } else {
             Err(error)

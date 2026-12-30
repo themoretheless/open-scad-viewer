@@ -283,7 +283,7 @@ fn pair(
     let ends: Vec<V3> = (corners[0].intersection(&corners[1]))
         .map(|v| model.vertices[*v].point)
         .collect();
-    let cells = match crossings(sites, (&[], &ends), 100. * near, guard) {
+    let cells = match crossings(sites, (&[], &ends), &|_, _| Ok(None), 100. * near, guard) {
         // It may touch the next face of a smooth wall there.
         Err(e) if is_touching(&e) && !ends.is_empty() => return Ok(()),
         Err(e) if is_touching(&e) => return Err(in_the_way()),

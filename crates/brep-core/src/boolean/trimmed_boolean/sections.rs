@@ -99,8 +99,13 @@ impl Work<'_> {
             let start = if begin.touch {
                 begin.start()
             } else {
-                let uv = Carrier::across(pair.carriers, begin.uv, begin.point, begin.into)?
-                    .ok_or_else(|| unsupported("A section has no start on an edge"))?;
+                // A node on a seam may lie a rounding error past the end of the
+                // parameters; its own places on both faces are as good then.
+                let uv = Carrier::across(pair.carriers, begin.uv, begin.point, begin.into)?;
+                let uv = uv.unwrap_or(begin.uv);
+                if dist(pair.carriers[1].point(uv[1])?, begin.point) > self.near {
+                    return Err(unsupported("A section has no start on an edge"));
+                }
                 pair.spot(uv, Some(begin.into))?
             };
             if dist(start.point, begin.point) > self.near {
@@ -122,6 +127,14 @@ impl Work<'_> {
         let cells = crossings(
             [sites[0], sites[1]],
             (&common, touches),
+            &|start, at| {
+                for trace in &traces {
+                    if let Some(there) = pair.beside_trace(trace, start, at)? {
+                        return Ok(Some(there));
+                    }
+                }
+                Ok(None)
+            },
             100. * self.near,
             guard,
         )?;

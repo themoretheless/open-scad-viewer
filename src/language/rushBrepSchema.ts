@@ -329,9 +329,18 @@ export const brepEdits = [
       input: id,
       edges: brepEdgeSelection,
       radius: scalar,
+      end_radius: scalar.optional(),
       segments: z.number().int().min(2).max(32).default(12),
     })
     .strict(),
+  z.strictObject({
+    id,
+    op: z.literal('brep_smooth_edge'),
+    input: id,
+    edges: brepEdgeSelection,
+    setback: scalar,
+    end_setback: scalar.optional(),
+  }),
   z
     .object({
       id,

@@ -96,7 +96,7 @@ it('refuses sections that no rulings join without changing them', async () => {
   // Another hole than below.
   const solid = structuredClone(sketches)
   solid[1]!.retainedProfile!.loops.splice(1)
-  expect(() => createRuledSketchLoft(solid, ['base', 'top'])).toThrow(/equally many holes/)
+  expect(() => createRuledSketchLoft(solid, ['base', 'top'])).toThrow(/no hole to lead to/)
   const tilted = structuredClone(sketches)
   tilted[1]!.plane!.u = [0, 0, 1]
   expect(() => createRuledSketchLoft(tilted, ['base', 'top'])).toThrow(/one side of the next section's plane/)
@@ -128,5 +128,27 @@ it('joins sections in tilted planes and keeps them through STEP', async () => {
     expect(back.faces).toHaveLength(brep.faces.length)
     expect(analyzeNurbsBrep(back).signedVolumeMm3).toBeCloseTo(90 * Math.PI, 5)
   }
+  expect(sketches).toEqual(before)
+})
+it('leads one outline to two sketches of the next plane and keeps the fork through STEP', async () => {
+  await warmGeometryKernel()
+  const above = { origin: [0, 0, 20], u: [1, 0, 0], v: [0, 1, 0] }
+  // The second circle is drawn in the same plane from another origin.
+  const aside = { origin: [12, 0, 20], u: [0, 1, 0], v: [-1, 0, 0] }
+  const round = (id: string, center: [number, number], radius: number, plane?: unknown) =>
+    ({ id, name: id, closed: true, points: [], analytic: { kind: 'circle', center, radius }, plane }) as DirectSketch
+  const sketches = [round('base', [0, 0], 10), round('left', [-12, 0], 4, above), round('right', [0, 0], 4, aside)]
+  const before = structuredClone(sketches)
+  const { brep, mesh } = createRuledSketchLoft(sketches, ['base', 'left', 'right'])
+  expect(brep.bodies).toHaveLength(1)
+  const volume = analyzeNurbsBrep(brep).signedVolumeMm3
+  expect(volume).toBeCloseTo(5145.186, 2)
+  expect(mesh.indices.length).toBeGreaterThan(0)
+  const down = createRuledSketchLoft(sketches, ['left', 'right', 'base']).brep
+  expect(analyzeNurbsBrep(down).signedVolumeMm3).toBeCloseTo(volume, 3)
+  const back = importDirectStepV3(exportDirectStepV3(brep).text).model
+  expect(back.faces).toHaveLength(brep.faces.length)
+  expect(analyzeNurbsBrep(back).signedVolumeMm3).toBeCloseTo(volume, 4)
+  expect(() => createRuledSketchLoft(sketches, ['left', 'right'])).toThrow(/two or more planes/)
   expect(sketches).toEqual(before)
 })

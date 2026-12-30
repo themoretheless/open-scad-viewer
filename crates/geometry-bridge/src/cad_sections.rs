@@ -180,6 +180,44 @@ fn exact_similarity(a: &[Vec<Curve>], b: &[Vec<Curve>]) -> Option<(f64, [f64; 2]
     exact.then_some((scale, offset))
 }
 
+/// Neighbouring sketches in one plane are one section of several outlines. None when every
+/// sketch has a plane of its own and one region with equally many holes.
+fn branching(profiles: &[&Value]) -> Result<Option<brep_core::Model>> {
+    let mut sections: Vec<brep_core::LoftSection> = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        let [origin, x, y] = plane(profile)?;
+        let mut loops = section_loops(profile)?;
+        if let Some(last) = sections.last_mut() {
+            let to = last.plane;
+            let normal = cross(to.x, to.y);
+            let delta: [f64; 3] = std::array::from_fn(|i| origin[i] - to.origin[i]);
+            let level = dot(x, normal).abs().max(dot(y, normal).abs()) <= 1e-9;
+            if level && dot(delta, normal).abs() <= 1e-9 {
+                for p in (loops.iter_mut().flatten()).flat_map(|c| &mut c.control_points) {
+                    let place = |axis: [f64; 3]| {
+                        p[0] * dot(x, axis) + p[1] * dot(y, axis) + dot(delta, axis)
+                    };
+                    *p = vec![place(to.x), place(to.y)];
+                }
+                last.loops.append(&mut loops);
+                continue;
+            }
+        }
+        sections.push(brep_core::LoftSection {
+            loops,
+            plane: brep_core::LoftPlane { origin, x, y },
+        });
+    }
+    let count = sections[0].loops.len();
+    if sections.len() == profiles.len() && sections.iter().all(|s| s.loops.len() == count) {
+        return Ok(None);
+    }
+    if sections.len() < 2 {
+        return Err(input("Choose loft sections in two or more planes."));
+    }
+    brep_core::branching_loft(&sections, 1e-7).map(Some)
+}
+
 /// Solid between closed sections of any boundary curves.
 fn profile_loft(profiles: &[&Value]) -> Result<brep_core::Model> {
     let [origin, u, v] = plane(profiles[0])?;
@@ -310,7 +348,10 @@ pub fn ruled(v: Value) -> Result<Value> {
     };
     let model = match polygonal {
         Some(model) => model,
-        None => profile_loft(&profiles)?,
+        None => match branching(&profiles)? {
+            Some(model) => model,
+            None => profile_loft(&profiles)?,
+        },
     };
     let mesh = super::brep::nurbs(&model, 4)?.built.mesh;
     Ok(value_codec::json!({"brep":model,"mesh":mesh}))

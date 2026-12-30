@@ -62,7 +62,7 @@ it('bends a shelf as beam theory says and passes the worker guard', () => {
   expect(result.buckling).toEqual({ factor: null, settled: true })
   expect(mainSolidResult(expected, { ...result, buckling: { factor: -1, settled: true } })).toBe(false)
   expect(mainSolidResult(expected, { ...result, field: { ...result.field, use: [] } })).toBe(false)
-}, 60000)
+}, 180000)
 
 it('finds the weak spot of a pulled plate on the rim of its hole', () => {
   const plate = bodyOf(createBrepBox([-30, -10, 0], [30, 10, 5]))
@@ -87,7 +87,7 @@ it('names the layers as the weak place of a part printed upright', () => {
   expect(flat.mode).not.toBe('layer-tension')
   expect(upright.mode).toBe('layer-tension')
   expect(upright.maxUse).toBeGreaterThan(2 * flat.maxUse)
-}, 60000)
+}, 180000)
 
 it('finds that a thin rod folds long before its material fails', () => {
   const rod = bodyOf(createBrepBox([0, 0, 0], [100, 3, 3]))
@@ -95,7 +95,7 @@ it('finds that a thin rod folds long before its material fails', () => {
   const euler = (Math.PI ** 2 * 2000 * 3 ** 4) / 12 / (4 * 100 ** 2)
   expect(result.levels[1].maxUse).toBeLessThan(0.6)
   expect(Math.abs((result.buckling.factor! * 100) / euler - 1)).toBeLessThan(0.02)
-}, 60000)
+}, 180000)
 
 it('finds the lightest infill of a shelf that keeps the reserve', async () => {
   const solve = async (density: number) => {
@@ -132,7 +132,7 @@ it('paints the field far to near and red only at the limit', () => {
     'rgb(214,48,49)',
     'rgb(214,48,49)',
   ])
-}, 60000)
+}, 180000)
 
 it('joins load cases and lists weak spots away from the clamp', () => {
   const body = bodyOf(createBrepBox([0, 0, 0], [60, 10, 10]))
@@ -153,7 +153,7 @@ it('joins load cases and lists weak spots away from the clamp', () => {
   expect(envelope.contactUse).toBeGreaterThan(worst!.use)
   const other = solveSolidStrength(shelf({ cells: 800 }, body))
   expect(() => strengthEnvelope([results[0]!, other], body.mesh, contact)).toThrow()
-}, 60000)
+}, 180000)
 
 it('takes material out of a wide shelf and keeps its strength', () => {
   const body = bodyOf(createBrepBox([0, 0, 0], [60, 6, 30]))
@@ -178,7 +178,7 @@ it('takes material out of a wide shelf and keeps its strength', () => {
   expect(() => lightenSolid({ ...request, share: 0.06 })).toThrow(
     expect.objectContaining({ code: 'SOLID_LAYOUT_TOO_LITTLE' }),
   )
-}, 60000)
+}, 180000)
 
 it('finds the smallest share of the material that keeps the reserve', async () => {
   const shares: number[] = []

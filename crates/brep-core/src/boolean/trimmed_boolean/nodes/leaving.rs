@@ -176,6 +176,11 @@ impl Work<'_> {
         let spread = (0.5 * (a - c)).hypot(b);
         // Along the main directions it rises by these amounts.
         let (high, low) = (middle + spread, middle - spread);
+        let size = self.sites[0][corners[0].face].size();
+        let size = size.min(self.sites[1][corners[1].face].size());
+        if high.max(-low) * size < ALIKE {
+            return self.higher(corners, n, [x, y], size);
+        }
         if high <= 0. || low >= 0. || high.min(-low) < SADDLE * high.max(-low) {
             return Ok(Vec::new());
         }
@@ -184,6 +189,74 @@ impl Work<'_> {
         Ok([first + aside, first - aside]
             .map(|angle| add(scale(x, angle.cos()), scale(y, angle.sin())))
             .to_vec())
+    }
+
+    /// The same for faces that also bend alike at the node: the height of one over the other
+    /// changes its sign there on the way around the node.
+    fn higher(&self, corners: [&Corner; 2], n: V3, [x, y]: [V3; 2], size: f64) -> Result<Vec<V3>> {
+        const AROUND: usize = 72;
+        let carriers = [0, 1].map(|k| &self.sites[k][corners[k].face].carrier);
+        let node = carriers[0].point(corners[0].uv)?;
+        let way = |angle: f64| add(scale(x, angle.cos()), scale(y, angle.sin()));
+        // None beyond the end of a surface.
+        let height = |angle: f64, reach: f64| -> Option<f64> {
+            let p = add(node, scale(way(angle), reach));
+            let ends = [-reach, reach].map(|h| add(p, scale(n, h)));
+            let up = Curve {
+                degree: 1,
+                knots: vec![0., 0., 1., 1.],
+                control_points: ends.map(|p| p.to_vec()).to_vec(),
+                weights: vec![1.; 2],
+                periodic: false,
+            };
+            let mut over = [0.; 2];
+            for k in [0, 1] {
+                over[k] = 2. * reach * carriers[k].pierced(&up, (0.5, corners[k].uv)).ok()??.0;
+            }
+            Some(over[0] - over[1])
+        };
+        let turn = std::f64::consts::TAU / AROUND as f64;
+        // Seen from two distances, the direction at the node itself follows.
+        let zeros = |reach: f64| -> Vec<f64> {
+            let told: Vec<_> = (0..=AROUND)
+                .map(|i| (i as f64 + 0.31) * turn)
+                .map(|a| (a, height(a, reach).filter(|h| h.abs() > self.near * 1e-3)))
+                .collect();
+            let mut out = Vec::new();
+            for w in told.windows(2) {
+                let ((from, Some(low)), (to, Some(up))) = (w[0], w[1]) else {
+                    continue;
+                };
+                if low * up > 0. {
+                    continue;
+                }
+                let mut range = [from, to];
+                for _ in 0..50 {
+                    let a = range[0].midpoint(range[1]);
+                    let Some(h) = height(a, reach) else { break };
+                    range[usize::from(h * low < 0.)] = a;
+                }
+                out.push(range[0].midpoint(range[1]));
+            }
+            out
+        };
+        let (far, close) = (zeros(0.04 * size), zeros(0.02 * size));
+        // Along an edge that both faces hold the heights only fall to zero; what changes its
+        // sign there at one distance does not at the other.
+        let ways: Vec<V3> = (close.iter())
+            .filter_map(|c| {
+                let f = far.iter().find(|f| (*f - c).abs() < 0.5 * turn)?;
+                Some(way(2. * c - f))
+            })
+            .collect();
+        // Every line is walked both ways by the caller.
+        let mut lines: Vec<V3> = Vec::new();
+        for d in ways {
+            if lines.iter().all(|l| dot(*l, d) > -1. + 1e-6) {
+                lines.push(d);
+            }
+        }
+        Ok(lines)
     }
 
     /// Edges of two faces that lie on the carrier of the other one.

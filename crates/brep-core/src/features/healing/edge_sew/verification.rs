@@ -292,11 +292,7 @@ fn verify_loops(
                 };
                 let link = links[index];
                 let other = table[link][0];
-                if other.wire == own.wire {
-                    return Err(refuse(
-                        "Sewing two uses of one loop needs explicit seam ownership",
-                    ));
-                }
+                own_loop(source, own, other, count)?;
                 let reversed = old.reversed ^ !forward[index];
                 if child.edge != edge_map(link)
                     || child.reversed != reversed

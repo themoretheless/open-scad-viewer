@@ -505,12 +505,41 @@ impl Section<'_> {
         Ok(())
     }
 
+    /// A place between the known ones around a parameter.
     fn known(&self, t: f64, side: usize) -> Uv {
-        let nearest = |a: &&Station, b: &&Station| (a.t - t).abs().total_cmp(&(b.t - t).abs());
-        self.stations
-            .iter()
-            .min_by(nearest)
-            .map_or([0.; 2], |s| s.uv[side])
+        let touches = self.touches.iter().map(|x| &x.at);
+        let all = || self.stations.iter().chain(touches.clone());
+        let below = (all().filter(|s| s.t <= t)).max_by(|a, b| a.t.total_cmp(&b.t));
+        let above = (all().filter(|s| s.t > t)).min_by(|a, b| a.t.total_cmp(&b.t));
+        match (below, above) {
+            (Some(a), Some(b)) => {
+                let part = (t - a.t) / (b.t - a.t);
+                let (p, q) = (a.uv[side], b.uv[side]);
+                std::array::from_fn(|k| p[k] + part * (q[k] - p[k]))
+            }
+            (Some(s), None) | (None, Some(s)) => s.uv[side],
+            (None, None) => [0.; 2],
+        }
+    }
+
+    /// The foot of a point of the section on one carrier, from a place beside it. The
+    /// continuation of a surface may come round to another foot: then from the known places.
+    fn foot_beside(
+        &self,
+        (t, p, speed): (f64, V3, V3),
+        side: usize,
+        close: Option<Uv>,
+        tolerance: f64,
+    ) -> Result<[Uv; 2]> {
+        let carrier = self.carriers[side];
+        let near = close.and_then(|uv| carrier.foot(p, speed, uv).ok());
+        if let Some(found) = near
+            && dist(carrier.point(found[0])?, p) <= tolerance
+        {
+            return Ok(found);
+        }
+        let found = carrier.foot(p, speed, self.known(t, side));
+        found.or_else(|e| near.ok_or(e))
     }
 
     /// The three-dimensional curve between two known points.
@@ -582,6 +611,17 @@ impl Section<'_> {
             self.stations.first()?.uv[0][across],
             self.stations.last()?.uv[0][across],
         );
+        // An end next to a knot would leave a piece too short for a direction.
+        let [low, high] = rail.domain();
+        let settled = |x: f64| {
+            (rail.knots.iter().copied())
+                .find(|k| (k - x).abs() <= 1e-5 * (high - low))
+                .unwrap_or(x)
+        };
+        let (from, to) = (settled(from), settled(to));
+        if from == to {
+            return None;
+        }
         let mut rail = rail.trim(from.min(to), from.max(to)).ok()?;
         if from > to {
             rail = rail.reverse().ok()?;
@@ -644,7 +684,8 @@ impl Section<'_> {
         }
         let place = |t: f64, start: Uv| -> Result<Uv> {
             let p = at(&curve.evaluate_validated(t)?.point);
-            Ok(carrier.foot(p, [0.; 3], start)?[0])
+            let near = 1e-6 * carrier.size;
+            Ok(self.foot_beside((t, p, [0.; 3]), side, Some(start), near)?[0])
         };
         let [a, b] = curve.domain();
         let steps = (1. / STRIDE) as usize;
@@ -727,11 +768,8 @@ impl Section<'_> {
             &mut |t| {
                 let (p, d) = moving(curve, t)?;
                 let stride = STRIDE * (curve.domain()[1] - curve.domain()[0]);
-                let start = match last {
-                    Some((s, uv)) if (s - t).abs() < stride => uv,
-                    _ => self.known(t, side),
-                };
-                let [uv, slope] = carrier.foot(p, d, start)?;
+                let close = last.filter(|(s, _)| (s - t).abs() < stride).map(|x| x.1);
+                let [uv, slope] = self.foot_beside((t, p, d), side, close, tolerance)?;
                 last = Some((t, uv));
                 Ok((uv.to_vec(), slope.to_vec()))
             },

@@ -105,6 +105,9 @@ fn direct_modifiers_have_dimensional_arguments_and_persistent_selectors() {
         "brep_join_edges(1,8)",
         "brep_round_edge(3,1mm)",
         "brep_bevel_edge(1,1mm)",
+        "brep_fillet([1],1mm,end_radius:0.2cm)",
+        "brep_smooth_edge([1],1mm)",
+        "brep_smooth_edge({direction:[0,0,1]},1mm,2mm)",
         "brep_history_start().brep_history_checkout(0)",
         "brep_history_start().brep_offset_face(1,2mm).brep_history_suppress(0,true)",
         "brep_history_start().brep_history_move(1,0).brep_history_remove(1)",
@@ -130,6 +133,9 @@ fn direct_modifiers_have_dimensional_arguments_and_persistent_selectors() {
 #[test]
 fn reject_misdimensioned_edits_before_calling_geometry() {
     for cmd in [
+        "brep_fillet([1],1mm,end_radius:2deg)",
+        "brep_smooth_edge([1],1deg)",
+        "brep_smooth_edge([1],1mm,2deg)",
         "brep_offset_face(0,1deg)",
         "brep_offset_face(1mm,2mm)",
         "brep_offset_face(\"e:0123456789abcdef0123456789abcdef\",1mm)",

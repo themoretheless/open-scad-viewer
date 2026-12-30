@@ -373,7 +373,12 @@ fn beside(
     {
         let Some(k) = pieces[i].arc else { continue };
         let f = &found[k];
-        let spot = f.spots[f.spots.len() / 2];
+        // Where both faces have one tangent plane neither side is inside.
+        let half = f.spots.len() / 2;
+        let nearest = (f.spots.iter().enumerate())
+            .filter(|(_, s)| !s.touch)
+            .min_by_key(|(i, _)| i.abs_diff(half));
+        let Some((_, &spot)) = nearest else { continue };
         let along = if forward {
             spot.along
         } else {

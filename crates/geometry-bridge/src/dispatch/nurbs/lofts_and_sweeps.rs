@@ -13,6 +13,7 @@ pub(super) const OPS: &[&str] = &[
     "brep_nurbs_rational_section_loft",
     "brep_nurbs_progressive_profile_body",
     "brep_nurbs_ruled_loft",
+    "brep_nurbs_profile_loft",
 ];
 
 pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
@@ -65,8 +66,37 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
             let sections = field::<Vec<Vec<[f64; 3]>>>(&v, "sections")?;
             encode(brep_core::analytic::ruled_loft_indexed(&sections)?)
         }
+        "brep_nurbs_profile_loft" => handle_profile_loft(&v),
         _ => unreachable!("lofts_and_sweeps admits only its OPS"),
     }
+}
+
+/// Level sections of any number of outlines and holes, each with its height.
+fn handle_profile_loft(v: &Value) -> Result<Value> {
+    let sections = field::<Vec<Vec<Vec<Curve>>>>(v, "sections")?;
+    let heights = field::<Vec<f64>>(v, "heights")?;
+    if sections.len() != heights.len() {
+        return Err(input("A loft needs one height for every section"));
+    }
+    let mut level = Vec::with_capacity(sections.len());
+    for (mut loops, height) in sections.into_iter().zip(heights) {
+        for curve in loops.iter_mut().flatten() {
+            curve.validate()?;
+            for p in &mut curve.control_points {
+                if p.len() == 3 && p[2] == 0. {
+                    p.pop();
+                }
+                if p.len() != 2 {
+                    return Err(input("Loft outlines are curves in the plane XY"));
+                }
+            }
+        }
+        level.push(brep_core::LoftSection {
+            loops,
+            plane: brep_core::LoftPlane::level(height),
+        });
+    }
+    encode(brep_core::branching_loft(&level, 1e-7)?)
 }
 
 fn handle_capped_loft_with_caps(v: &Value) -> Result<Value> {

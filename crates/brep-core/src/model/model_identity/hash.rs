@@ -354,6 +354,10 @@ impl Model {
             let mut edge_owners = vec![BTreeSet::new(); edges.len()];
             let mut loop_owners = vec![BTreeSet::new(); loops.len()];
             let mut face_owners = vec![BTreeSet::new(); faces.len()];
+            // Free edges of one shell may lie on each other until they are sewn;
+            // the faces beside them tell them apart.
+            let mut vertex_faces = vec![BTreeSet::new(); vertices.len()];
+            let mut edge_faces = vec![BTreeSet::new(); edges.len()];
             for (shell, key) in self.shells.iter().zip(&shells) {
                 for use_ in &shell.faces {
                     face_owners[use_.face].insert(key.clone());
@@ -378,8 +382,10 @@ impl Model {
                                 key.clone()
                             };
                             edge_owners[coedge.edge].insert(owner);
+                            edge_faces[coedge.edge].insert(faces[use_.face].clone());
                             for &vertex in &self.edges[coedge.edge].vertices {
                                 vertex_owners[vertex].insert(key.clone());
+                                vertex_faces[vertex].insert(faces[use_.face].clone());
                             }
                         }
                     }
@@ -398,6 +404,8 @@ impl Model {
             };
             qualify(&mut vertices, &vertex_owners);
             qualify(&mut edges, &edge_owners);
+            qualify(&mut vertices, &vertex_faces);
+            qualify(&mut edges, &edge_faces);
             qualify(&mut loops, &loop_owners);
             qualify(&mut faces, &face_owners);
         }

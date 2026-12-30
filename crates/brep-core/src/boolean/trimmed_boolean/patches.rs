@@ -9,12 +9,21 @@ use nurbs_core::{curve::Curve, surface::Surface};
 
 pub(super) type Uv = [f64; 2];
 
+mod bent;
+use bent::Skirt;
+
 /// Cells of one pair of faces, or of one edge and one face.
 const CELLS: usize = 60_000;
+/// So many cells are looked at with planes alone.
+const EASY: usize = 200;
+/// Cells that turn less are told apart by bent walls: those need no long sides.
+const WALLED: f64 = 0.4;
 /// Largest spread of directions inside a cell that counts as one arc.
 const SPREAD: f64 = 0.35;
 /// Smallest angle between two normals that is still a crossing.
 const CROSSING: f64 = 2e-3;
+/// The same for the small cells of two faces that nearly touch.
+const GRAZING: f64 = 1e-5;
 /// A side this much shorter than the other is not divided for its bend.
 const SHORT: f64 = 1e-2;
 /// Smallest cell relative to its surface piece.
@@ -567,22 +576,45 @@ fn outside(site: &Site, piece: &Patch, height: f64) -> bool {
     piece.size() <= 0.16 * height && matches!(site.holds(piece.middle()), Ok(Some(false)))
 }
 
-/// Every place where two surfaces meet, one point for each small cell.
+/// The place of a followed section next to a point, sought from places on both faces.
+pub(super) type Followed<'a> = &'a dyn Fn([Uv; 2], V3) -> Result<Option<V3>>;
+
+/// Every place where two surfaces meet, one point for each small cell. Cells may be left
+/// out along the sections that are followed already.
 pub(super) fn crossings(
     [first, second]: [&Site; 2],
     common: (&[&Curve], &[V3]),
+    followed: Followed,
     height: f64,
     guard: &mut BudgetGuard,
 ) -> Result<Vec<Cell>> {
-    let touching = || unsupported(TOUCHING);
-    let pairs = meeting(&first.bounds, &second.bounds, 0.)
-        .ok_or_else(|| unsupported("Two faces have too many pieces next to each other"))?;
     // A line of contact that runs across the nets of both faces takes many small cells.
     let most = if common.0.is_empty() {
         CELLS
     } else {
         8 * CELLS
     };
+    // Faces that bend alike are told apart by bent walls, others that touch along an
+    // edge by long narrow strips: what does not get far soon is left to the strips.
+    for (walled, most) in [(true, most / 8), (false, most)] {
+        let how = (height, walled, most);
+        if let Some(found) = searched([first, second], common, followed, how, guard)? {
+            return Ok(found);
+        }
+    }
+    Err(unsupported(TOUCHING))
+}
+
+/// The crossings, or none when there are too many cells to look at.
+fn searched(
+    [first, second]: [&Site; 2],
+    common: (&[&Curve], &[V3]),
+    followed: Followed,
+    (height, walled, most): (f64, bool, usize),
+    guard: &mut BudgetGuard,
+) -> Result<Option<Vec<Cell>>> {
+    let pairs = meeting(&first.bounds, &second.bounds, 0.)
+        .ok_or_else(|| unsupported("Two faces have too many pieces next to each other"))?;
     let (mut found, mut cells) = (Vec::new(), 0usize);
     let mut open: Vec<(Patch, Patch)> = Vec::new();
     let mut pairs = pairs.into_iter().rev();
@@ -600,7 +632,13 @@ pub(super) fn crossings(
             let along = cross(n.axis, m.axis);
             let sine = norm(along);
             let angle = sine.atan2(dot(n.axis, m.axis).abs());
-            if n.spread.max(m.spread) < SPREAD && angle > n.spread + m.spread + CROSSING {
+            // Where most of the angles are small, a small one counts too.
+            let least = if walled && cells > EASY {
+                GRAZING
+            } else {
+                CROSSING
+            };
+            if n.spread.max(m.spread) < SPREAD && angle > n.spread + m.spread + least {
                 bent = false;
                 let start = [p.middle(), q.middle()];
                 let (at, along) = (common_middle(&p.hull, &q.hull), scale(along, 1. / sine));
@@ -624,16 +662,41 @@ pub(super) fn crossings(
             continue;
         }
         cells += 1;
+        // The dearer look only where the plain one gets nowhere.
+        let wall = (bent && walled && cells > EASY)
+            .then(|| bent::wall(&p, &q))
+            .flatten();
+        let thin = wall.as_ref().is_some_and(|w| w.layer <= height);
+        if wall.is_some_and(|w| w.between) {
+            continue;
+        }
+        // A section in so thin a layer is as good as the one that passes there, which often
+        // runs between two cells.
+        if thin && p.size().max(q.size()) <= 2e-3 * p.root.min(q.root) {
+            let at = common_middle(&p.hull, &q.hull);
+            if let Some(there) = followed([p.middle(), q.middle()], at)?
+                && dist(there, at) <= p.size() + q.size()
+            {
+                continue;
+            }
+        }
+        if thin && let Some(skirt) = bent::skirt(&p, &q, common.0)? {
+            if let Skirt::Halves(parts) = skirt {
+                open.extend(parts);
+            }
+            continue;
+        }
         if cells > most || p.depth.max(q.depth) > DEPTH {
-            return Err(touching());
+            return Ok(None);
         }
         let larger = p.size() >= q.size();
         // Beside an edge that both know, a strip gets narrow before it gets short.
+        let walls = walled && cells > EASY && p.spread().max(q.spread()) < WALLED;
         let round = |x: &Patch| {
             let [u, v] = x.sides();
             x.spread() > CROSSING || (!common.0.is_empty() && u.min(v) * x.spread() > 0.5 * height)
         };
-        if bent && (round(&p) || round(&q)) {
+        if bent && !walls && (round(&p) || round(&q)) {
             if p.spread() > q.spread() || (larger && p.spread() == q.spread()) {
                 open.extend(p.unbend().map(|p| (p, q.clone())));
             } else {
@@ -645,7 +708,7 @@ pub(super) fn crossings(
             open.extend(q.split().map(|q| (p.clone(), q)));
         }
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 /// Whether two small pieces of edges lie at one of the points where the edges are known
@@ -705,7 +768,8 @@ pub(super) fn piercings(
         }
         if let (Some(t), Some(n)) = (arc.tangent, patch.normal) {
             let height = dot(t.axis, n.axis).abs().min(1.).asin();
-            if t.spread.max(n.spread) < SPREAD && height > t.spread + n.spread + CROSSING {
+            let least = if cells > EASY { GRAZING } else { CROSSING };
+            if t.spread.max(n.spread) < SPREAD && height > t.spread + n.spread + least {
                 let start = (arc.range[0].midpoint(arc.range[1]), patch.middle());
                 if let Some((t, uv)) = carrier.pierced(curve, start)?
                     && arc.reaches(t)

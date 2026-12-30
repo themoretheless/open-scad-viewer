@@ -8,6 +8,9 @@ use nurbs_core::practical_operations::interpolate_curve_with_end_tangents;
 /// Largest turn of the section between two points, in radians.
 const TURN: f64 = 0.12;
 const POINTS: usize = 6000;
+/// Share of the longest step from which a node counts as reached where a
+/// carrier ends at its seam.
+const CLOSE: f64 = 1e-4;
 /// Turn inside one starting piece of the fitted curve.
 const PIECE: f64 = 0.7;
 
@@ -115,6 +118,21 @@ impl Pair<'_> {
         (straight(here.along) && straight(there.along)).then_some(there)
     }
 
+    /// An end that is all but reached, though it lies a rounding error past the
+    /// seam at which the parameters of a carrier stop.
+    fn beside(&self, here: &Spot, end: &End) -> Option<Spot> {
+        let mut there = end.start();
+        there.along = scale(there.along, -1.);
+        let turn = norm(cross(here.along, there.along)).atan2(dot(here.along, there.along));
+        let same = (0..2).all(|k| {
+            let clock = self.carriers[k].native;
+            (0..2).all(|i| {
+                (here.uv[k][i] - there.uv[k][i]).abs() <= CLOSE * (clock[i][1] - clock[i][0])
+            })
+        });
+        (same && turn <= TURN && dist(here.point, there.point) <= self.near).then_some(there)
+    }
+
     /// Follow the section from a spot to the first end that it reaches, or
     /// back to its start.
     pub(super) fn follow(
@@ -126,9 +144,11 @@ impl Pair<'_> {
     ) -> Result<Trace> {
         let mut spots = vec![start];
         let mut step = self.stride;
+        let mut away = false;
         loop {
             guard.tick()?;
             let here = spots[spots.len() - 1];
+            away |= dist(here.point, spots[0].point) > 2. * self.near;
             if spots.len() > POINTS || step < 1e-7 * self.stride {
                 return Err(unsupported("A section of two faces could not be followed"));
             }
@@ -138,14 +158,15 @@ impl Pair<'_> {
                 let aside = norm(sub(v, scale(here.along, s)));
                 (s > 0. && s <= 1.5 * step && aside <= self.near + 0.15 * step).then_some(s)
             };
-            // Next to its start a section cannot end at the node it left.
-            let left = (from.map(|f| ends[f].hit))
-                .filter(|_| dist(here.point, spots[0].point) <= 2. * self.near);
+            // Until it was away a section cannot end at the node it left.
+            let left = from.map(|f| ends[f].hit).filter(|_| !away);
             let mut near: Vec<(f64, usize)> = (ends.iter().enumerate())
                 .filter(|(i, e)| !e.used && Some(*i) != from && Some(e.hit) != left)
                 .filter_map(|(i, e)| before(e.point).map(|s| (s, i)))
                 .collect();
-            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // On a seam one node has an end on each side: the arriving one counts.
+            let leaves = |i: usize| dot(ends[i].into, here.along) > 0.;
+            near.sort_by(|a, b| (a.0.total_cmp(&b.0)).then(leaves(a.1).cmp(&leaves(b.1))));
             let mut target = None;
             for (_, i) in near {
                 if ends[i].touch {
@@ -155,7 +176,10 @@ impl Pair<'_> {
                     }
                     continue;
                 }
-                let there = self.ahead(&here, ends[i].point)?;
+                let there = match self.ahead(&here, ends[i].point)? {
+                    None if step < CLOSE * self.stride => self.beside(&here, &ends[i]),
+                    there => there,
+                };
                 if let Some(there) = there.filter(|t| dist(t.point, ends[i].point) <= self.near) {
                     target = Some((i, there));
                     break;
@@ -166,6 +190,12 @@ impl Pair<'_> {
                     return Err(unsupported(
                         "A section leaves a face where another one should enter it",
                     ));
+                }
+                // A last step as short as the rounding of the node has no direction.
+                while spots.len() > 1
+                    && dist(spots[spots.len() - 1].point, there.point) <= CLOSE * self.stride
+                {
+                    spots.pop();
                 }
                 spots.push(there);
                 ends[i].used = true;
@@ -192,6 +222,26 @@ impl Pair<'_> {
         }
     }
 
+    /// The point of a traced section level with a point near it.
+    pub(super) fn beside_trace(&self, trace: &Trace, start: [Uv; 2], p: V3) -> Result<Option<V3>> {
+        for w in trace.spots.windows(2) {
+            let (v, d) = (sub(p, w[0].point), sub(w[1].point, w[0].point));
+            let length = norm(d).max(1e-300);
+            let s = dot(v, d) / length;
+            let aside = norm(sub(v, scale(d, s / length)));
+            if s < 0. || s > length || aside > 0.1 * length {
+                continue;
+            }
+            let along = w[usize::from(w[0].touch)].along;
+            if let Some(uv) = Carrier::across(self.carriers, start, p, along)?
+                && self.on(trace, uv)?
+            {
+                return Ok(Some(self.carriers[0].point(uv[0])?));
+            }
+        }
+        Ok(None)
+    }
+
     /// Whether a point of the section belongs to a traced part of it.
     pub(super) fn on(&self, trace: &Trace, uv: [Uv; 2]) -> Result<bool> {
         let p = self.carriers[0].jet(uv[0])?[0];
@@ -204,7 +254,14 @@ impl Pair<'_> {
             if s < -slack || s > length + slack || aside > 0.1 * length {
                 continue;
             }
-            let there = Carrier::across(self.carriers, w[0].uv, p, w[0].along)?;
+            // Where both faces have one tangent plane no step leads anywhere, and beside
+            // such a place one from afar leads to another section.
+            let from = &w[usize::from(w[0].touch)];
+            let part = (s / length.max(1e-300)).clamp(0., 1.);
+            let start: [Uv; 2] = std::array::from_fn(|k| {
+                std::array::from_fn(|i| w[0].uv[k][i] + part * (w[1].uv[k][i] - w[0].uv[k][i]))
+            });
+            let there = Carrier::across(self.carriers, start, p, from.along)?;
             if let Some([q, _]) = there
                 && dist(self.carriers[0].jet(q)?[0], p) <= 1e-6 * length.max(self.near)
             {
@@ -272,10 +329,18 @@ impl Pair<'_> {
             stations,
             touches,
         };
-        let curve = section.curve_over(&breaks, ends, 0.2 * tolerance, guard)?;
+        // A node of an imported part may lie off its faces by a part of the tolerance.
+        let mut miss = 0f64;
+        for (point, uv) in ends.iter().zip(&uv) {
+            for (carrier, at) in self.carriers.iter().zip(uv) {
+                miss = miss.max(dist(carrier.point(*at)?, *point));
+            }
+        }
+        let slack = (1.5 * miss).clamp(0.2 * tolerance, 0.5 * tolerance);
+        let curve = section.curve_over(&breaks, ends, slack, guard)?;
         let mut sides = Vec::new();
         for (side, k) in order.into_iter().enumerate() {
-            let mut p = section.pcurve(&curve, side, 0.2 * tolerance, guard)?;
+            let mut p = section.pcurve(&curve, side, slack, guard)?;
             let n = p.control_points.len();
             p.control_points[0] = uv[0][k].to_vec();
             p.control_points[n - 1] = uv[1][k].to_vec();

@@ -359,6 +359,9 @@ export const createRuledSketchLoft = (
 }
 export const createRuledBrepLoft = (sections: [number, number, number][][]): NurbsBrep =>
   callGeometryRust('brep_nurbs_ruled_loft', { sections })
+/** Every section is a list of closed outlines and holes; each outline leads to the nearest one of the next section. */
+export const createProfileBrepLoft = (sections: NurbsCurve[][][], heights: number[]): NurbsBrep =>
+  callGeometryRust('brep_nurbs_profile_loft', { sections, heights })
 export const createFacetedBrepLoft = (sections: [number, number, number][][]): NurbsBrep =>
   callGeometryRust('brep_nurbs_faceted_loft', { sections })
 /** Planar-triangulated polyline sweep, not an analytic pipe. */

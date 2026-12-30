@@ -267,15 +267,47 @@ struct Pair {
 /// Pairs of edges that belong together, and those in doubt with the reason.
 type Pairs = (Vec<Pair>, Vec<(Pair, String)>);
 
-fn pairs(model: &Model, limit: f64, search: &mut Search) -> Result<Pairs> {
+/// Whether two edges of one face lie at far ends of it, as those of a rolled
+/// face beside its seam do. The sides of a narrow notch lie side by side.
+fn rolled(model: &Model, a: &Free, b: &Free, limit: f64) -> Result<bool> {
+    let mut at = Vec::new();
+    for edge in [a, b] {
+        let wire = &model.loops[edge.wire].coedges;
+        let Some(coedge) = wire.iter().find(|c| c.edge == edge.edge) else {
+            return Ok(false);
+        };
+        at.push(model.coedge_uv_sampler(coedge)?(0.5)?);
+    }
+    let face = model.faces.iter().find(|f| f.outer == a.wire);
+    let Some(face) = face.filter(|_| a.against == b.against) else {
+        return Ok(false);
+    };
+    // Along the face from one edge to the other, in short steps.
+    let mut way = 0.;
+    let mut last: Option<V3> = None;
+    for k in 0..=SAMPLES {
+        let share = k as f64 / SAMPLES as f64;
+        let [u, v] = [0, 1].map(|i| at[0][i] + (at[1][i] - at[0][i]) * share);
+        let p = face.surface.evaluate(u, v)?.point;
+        way += last.map_or(0., |q| dist(q, p));
+        last = Some(p);
+    }
+    Ok(way > SAMPLES as f64 * limit)
+}
+
+/// Pairs between different boundaries, or between the two ends of rolled faces.
+fn pairs(model: &Model, limit: f64, seams: bool, search: &mut Search) -> Result<Pairs> {
     let edges = free(model)?;
     let mut found: Vec<([usize; 2], f64)> = Vec::new();
     for (i, a) in edges.iter().enumerate() {
         for (j, b) in edges.iter().enumerate().skip(i + 1) {
-            if a.wire == b.wire || apart(a, b, limit) {
+            if (a.wire == b.wire) != seams || apart(a, b, limit) {
                 continue;
             }
             search.spend()?;
+            if seams && !rolled(model, a, b, limit)? {
+                continue;
+            }
             if a.length.min(b.length) <= CLEAR * limit {
                 continue;
             }
@@ -340,6 +372,89 @@ fn solidify(model: Model) -> Result<(Model, Option<String>)> {
     Ok((model, Some(refusal)))
 }
 
+fn sew(
+    model: &Model,
+    max_pair_checks: usize,
+    known: Option<(usize, &[usize])>,
+) -> Result<(Model, crate::healing::edge_sew::FreeSewReport)> {
+    let limits = FreeSewBudget {
+        user_cap_mm: model.tolerance_mm,
+        cumulative_cap_mm: f64::MAX,
+        max_candidates: 4096,
+        max_pair_checks: max_pair_checks.clamp(1, 10_000_000),
+        require_closed: false,
+    };
+    sew_free_edges_bounded(model, limits, known)
+}
+
+struct Closing {
+    model: Model,
+    met: Vec<MetGap>,
+    skipped: Vec<SkippedGap>,
+    sewn_edges: usize,
+    moved_mm: f64,
+    limits: GapBudget,
+}
+
+impl Closing {
+    /// Bring the edges of all pairs together and join them. A pair whose faces do
+    /// not meet is reported and the others go on without it.
+    fn close(&mut self, (mut open, doubtful): Pairs, guard: &mut BudgetGuard) -> Result<()> {
+        let named = |model: &Model, gap: Gap| gap.edges.map(|e| model.1.edges[e]);
+        let skip = |model: &Model, pair: &Pair, reason: String| SkippedGap {
+            edges: named(model, pair.gap),
+            gap_mm: pair.width,
+            reason,
+        };
+        for (pair, reason) in doubtful {
+            self.skipped.push(skip(&self.model, &pair, reason));
+        }
+        let staged = loop {
+            if open.is_empty() {
+                return Ok(());
+            }
+            let gaps: Vec<Gap> = open.iter().map(|p| p.gap).collect();
+            match meet(&self.model, &gaps, self.limits.max_move_mm, guard) {
+                Ok(staged) => break staged,
+                Err((Some(i), e)) if e.code != "BREP_RESOURCE_LIMIT" => {
+                    let pair = open.remove(i);
+                    self.skipped.push(skip(&self.model, &pair, e.message));
+                }
+                Err((_, e)) => return Err(e),
+            }
+        };
+        self.met.extend(open.iter().map(|p| MetGap {
+            edges: named(&self.model, p.gap),
+            gap_mm: p.width,
+        }));
+        for (old, new) in self.model.vertices.iter().zip(&staged.vertices) {
+            self.moved_mm = self.moved_mm.max(dist(old.point, new.point));
+        }
+        staged.validate()?;
+        // Two arcs of a ring share both ends, so each pair is named to the sewing.
+        let known: Vec<_> = open.iter().map(|p| named(&staged, p.gap)).collect();
+        self.model = staged;
+        for [stays, joins] in known {
+            let find = |id| self.model.1.edges.iter().position(|e| *e == id);
+            let (Some(stays), Some(joins)) = (find(stays), find(joins)) else {
+                return Err(error(SUPPRESS_UNSUPPORTED, "An edge of a gap was lost"));
+            };
+            let known = Some((joins, &[stays][..]));
+            let joined = sew(&self.model, self.limits.max_pair_checks, known);
+            let (next, _) = joined.map_err(|e| {
+                let reason = format!(
+                    "The edges of a gap were brought together but not joined: {}",
+                    e.message
+                );
+                error(SUPPRESS_UNSUPPORTED, reason)
+            })?;
+            self.model = next;
+            self.sewn_edges += 1;
+        }
+        Ok(())
+    }
+}
+
 /// Close every gap up to the given width. A gap whose faces do not meet nearby
 /// stays open and is reported with the reason.
 pub fn close_gaps(source: &Model, limits: GapBudget, budget: &Budget) -> Result<GapReport> {
@@ -358,24 +473,26 @@ pub fn close_gaps(source: &Model, limits: GapBudget, budget: &Budget) -> Result<
     let mut search = Search {
         left: max_pair_checks,
     };
-    let sew = |model: &Model, known: Option<(usize, &[usize])>| {
-        let limits = FreeSewBudget {
-            user_cap_mm: model.tolerance_mm,
-            cumulative_cap_mm: f64::MAX,
-            max_candidates: 4096,
-            max_pair_checks: max_pair_checks.clamp(1, 10_000_000),
-            require_closed: false,
-        };
-        sew_free_edges_bounded(model, limits, known)
-    };
     // What already lies together is joined first and keeps its geometry.
-    let (mut model, first) = sew(source, None)?;
-    let mut sewn_edges = first.records.len();
+    let (model, first) = sew(source, max_pair_checks, None)?;
+    let mut work = Closing {
+        model,
+        met: Vec::new(),
+        skipped: Vec::new(),
+        sewn_edges: first.records.len(),
+        moved_mm: 0.,
+        limits,
+    };
+    // A face rolled up to its own seam comes next: its ends become rings then.
+    let seams = pairs(&work.model, max_gap_mm, true, &mut search)?;
+    work.close(seams, &mut guard)?;
     let mut split_edges = 0;
     loop {
-        let ring = open_ring(&model, max_gap_mm, &mut search)?;
-        let Some(next) =
-            ring.map_or_else(|| divide(&model, max_gap_mm, &mut search), |m| Ok(Some(m)))?
+        let ring = open_ring(&work.model, max_gap_mm, &mut search)?;
+        let Some(next) = ring.map_or_else(
+            || divide(&work.model, max_gap_mm, &mut search),
+            |m| Ok(Some(m)),
+        )?
         else {
             break;
         };
@@ -387,69 +504,18 @@ pub fn close_gaps(source: &Model, limits: GapBudget, budget: &Budget) -> Result<
                 "Too many edges need a division",
             ));
         }
-        model = next;
+        work.model = next;
     }
-    let (mut open, doubtful) = pairs(&model, max_gap_mm, &mut search)?;
-    let named = |model: &Model, gap: Gap| gap.edges.map(|e| model.1.edges[e]);
-    let mut skipped: Vec<SkippedGap> = doubtful
-        .into_iter()
-        .map(|(pair, reason)| SkippedGap {
-            edges: named(&model, pair.gap),
-            gap_mm: pair.width,
-            reason,
-        })
-        .collect();
-    let joined = loop {
-        if open.is_empty() {
-            break None;
-        }
-        let gaps: Vec<Gap> = open.iter().map(|p| p.gap).collect();
-        match meet(&model, &gaps, max_move_mm, &mut guard) {
-            Ok(staged) => break Some(staged),
-            Err((_, e)) if e.code == "BREP_RESOURCE_LIMIT" => return Err(e),
-            Err((Some(i), e)) => {
-                let pair = open.remove(i);
-                skipped.push(SkippedGap {
-                    edges: named(&model, pair.gap),
-                    gap_mm: pair.width,
-                    reason: e.message,
-                });
-            }
-            Err((None, e)) => return Err(e),
-        }
-    };
-    let met = open
-        .iter()
-        .map(|p| MetGap {
-            edges: named(&model, p.gap),
-            gap_mm: p.width,
-        })
-        .collect();
-    let mut moved_mm = 0f64;
-    if let Some(staged) = joined {
-        for (old, new) in model.vertices.iter().zip(&staged.vertices) {
-            moved_mm = moved_mm.max(dist(old.point, new.point));
-        }
-        staged.validate()?;
-        // Two arcs of a ring share both ends, so each pair is named to the sewing.
-        let known: Vec<_> = open.iter().map(|p| named(&staged, p.gap)).collect();
-        model = staged;
-        for [stays, joins] in known {
-            let find = |id| model.1.edges.iter().position(|e| *e == id);
-            let (Some(stays), Some(joins)) = (find(stays), find(joins)) else {
-                return Err(error(SUPPRESS_UNSUPPORTED, "An edge of a gap was lost"));
-            };
-            let (next, _) = sew(&model, Some((joins, &[stays]))).map_err(|e| {
-                let reason = format!(
-                    "The edges of a gap were brought together but not joined: {}",
-                    e.message
-                );
-                error(SUPPRESS_UNSUPPORTED, reason)
-            })?;
-            model = next;
-            sewn_edges += 1;
-        }
-    }
+    let between = pairs(&work.model, max_gap_mm, false, &mut search)?;
+    work.close(between, &mut guard)?;
+    let Closing {
+        model,
+        met,
+        skipped,
+        sewn_edges,
+        moved_mm,
+        ..
+    } = work;
     let (model, not_solid) = solidify(model)?;
     Ok(GapReport {
         free_edges: with_rings(&model)?.len(),

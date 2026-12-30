@@ -61,6 +61,32 @@ it.each([
   expect(scene.meshes[0].indices.length).toBeGreaterThan(0)
 })
 
+const sizeArguments = { brep_fillet: '1mm,end_radius:2mm', brep_smooth_edge: '1mm,2mm' }
+it.each(['brep_fillet', 'brep_smooth_edge'] as const)('%s refuses two sizes along several edges', async op => {
+  const box = 'brep_box([0mm,0mm,0mm],[10mm,10mm,12mm])'
+  const source = `// @rush/1\nshow ${box}.${op}({direction:[0,0,1]},${sizeArguments[op]}).brep_tessellate(8)`
+  await expect(parseOpenSCAD(source)).rejects.toThrow('Two different sizes need exactly one edge; 4 are selected')
+})
+it.each([
+  ['brep_fillet', [0, 0, 1], 1, 2],
+  ['brep_fillet', [0, 0, -1], 2, 1],
+  ['brep_smooth_edge', [0, 0, 1], 1, 2],
+  ['brep_smooth_edge', [0, 0, -1], 2, 1],
+] as const)('%s starts with its first size where the direction %j starts', async (op, direction, low, high) => {
+  const angle = 'polygon_profile([[0mm,0mm],[10mm,0mm],[10mm,4mm],[4mm,4mm],[4mm,10mm],[0mm,10mm]]).brep_extrude(10mm)'
+  const query = `{direction:[${direction}],convexity:"concave"}`
+  const scene = await parseOpenSCAD(`// @rush/1\nshow ${angle}.${op}(${query},${sizeArguments[op]}).brep_tessellate(8)`)
+  const p = scene.meshes[0]!.vertices
+  // The new face leaves the wall y = 4 at x = 4 + size.
+  const size = (z: number) => {
+    let x = Infinity
+    for (let i = 0; i < p.length; i += 3)
+      if (Math.abs(p[i + 2]! - z) < 1e-6 && Math.abs(p[i + 1]! - 4) < 1e-6 && p[i]! > 4) x = Math.min(x, p[i]!)
+    return x - 4
+  }
+  expect([size(0), size(10)]).toEqual([expect.closeTo(low, 5), expect.closeTo(high, 5)])
+})
+
 it('answers edge and face queries on an exact box', () => {
   const box = createBrepBox([0, 0, 0], [4, 3, 2])
   const facts = analyzeBrepSelection(box)
