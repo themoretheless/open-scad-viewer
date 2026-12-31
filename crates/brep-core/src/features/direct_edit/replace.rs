@@ -710,7 +710,7 @@ pub(super) mod gap;
 pub(super) mod heal;
 #[path = "replace/together.rs"]
 mod together;
-pub use together::{FaceShift, ShiftFacesReport, shift_faces};
+pub use together::{FaceShift, ShiftFacesReport, bore_wall, shift_faces};
 #[path = "replace/reproject.rs"]
 pub(crate) mod reproject;
 #[path = "replace/retrim.rs"]

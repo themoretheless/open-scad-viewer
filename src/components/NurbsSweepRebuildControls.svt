@@ -5,6 +5,10 @@ import sweepResults from '../../forma-studio/project/modeling/surfaces/sweep-res
 import FormaRegion from './FormaRegion.svt'
 import sweepOrientationUi from '../../forma-studio/project/modeling/surfaces/SweepOrientation.ui?raw'
 import CadQuantityInput from './CadQuantityInput.svt'
+import SurfaceDeviationCheck from './SurfaceDeviationCheck.svt'
+import { computed } from 'svet'
+import type { DirectDocument } from '../app/directModeling'
+import type { NurbsSurface } from '../kernel/nurbsSurface'
 import type { DirectBody } from '../app/directModeling'
 import type { SolidNurbsCurve, SolidNurbsSurface } from '../kernel/solidNurbs'
 import type { SweepGuideReport } from '../kernel/sweepGuide'
@@ -22,10 +26,16 @@ const props = defineProps<{unit?:DocumentLengthUnit;
   selectedNurbsSurface?: SolidNurbsSurface
   selectedNurbsCurve?: SolidNurbsCurve
   rebuildPeriodic?: boolean
-  reduction?: { certificate: { hausdorffErrorUpper: number } } | null
+  reduction?: { certificate: { hausdorffErrorUpper: number }; document?: DirectDocument } | null
   sweepReport?: { sampledControlDeviation: number; stations: number; closedPath?: boolean } | null
 }>()
 const emit = defineEmits<{ validity: [string, boolean]; 'sweep-result': [SweepResultMode] }>()
+// The surface before and after, as soon as the new one exists.
+const rebuilt = computed((): [NurbsSurface, NurbsSurface] | null => {
+  const before = props.selectedNurbsSurface
+  const after = props.reduction?.document?.surfaces?.find(s => s.id === before?.id)
+  return before && after && props.op.startsWith('nurbs-surface') ? [before.surface, after.surface] : null
+})
 const rounded = (mm: number) => {
   const text = String(Number(Number(displayQuantity(mm, 'length', props.unit)).toPrecision(4)))
   return props.locale === 'ru' ? text.replace('.', ',') : text
@@ -77,6 +87,7 @@ const label = (ru: string, en: string) => dimensionLabel((props.locale === 'ru' 
     <small v-if="op==='nurbs-surface-rebuild'&&rebuildPeriodic">{{ label('Число точек включает повтор на шве и должно быть больше удвоенной степени.','Control count includes the seam repeat and must exceed twice the degree.') }}</small>
     <label>{{ label('Допуск отклонения, мм','Deviation tolerance, mm') }}<CadQuantityInput :unit="unit" :aria-label="label('Допуск отклонения, мм','Deviation tolerance, mm')" v-model="advanced.maxError" :locale="locale" :min="0" @validity="emit('validity','reduceError',$event)" /></label>
     <output v-if="reduction">{{ label('Верхняя граница отклонения: ','Deviation upper bound: ')+displayQuantity(reduction.certificate.hausdorffErrorUpper,'length',unit) }} {{ lengthUnitText(unit,locale==='ru') }}</output>
+    <SurfaceDeviationCheck v-if="rebuilt" :surfaces="rebuilt" active before :ru="locale==='ru'" />
     <small>{{ label('Применение доступно только при подтверждённом допуске. ID и исходная геометрия в истории сохраняются.','Apply requires an accepted tolerance certificate. Identity and the original geometry in history are preserved.') }}</small>
   </template>
 </template>

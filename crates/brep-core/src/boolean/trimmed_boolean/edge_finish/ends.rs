@@ -12,15 +12,15 @@ pub(super) struct End {
 }
 
 /// Lengths along a line, angles along an arc.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(super) struct Reach {
     /// How far the tool goes past the end of the edge.
     pub(super) beyond: f64,
     /// How far past the end of the edge the lines of contact end.
     pub(super) contacts: Uv,
-    pub(super) face: Option<usize>,
+    pub(super) faces: Vec<usize>,
     /// What cuts the tool off.
-    pub(super) limit: Option<Limit>,
+    pub(super) limits: Vec<Limit>,
     /// Where on the way out the first point of the tool reaches the end face.
     pub(super) first: f64,
 }
@@ -93,27 +93,54 @@ impl Tool<'_> {
         scale(on, if k == 0 { -1. } else { 1. })
     }
 
-    pub(super) fn end(&self, run: &Run, k: usize) -> Result<End> {
-        let (face, normal) = match self.ending(run, run.tips[k])?[..] {
-            [end] => end,
-            [] => return Err(refused("The edge fades out where its faces become smooth")),
-            _ => {
-                return Err(refused(
-                    "More than three faces meet at an end of the edge; leave the edge out",
-                ));
-            }
-        };
-        let turn = dot(normal, Self::ahead(run, k));
-        if turn.abs() < SLOPE {
-            return Err(refused("The edge ends at too flat an angle"));
+    /// The faces that end a run: one, or all planes of a tip or a pit.
+    pub(super) fn ends(&self, run: &Run, k: usize) -> Result<Vec<End>> {
+        let ending = self.ending(run, run.tips[k])?;
+        if ending.is_empty() {
+            return Err(refused("The edge fades out where its faces become smooth"));
         }
-        let flat = self.site(face)?.carrier.is_plane();
-        Ok(End {
-            face,
-            normal,
-            turn,
-            flat,
-        })
+        let ends = (ending.into_iter())
+            .map(|(face, normal)| {
+                let turn = dot(normal, Self::ahead(run, k));
+                if turn.abs() < SLOPE {
+                    return Err(refused("The edge ends at too flat an angle"));
+                }
+                let flat = self.site(face)?.carrier.is_plane();
+                Ok(End {
+                    face,
+                    normal,
+                    turn,
+                    flat,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if ends.len() > 1 && !self.tip(run, run.tips[k], &ends)? {
+            return Err(refused(
+                "More than three faces meet at an end of the edge; leave the edge out",
+            ));
+        }
+        Ok(ends)
+    }
+
+    pub(super) fn end(&self, run: &Run, k: usize) -> Result<End> {
+        (self.ends(run, k)?.pop()).ok_or_else(|| refused("The edge has no end"))
+    }
+
+    /// Whether only planes meet at a vertex, and only outer or only inner edges.
+    fn tip(&self, run: &Run, vertex: usize, ends: &[End]) -> Result<bool> {
+        let inner = run.corner.inner;
+        if run.frame.turned || ends.iter().any(|e| !e.flat || (e.turn < 0.) != inner) {
+            return Ok(false);
+        }
+        for (e, record) in self.model.edges.iter().enumerate() {
+            if !record.degenerate
+                && record.vertices.contains(&vertex)
+                && stages::is_inner(self.model, e)?.is_some_and(|x| x != inner)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Where the tool has to end, from points of its section.
@@ -124,11 +151,12 @@ impl Tool<'_> {
         (cut, wire): (&Cut, &[Curve]),
         guard: &mut BudgetGuard,
     ) -> Result<Reach> {
-        let end = self.end(run, k)?;
+        let ends = self.ends(run, k)?;
+        let end = &ends[0];
         // An arc bends away from the plane of its end, a line does not.
-        if end.flat && end.turn.abs() > 1. - 1e-12 {
+        if ends.len() == 1 && end.flat && end.turn.abs() > 1. - 1e-12 {
             return Ok(Reach {
-                face: Some(end.face),
+                faces: vec![end.face],
                 ..Reach::default()
             });
         }
@@ -140,7 +168,12 @@ impl Tool<'_> {
         if wall && figure.is_none() {
             return Err(refused("The edge ends at a wall of a free shape"));
         }
+        // Over the first of several planes that end the run.
         let bare = |p: V3| -> Result<f64> {
+            if ends.len() > 1 {
+                let over = |e: &End| dot(sub(p, v), e.normal) * e.turn.signum();
+                return Ok(ends.iter().map(over).fold(f64::NEG_INFINITY, f64::max));
+            }
             if let Some(f) = &figure {
                 return Ok(away(f, p));
             }
@@ -149,8 +182,12 @@ impl Tool<'_> {
             Ok(dot(sub(p, site.carrier.point(uv)?), site.outward(uv)?))
         };
         // Negative on the side of the run.
-        let probe = bare(add(v, scale(end.normal, 0.01 * size)))?;
-        let sign = probe.signum() * end.turn.signum();
+        let sign = if ends.len() > 1 {
+            1.
+        } else {
+            let probe = bare(add(v, scale(end.normal, 0.01 * size)))?;
+            probe.signum() * end.turn.signum()
+        };
         let (from, way) = if k == 0 { (0., -1.) } else { (run.extent, 1.) };
         let past = |at: Uv, t: f64| Self::over(run, at, from + way * t);
         let step = (FAR * size * per).min(1.5 * if run.frame.turned { 1. } else { f64::INFINITY })
@@ -207,7 +244,7 @@ impl Tool<'_> {
         for (to, &at) in out.contacts.iter_mut().zip(&cut.contacts) {
             *to = meets(at)?;
         }
-        out.face = Some(end.face);
+        out.faces = ends.iter().map(|e| e.face).collect();
         // A run around most of a circle must not reach its own start.
         let spare = if run.frame.turned {
             0.1 * (std::f64::consts::TAU - run.extent)
@@ -225,7 +262,7 @@ impl Tool<'_> {
             Ok(())
         };
         if let Some(round) = figure.filter(|_| wall && !end.flat) {
-            out.limit = Some(Limit::Round(round, sign > 0.));
+            out.limits.push(Limit::Round(round, sign > 0.));
             return Ok(out);
         }
         if !end.flat {
@@ -235,13 +272,13 @@ impl Tool<'_> {
         // Past the end the tool may go a little, so that no face of it lies in another;
         // where a wall stands or a gap is narrower than that, it ends exactly there.
         let more = (0.02 * size * per).min(0.4 * spare);
-        let gap = more * end.turn.abs() / per;
         let free = !wall && behind(&|t| t + 2. * more, guard).is_ok();
-        let p = add(
-            v,
-            scale(end.normal, if free { gap * end.turn.signum() } else { 0. }),
-        );
-        out.limit = Some(Limit::Plane(p, scale(end.normal, -end.turn.signum())));
+        for end in &ends {
+            let gap = if free { more * end.turn / per } else { 0. };
+            let p = add(v, scale(end.normal, gap));
+            let keep = scale(end.normal, -end.turn.signum());
+            out.limits.push(Limit::Plane(p, keep));
+        }
         Ok(out)
     }
 

@@ -10,6 +10,38 @@ import { warmGeometryKernel } from './geometry/kernel'
 /** Prefix of the kernel note about open shells beside the bodies; the number of faces follows. */
 const SHEETS_LEFT_OUT = 'geometry.sheet_faces_left_out:'
 
+/** Whether the read bodies have the volume, area and centroid that the author of the file states. */
+function statedMass(report: Partial<Pick<StepCapabilityReport, 'sceneTree'>>): [ru: string, en: string] | undefined {
+  const product = report.sceneTree?.products.find(product => product.validationCompared)
+  if (!product) return
+  const wrong = product.validationDiagnostics.find(row => row.property !== 'centroid')
+  if (wrong) {
+    const [stated, own] = [wrong.declared, wrong.computed].map(value => Number(value.toPrecision(6)))
+    return wrong.property === 'volume'
+      ? [
+          `в файле заявлен объём ${stated} мм³, у тела ${own} мм³`,
+          `the file states a volume of ${stated} mm³, the body has ${own} mm³`,
+        ]
+      : [
+          `в файле заявлена площадь ${stated} мм², у тела ${own} мм²`,
+          `the file states an area of ${stated} mm², the body has ${own} mm²`,
+        ]
+  }
+  if (product.validationDiagnostics.length)
+    return ['центр масс не там, где заявлено в файле', 'the centre of mass is not where the file states it']
+  const { volumeMm3, surfaceAreaMm2, centroidMm } = product.validation
+  const names: [ru: string, en: string][] = []
+  if (volumeMm3 != null) names.push(['объём', 'volume'])
+  if (surfaceAreaMm2 != null) names.push(['площадь', 'area'])
+  if (centroidMm) names.push(['центр масс', 'centre of mass'])
+  const list = (index: 0 | 1, and: string) =>
+    names
+      .map(name => name[index])
+      .join(', ')
+      .replace(/, ([^,]*)$/, ` ${and} $1`)
+  return [`${list(0, 'и')}: как заявлено в файле`, `${list(1, 'and')}: as the file states`]
+}
+
 /** What the import added, in Russian and in English. */
 export function stepImportNotice(
   before: DirectDocument,
@@ -60,6 +92,11 @@ export function stepImportNotice(
   if (refit) {
     ru.push(`файл грубее заявленной точности, рёбер и вершин пересчитано по граням — ${refit}`)
     en.push(`the file is less accurate than it declares, edges and vertices recomputed from their faces: ${refit}`)
+  }
+  const mass = statedMass(report)
+  if (mass) {
+    ru.push(mass[0])
+    en.push(mass[1])
   }
   if (report.retained === false && report.sceneTree) {
     ru.push('сборка велика для одной модели, поэтому открыта по деталям')

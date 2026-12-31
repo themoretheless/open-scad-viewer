@@ -173,6 +173,33 @@ pub struct G2Tolerance {
     pub normal: f64,
     pub tensor: f64,
 }
+/// The largest differences of position, unit normal and curvature tensor at `count` even places
+/// inside of a range of the first edge, the second edge being `range` long in its own parameter.
+/// None where a surface has no normal. Nothing is said about the points between the places.
+pub fn sampled(seam: SurfaceSeam<'_>, range: [f64; 2], count: usize) -> Result<Option<[f64; 3]>> {
+    let SurfaceSeam { a, ea, b, eb, reverse } = seam;
+    let mut worst = [0_f64; 3];
+    // Either the same side of both surfaces or the opposite one, for the whole seam.
+    let mut sides = [[0_f64; 2]; 2];
+    for i in 0..count {
+        let t = (i as f64 + 0.5) / count as f64;
+        let u = (range[0] + (range[1] - range[0]) * t).clamp(0., 1.);
+        let gap = box_distance(
+            &boundary_box(a, ea, [t, t], false)?,
+            &boundary_box(b, eb, [u, u], reverse)?,
+        )?;
+        worst[0] = worst[0].max(gap.1);
+        let (Some(x), Some(y)) = (shape(a, ea, [t, t], false)?, shape(b, eb, [u, u], reverse)?)
+        else {
+            return Ok(None);
+        };
+        for (side, d) in sides.iter_mut().zip(distances(&x, &y)?) {
+            *side = std::array::from_fn(|k| side[k].max(d[k][1]));
+        }
+    }
+    let side = usize::from(sides[1][0] < sides[0][0]);
+    Ok(Some([worst[0], sides[side][0], sides[side][1]]))
+}
 /// Inspect a supplied monotone bijection. Exceeding tolerance disproves this
 /// relation only; it does not disprove the existence of another correspondence.
 /// Exhausted work or unproved regularity returns `Unresolved`.

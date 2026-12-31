@@ -48,7 +48,7 @@ import solidLayout from '../../forma-studio/project/viewport/solid-workbench.jso
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, BodySeamsPanel, SurfaceMapPanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDeviationCheck, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, BodyCheckPanel, BodySeamsPanel, SurfaceMapPanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -139,6 +139,7 @@ import type {BrepGapReport} from '../kernel/geometry/brep/closeGaps'
 import type {FaceSeam} from '../kernel/geometry/brep/faceSeams'
 import type {SeamLimits} from '../kernel/surfaceShape'
 import {SEAM_COLORS,shownSeams} from '../app/bodySeams'
+import type {BodyCheck} from '../kernel/geometry/brep/checkBody'
 import {useSurfaceMap} from './directModeler/useSurfaceMap'
 import {formatEnclosure} from '../app/provenInterval'
 import type {SolidNurbsEditOptions} from '../kernel/solidNurbsEdit'
@@ -591,7 +592,7 @@ function startVertexDrag(e:PointerEvent,index:number){
  svg.setPointerCapture(e.pointerId)
 }
 const nativeNurbsWorker=createSolidPreviewWorker(),nativeNurbsPending=ref(false)
-const nativeBrepMode=ref<'mass'|'massBounds'|'mesh'|'closeGaps'|'showGaps'|'fillHoles'|'seams'|'surfaceMap'|'surfaceProbe'|null>(null)
+const nativeBrepMode=ref<'mass'|'massBounds'|'mesh'|'closeGaps'|'showGaps'|'fillHoles'|'check'|'seams'|'surfaceMap'|'surfaceProbe'|null>(null)
 let nativeNurbsGeneration=0
 const gizmoWorker=createSolidPreviewWorker(),gizmoPending=ref(false)
 let gizmoEpoch=0,gizmoRevision=0,gizmoRunning=false,gizmoPublishing=false,gizmoHistoryPending=false
@@ -994,6 +995,9 @@ watch([selection,maxGapMm,document],()=>{gapLines.value=null})
 const bodySeams=shallowRef<FaceSeam[]|null>(null),sharpSeamDeg=ref(20)
 const seamLines=computed(()=>bodySeams.value?shownSeams(bodySeams.value,sharpSeamDeg.value):[])
 watch([selection,document],()=>{bodySeams.value=null})
+const bodyCheck=shallowRef<BodyCheck|null>(null),checkedPlace=ref(0)
+watch([selection,document],()=>{bodyCheck.value=null})
+function checkSelectedBody(){bodyCheck.value=null;void runNativeBrep({kind:'check',id:selection.value})}
 const {surfaceMap,surfaceProbe,surfaceKind,surfaceLimits,surfaceShown,surfaceFrame,showSurfaceMap,hideSurfaceMap,probeOnClick}=useSurfaceMap({camera,selection,document,busy:nativeNurbsPending,run:options=>void runNativeBrep(options)})
 function showBodySeams(asked:{reachMm:number;limits:SeamLimits}){void runNativeBrep({kind:'seams',id:selection.value,...asked})}
 watch(selection,()=>{gapReport.value=null;fillReport.value=null})
@@ -1017,6 +1021,7 @@ async function runNativeBrep(options:Exclude<SolidBrepToolOptions,{kind:'display
   else if(result.kind==='mesh')void commitInWorker(()=>result.document)
   else if(result.kind==='surfaceMap')surfaceMap.value=result.map
   else if(result.kind==='surfaceProbe')surfaceProbe.value=result.probe
+  else if(result.kind==='check'){bodyCheck.value=result.check;checkedPlace.value=0}
   else if(result.kind==='seams')bodySeams.value=result.seams
   else if(result.kind==='showGaps')gapLines.value={free:result.free,left:result.left,report:result.report}
   else if(result.kind==='closeGaps'||result.kind==='fillHoles'){if(result.kind==='closeGaps')gapReport.value=result.report;else fillReport.value=result.report;const closed=result.document;if(closed)void commitInWorker(()=>closed)}
@@ -1030,7 +1035,7 @@ const formatUpperMm=(mm:number)=>{if(mm===0)return '0';const [coefficient,power]
 const TOLERANT_NOTICE=(mm:number)=>label(`Точного решения для этой пары нет; кривая пересечения построена численно с допуском ${formatMm(mm)} мм.`,`No exact solution exists for this pair; the intersection curve was traced numerically within ${formatMm(mm)} mm.`)
 const {booleanPending,booleanKind,minkowskiDeviation,minkowskiProof,cancelBoolean,runBoolean,applyMinkowski,downloadMinkowskiProof,applyBrepBoolean,subtract,beginSubtract,subtractPick,subtractNames,applySubtract}=useBooleanOperations({document,snapDocument,selectedIds,selection,extraSelection,ru,mode,brepSegments,error,props,label,commit:commitWorkerResult,asSnapshot,fit,cancelCommand,run,download,EMPTY_NOTICE,FALLBACK_NOTICE,TOLERANT_NOTICE,
  setNotice:message=>{notice.value=message},captureCommand:()=>captureCommand(),recordCommand:command=>{lastCommand.value=command},calculationFailure:(e,retry)=>{markError(e);return bodyCalculationFailure(e,retry)}})
-const { rebuildPeriodic, nurbsRefitResult, nurbsReduction, curveMatchResult, surfaceMatchResult, seamPrepareResult, isNurbsMatch, surfacePreparation, preparationError, profilePreparationError, preparedProfileResult, profilePreparation, curveMatchError, curveMatch, curveMatchGuides, surfaceMatch, surfaceMatchMoved, surfaceMatchLines, surfaceMatchError, resultAdvanced, bodyCalculationFailure, surfaceConstructionError } = useNurbsMatching({ advanced, advancedOp, bodyEditError: () => bodyEditError, document, edgeIndex, edgeIndexes, history, label, pointTrimPick, project, selectedBody, selectedNurbsCurve, selectedNurbsSurface, selection, surfaceInputLabel, surfaceInputs })
+const { rebuildPeriodic, nurbsRefitResult, nurbsReduction, curveMatchResult, surfaceMatchResult, seamPrepareResult, isNurbsMatch, surfacePreparation, preparationError, profilePreparationError, preparedProfileResult, profilePreparation, curveMatchError, curveMatch, curveMatchGuides, surfaceMatch, surfaceMatchMoved, surfaceMatchPair, surfaceMatchLines, surfaceMatchError, resultAdvanced, bodyCalculationFailure, surfaceConstructionError } = useNurbsMatching({ advanced, advancedOp, bodyEditError: () => bodyEditError, document, edgeIndex, edgeIndexes, history, label, pointTrimPick, project, selectedBody, selectedNurbsCurve, selectedNurbsSurface, selection, surfaceInputLabel, surfaceInputs })
 const surfaceBuildResult=shallowRef<ReturnType<typeof buildSolidSurface>|null>(null)
 const invalidQuantities = ref<Record<string, boolean>>({})
 watch(()=>[advancedOp.value,advanced.value.sweep,selectedSketch.value?.analytic?.kind],()=>quantityValidity('curve.sweep-range',advancedOp.value!=='curve'||(selectedSketch.value?.analytic?.kind??'circle')==='circle'||Number.isFinite(advanced.value.sweep)&&Math.abs(advanced.value.sweep)>=.1&&Math.abs(advanced.value.sweep)<=360),{flush:'sync'})
@@ -2869,6 +2874,10 @@ function matchSelectedG1() { run(() => {
   if(selectedSurfacePair.value){beginAdvanced('nurbs-match');return}
   beginAdvanced('nurbs-curve-match')
 }) }
+function addBlend(patches:import('../kernel/nurbsSurface').NurbsSurface[]){
+  const name=label('Переход G2','G2 blend'),items=patches.map((surface,i)=>({id:crypto.randomUUID(),name:patches.length>1?`${name} ${i+1}`:name,surface,segmentsU:24,segmentsV:16}))
+  void commitInWorker(()=>{const d=history.draft;(d.surfaces??=[]).push(...items);return d},()=>pickObject(items[0]!.id,'3d'))
+}
 function bakeNurbs(){void runNativeNurbs({kind:'bake',id:selection.value,createdId:crypto.randomUUID()})}
 
 // The async component may mount with a seed already present. Install this

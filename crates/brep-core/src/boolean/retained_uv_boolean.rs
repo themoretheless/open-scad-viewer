@@ -21,6 +21,7 @@ use crate::{
     Vertex,
 };
 pub(crate) use cancellation::cancel_seams;
+pub(crate) use euler::split_passing_patch;
 pub use euler::{join_faces_at_edge, split_face_along_cuts, split_face_at_vertices};
 pub use merge::merge_same_surface_uv_faces_with_limits;
 pub(crate) use merge::{align_chart, compact_edges, record_face_merge};

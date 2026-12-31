@@ -51,6 +51,27 @@ pub struct ShiftFacesReport {
     pub audit: SolidAuditCertificate,
 }
 
+/// Is `face` a part of a cylinder that looks at its own axis? Such a wall moves along its
+/// normal when its radius shrinks.
+pub fn bore_wall(model: &Model, face: usize, budget: &Budget) -> Result<bool> {
+    let Some(found) = model.faces.get(face) else {
+        return Err(error(
+            REPLACE_INVALID,
+            format!("Face {face} is out of range"),
+        ));
+    };
+    let surface = &found.surface;
+    let shape = classify_surface(surface, model.tolerance_mm.max(1e-7), budget)?;
+    let (SurfaceClass::Cylinder, Some(axis)) = (shape.class, shape.axis) else {
+        return Ok(false);
+    };
+    let middle = section::domains(surface).map(|[a, b]| (a + b) / 2.);
+    let (point, normal) = site(surface, middle)?;
+    let away = sub(point, axis.point);
+    let away = sub(away, mul(axis.direction, dot(away, axis.direction)));
+    Ok((dot(away, normal) < 0.) != face_use_reversed(model, face))
+}
+
 /// Move `faces` and every face smoothly joined to them. The other faces keep
 /// their surfaces and are continued or trimmed to the new boundary. On any
 /// failure the model is unchanged.

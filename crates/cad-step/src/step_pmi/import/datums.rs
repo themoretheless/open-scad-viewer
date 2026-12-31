@@ -25,9 +25,10 @@ fn datum_label(entities: &BTreeMap<usize, Entity>, id: usize) -> PmiResult<Strin
 fn resolve_datum(
     entities: &BTreeMap<usize, Entity>,
     entity: usize,
-    index: &BTreeMap<usize, TopoId>,
+    index: &AspectFaces,
     features: &BTreeMap<usize, usize>,
     owner: usize,
+    reading: Reading,
 ) -> PmiResult<DatumTarget> {
     let mut id = entity;
     let mut modifiers = Vec::new();
@@ -62,19 +63,24 @@ fn resolve_datum(
             format!("datum reference #{id} is not DATUM or DATUM_FEATURE"),
         ));
     }
-    let face_id = index.get(&id).copied().ok_or_else(|| {
-        semantic_error(
-            PmiErrorKind::DanglingFace,
-            owner,
-            format!("datum #{id} has no unique persistent face binding"),
-        )
-    })?;
+    let face_ids = match index.get(&id) {
+        Some(faces) => faces.clone(),
+        None if reading == Reading::Lenient => Vec::new(),
+        None => {
+            return Err(semantic_error(
+                PmiErrorKind::DanglingFace,
+                owner,
+                format!("datum #{id} has no unique persistent face binding"),
+            ));
+        }
+    };
     Ok(DatumTarget {
         entity: id,
         label: datum_label(entities, id)?,
         feature_entity: features.get(&id).copied().unwrap_or(id),
         modifiers,
-        face_id,
+        face_id: face_ids.first().copied(),
+        face_ids,
     })
 }
 
@@ -91,8 +97,9 @@ fn datum_reference(
     entities: &BTreeMap<usize, Entity>,
     id: usize,
     precedence: DatumPrecedence,
-    index: &BTreeMap<usize, TopoId>,
+    index: &AspectFaces,
     features: &BTreeMap<usize, usize>,
+    reading: Reading,
 ) -> PmiResult<DatumReference> {
     let parts = components(entities, id)
         .map_err(|e| semantic_error(PmiErrorKind::DanglingDatum, id, e.message))?;
@@ -123,7 +130,12 @@ fn datum_reference(
                 if args.len() >= 5 {
                     match &args[4] {
                         Value::Ref(target) => target_ids.push(*target),
-                        Value::List(items) => {
+                        Value::List(items) | Value::Call(_, items) => {
+                            // A typed list: COMMON_DATUM_LIST((#1,#2)).
+                            let items = match &items[..] {
+                                [Value::List(items)] => items,
+                                _ => items,
+                            };
                             for item in items {
                                 target_ids.push(one_ref(item, "composite datum target").map_err(
                                     |e| semantic_error(PmiErrorKind::DanglingDatum, id, e.message),
@@ -190,7 +202,7 @@ fn datum_reference(
     }
     let datums = target_ids
         .into_iter()
-        .map(|target| resolve_datum(entities, target, index, features, id))
+        .map(|target| resolve_datum(entities, target, index, features, id, reading))
         .collect::<PmiResult<Vec<_>>>()?;
     Ok(DatumReference {
         precedence: own_precedence,
@@ -202,9 +214,10 @@ fn datum_reference(
 pub(super) fn tolerance_datums(
     entities: &BTreeMap<usize, Entity>,
     value: &Value,
-    index: &BTreeMap<usize, TopoId>,
+    index: &AspectFaces,
     features: &BTreeMap<usize, usize>,
     owner: usize,
+    reading: Reading,
 ) -> PmiResult<Vec<DatumReference>> {
     let values: Vec<&Value> = match value {
         Value::Omitted | Value::Derived => return Ok(vec![]),
@@ -258,6 +271,7 @@ pub(super) fn tolerance_datums(
                     datum_precedence(position),
                     index,
                     features,
+                    reading,
                 )?);
             }
         } else {
@@ -267,6 +281,7 @@ pub(super) fn tolerance_datums(
                 datum_precedence(out.len()),
                 index,
                 features,
+                reading,
             )?);
         }
     }
@@ -292,6 +307,8 @@ pub(super) fn features(
     entities: &BTreeMap<usize, Entity>,
     aspects: &BTreeSet<usize>,
     model: &mut StepPmiModel,
+    faces: &mut AspectFaces,
+    reading: Reading,
 ) -> PmiResult<BTreeMap<usize, usize>> {
     let mut features = BTreeSet::new();
     let mut datums = BTreeSet::new();
@@ -303,6 +320,9 @@ pub(super) fn features(
         if parts.iter().any(|(t, _)| *t == "DATUM") {
             datums.insert(id);
         }
+    }
+    if reading == Reading::Lenient {
+        return grouped_features(entities, &features, &datums, model, faces);
     }
     let mut pairs = BTreeMap::new();
     let mut feature_datum = BTreeMap::new();
@@ -353,7 +373,93 @@ pub(super) fn features(
             label: datum_label(entities, target)?,
             shape_aspect: id,
             face_id,
+            face_ids: vec![face_id],
         });
+    }
+    model.datum_features.sort_by_key(|d| d.entity);
+    Ok(pairs)
+}
+
+/// The same item by item: a datum has the faces of every feature or target that carries it.
+fn grouped_features(
+    entities: &BTreeMap<usize, Entity>,
+    features: &BTreeSet<usize>,
+    datums: &BTreeSet<usize>,
+    model: &mut StepPmiModel,
+    faces: &mut AspectFaces,
+) -> PmiResult<BTreeMap<usize, usize>> {
+    let mut carriers = BTreeMap::<usize, Vec<usize>>::new();
+    for rel in &model.shape_aspect_relationships {
+        for (datum, carrier) in [(rel.related, rel.relating), (rel.relating, rel.related)] {
+            if datums.contains(&datum) && !datums.contains(&carrier) && faces.contains_key(&carrier)
+            {
+                carriers.entry(datum).or_default().push(carrier);
+            }
+        }
+    }
+    let mut pairs = BTreeMap::new();
+    let mut named = BTreeSet::new();
+    for &datum in datums {
+        let own = carriers.remove(&datum).unwrap_or_default();
+        named.extend(own.iter().copied());
+        let mut all: BTreeSet<_> = own.iter().flat_map(|id| &faces[id]).copied().collect();
+        all.extend(faces.get(&datum).into_iter().flatten());
+        // The label is known even when the faces are not.
+        let label = Reading::Lenient.keep(model, datum_label(entities, datum))?;
+        if all.is_empty() {
+            model.diagnostics.push(PmiDiagnostic {
+                kind: PmiDiagnosticKind::Skipped,
+                entity: Some(datum),
+                message: format!(
+                    "Datum {} names no face of the body",
+                    label.unwrap_or_default()
+                ),
+            });
+            continue;
+        }
+        let all: Vec<_> = all.into_iter().collect();
+        faces.insert(datum, all.clone());
+        let Some(label) = label else { continue };
+        let feature = own.first().copied();
+        if let Some(feature) = feature {
+            pairs.insert(datum, feature);
+        }
+        model.datum_features.push(DatumFeature {
+            entity: feature.unwrap_or(datum),
+            datum_entity: Some(datum),
+            label,
+            shape_aspect: feature.unwrap_or(datum),
+            face_id: all[0],
+            face_ids: all,
+        });
+    }
+    // A feature without faces is named by its datum.
+    for rel in &model.shape_aspect_relationships {
+        for (datum, feature) in [(rel.related, rel.relating), (rel.relating, rel.related)] {
+            if datums.contains(&datum) {
+                named.insert(feature);
+            }
+        }
+    }
+    for &id in features.difference(&named) {
+        let Some(own) = faces.get(&id).cloned() else {
+            model.diagnostics.push(PmiDiagnostic {
+                kind: PmiDiagnosticKind::Skipped,
+                entity: Some(id),
+                message: "A datum feature names no face of the body".into(),
+            });
+            continue;
+        };
+        if let Some(label) = Reading::Lenient.keep(model, datum_label(entities, id))? {
+            model.datum_features.push(DatumFeature {
+                entity: id,
+                datum_entity: None,
+                label,
+                shape_aspect: id,
+                face_id: own[0],
+                face_ids: own,
+            });
+        }
     }
     model.datum_features.sort_by_key(|d| d.entity);
     Ok(pairs)

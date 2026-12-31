@@ -52,13 +52,28 @@ const pmiChange = z.strictObject({
   magnitudeMm: scalar.min(0).max(1e9),
   datums: z.array(datum).max(3),
 })
+const dimensionChange = z.strictObject({
+  kind: z.enum(['diameter', 'radius', 'distance', 'angle']),
+  faceId,
+  toFaceId: faceId.nullable(),
+  deviations: z.tuple([scalar, scalar]).nullable(),
+})
 const frame = z.strictObject({ entity, anchorMm: vec3, frameOriginMm: vec3 })
 const named = { entity, name: z.string(), description: z.string() }
 const modifiers = z.array(z.string())
 const refs = z.object({
   precedence: z.string(),
   modifiers,
-  datums: z.array(z.object({ ...target, entity, featureEntity: entity, modifiers })),
+  datums: z.array(
+    z.object({
+      label: z.string().min(1),
+      faceId: faceId.nullable(),
+      faceIds: z.array(faceId).optional(),
+      entity,
+      featureEntity: entity,
+      modifiers,
+    }),
+  ),
 })
 const note = z.object({ kind: z.string(), entity: entity.nullable(), message: z.string() })
 const pmi = z.object({
@@ -87,6 +102,7 @@ const pmi = z.object({
     z.object({
       ...named,
       faceId,
+      faceIds: z.array(faceId).optional(),
       kind: z.enum(toleranceKinds),
       magnitude: scalar.nonnegative(),
       modifiers,
@@ -94,7 +110,31 @@ const pmi = z.object({
       datumReferences: z.array(refs),
     }),
   ),
-  datumFeatures: z.array(z.object({ ...target, entity, datumEntity: entity.nullable(), shapeAspect: entity })),
+  datumFeatures: z.array(
+    z.object({
+      ...target,
+      faceIds: z.array(faceId).optional(),
+      entity,
+      datumEntity: entity.nullable(),
+      shapeAspect: entity,
+    }),
+  ),
+  dimensions: z
+    .array(
+      z.object({
+        entity,
+        name: z.string(),
+        unit: z.enum(['mm', 'deg']),
+        nominal: scalar.nullable(),
+        notes: z.array(z.string()),
+        lower: scalar.nullable(),
+        upper: scalar.nullable(),
+        fit: z.string().nullable(),
+        faceIds: z.array(faceId),
+        toFaceIds: z.array(faceId).nullable(),
+      }),
+    )
+    .optional(),
   diagnostics: z.array(note),
   presentationPolylines: z.array(
     z.object({ sourceEntity: entity, semanticEntity: entity.nullable(), points: z.array(vec3), role: z.string() }),
@@ -122,9 +162,10 @@ export const stepInputs = {
   }),
   nurbs_import_step_splines: z.strictObject({ text: exchangeText }),
   brep_step_pmi: z.strictObject({
-    action: z.enum(['read', 'annotate', 'presentation']),
+    action: z.enum(['read', 'annotate', 'dimension', 'presentation']),
     text: exchangeText,
     tolerances: z.array(pmiChange).min(1).max(128).optional(),
+    dimensions: z.array(dimensionChange).min(1).max(128).optional(),
     layouts: z.array(frame).min(1).max(2048).optional(),
     heightMm: scalar.positive().optional(),
   }),

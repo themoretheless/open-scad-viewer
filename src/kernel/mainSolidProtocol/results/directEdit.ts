@@ -5,6 +5,7 @@ import type { DirectChange, DirectDocument, DirectReport, DirectOperation } from
 import type { NurbsBrep } from '../../geometry/brep/core'
 import { assertBrepMeshBounds } from '../../brepMeshBounds'
 import { toothMatches } from './gearTooth'
+import { roundsMatch } from './roundEdit'
 import { closedModel, previewMesh } from './retainedCad'
 
 function changeMatches(change: DirectChange, record: DirectChange<string>, model: NurbsBrep) {
@@ -18,7 +19,7 @@ function changeMatches(change: DirectChange, record: DirectChange<string>, model
   if ('face' in edit && typeof edit.face === 'number') edit.face = model.topologyIds?.faces[edit.face] ?? ''
   if ('edge' in edit && typeof edit.edge === 'number') edit.edge = model.topologyIds?.edges[edit.edge] ?? ''
   const vertex = (x: string | number) => (typeof x === 'string' ? x : (model.topologyIds?.vertices[x] ?? ''))
-  if (edit.kind === 'merge-grid' || edit.kind === 'reface')
+  if (edit.kind === 'merge-grid' || edit.kind === 'reface' || edit.kind === 'resize-round')
     edit.faceIds = edit.faceIds.map(id => (typeof id === 'number' ? (model.topologyIds?.faces[id] ?? '') : id))
   if (edit.kind === 'blend')
     edit.edges = edit.edges.map(item => {
@@ -438,6 +439,7 @@ function stepsMatch(p: DirectEditPreview) {
       const result = i === last ? p.model : undefined
       if (!gridMatches(step.edit, report, p.model.toleranceMm, result) || !fillsMatch(step.edit, report, result))
         return false
+      if (!roundsMatch(step.edit, report, result)) return false
       if (!toothMatches(step.edit, report, source, result) || !blendMatches(step.edit, report, result)) return false
       faces = report.resultFaces
     }

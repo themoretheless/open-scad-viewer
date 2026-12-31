@@ -5,6 +5,7 @@
 use super::replace::gap::{Gap, meet};
 use super::*;
 use crate::boolean::trimmed_boolean::shells;
+use crate::boolean::trimmed_boolean::through::{Meeting, faces_through_each_other};
 use crate::healing::edge_sew::{FreeSewBudget, sew_free_edges_bounded, use_table};
 use crate::healing::split_edge;
 use nurbs_core::curve::{Curve, CurveSampler};
@@ -17,6 +18,8 @@ const MAX_SPLITS: usize = 256;
 /// How well the volume has to be known to tell the outside of a shell.
 pub(super) const VOLUME_SHARE: f64 = 1e-3;
 const VOLUME_CELLS: usize = 200_000;
+/// Cells looked at for two faces that may go through each other.
+const PAIR_WORK: usize = 2_000;
 
 #[derive(Clone, Copy, Debug)]
 pub struct GapBudget {
@@ -365,6 +368,29 @@ fn pairs(model: &Model, limit: f64, seams: bool, search: &mut Search) -> Result<
     Ok((good, doubtful))
 }
 
+/// Gives closed shells their bodies, unless their faces go through each other.
+fn sound(model: Model) -> Result<(Model, Option<String>)> {
+    let (solid, refusal) = solidify(model.clone(), VOLUME_CELLS)?;
+    if solid.bodies.len() == model.bodies.len() {
+        return Ok((solid, refusal));
+    }
+    // A pair that cannot be decided does not hold the body back.
+    let Ok(report) = faces_through_each_other(&solid, PAIR_WORK) else {
+        return Ok((solid, refusal));
+    };
+    let Some(at) = report.found.first() else {
+        return Ok((solid, refusal));
+    };
+    let how = match at.how {
+        Meeting::Through => "go through",
+        Meeting::Lying => "lie on",
+    };
+    let [x, y, z] = at.point;
+    let [a, b] = at.faces.map(|f| f + 1);
+    let reason = format!("Faces {a} and {b} {how} each other at [{x:.3}, {y:.3}, {z:.3}]");
+    Ok((model, Some(reason)))
+}
+
 /// Give the only shell of a model its body once it is closed. The shell may
 /// look inwards as a whole; the ordinary audit of a solid decides.
 pub(super) fn solidify(model: Model, cells: usize) -> Result<(Model, Option<String>)> {
@@ -590,7 +616,7 @@ pub fn close_gaps(source: &Model, limits: GapBudget, budget: &Budget) -> Result<
         moved_mm,
         ..
     } = work;
-    let (model, mut not_solid) = solidify(model, VOLUME_CELLS)?;
+    let (model, mut not_solid) = sound(model)?;
     if not_solid.is_none() && model.bodies.is_empty() {
         not_solid = contrary(&model, max_gap_mm, &mut search)?;
     }

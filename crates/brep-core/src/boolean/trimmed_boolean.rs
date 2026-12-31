@@ -37,8 +37,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod arcs;
 mod contacts;
+pub(crate) use contacts::nearest;
 pub mod edge_finish;
 pub mod extent;
+pub mod through;
 mod figures;
 pub(crate) mod gap;
 mod nodes;

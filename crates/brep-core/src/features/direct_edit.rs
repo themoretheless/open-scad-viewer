@@ -454,7 +454,7 @@ pub use fill::{FillJoin, FillOptions, FillReport, FilledHole, SkippedHole, fill_
 pub(crate) mod replace;
 pub use replace::{
     EdgeCorrespondenceCertificate, FaceShift, RechartOptions, ReplaceFaceReport, ShiftFacesReport,
-    rechart_face, replace_face, shift_faces,
+    bore_wall, rechart_face, replace_face, shift_faces,
 };
 
 pub const DELETE_INVALID: &str = "BREP_DELETE_INVALID";
@@ -558,6 +558,10 @@ pub const OFFSET_INVALID: &str = "BREP_OFFSET_INVALID";
 
 mod carrier;
 pub use carrier::{CarrierChange, CarrierEditReport, edit_carrier, move_support};
+#[cfg(feature = "codec")]
+mod resize_round;
+#[cfg(feature = "codec")]
+pub use resize_round::{ROUND_REFUSED, ResizedRounds, resize_rounds};
 mod offset;
 pub use offset::{OffsetFaceReport, OffsetOptions, offset_face};
 

@@ -5,6 +5,8 @@ use brep_core::{
     healing::SewingBudget,
     healing_report::HealingStatus,
     operation_contracts::contracted_sew,
+    solid_audit::audit_solid,
+    through::{Meeting, faces_through_each_other},
 };
 use bridge_codec::{Result, Value, field, input, json, take_field};
 
@@ -24,6 +26,27 @@ pub(super) fn diagnostics(mut v: Value) -> Result<Value> {
     let report = classify_defects(&model, limits(&v)?)?;
     report.validate()?;
     Ok(json!({"report":report}))
+}
+
+/// Whether the faces of a body only meet at their common edges, beside the audit of a solid.
+pub(super) fn check_faces(mut v: Value) -> Result<Value> {
+    let model: Model = take_field(&mut v, "model")?;
+    let work = field(&v, "work")?;
+    if !(100..=1_000_000).contains(&work) {
+        return Err(input("work must be in 100..1000000"));
+    }
+    let report = faces_through_each_other(&model, work)?;
+    let found = report.found.iter().map(|at| {
+        let how = match at.how {
+            Meeting::Through => "through",
+            Meeting::Lying => "lying",
+        };
+        json!({"faces": at.faces, "point": at.point, "how": how})
+    });
+    Ok(json!({
+        "meetings": found.collect::<Vec<_>>(), "checkedPairs": report.checked,
+        "undecided": report.undecided, "audit": audit_solid(&model).err().map(|e| e.message),
+    }))
 }
 
 pub(super) fn sew(mut v: Value) -> Result<Value> {

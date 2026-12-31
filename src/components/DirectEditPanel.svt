@@ -161,7 +161,7 @@ async function run(command?:EditCommand,highlight?:{faces:number[];edge?:number|
 function showSelection(){
  const e=edit.value,m=target.value?.brep
  if(!e||!m)return
- if(e.kind==='merge-grid'||e.kind==='reface')void run(undefined,{faces:e.faceIds.map(f=>typeof f==='number'?f:m.topologyIds!.faces.indexOf(f))})
+ if(e.kind==='merge-grid'||e.kind==='reface'||e.kind==='resize-round')void run(undefined,{faces:e.faceIds.map(f=>typeof f==='number'?f:m.topologyIds!.faces.indexOf(f))})
  if(e.kind==='blend')void run(undefined,{faces:[],edge:e.edges.map(x=>typeof x.edge==='number'?x.edge:m.topologyIds!.edges.indexOf(x.edge))})
  if('face'in e)void run(undefined,{faces:[typeof e.face==='number'?e.face:m.topologyIds!.faces.indexOf(e.face)]})
  if('edge'in e)void run(undefined,{faces:[],edge:typeof e.edge==='number'?e.edge:m.topologyIds!.edges.indexOf(e.edge)})
@@ -321,7 +321,7 @@ function apply(){
      </label>
      <strong v-else>{{nameEdit(edit.kind,ru)}}</strong>
      <DirectOperationFields :key="key" :edit="edit" :model="target.brep" :unit="unit" :ru="ru" :revising="!!revisionId" @validity="validity" @replace="replaceWith"/>
-     <button v-if="'face'in edit||'edge'in edit||(edit.kind==='blend'||edit.kind==='merge-grid'||edit.kind==='reface')&&!revisionId" type="button" data-testid="direct-highlight" :disabled="!!invalid.length" @click="showSelection">{{t('Подсветить выбор','Highlight selection')}}</button>
+     <button v-if="'face'in edit||'edge'in edit||(edit.kind==='blend'||edit.kind==='merge-grid'||edit.kind==='reface'||edit.kind==='resize-round')&&!revisionId" type="button" data-testid="direct-highlight" :disabled="!!invalid.length" @click="showSelection">{{t('Подсветить выбор','Highlight selection')}}</button>
      <button v-if="edit.kind==='defeature'&&!revisionId" type="button" data-testid="direct-estimate" @click="estimate">{{t('Оценить без изменения','Estimate without editing')}}</button>
      <label v-if="steps.length&&!revisionId">{{t('Зависит от','Depends on')}}
       <select v-model="dependencies" multiple data-testid="direct-dependencies">

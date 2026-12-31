@@ -2,6 +2,7 @@
 mod sweep_requests;
 mod loft_requests;
 mod certificate_requests;
+mod deviation_requests;
 mod offset_requests;
 mod exact_primitive_requests;
 mod parametric_primitives;

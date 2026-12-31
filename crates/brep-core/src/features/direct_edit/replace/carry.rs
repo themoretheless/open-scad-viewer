@@ -260,8 +260,6 @@ fn interpolate(
     Ok(out)
 }
 
-/// Point and unit normal. At a pole and at a full knot, where the surface has
-/// no derivatives of its own, the normal is the one right beside.
 /// Whether the surface has passed its own center: both directions run backwards then,
 /// so that the normal is the old one.
 fn turned_over(from: &Surface, out: &Surface, [u, v]: [f64; 2], normal: V3) -> Result<bool> {
@@ -276,6 +274,8 @@ fn turned_over(from: &Surface, out: &Surface, [u, v]: [f64; 2], normal: V3) -> R
     Ok((across(u1, v0) + across(u0, v1)) * across(u0, v0) < 0.)
 }
 
+/// Point and unit normal. At a pole and at a full knot, where the surface has
+/// no derivatives of its own, the normal follows from those right beside.
 pub(super) fn site(surface: &Surface, [u, v]: [f64; 2]) -> Result<(V3, V3)> {
     // An authored trim may pass the edge of a patch by a rounding error.
     let [du, dv] = section::domains(surface);
@@ -284,15 +284,34 @@ pub(super) fn site(surface: &Surface, [u, v]: [f64; 2]) -> Result<(V3, V3)> {
     if let Some(normal) = here.unit_normal() {
         return Ok((here.point, normal));
     }
-    let toward = |x: f64, [a, b]: [f64; 2]| {
+    // Two places with their shares: on both sides, or going on from one side to the end.
+    let places = |x: f64, [a, b]: [f64; 2]| {
         let h = 1e-7 * (b - a);
-        if x + h > b { x - h } else { x + h }
+        if x - h < a {
+            [(x + h, 2.), (x + 2. * h, -1.)]
+        } else if x + h > b {
+            [(x - h, 2.), (x - 2. * h, -1.)]
+        } else {
+            [(x + h, 0.5), (x - h, 0.5)]
+        }
     };
-    let beside = surface.evaluate_validated(toward(u, du), toward(v, dv))?;
-    let normal = beside
-        .unit_normal()
-        .ok_or_else(|| refused("A carrier has no normal at one of its points"))?;
-    Ok((here.point, normal))
+    let (us, vs) = (places(u, du), places(v, dv));
+    let beside = |u: f64, v: f64| -> Result<V3> {
+        (surface.evaluate_validated(u, v)?.unit_normal())
+            .ok_or_else(|| refused("A carrier has no normal at one of its points"))
+    };
+    let first = beside(us[0].0, vs[0].0)?;
+    let mut sum = [0.; 3];
+    for (u, a) in us {
+        for (v, b) in vs {
+            match beside(u, v) {
+                Ok(normal) if dist(normal, first) < 1e-4 => sum = add(sum, mul(normal, a * b)),
+                // A crease has two normals: the first side counts.
+                _ => return Ok((here.point, first)),
+            }
+        }
+    }
+    Ok((here.point, mul(sum, 1. / norm(sum))))
 }
 
 pub(super) fn class_name(class: SurfaceClass) -> &'static str {

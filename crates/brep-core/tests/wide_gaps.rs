@@ -456,3 +456,27 @@ fn boxes_seen_from_inside_and_a_face_turned_over() {
     assert!(report.free_edges > 0);
     assert!(report.not_solid.unwrap().contains("opposite sides"));
 }
+
+#[test]
+fn a_lid_that_hangs_through_the_floor_makes_no_solid() {
+    let sagging = |depth: f64| {
+        let mut surfaces = sides([10., 8., 6.], 0.);
+        let mut lid = vec![vec![[0.; 3]; 3]; 3];
+        for (i, row) in lid.iter_mut().enumerate() {
+            for (j, p) in row.iter_mut().enumerate() {
+                *p = [5. * i as f64, 4. * j as f64, 6.];
+            }
+        }
+        // The middle pole weighs a quarter in the middle.
+        lid[1][1][2] -= 4. * depth;
+        surfaces[1] = patch(&lid);
+        close(&joined(&surfaces), 0.01)
+    };
+    // Each pole of a biquadratic patch holds a ninth of the volume under it.
+    let expected = 480. - 80. * 4. * 5. / 9.;
+    assert!((volume(&sagging(5.)) - expected).abs() < 1e-6);
+    let through = sagging(8.);
+    assert!(through.model.bodies.is_empty());
+    let reason = through.not_solid.unwrap();
+    assert!(reason.contains("go through each other"), "{reason}");
+}

@@ -142,6 +142,7 @@ for (const name of [
   'brep_sew_free_edges',
   'brep_close_gaps',
   'brep_fill_holes',
+  'brep_check_faces',
   'brep_verify_sewn_chain',
   'brep_qualify_closed',
   'brep_rebuild_material',

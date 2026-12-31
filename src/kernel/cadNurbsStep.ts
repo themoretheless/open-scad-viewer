@@ -352,7 +352,7 @@ export interface DirectStepDisplayStyle {
 export interface DirectStepValidationDiagnostic {
   code: string
   product: number
-  property: 'volume' | 'surfaceArea'
+  property: 'volume' | 'surfaceArea' | 'centroid'
   declared: number
   computed: number
   absoluteError: number
@@ -379,7 +379,10 @@ export interface DirectStepSceneProduct {
   appliedNames: string[]
   material: string | null
   densityKgPerM3: number | null
-  validation: { volumeMm3: number | null; surfaceAreaMm2: number | null }
+  /** What the author of the file states about the solids. */
+  validation: { volumeMm3: number | null; surfaceAreaMm2: number | null; centroidMm?: [number, number, number] | null }
+  /** The stated values were compared with the read body; `validationDiagnostics` lists what differs. */
+  validationCompared?: boolean
   validationDiagnostics: DirectStepValidationDiagnostic[]
   display: DirectStepDisplayStyle
   bodies: DirectStepSceneBody[]

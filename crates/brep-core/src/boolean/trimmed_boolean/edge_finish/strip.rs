@@ -156,7 +156,7 @@ impl Tool<'_> {
         // The edges of the end faces are where the strip ends, also where they go on
         // smoothly in others.
         let around = |f: usize| super::super::nodes::boundary(self.model, f).map(|c| c.edge);
-        let mut open: Vec<usize> = ends.iter().filter_map(|e| e.face).collect();
+        let mut open: Vec<usize> = ends.iter().flat_map(|e| &e.faces).copied().collect();
         let mut known: BTreeSet<usize> = open.iter().copied().collect();
         let mut own = BTreeSet::new();
         while let Some(face) = open.pop() {

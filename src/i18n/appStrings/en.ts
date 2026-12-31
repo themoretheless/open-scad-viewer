@@ -234,6 +234,8 @@ export const en = {
   'kernelError.unproven': 'The result could not be confirmed ({code}). The model is unchanged.',
   'kernelError.resourceLimit': 'The calculation budget was exhausted ({code}). The model is unchanged.',
   'kernelError.ridgeCorner': 'Could not verify the smooth corner blend and the part boundary ({code}).',
+  'kernelError.roundEdit': 'Unable to change this round ({code}). The model is unchanged.',
+  'kernelStep.reviewRound': 'Choose a face of a round with one radius, or a smaller new radius.',
   'kernelError.toothEdit': 'Unable to edit this gear flank ({code}).',
   'kernelStep.reviewTooth':
     'Check the original gear dimensions and interior control index. Reduce the offset to keep the flank clear of adjacent segments.',

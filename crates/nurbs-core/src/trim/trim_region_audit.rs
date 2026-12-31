@@ -20,6 +20,15 @@ fn classify_box(domain:&TrimDomain,rectangle:[[f64;2];2],out:&mut Report,max:usi
     Ok(Some((r.location,r.winding)))
 }
 pub fn inspect(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,max_cells:usize,max_domain_cells:usize)->Result<Report>{
+    // A round hole may come as one closed curve; the proofs below need a loop of parts.
+    let halved;
+    let loops=if loops.iter().any(|l|l.len()==1) {
+        halved=loops.iter().map(|l|match l.as_slice(){
+            [whole]=>{let [a,b]=whole.domain();crate::practical_operations::split_curve_at_many(whole,&[a+(b-a)/2.])}
+            _=>Ok(l.clone()),
+        }).collect::<Result<Vec<_>>>()?;
+        &halved
+    } else {loops};
     let count=loops.iter().map(Vec::len).sum::<usize>();
     check((1..=16).contains(&loops.len()) && count<=256 && loops.iter().all(|l|l.len()>=2)
         && (1..=100000).contains(&max_pairs) && (1..=100000).contains(&max_cells)
@@ -100,6 +109,18 @@ mod tests {
         assert_eq!(replay.valid,Some(true));assert_eq!((replay.pairs,replay.cells,replay.domain_cells),(full.pairs,full.cells,full.domain_cells));
         let short=inspect(&loops,1e-8,full.pairs,full.cells-1,full.domain_cells).unwrap();assert_eq!(short.valid,None);assert!(short.cells < full.cells);
         assert_eq!(loops,before);
+    }
+    #[test]
+    fn a_hole_of_one_closed_curve_is_as_good_as_its_two_halves(){
+        let w=0.5f64.sqrt();
+        let round=[[0.7,0.5],[0.7,0.3],[0.5,0.3],[0.3,0.3],[0.3,0.5],[0.3,0.7],[0.5,0.7],[0.7,0.7],[0.7,0.5]];
+        let circle=Curve{degree:2,knots:vec![0.,0.,0.,1.,1.,2.,2.,3.,3.,4.,4.,4.],control_points:round.iter().map(|p|p.to_vec()).collect(),weights:vec![1.,w,1.,w,1.,w,1.,w,1.],periodic:false};
+        assert_eq!(audit(vec![square(0.,1.,false),vec![circle.clone()]]).valid,Some(true));
+        assert_eq!(audit(vec![square(0.,1.,false),vec![circle.reverse().unwrap()]]).reason,"hole-orientation");
+        assert_ne!(audit(vec![square(0.,0.6,false),vec![circle.clone()]]).valid,Some(true));
+        assert_eq!(audit(vec![vec![circle.reverse().unwrap()]]).valid,Some(true));
+        let open=Curve::from_polyline(vec![vec![0.,0.],vec![1.,0.]]).unwrap();
+        assert!(!matches!(inspect(&[vec![open]],1e-8,1000,10000,100000),Ok(r) if r.valid==Some(true)));
     }
     #[test]
     fn a_single_outer_loop_uses_its_complete_remaining_cell_budget(){

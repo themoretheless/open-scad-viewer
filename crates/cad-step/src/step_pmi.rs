@@ -299,7 +299,9 @@ pub struct DatumTarget {
     pub entity: usize,
     pub label: String,
     pub feature_entity: usize,
-    pub face_id: TopoId,
+    /// None when the file does not say which face carries the datum.
+    pub face_id: Option<TopoId>,
+    pub face_ids: Vec<TopoId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -316,7 +318,9 @@ pub struct DatumFeature {
     pub datum_entity: Option<usize>,
     pub label: String,
     pub shape_aspect: usize,
+    /// The first of `face_ids`.
     pub face_id: TopoId,
+    pub face_ids: Vec<TopoId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -328,9 +332,34 @@ pub struct GeometricTolerance {
     /// Length in kernel millimetres, including angularity.
     pub magnitude: f64,
     pub shape_aspect: usize,
+    /// The first of `face_ids`.
     pub face_id: TopoId,
+    /// A hole is often two half cylinders, and a pattern has a face in every place.
+    pub face_ids: Vec<TopoId>,
     pub modifiers: Vec<PmiModifier>,
     pub datum_references: Vec<DatumReference>,
+}
+
+/// A size of one feature, or a distance or an angle between two.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dimension {
+    pub entity: usize,
+    /// As the file says: "diameter", "linear distance".
+    pub name: String,
+    /// The numbers are degrees, else millimetres.
+    pub angular: bool,
+    /// None when the file gives the two limits alone.
+    pub nominal: Option<f64>,
+    /// The smallest and the largest value that is allowed.
+    pub limits: Option<[f64; 2]>,
+    /// A class such as "H7".
+    pub fit: Option<String>,
+    /// How the number is meant: "maximum", "theoretical", "auxiliary".
+    pub notes: Vec<String>,
+    /// Empty when the file does not say which faces are measured.
+    pub face_ids: Vec<TopoId>,
+    /// The other end of a distance or an angle.
+    pub to_face_ids: Option<Vec<TopoId>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -353,6 +382,8 @@ pub enum PmiDiagnosticKind {
     UnreadAttribute,
     /// Explicit unit conversion, useful for detecting sender-side unit loss.
     ToleranceUnitDiffers,
+    /// An item, or a part of its meaning, that is not read. The others are.
+    Skipped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,6 +419,7 @@ pub struct StepPmiModel {
     pub shape_aspect_to_face: BTreeMap<usize, TopoId>,
     pub tolerances: Vec<GeometricTolerance>,
     pub datum_features: Vec<DatumFeature>,
+    pub dimensions: Vec<Dimension>,
     pub presentation_polylines: Vec<PmiPolyline>,
     pub diagnostics: Vec<PmiDiagnostic>,
 }
@@ -396,6 +428,7 @@ impl StepPmiModel {
     pub fn is_presentation_only(&self) -> bool {
         self.tolerances.is_empty()
             && self.datum_features.is_empty()
+            && self.dimensions.is_empty()
             && (!self.presentation_polylines.is_empty()
                 || self.diagnostics.iter().any(|diagnostic| {
                     matches!(
@@ -415,27 +448,48 @@ impl StepPmiModel {
                     "tolerance magnitude must be finite and nonnegative",
                 ));
             }
-            if self.shape_aspect_to_face.get(&tolerance.shape_aspect) != Some(&tolerance.face_id) {
-                return Err(PmiError::new(
-                    PmiErrorKind::DanglingFace,
+            self.bound(
+                tolerance.shape_aspect,
+                tolerance.face_id,
+                &tolerance.face_ids,
+            )
+            .map_err(|e| {
+                PmiError::new(
+                    e,
                     Some(tolerance.entity),
                     "tolerance face is absent from the shape_aspect index",
-                ));
-            }
+                )
+            })?;
         }
         for datum in &self.datum_features {
-            if self.shape_aspect_to_face.get(&datum.shape_aspect) != Some(&datum.face_id) {
-                return Err(PmiError::new(
-                    PmiErrorKind::DanglingFace,
-                    Some(datum.entity),
-                    "datum face is absent from the shape_aspect index",
-                ));
-            }
+            self.bound(datum.shape_aspect, datum.face_id, &datum.face_ids)
+                .map_err(|e| {
+                    PmiError::new(
+                        e,
+                        Some(datum.entity),
+                        "datum face is absent from the shape_aspect index",
+                    )
+                })?;
         }
         for line in &self.presentation_polylines {
             validate_line(line)?;
         }
         Ok(())
+    }
+
+    fn bound(
+        &self,
+        aspect: usize,
+        first: TopoId,
+        all: &[TopoId],
+    ) -> std::result::Result<(), PmiErrorKind> {
+        let only = self.shape_aspect_to_face.get(&aspect);
+        let known = all.first() == Some(&first) && only.is_none_or(|face| all.contains(face));
+        if known {
+            Ok(())
+        } else {
+            Err(PmiErrorKind::DanglingFace)
+        }
     }
 
     /// Canonical, dependency-free JSON: sorted keys and entities, escaped

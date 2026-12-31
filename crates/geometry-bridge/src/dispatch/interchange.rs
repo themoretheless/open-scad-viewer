@@ -396,8 +396,8 @@ fn step_occurrences(v: Value) -> Result<Value> {
             Ok(json!({"text":text}))
         }
         "brep_nurbs_export_step_v9" => {
-            let (text, cert, report) = cad_step::export_step_v9_with_attributes(
-                &field(&v, "model")?, bridge_cad::document_unit(&v)?, false,
+            let (text, cert, report) = cad_step::export_step_v9_measured(
+                &field(&v, "model")?, bridge_cad::document_unit(&v)?,
                 &bridge_cad::face_attributes(&v["attributes"])?,
             )?;
             let regularity=cert.regularity.iter().map(|row|json!({

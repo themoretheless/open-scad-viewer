@@ -52,7 +52,7 @@ pub use step_interchange::{
 pub use step_interchange_v3::{
     import_step_geometry,import_step_geometry_with_scene,import_step_shared_scene,BoundPmi,StepGeometryImport,
     import_step_v10_with_pmi, import_step_v10_with_scene, StepImportWithPmi,
-    AnnotatedStep,StepDatumInput,StepToleranceInput,append_step_tolerances,append_step_presentation,
+    AnnotatedStep,StepDatumInput,StepDimensionInput,StepDimensionKind,StepToleranceInput,append_step_requirements,append_step_tolerances,append_step_presentation,
     STEP_INTERCHANGE_V3_CAPABILITY, STEP_INTERCHANGE_V4_CAPABILITY, STEP_INTERCHANGE_V5_CAPABILITY,
     STEP_INTERCHANGE_V6_CAPABILITY, STEP_INTERCHANGE_V7_CAPABILITY, STEP_INTERCHANGE_V8_CAPABILITY,
     STEP_INTERCHANGE_V9_CAPABILITY, STEP_INTERCHANGE_V10_CAPABILITY, StepRegularityEvidence,
@@ -79,6 +79,6 @@ mod kernel_exchange;
 mod kernel_fixtures;
 
 pub use step_interchange_v3::MAX_OCCURRENCES as MAX_STEP_OCCURRENCES;
-pub use step_v3_export::{StepFaceAttributes, export_step_v9_with_attributes};
+pub use step_v3_export::{StepFaceAttributes, export_step_v9_measured, export_step_v9_with_attributes};
 pub use step_v3_export::{StepLengthUnit, export_step_v9_in_units, export_step_shared_assembly_in_units};
 pub use step_v3_export::{StepAssemblyGroup, StepOccurrenceColour, export_nested_step_assembly_in_units, export_named_styled_step_assembly, export_styled_step_assembly, export_grouped_step_assembly, export_grouped_step_assembly_in_units, export_planet_gear_occurrences_step, export_planetary_gear_set_step, export_named_step_assembly, export_step_shared_assembly};

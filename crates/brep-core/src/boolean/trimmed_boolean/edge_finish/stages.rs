@@ -8,7 +8,7 @@ use super::*;
 
 /// Whether material fills more than half of the space around an edge; none where its
 /// faces are smooth.
-fn is_inner(model: &Model, edge: usize) -> Result<Option<bool>> {
+pub(super) fn is_inner(model: &Model, edge: usize) -> Result<Option<bool>> {
     let [a, b] = beside(model, edge, 0.5)?;
     let rise = dot(a.into, b.outward);
     Ok((rise.abs() > 1e-3).then_some(rise > 0.))
@@ -129,6 +129,28 @@ pub(super) fn left_of(model: &Model, next: &Model, edge: usize, near: f64) -> Re
             on = on && nearest(old, p)?.1 <= near;
         }
         if on {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// The edges of `next` that lie on an edge of `model` for a part of their length, or it
+/// on them.
+pub(crate) fn lying_on(model: &Model, next: &Model, edge: usize, near: f64) -> Result<Vec<usize>> {
+    let inside = |curve: &Curve, other: &Curve| -> Result<bool> {
+        let [a, b] = curve.domain();
+        let mut met = 0;
+        for i in 1..16 {
+            let p = piece_of(curve, a + (b - a) * f64::from(i) / 16.)?;
+            met += usize::from(nearest(other, p)?.1 <= near);
+        }
+        Ok(met >= 3)
+    };
+    let old = &model.edges[edge].curve;
+    let mut out = Vec::new();
+    for (e, record) in next.edges.iter().enumerate().filter(|(_, r)| !r.degenerate) {
+        if inside(&record.curve, old)? || inside(old, &record.curve)? {
             out.push(e);
         }
     }

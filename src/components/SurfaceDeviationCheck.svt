@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import {computed,ref,toRaw,watch} from 'svet'
+import type {NurbsSurface} from '../kernel/nurbsSurface'
+import type {DeviationWay,SurfaceDeviationOptions} from '../kernel/surfaceDeviation'
+import {useSurfaceDeviation} from '../app/useSurfacePairJobs'
+const props=defineProps<{surfaces:[NurbsSurface,NurbsSurface];active:boolean;ru:boolean;before?:boolean}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const opened=ref(false),parts=ref(4),revision=ref(0)
+watch(()=>props.surfaces,()=>revision.value++,{deep:true,flush:'sync'})
+const options=computed<SurfaceDeviationOptions|undefined>(()=>{
+ revision.value
+ if(!opened.value)return undefined
+ return {a:toRaw(props.surfaces[0]),b:toRaw(props.surfaces[1]),parts:parts.value,tolerance:1e-6}
+})
+const {result,pending,error,run,cancel}=useSurfaceDeviation(options,computed(()=>props.active&&opened.value))
+const names=computed(()=>props.before?[label('до','before'),label('после','after')]:['A','B'])
+const ways=computed(()=>result.value?[result.value.there,result.value.back].map((way,i)=>({way,title:i?`${names.value[1]} → ${names.value[0]}`:`${names.value[0]} → ${names.value[1]}`})):[])
+const mm=(x:number)=>x<5e-7?'0':Number(x.toPrecision(3)).toString()
+const shade=(way:DeviationWay,x:number)=>way.largest>1e-6?`color-mix(in srgb,var(--accent) ${Math.round(60*x/way.largest)}%,transparent)`:'transparent'
+</script>
+<template>
+ <section class="body-diagnostics deviation" @keydown.esc.stop.prevent="cancel">
+  <button type="button" :aria-expanded="opened" @click="opened=!opened">{{ before?label('Сравнить до и после','Compare before and after'):label('Сравнить поверхности по участкам','Compare surfaces part by part') }}</button>
+  <div v-if="opened">
+   <label>{{ label('Участков по каждой стороне','Parts along each side') }}<select v-model.number="parts"><option v-for="n in [1,2,4,8]" :key="n" :value="n">{{ n }}</option></select></label>
+   <button v-if="!pending" type="button" :disabled="!active" @click="run">{{ label('Измерить','Measure') }}</button>
+   <button v-else type="button" @click="cancel">{{ label('Отменить · Esc','Cancel · Esc') }}</button>
+   <p v-if="pending" role="status">{{ label('Измеряю в обе стороны…','Measuring both ways…') }}</p>
+   <p v-if="error" role="alert">{{ label('Не удалось сравнить поверхности. Проверьте их и повторите.','Could not compare the surfaces. Check them and try again.') }} <small>{{ error }}</small></p>
+   <template v-for="{way,title} in ways" :key="title">
+    <strong>{{ title }}: <output>{{ mm(way.largest) }} mm</output></strong>
+    <small>{{ label('в среднем','on average') }} {{ mm(way.rms) }} mm · {{ label('место','place') }} {{ way.at[0].map(x=>Number(x.toFixed(3))).join('; ') }}</small>
+    <table :aria-label="title"><tbody><tr v-for="(row,i) in way.regions" :key="i"><td v-for="(r,j) in row" :key="j" :style="{background:shade(way,Math.max(r.above,r.below))}" :title="'U '+(i+1)+', V '+(j+1)"><span>+{{ mm(r.above) }}</span><span>−{{ mm(r.below) }}</span><span v-if="r.aside" :title="label('Есть точки за краем другой поверхности','Some points are past the edge of the other surface')">*</span></td></tr></tbody></table>
+   </template>
+   <small v-if="ways.length">{{ label('Строки идут вдоль U, столбцы вдоль V. Плюс: по нормали другой поверхности, минус: против неё. Звёздочка: точки за её краем. Измерено в точках, между ними отличие может быть больше.','Rows go along U, columns along V. Plus: along the normal of the other surface, minus: against it. A star: points past its edge. Measured at points, the difference between them may be larger.') }}</small>
+  </div>
+ </section>
+</template>
+<style scoped>
+.deviation{margin-top:6px}.deviation>div{display:grid;gap:6px}.deviation label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}.deviation table{width:100%;border-collapse:collapse;font-size:10px}.deviation td{border:1px solid var(--border);padding:2px}.deviation td span{display:block}.deviation p{margin:0}.deviation small{color:var(--text-dim)}
+</style>

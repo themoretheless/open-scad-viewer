@@ -34,10 +34,16 @@ function largeAssembly(text: string): StepPmiReply | undefined {
   const { retainedModel, pmi } = importLargeStepAssembly(text) ?? {}
   const faceIds = retainedModel?.topologyIds?.faces
   if (!pmi || !retainedModel || !faceIds) return
-  const { tolerances = [], datumFeatures = [], presentationPolylines = [], diagnostics = [] } = pmi.pmi ?? {}
+  const {
+    tolerances = [],
+    datumFeatures = [],
+    dimensions = [],
+    presentationPolylines = [],
+    diagnostics = [],
+  } = pmi.pmi ?? {}
   const status = pmi.error
     ? 'unresolved'
-    : tolerances.length || datumFeatures.length
+    : tolerances.length || datumFeatures.length || dimensions.length
       ? 'semantic'
       : presentationPolylines.length
         ? 'presentation-only'

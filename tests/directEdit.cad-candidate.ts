@@ -518,6 +518,28 @@ it('checks the new faces of an edit that replaces faces by one', async () => {
   expect((await execute(change(undo, { action: 'redo' }))).resultHash).toBe(result.resultHash)
 }, 180000)
 
+it('gives a round another radius and takes it away', async () => {
+  const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 10] } })
+  const round = await execute(change(root, append('round', { kind: 'fillet', edge: 0, radiusMm: 2 })))
+  const face = round.model.faces.findIndex(f => f.surface.degreeU > 1 || f.surface.degreeV > 1)
+  const req = change(round, append('wider', { kind: 'resize-round', faceIds: [face], radiusMm: 3, connected: true }))
+  const result = await execute(req)
+  const step = result.steps[1]!,
+    report = step.report!
+  expect(report).toMatchObject({ roundedEdges: 1, keptEdges: 0, oldRadiiMm: [expect.closeTo(2), expect.closeTo(2)] })
+  const volume = (model: NurbsBrep) => analyzeNurbsBrep(model).signedVolumeMm3
+  const length = (volume(round.model) - volume(result.model)) / ((1 - Math.PI / 4) * (9 - 4))
+  expect(Math.min(Math.abs(length - 20), Math.abs(length - 10))).toBeLessThan(1e-6)
+  const accept = valid(req, result)
+  expect(accept({})).toBe(true)
+  for (const delta of [{ roundedEdges: 0 }, { keptEdges: -1 }, { oldRadiiMm: [2] }, { roundedEdges: undefined }])
+    expect(accept({ steps: [result.steps[0], { ...step, report: { ...report, ...delta } }] })).toBe(false)
+  const sharp = { kind: 'resize-round', faceIds: [face], radiusMm: 0, connected: true } as const
+  const away = await execute(change(round, append('sharp', sharp)))
+  expect(volume(away.model)).toBeCloseTo(4000, 6)
+  expect(away.model.faces.length).toBe(6)
+}, 180000)
+
 it('keeps the turns of a modeled thread through the worker boundary and a STEP file', async () => {
   const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 10] } })
   const top = root.model.faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 10))

@@ -123,7 +123,7 @@ const gridEntries=ref('')
 function readGrid(event:Event) {
   const text=(event.target as HTMLInputElement).value
   const own=props.edit
-  if(own.kind!=='merge-grid'&&own.kind!=='reface'||props.revising)return
+  if(!('faceIds'in own)||own.kind==='remove'||props.revising)return
   gridEntries.value=text
   const ids:number[]=[]
   const parts=text.trim().split(/[,\s]+/)
@@ -134,14 +134,14 @@ function readGrid(event:Event) {
     if(!range||hi>props.model.faces.length||hi<lo||ids.length+hi-lo+1>64){ok=false;break}
     for(let i=lo;i<=hi;i++)ids.push(i-1)
   }
-  ok=ok&&ids.length>=(own.kind==='reface'?1:2)&&new Set(ids).size===ids.length
+  ok=ok&&ids.length>=(own.kind==='merge-grid'?2:1)&&new Set(ids).size===ids.length
   valid('grid',ok)
   if(ok)own.faceIds=ids
 }
 watch(()=>props.edit,e=>{
-  if(e.kind!=='merge-grid'&&e.kind!=='reface')return
+  if(!('faceIds'in e)||e.kind==='remove')return
   gridEntries.value=e.faceIds.map(f=>typeof f==='number'?f+1:f).join(', ')
-  valid('grid',e.faceIds.length>=(e.kind==='reface'?1:2))
+  valid('grid',e.faceIds.length>=(e.kind==='merge-grid'?2:1))
 },{immediate:true})
 </script>
 
@@ -177,12 +177,19 @@ watch(()=>props.edit,e=>{
       </template>
       <small>{{t('Нулевые дно и крышка дают сквозной вырез. С двумя стенками получатся замкнутые полости.','Set both skins to zero for through cuts. Two positive skins enclose the cavities.')}}</small>
     </template>
-    <template v-if="edit.kind==='merge-grid'||edit.kind==='reface'">
+    <template v-if="edit.kind==='merge-grid'||edit.kind==='reface'||edit.kind==='resize-round'">
       <label>{{t('Грани','Faces')}} · 1–{{model.faces.length}}
         <input v-if="!revising" type="text" maxlength="512" data-testid="direct-grid-faces" :value="gridEntries" placeholder="1-4, 6, 7" @input="readGrid($event)" />
         <small v-else>{{gridEntries}}</small>
       </label>
       <small v-if="edit.kind==='merge-grid'">{{t('Укажите от 2 до 64 смежных участков через запятую. Можно задать диапазон 1–4. Каждая группа должна образовать прямоугольную сетку без изломов.','Choose 2 to 64 adjacent patches. Separate numbers with commas or enter a range such as 1–4. Each group must form a rectangular grid without creases.')}}</small>
+      <template v-else-if="edit.kind==='resize-round'">
+        <label>{{t('Новый радиус','New radius')}}
+          <CadQuantityInput v-model="edit.radiusMm" :min="0" :locale="language" :unit="unit" data-testid="direct-round-radius" @validity="valid('radius',$event)" />
+        </label>
+        <label class="check"><input type="checkbox" v-model="edit.connected" data-testid="direct-round-connected">{{t('Вместе со скруглениями, которые сходятся в углах','With the rounds that meet in corners')}}</label>
+        <small>{{t('Укажите грань скругления. При нулевом радиусе скругление исчезнет и останется острое ребро.','Name a face of the round. With a radius of zero the round goes away and leaves a sharp edge.')}}</small>
+      </template>
       <template v-else>
         <label>{{t('Соединить с соседями','Join to the neighbours')}}
           <select v-model="edit.join" data-testid="direct-fill-join">

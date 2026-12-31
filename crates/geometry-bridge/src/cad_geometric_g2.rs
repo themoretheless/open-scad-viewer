@@ -70,7 +70,13 @@ pub fn create_surface_bridge(v:Value)->Result<Value> {
     let names=field::<[String;2]>(&v,"boundaries")?;
     let options=Options{boundaries:[boundary(&names[0])?,boundary(&names[1])?],gains:field(&v,"gains")?,reverse_u:field(&v,"reverseU")?,max_patches:field(&v,"maxPatches")?};
     let tolerances=field::<[f64;3]>(&v,"tolerances")?;let max_cells=field(&v,"maxCells")?;
-    let result=surface_blend::g2_qualified(&field::<Surface>(&v,"a")?,&field::<Surface>(&v,"b")?,options,tolerances,max_cells)?;
+    let (a,b)=(field::<Surface>(&v,"a")?,field::<Surface>(&v,"b")?);
+    if v["measureOnly"]==true {
+        let patches=surface_blend::g2(&a,&b,options)?.patches;
+        let found=surface_blend::measure(&patches,&a,&b,options)?;
+        return Ok(json!({"patches":patches,"measured":{"seams":found.seams,"folds":found.folds,"points":found.points}}));
+    }
+    let result=surface_blend::g2_qualified(&a,&b,options,tolerances,max_cells)?;
     let receipt=|r:&Report|json!({"positionBounds":r.position_bounds,"regularityProven":r.regularity_proven,"cells":r.cells,
         "orientation":r.orientation.map(|o|match o {nurbs_core::surface_g2::Orientation::Same=>"same",nurbs_core::surface_g2::Orientation::Opposite=>"opposite"}),
         "branches":r.branches.iter().map(|b|json!({"normalLower":b.normal_lower,"normalUpper":b.normal_upper,"curvatureLower":b.tensor_lower,"curvatureUpper":b.tensor_upper})).collect::<Vec<_>>(),

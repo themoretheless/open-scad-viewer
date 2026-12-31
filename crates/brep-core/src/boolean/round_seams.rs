@@ -12,6 +12,7 @@ use nurbs_core::analysis::analytic_recognition::{
 };
 use nurbs_core::curve::Curve;
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{FRAC_PI_2, PI};
 
 mod arcs;
 mod carrier;
@@ -22,7 +23,7 @@ use carrier::{Reach, Round, Sector};
 /// The most surfaces looked at in one result.
 const LOOKS: usize = 512;
 /// The widest part of a carrier that becomes one face when the whole does not.
-const WIDE: f64 = 0.75 * std::f64::consts::PI;
+const WIDE: f64 = 0.75 * PI;
 /// The most poles of a surface that is looked at.
 const POLES: usize = 256;
 
@@ -199,13 +200,41 @@ fn carrier(model: &Model, face: usize, near: f64) -> Option<Round> {
 /// The result of an operation on two solids with such faces joined; none when
 /// there is nothing to join.
 pub(crate) fn joined(model: &Model, sources: [&Model; 2]) -> Result<Option<Model>> {
-    let near = 0.1 * model.tolerance_mm;
+    let smooth = inner_edges(model);
+    let joined = join_across(model, changed(model, smooth, sources), sources, FRAC_PI_2)?;
+    Ok(joined.map(|(out, _)| out))
+}
+
+/// A model with the new place of every face of the given one.
+pub(crate) type Joined = (Model, Vec<usize>);
+
+/// Joins what goes on into each other among some faces. Arcs of a sharp corner may become
+/// wider than a quarter.
+pub(crate) fn joined_among(model: &Model, faces: &BTreeSet<usize>) -> Result<Option<Joined>> {
+    let none = Model::empty(model.tolerance_mm)?;
+    let smooth = (inner_edges(model).into_iter())
+        .filter(|(_, both)| both.iter().all(|f| faces.contains(f)))
+        .collect();
+    join_across(model, smooth, [&none; 2], 0.95 * PI)
+}
+
+/// Edges between two faces that go on into each other, with these faces.
+fn inner_edges(model: &Model) -> Vec<(usize, [usize; 2])> {
     let all = uses(model);
-    let smooth: Vec<(usize, [usize; 2])> = (0..model.edges.len())
+    (0..model.edges.len())
         .filter_map(|e| Some((e, smooth(model, e, &all)?)))
         .filter(|(_, [f, g])| f != g)
-        .collect();
-    let smooth = changed(model, smooth, sources);
+        .collect()
+}
+
+fn join_across(
+    model: &Model,
+    smooth: Vec<(usize, [usize; 2])>,
+    sources: [&Model; 2],
+    widest: f64,
+) -> Result<Option<Joined>> {
+    let near = 0.1 * model.tolerance_mm;
+    let all = uses(model);
     if smooth.is_empty() {
         return Ok(None);
     }
@@ -288,6 +317,7 @@ pub(crate) fn joined(model: &Model, sources: [&Model; 2]) -> Result<Option<Model
     let mut gone = BTreeSet::new();
     let mut ends = BTreeSet::new();
     let mut firsts = Vec::new();
+    let mut place_of: Vec<usize> = (0..model.faces.len()).collect();
     let mut seen = vec![false; model.faces.len()];
     for first in 0..model.faces.len() {
         if next[first].is_empty() || std::mem::replace(&mut seen[first], true) {
@@ -330,6 +360,9 @@ pub(crate) fn joined(model: &Model, sources: [&Model; 2]) -> Result<Option<Model
         };
         for (group, seams) in done {
             firsts.push(group[0]);
+            for &f in &group {
+                place_of[f] = group[0];
+            }
             gone.extend(group[1..].iter().copied());
             ends.extend(seams.iter().flat_map(|&e| model.edges[e].vertices));
         }
@@ -341,7 +374,7 @@ pub(crate) fn joined(model: &Model, sources: [&Model; 2]) -> Result<Option<Model
     for v in ends {
         // A corner that cannot go stays.
         let _ = straighten(&mut out, v);
-        let _ = arcs::bend(&mut out, v);
+        let _ = arcs::bend(&mut out, v, widest);
     }
     let old = model.edges.iter().map(|e| square::bits(&e.curve)).collect();
     for f in firsts {
@@ -351,7 +384,10 @@ pub(crate) fn joined(model: &Model, sources: [&Model; 2]) -> Result<Option<Model
     compact_edges(&mut out)?;
     out.inherit_topology_ids(&[model]);
     out.validate()?;
-    Ok(Some(out))
+    for f in &mut place_of {
+        *f -= gone.range(..*f).count();
+    }
+    Ok(Some((out, place_of)))
 }
 
 /// Whether an edge lies between two faces of a group.
@@ -371,7 +407,7 @@ fn turn(model: &Model, face: usize, round: &Round) -> Result<Reach> {
 }
 
 fn quarter(model: &Model, face: usize, round: &Round) -> bool {
-    turn(model, face, round).is_ok_and(|[[a, b], _]| b - a > std::f64::consts::FRAC_PI_2 - 1e-6)
+    turn(model, face, round).is_ok_and(|[[a, b], _]| b - a > FRAC_PI_2 - 1e-6)
 }
 
 /// Parts of a group that are no wider than [`WIDE`] and hold no seam of a source inside,
@@ -424,6 +460,8 @@ fn parts(
 struct Step {
     edge: usize,
     back: bool,
+    /// The trim curve that the edge had, on the clock of the edge.
+    old: Curve,
     track: Vec<[f64; 2]>,
 }
 
@@ -451,7 +489,12 @@ fn join(
             // One way to go on from every corner of the rim.
             let back = c.reversed ^ turned;
             let start = model.edges[c.edge].vertices[usize::from(back)];
-            if from.insert(start, (c.edge, back)).is_some() {
+            let old = if c.reversed {
+                c.pcurve.reverse()?
+            } else {
+                c.pcurve.clone()
+            };
+            if from.insert(start, (c.edge, back, old)).is_some() {
                 return Ok(None);
             }
         }
@@ -460,12 +503,17 @@ fn join(
     while let Some((start, mut at)) = from.pop_first() {
         let mut wire: Vec<Step> = Vec::new();
         loop {
-            let (edge, back) = at;
+            let (edge, back, old) = at;
             let last = wire.last().and_then(|s| s.track.last()).copied();
             let Some(track) = round.track(&model.edges[edge].curve, back, last)? else {
                 return Ok(None);
             };
-            wire.push(Step { edge, back, track });
+            wire.push(Step {
+                edge,
+                back,
+                old,
+                track,
+            });
             let end = model.edges[edge].vertices[usize::from(!back)];
             if end == start {
                 break;
@@ -517,7 +565,10 @@ fn join(
                     let ends = [step.track[0], step.track[step.track.len() - 1]];
                     let ends = ends.map(|p| sector.uv(p));
                     let ends = if step.back { [ends[1], ends[0]] } else { ends };
-                    arcs::written(curve, &surface, ends, model.tolerance_mm)?
+                    match arcs::written(curve, &surface, ends, model.tolerance_mm)? {
+                        None => arcs::moved(curve, &step.old, &surface, ends, model.tolerance_mm)?,
+                        found => found,
+                    }
                 }
                 (None, None) => None,
             };

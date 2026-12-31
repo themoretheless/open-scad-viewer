@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { scalar, positive, vec2, model, rawModel, maxCells, index, data } from './primitives'
+import { scalar, positive, vec2, vec3, model, rawModel, maxCells, index, data } from './primitives'
 const defectInput = { model: rawModel, maxCells, maxDefects: z.number().int().min(1).max(4096).default(4096) }
 const edgeChain = { dropped: index, links: z.array(index).min(1).max(16) }
 const names = z.string().min(1)
@@ -46,6 +46,7 @@ export const healingInputs = {
     cuts: z.array(scalar).max(15),
     maxCells,
   }),
+  brep_check_faces: z.strictObject({ model, work: z.number().int().min(100).max(1_000_000).default(5_000) }),
   brep_inspect_defects: z.strictObject(defectInput),
   brep_sew: z.strictObject({
     ...defectInput,
@@ -121,6 +122,12 @@ export const healingOutputs = {
     toleranceMm: positive,
     solid: z.boolean(),
     notSolid: z.string().nullable(),
+  }),
+  brep_check_faces: z.object({
+    meetings: z.array(z.object({ faces: z.tuple([index, index]), point: vec3, how: z.enum(['through', 'lying']) })),
+    checkedPairs: index,
+    undecided: z.array(z.tuple([index, index])),
+    audit: z.string().nullable(),
   }),
   brep_verify_sewn_chain: z.object({ verified: z.literal(true), validation: data }),
   brep_inspect_defects: z.object({

@@ -93,6 +93,11 @@ pub struct SurfaceClassification {
     pub samples: usize,
 }
 
+/// Share of the deviation of an earlier kind that a later one must stay below to replace it.
+const BY_FAR: f64 = 1e-3;
+/// Share of the tolerance under which no other kind is tried.
+const EXACT: f64 = 1e-3;
+
 fn classify_error(message: impl Into<String>) -> Error {
     Error::new("BREP_SURFACE_CLASSIFY_INPUT", message)
 }
@@ -688,64 +693,58 @@ pub fn classify_surface(
         .max(fit_tolerance);
     guard.tick()?;
 
+    let found = |class, max_deviation| SurfaceClassification {
+        class,
+        max_deviation,
+        ..freeform(samples.len())
+    };
     if let Some(deviation) = try_plane(&samples, fit_tolerance) {
-        return Ok(SurfaceClassification {
-            class: SurfaceClass::Plane,
-            axis: None,
-            center: None,
-            radius: None,
-            secondary_radius: None,
-            max_deviation: deviation,
-            samples: samples.len(),
-        });
+        return Ok(found(SurfaceClass::Plane, deviation));
     }
-    if let Some((center, radius, deviation)) = try_sphere(&samples, fit_tolerance) {
-        return Ok(SurfaceClassification {
-            class: SurfaceClass::Sphere,
-            axis: None,
-            center: Some(center),
-            radius: Some(radius),
-            secondary_radius: None,
-            max_deviation: deviation,
-            samples: samples.len(),
-        });
+    // A coarse tolerance lets a low cylinder pass for a sphere: a later kind takes the place of
+    // an earlier one that it beats by far.
+    let mut best: Option<SurfaceClassification> = None;
+    for kind in 0..4 {
+        guard.tick()?;
+        let next = match kind {
+            0 => try_sphere(&samples, fit_tolerance).map(|(center, radius, deviation)| {
+                SurfaceClassification {
+                    center: Some(center),
+                    radius: Some(radius),
+                    ..found(SurfaceClass::Sphere, deviation)
+                }
+            }),
+            1 => try_cylinder(&samples, fit_tolerance).map(|(axis, radius, deviation)| {
+                SurfaceClassification {
+                    axis: Some(axis),
+                    radius: Some(radius),
+                    ..found(SurfaceClass::Cylinder, deviation)
+                }
+            }),
+            2 => try_cone(&samples, fit_tolerance, scale_hint).map(|(axis, deviation)| {
+                SurfaceClassification {
+                    axis: Some(axis),
+                    ..found(SurfaceClass::Cone, deviation)
+                }
+            }),
+            _ => try_torus(&samples, fit_tolerance, scale_hint, &mut guard)?.map(
+                |(axis, minor, major, deviation)| SurfaceClassification {
+                    axis: Some(axis),
+                    radius: Some(minor),
+                    secondary_radius: Some(major),
+                    ..found(SurfaceClass::Torus, deviation)
+                },
+            ),
+        };
+        let Some(next) = next else { continue };
+        if (best.as_ref()).is_none_or(|b| next.max_deviation < BY_FAR * b.max_deviation) {
+            best = Some(next);
+        }
+        if (best.as_ref()).is_some_and(|b| b.max_deviation <= EXACT * fit_tolerance) {
+            break;
+        }
     }
-    if let Some((axis, radius, deviation)) = try_cylinder(&samples, fit_tolerance) {
-        return Ok(SurfaceClassification {
-            class: SurfaceClass::Cylinder,
-            axis: Some(axis),
-            center: None,
-            radius: Some(radius),
-            secondary_radius: None,
-            max_deviation: deviation,
-            samples: samples.len(),
-        });
-    }
-    if let Some((axis, deviation)) = try_cone(&samples, fit_tolerance, scale_hint) {
-        return Ok(SurfaceClassification {
-            class: SurfaceClass::Cone,
-            axis: Some(axis),
-            center: None,
-            radius: None,
-            secondary_radius: None,
-            max_deviation: deviation,
-            samples: samples.len(),
-        });
-    }
-    if let Some((axis, minor, major, deviation)) =
-        try_torus(&samples, fit_tolerance, scale_hint, &mut guard)?
-    {
-        return Ok(SurfaceClassification {
-            class: SurfaceClass::Torus,
-            axis: Some(axis),
-            center: None,
-            radius: Some(minor),
-            secondary_radius: Some(major),
-            max_deviation: deviation,
-            samples: samples.len(),
-        });
-    }
-    Ok(freeform(samples.len()))
+    Ok(best.unwrap_or_else(|| freeform(samples.len())))
 }
 
 // ---------------------------------------------------------------------------

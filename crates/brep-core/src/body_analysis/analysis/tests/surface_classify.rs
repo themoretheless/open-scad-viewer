@@ -95,6 +95,33 @@ fn noisy_cylinder_patch_classifies_via_best_fit() {
     assert_eq!(strict.class, SurfaceClass::Freeform);
 }
 
+/// Files of other systems state 0.01 mm, within which a low band of a wide cylinder is a sphere.
+#[test]
+fn a_low_cylinder_is_no_sphere_at_a_coarse_tolerance() {
+    let ring = crate::tube(20., 16., 1.5).unwrap();
+    for face in ring
+        .faces
+        .iter()
+        .filter(|f| f.surface.degree_u.max(f.surface.degree_v) > 1)
+    {
+        let found = classify_surface(&face.surface, 1e-2, &budget()).unwrap();
+        assert_eq!(found.class, SurfaceClass::Cylinder, "{found:?}");
+        assert!(
+            [16., 20.]
+                .iter()
+                .any(|r| (found.radius.unwrap() - r).abs() < 1e-9)
+        );
+    }
+    let cone = crate::frustum(16., 15.9, 1.5).unwrap();
+    let found =
+        (cone.faces.iter()).map(|f| classify_surface(&f.surface, 1e-2, &budget()).unwrap().class);
+    assert!(
+        found
+            .into_iter()
+            .all(|c| matches!(c, SurfaceClass::Plane | SurfaceClass::Cone))
+    );
+}
+
 #[test]
 fn planar_patch_classifies_as_plane() {
     let surface = Surface {

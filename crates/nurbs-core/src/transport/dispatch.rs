@@ -32,6 +32,7 @@ pub fn dispatch(v: Value) -> Result<Value> {
         return super::exact_primitive_requests::dispatch(&v, &op);
     }
     if op == "surface_offset_continuous_deviation" { return super::offset_requests::inspect(&v); }
+    if op == "surface_deviation_regions" { return super::deviation_requests::regions(&v); }
     if op=="profile_section_bridge_chords" {return super::profile_bridge_chord_transport::inspect(&v);}
     if op == "sweep_filled_cap_error_upper" {
         let p=sweeps::filled_cap_error::Premises {

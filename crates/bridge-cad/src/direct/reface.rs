@@ -24,6 +24,11 @@ pub(crate) fn options(v: &Value) -> Result<FillOptions> {
 
 pub(super) fn plan(op: &Value, ids: &[String]) -> Result<()> {
     options(op)?;
+    named(ids)
+}
+
+/// Faces in a saved step.
+pub(super) fn named(ids: &[String]) -> Result<()> {
     let distinct = ids.iter().collect::<BTreeSet<_>>().len() == ids.len();
     if !(1..=64).contains(&ids.len()) || !distinct || ids.iter().any(|name| !name.starts_with("f:"))
     {

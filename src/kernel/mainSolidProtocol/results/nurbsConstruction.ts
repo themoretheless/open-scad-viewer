@@ -9,6 +9,7 @@ import {
 import type { CertifiedInterval } from '../../geometry/brep'
 import type { BrepGapReport } from '../../geometry/brep/closeGaps'
 import type { BrepFillReport } from '../../geometry/brep/fillHoles'
+import type { BodyCheck } from '../../geometry/brep/checkBody'
 import type { BrepMassBounds } from '../../geometry/brep/massBounds'
 import type { SurfaceMap } from '../../geometry/brep/surfaceValues'
 import type { SolidBooleanResult } from '../../solidBoolean'
@@ -113,6 +114,17 @@ function validFillReport(r: BrepFillReport): boolean {
 }
 
 const numberOrNone = (value: unknown) => value === null || finite(value)
+function validBodyCheck(check: BodyCheck): boolean {
+  const pair = (faces: unknown) => arrayOf(faces, 2, isSafeNonnegativeCount)
+  return (
+    Array.isArray(check.meetings) &&
+    check.meetings.every(m => pair(m.faces) && vector(m.point) && ['through', 'lying'].includes(m.how)) &&
+    isSafeNonnegativeCount(check.checkedPairs) &&
+    Array.isArray(check.undecided) &&
+    check.undecided.every(pair) &&
+    (check.audit === null || typeof check.audit === 'string')
+  )
+}
 function validSurfaceMap({ positions, indices, faces, low, high, slopesDeg }: SurfaceMap): boolean {
   const slots = positions.length / 3
   return (
@@ -161,6 +173,7 @@ export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: '
       Array.isArray(all) && all.every(l => Array.isArray(l) && l.length > 1 && l.every(vector))
     return validGapReport(v.report) && lines(v.free) && lines(v.left)
   }
+  if (v.kind === 'check') return validBodyCheck(v.check)
   if (v.kind === 'seams')
     return (
       Array.isArray(v.seams) &&

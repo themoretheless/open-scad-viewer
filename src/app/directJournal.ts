@@ -175,6 +175,15 @@ function edit(e: DirectOperation<string>) {
       return (
         fields('faceIds', 'join') && ids(e.faceIds, 64, face) && ['best', 'smooth', 'sharp'].includes(e.join as string)
       )
+    case 'resize-round':
+      return (
+        fields('faceIds', 'radiusMm', 'connected') &&
+        ids(e.faceIds, 64, face) &&
+        Number.isFinite(e.radiusMm) &&
+        e.radiusMm >= 0 &&
+        e.radiusMm <= 1e6 &&
+        typeof e.connected === 'boolean'
+      )
     case 'join-faces':
       return fields('edge')
     case 'split-edge':

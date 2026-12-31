@@ -3,14 +3,18 @@ use super::*;
 
 /// What goes away between the corner and the ball, or is added in an inner corner.
 pub(super) struct Ball {
-    pub(super) tool: Model,
-    /// How much of each edge the ball takes from the corner on.
+    pub(super) tools: Vec<Model>,
+    /// How much of each edge the ball takes from the corner on. Less than nothing where the
+    /// round of the edge begins before the corner.
     pub(super) taken: BTreeMap<usize, f64>,
+    /// The corner and the planes there with the material behind them.
+    pub(super) at: V3,
+    pub(super) lifts: Vec<V3>,
     pub(super) inner: bool,
 }
 
 /// The ball at a vertex where three straight runs end; none where the corner is of
-/// another kind, and there the new faces of the edges cut each other.
+/// another kind or the ball does not stand between the starts of its edges.
 pub(super) fn ball(tool: &Tool, runs: &[Run], vertex: usize, radius: f64) -> Result<Option<Ball>> {
     let model = tool.model;
     let here: Vec<&Run> = runs.iter().filter(|r| r.tips.contains(&vertex)).collect();
@@ -102,8 +106,10 @@ pub(super) fn ball(tool: &Tool, runs: &[Run], vertex: usize, radius: f64) -> Res
     let mut cut = boolean_by_faces(&block, &round, "difference")?;
     cut.tolerance_mm = cut.tolerance_mm.max(model.tolerance_mm);
     Ok(Some(Ball {
-        tool: cut,
+        tools: vec![cut],
         taken,
+        at,
+        lifts: lift.to_vec(),
         inner,
     }))
 }

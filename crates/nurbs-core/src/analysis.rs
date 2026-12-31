@@ -40,6 +40,7 @@ pub use crate::distance::radial_bounds;
 pub mod ransac_primitives;
 pub mod analytic_recognition;
 pub mod ray_surface;
+pub mod deviation_regions;
 pub mod reference_deviation;
 pub mod skin_radius;
 pub mod span_continuity_map;

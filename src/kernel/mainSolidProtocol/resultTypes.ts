@@ -5,6 +5,8 @@ import type { IsolatedSsContactReport } from '../isolatedSsContact'
 import type { PeriodicBandReport, PeriodicStockIntersectionReport } from '../periodicBand'
 import type { FrozenGraphBody, FrozenGraphDisplay } from '../frozenGraphBody'
 import type { OffsetDeviationReport } from '../nurbsOffsetDeviation'
+import type { SurfaceDeviation } from '../surfaceDeviation'
+import type { SurfaceBlend } from '../surfaceBlend'
 import type { SourceGraphPreview } from '../sourceGraphG2Preview'
 import type { SolidMinkowskiResult } from '../solidMinkowski'
 import type { createG2RunoutSurface } from '../geometricG2'
@@ -85,6 +87,8 @@ export interface MainSolidResults {
   frozenGraphBodyRestore: FrozenGraphBody
   sourceGraphG2Preview: SourceGraphPreview
   offsetDeviation: OffsetDeviationReport
+  surfaceDeviation: SurfaceDeviation
+  surfaceBlend: SurfaceBlend
   profileBridgeChords: ProfileBridgeChordReport
   expressionShellInspect: ExpressionInspectionResult
   expressionShellRestore: ExpressionShellResult

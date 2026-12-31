@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import type {BodyCheck} from '../kernel/geometry/brep/checkBody'
+
+const props=defineProps<{check:BodyCheck|null;chosen:number;busy:boolean;ru:boolean}>()
+const emit=defineEmits<{run:[];hide:[];choose:[number]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const names=(faces:readonly number[])=>faces.map(f=>f+1).join(' / ')
+const place=(point:readonly number[])=>point.map(x=>String(Number(x.toFixed(3)))).join(', ')
+</script>
+<template>
+  <div class="body-check" data-testid="body-check">
+    <div class="buttons">
+      <button type="button" :aria-disabled="busy" data-check-run @click="busy||emit('run')">{{ label('Проверить тело','Check the body') }}</button>
+      <button v-if="check" type="button" data-check-hide @click="emit('hide')">{{ label('Скрыть','Hide') }}</button>
+    </div>
+    <div v-if="check" role="status" data-check-report>
+      <strong v-if="check.meetings.length">{{ label('Грани пересекаются вне общих рёбер: ','Faces meet away from their common edges: ') }}{{ check.meetings.length }}</strong>
+      <strong v-else-if="check.audit">{{ label('Это не замкнутое тело.','This is not a closed solid.') }}</strong>
+      <strong v-else-if="check.undecided.length">{{ label('Пересечений не найдено, но проверено не всё.','No faces found to cross, but not all is checked.') }}</strong>
+      <strong v-else>{{ label('Тело замкнуто, грани встречаются только на общих рёбрах.','The solid is closed and its faces meet only at common edges.') }}</strong>
+      <ul v-if="check.meetings.length">
+        <li v-for="(at,i) in check.meetings" :key="i">
+          <button type="button" :aria-pressed="i===chosen" :data-check-place="i" @click="emit('choose',i)">{{ label('Грани ','Faces ') }}{{ names(at.faces) }}: {{ at.how==='through'?label('проходят друг сквозь друга','go through each other'):label('лежат друг на друге','lie on each other') }} [{{ place(at.point) }}]</button>
+        </li>
+      </ul>
+      <small v-if="check.audit">{{ check.audit }}</small>
+      <small v-if="check.undecided.length">{{ label('Не решено для пар граней: ','Not decided for faces: ') }}{{ check.undecided.slice(0,8).map(names).join(', ') }}<template v-if="check.undecided.length>8"> …</template></small>
+    </div>
+  </div>
+</template>
+<style scoped>
+.body-check,.body-check ul{display:grid;gap:6px;min-width:0}
+.body-check ul{margin:0;padding:0;list-style:none}
+.body-check li button{width:100%;text-align:start;white-space:normal;height:auto}
+.body-check small{display:block;color:var(--text-dim)}
+.buttons{display:flex;flex-wrap:wrap;gap:6px}
+</style>

@@ -44,4 +44,6 @@ pub(super) struct Encoding<'a> {
     pub unit: StepLengthUnit,
     pub share_points: bool,
     pub attributes: &'a [super::StepFaceAttributes],
+    /// What the file says about the volume, area and centroid of its bodies.
+    pub stated: Option<crate::step_interchange_v3::step_xde::StepValidationProperties>,
 }

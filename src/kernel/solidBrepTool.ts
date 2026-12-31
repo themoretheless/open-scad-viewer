@@ -8,6 +8,7 @@ import {
   type NurbsBrep,
 } from './geometry/brep'
 import { closeNurbsBrepGaps, freeEdgeLines, type BrepGapReport } from './geometry/brep/closeGaps'
+import { checkBody, type BodyCheck } from './geometry/brep/checkBody'
 import { faceSeams, type FaceSeam } from './geometry/brep/faceSeams'
 import { fillNurbsBrepHoles, type BrepFillReport } from './geometry/brep/fillHoles'
 import { boundNurbsBrepMass, type BrepMassBounds } from './geometry/brep/massBounds'
@@ -22,6 +23,7 @@ export type SolidBrepToolOptions =
   /** What closing would do, with the edges to show; nothing is changed. */
   | { id: string; kind: 'showGaps'; maxGapMm: number }
   | { id: string; kind: 'fillHoles' }
+  | { id: string; kind: 'check' }
   | { id: string; kind: 'seams'; reachMm: number; limits: SeamLimits }
   | { id: string; kind: 'surfaceMap'; direction: Direction; segments: number }
   | { id: string; kind: 'surfaceProbe'; face: number; near: Direction; direction: Direction }
@@ -35,6 +37,7 @@ export type SolidBrepToolResult =
   | { kind: 'closeGaps'; id: string; document: DirectDocument | null; report: BrepGapReport }
   /** Free edges now, and those that closing would leave. */
   | { kind: 'showGaps'; id: string; report: BrepGapReport; free: number[][][]; left: number[][][] }
+  | { kind: 'check'; id: string; check: BodyCheck }
   | { kind: 'seams'; id: string; seams: FaceSeam[] }
   | { kind: 'surfaceMap'; id: string; map: SurfaceMap }
   | { kind: 'surfaceProbe'; id: string; probe: SurfaceProbe }
@@ -86,6 +89,7 @@ export function applySolidBrepTool(source: DirectDocument, p: SolidBrepToolOptio
   if (p.kind === 'massBounds') return { kind: 'massBounds', id: p.id, bounds: boundNurbsBrepMass(body.brep) }
   if (p.kind === 'closeGaps') return closeBodyGaps(source, p.id, p.maxGapMm)
   if (p.kind === 'showGaps') return showBodyGaps(source, p.id, p.maxGapMm)
+  if (p.kind === 'check') return { kind: 'check', id: p.id, check: checkBody(body.brep) }
   if (p.kind === 'seams') return { kind: 'seams', id: p.id, seams: faceSeams(body.brep, p.reachMm, p.limits) }
   if (p.kind === 'surfaceProbe')
     return { kind: 'surfaceProbe', id: p.id, probe: probeSurface(body.brep, p.face, p.near, p.direction) }

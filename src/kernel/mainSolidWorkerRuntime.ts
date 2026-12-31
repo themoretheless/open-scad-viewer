@@ -3,6 +3,8 @@ import { qualifyPeriodicBand, intersectPeriodicStockBand } from './periodicBand'
 import { assembleClosedSsNetworkBoolean } from './closedSsBoolean'
 import { restoreFrozenGraphBody, displayFrozenGraphBody } from './frozenGraphBody'
 import { inspectNurbsOffsetDeviation } from './nurbsOffsetDeviation'
+import { measureSurfaceDeviation } from './surfaceDeviation'
+import { blendSurfaces } from './surfaceBlend'
 import { createSourceGraphG2Preview } from './sourceGraphG2Preview'
 import { createG2RunoutSurface } from './geometricG2'
 import { executeDirectTransaction } from '../app/directTransactions'
@@ -266,6 +268,10 @@ async function execute(
       return certifyNurbsOffsetSourceBoundary(job.options)
     case 'trimmedOffsetContactBand':
       return certifyTrimmedNurbsOffsetContactBand(job.options)
+    case 'surfaceDeviation':
+      return measureSurfaceDeviation(job.options)
+    case 'surfaceBlend':
+      return blendSurfaces(job.options)
     case 'offsetDeviation':
       return inspectNurbsOffsetDeviation(job.options)
     case 'offsetContactBand':

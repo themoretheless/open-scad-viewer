@@ -105,6 +105,12 @@ const edit = z.discriminatedUnion('kind', [
     faceIds: z.array(face).min(1).max(64),
     join: z.enum(['best', 'smooth', 'sharp']).default('best'),
   }),
+  z.strictObject({
+    kind: z.literal('resize-round'),
+    faceIds: z.array(face).min(1).max(64),
+    radiusMm: scalar.min(0).max(1e6),
+    connected: z.boolean().default(true),
+  }),
   z.strictObject({ kind: z.literal('split-edge'), edge, parameter: scalar }),
   z.strictObject({ kind: z.literal('join-edges'), edge, vertex }),
   z.strictObject({ kind: z.literal('fillet'), edge, radiusMm: positive }),

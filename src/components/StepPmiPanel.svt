@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'svet'
-import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepPmiAttribute, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
+import { toleranceKinds, type StepPmiRequest, type StepPmiReport, type StepDimension, type StepDimensionInput, type StepPmiAttribute, type StepPmiLayout, type StepToleranceKind } from '../kernel/cadStepPmi'
 import { inspectPmiBindings, pmiDrawing, suggestStepLayouts, type StepPmiMesh, type Projection } from '../kernel/stepPmiDrawing'
 import { stepPmiInWorker } from '../kernel/retainedCadClient'
 import { download } from '../features/directModeler/helpers'
 import { presentKernelError } from '../i18n/kernelErrors'
+import { pmiNotes, pmiRefusal } from '../i18n/stepPmiNotes'
 import CadQuantityInput from './CadQuantityInput.svt'
 
 const props=defineProps<{ru:boolean;active:boolean}>()
@@ -42,7 +43,27 @@ const group=ref<number[]>([])
 const described=computed(()=>(model.value?.shapeAspects??[]).flatMap(a=>a.attributes?.length&&a.candidateFaceIds.length
   ?[{entity:a.entity,name:a.name,faces:a.candidateFaceIds.map(number).sort((x,y)=>x-y),rows:a.attributes}]:[]))
 const shown=(row:StepPmiAttribute)=>row.kind==='text'?row.value:String(Number(row.value.toPrecision(7)))+(row.kind==='lengthMm'?label(' мм',' mm'):'')
+const facesOf=(item:{faceId:string;faceIds?:string[]})=>(item.faceIds??[item.faceId]).map(number)
+const faceText=(faces:number[])=>faces.length>1?label('Грани','Faces')+' '+faces.slice(0,6).join(', ')+(faces.length>6?'…':''):label('Грань','Face')+' '+(faces[0]??'?')
+function pick(item:{faceId:string;faceIds?:string[]}){target.value=number(item.faceId);group.value=facesOf(item)}
+const dimensionTitles:Record<string,string>={diameter:'Диаметр',radius:'Радиус',thickness:'Толщина','linear distance':'Расстояние',angle:'Угол','curve length':'Длина кривой','spherical radius':'Радиус сферы','spherical diameter':'Диаметр сферы'}
+const dimensionName=(d:StepDimension)=>d.name?label(dimensionTitles[d.name]??d.name,d.name):label('Размер','Dimension')
+const plain=(x:number)=>String(Number(x.toPrecision(7)))
+const noteTitles:Record<string,string>={maximum:'наибольший',minimum:'наименьший',average:'средний',theoretical:'теоретический',auxiliary:'справочный',basic:'теоретический',reference:'справочный'}
+const dimensionText=(d:StepDimension)=>{
+  const limits=d.lower===null||d.upper===null?'':plain(d.lower)+' … '+plain(d.upper)
+  return (d.nominal===null?limits:plain(d.nominal))+(d.unit==='deg'?'°':label(' мм',' mm'))+(d.fit?' '+d.fit:'')+
+    (d.nominal===null||!limits?'':' ('+limits+')')+d.notes.map(n=>', '+label(noteTitles[n]??n,n)).join('')
+}
+const dimensionFaces=(d:StepDimension)=>[...d.faceIds,...(d.toFaceIds??[])].map(number)
+const skippedCount=computed(()=>(model.value?.diagnostics??[]).filter(n=>n.kind==='Skipped').length)
+const skipped=computed(()=>pmiNotes((model.value?.diagnostics??[]).filter(n=>n.kind==='Skipped'),props.ru))
+const notes=computed(()=>pmiNotes((model.value?.diagnostics??[]).filter(n=>n.kind!=='Skipped'),props.ru).slice(0,8))
 watch(current,()=>{group.value=[]})
+const sizeKind=ref<StepDimensionInput['kind']>('diameter'),sizeTo=ref(0),limited=ref(false),lower=ref(-0.1),upper=ref(0.1)
+const between=computed(()=>sizeKind.value==='distance'||sizeKind.value==='angle')
+const sizeReady=computed(()=>!busy.value&&face(target.value)&&(!between.value||face(sizeTo.value)&&sizeTo.value!==target.value)&&
+  (!limited.value||Number.isFinite(lower.value)&&Number.isFinite(upper.value)&&(lower.value<upper.value||lower.value===0&&upper.value===0)))
 const dirty=computed(()=>current.value?.report.graphIdentity!==base.value?.report.graphIdentity)
 const selected=computed(()=>layouts.value[coord.value])
 const placementReady=computed(()=>height.value>0&&Number.isFinite(height.value)&&layouts.value.length>0&&layouts.value.every(r=>[...r.anchorMm,...r.frameOriginMm].every(Number.isFinite)))
@@ -75,7 +96,7 @@ async function submit(source:StepPmiRequest|(()=>Promise<string>),title=''){
     }
     layouts.value=[]
   }catch(e){
-    if(!controller.signal.aborted)error.value=presentKernelError(e,props.ru?'ru':'en').message
+    if(!controller.signal.aborted)error.value=pmiRefusal(e,props.ru)??presentKernelError(e,props.ru?'ru':'en').message
   }finally{if(owner===controller){owner=undefined;busy.value=false}}
 }
 function pickFile(e:Event){
@@ -92,6 +113,11 @@ function annotate(){
   if(!ready.value||!current.value)return
   const datums=form.value?[]:refs.value.map(d=>({label:d.label,faceId:ids.value[d.face-1]!}))
   void submit({action:'annotate',text:current.value.text,tolerances:[{name:name.value,kind:kind.value,faceId:ids.value[target.value-1]!,magnitudeMm:value.value,datums}],...(base.value?.shared?{shared:true}:{})})
+}
+function addSize(){
+  if(!sizeReady.value||!current.value)return
+  const row:StepDimensionInput={kind:sizeKind.value,faceId:ids.value[target.value-1]!,toFaceId:between.value?ids.value[sizeTo.value-1]!:null,deviations:limited.value?[lower.value,upper.value]:null}
+  void submit({action:'dimension',text:current.value.text,dimensions:[row],...(base.value?.shared?{shared:true}:{})})
 }
 function propose(){
   if(!current.value||!base.value?.mesh)return
@@ -111,7 +137,7 @@ function save(){
 </script>
 <template>
   <details class="pmi" data-testid="step-pmi" @keydown.stop>
-    <summary>{{label('Допуски и базы STEP','STEP tolerances and datums')}}</summary>
+    <summary>{{label('Допуски, базы и размеры STEP','STEP tolerances, datums and dimensions')}}</summary>
     <p>{{label('Создайте копию AP242 с обозначениями. Оригинал и тела проекта сохранятся без изменений.','Annotate a copy of an AP242 file. The original and project bodies stay unchanged.')}}</p>
     <div class="row" v-if="!current">
       <button type="button" :disabled="busy" @click="loadOriginal">{{label('Из проекта','Saved original')}}</button>
@@ -121,7 +147,7 @@ function save(){
       <div class="row"><strong>{{file}}</strong><button type="button" :disabled="busy" @click="clear">{{label('Закрыть копию','Close copy')}}</button></div>
       <p v-if="current.report.error" role="alert">{{current.report.error.kind}} · {{current.report.error.message}}</p>
       <template v-if="model">
-        <p v-for="note in model.diagnostics.slice(0,8)" :key="note.kind+'-'+note.entity" class="warn">{{note.message}}</p>
+        <p v-for="note in notes" :key="note.text" class="warn">{{note.text}} <template v-if="note.about">· {{note.about}}</template></p>
         <p v-for="b in lostBindings" :key="'lost-'+b.entity" role="alert" data-testid="pmi-lost-binding">{{label('Утрачена привязка грани','Lost face binding')}} · #{{b.entity}} ({{b.faceId}})</p>
         <div v-if="drawing">
           <div class="row">
@@ -135,13 +161,25 @@ function save(){
         </div>
         <small>{{label('Заданные требования, мм. Измерения не выполнялись.','Specified requirements in mm. No inspection performed.')}}</small>
         <div class="notes" v-if="model.tolerances.length||model.datumFeatures.length">
-          <button v-for="t in model.tolerances" :key="t.entity" type="button" @click="target=number(t.faceId)">
-            #{{t.entity}} · {{kindName(t.kind)}} {{t.magnitude}} {{t.modifiers.join(' ')}} · {{label('Грань','Face')}} {{number(t.faceId)}}
+          <button v-for="t in model.tolerances" :key="t.entity" type="button" @click="pick(t)">
+            #{{t.entity}} · {{kindName(t.kind)}} {{t.magnitude}} {{t.modifiers.join(' ')}} · {{faceText(facesOf(t))}}
             <span v-for="d in t.datumReferences" :key="d.precedence"> | {{d.datums.map(a=>a.label+a.modifiers.join('')).join('-')}}{{d.modifiers.join('')}}</span>
             <span v-if="t.name"> · {{t.name}}</span>
           </button>
-          <button v-for="d in model.datumFeatures" :key="d.entity" type="button" @click="target=number(d.faceId)">#{{d.entity}} · {{d.label}} · {{label('Грань','Face')}} {{number(d.faceId)}}</button>
+          <button v-for="d in model.datumFeatures" :key="d.entity" type="button" @click="pick(d)">#{{d.entity}} · {{d.label}} · {{faceText(facesOf(d))}}</button>
         </div>
+        <template v-if="model.dimensions?.length">
+          <small>{{label('Размеры из файла: номинал и допустимые пределы','Dimensions from the file: nominal value and limits')}}</small>
+          <div class="notes" data-testid="pmi-dimensions">
+            <button v-for="d in model.dimensions" :key="d.entity" type="button" :disabled="!dimensionFaces(d).length" @click="group=dimensionFaces(d)">
+              #{{d.entity}} · {{dimensionName(d)}} {{dimensionText(d)}} · {{dimensionFaces(d).length?faceText(dimensionFaces(d)):label('без граней','no faces')}}
+            </button>
+          </div>
+        </template>
+        <details v-if="skippedCount" data-testid="pmi-skipped">
+          <summary>{{label('Не прочитано из файла','Not read from the file')}}: {{skippedCount}}</summary>
+          <p v-for="note in skipped" :key="note.text">{{note.text}} <template v-if="note.about">· {{note.about}}</template></p>
+        </details>
         <template v-if="described.length">
           <small>{{label('Свойства граней из файла','Face attributes from the file')}}</small>
           <div class="notes" data-testid="pmi-attributes">
@@ -167,6 +205,20 @@ function save(){
             <button type="button" :disabled="refs.length>=3" @click="refs.push({label:['A','B','C'][refs.length],face:0})">{{label('Добавить базу','Add datum')}}</button>
           </template>
           <button data-testid="pmi-annotate" type="button" :disabled="!ready" @click="annotate">{{label('Записать в копию','Add to copy')}}</button>
+        </fieldset>
+        <fieldset :disabled="busy"><legend>{{label('Добавить размер','Add dimension')}}</legend>
+          <small>{{label('Номинал берётся из самой детали, вы задаёте только отклонения.','The nominal value is measured on the part. You set only the deviations.')}}</small>
+          <label>{{label('Размер','Dimension')}}<select v-model="sizeKind" data-testid="pmi-size-kind">
+            <option value="diameter">{{label('Диаметр','Diameter')}}</option><option value="radius">{{label('Радиус','Radius')}}</option>
+            <option value="distance">{{label('Расстояние','Distance')}}</option><option value="angle">{{label('Угол','Angle')}}</option></select></label>
+          <label>{{label('Грань','Face')}} <input data-testid="pmi-size-face" type="number" min="1" :max="ids.length" v-model.number="target"> / {{ids.length}}</label>
+          <label v-if="between">{{label('Вторая грань','Second face')}} <input data-testid="pmi-size-to" type="number" min="1" :max="ids.length" v-model.number="sizeTo"> / {{ids.length}}</label>
+          <label><input type="checkbox" v-model="limited" data-testid="pmi-size-limited">{{label('С отклонениями','With deviations')}}, {{sizeKind==='angle'?'°':label('мм','mm')}}</label>
+          <template v-if="limited">
+            <label>{{label('Нижнее отклонение','Lower deviation')}}<input data-testid="pmi-size-lower" type="number" step="any" v-model.number="lower"></label>
+            <label>{{label('Верхнее отклонение','Upper deviation')}}<input data-testid="pmi-size-upper" type="number" step="any" v-model.number="upper"></label>
+          </template>
+          <button data-testid="pmi-size-add" type="button" :disabled="!sizeReady" @click="addSize">{{label('Записать в копию','Add to copy')}}</button>
         </fieldset>
         <fieldset v-if="base?.mesh&&(model.tolerances.length||model.datumFeatures.length)" :disabled="busy">
           <legend>{{label('Рамки в плоскости XY','XY frames')}}</legend>

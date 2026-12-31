@@ -91,6 +91,10 @@ fn precedence_json(precedence: DatumPrecedence) -> Json {
     })
 }
 
+fn faces_json(faces: &[TopoId]) -> Json {
+    Json::array(faces, |id| Json::string(id.to_string()))
+}
+
 impl From<&StepPmiModel> for Json {
     fn from(model: &StepPmiModel) -> Self {
         Self::object([
@@ -105,8 +109,39 @@ impl From<&StepPmiModel> for Json {
                         ),
                         ("entity", Self::usize(datum.entity)),
                         ("faceId", Self::string(datum.face_id.to_string())),
+                        ("faceIds", faces_json(&datum.face_ids)),
                         ("label", Self::string(&datum.label)),
                         ("shapeAspect", Self::usize(datum.shape_aspect)),
+                    ])
+                }),
+            ),
+            (
+                "dimensions",
+                Self::array(&model.dimensions, |dimension| {
+                    let real = |v: Option<f64>| v.map_or(Self::Null, Self::real);
+                    Self::object([
+                        ("entity", Self::usize(dimension.entity)),
+                        ("faceIds", faces_json(&dimension.face_ids)),
+                        (
+                            "fit",
+                            dimension.fit.as_ref().map_or(Self::Null, Self::string),
+                        ),
+                        ("lower", real(dimension.limits.map(|l| l[0]))),
+                        ("name", Self::string(&dimension.name)),
+                        ("nominal", real(dimension.nominal)),
+                        ("notes", Self::array(&dimension.notes, Self::string)),
+                        (
+                            "toFaceIds",
+                            dimension
+                                .to_face_ids
+                                .as_ref()
+                                .map_or(Self::Null, |ids| faces_json(ids)),
+                        ),
+                        (
+                            "unit",
+                            Self::string(if dimension.angular { "deg" } else { "mm" }),
+                        ),
+                        ("upper", real(dimension.limits.map(|l| l[1]))),
                     ])
                 }),
             ),
@@ -178,7 +213,9 @@ impl From<&StepPmiModel> for Json {
                                 let (kind, value) = match &attribute.value {
                                     PmiAttributeValue::Text(text) => ("text", Self::string(text)),
                                     PmiAttributeValue::Number(x) => ("number", Self::real(*x)),
-                                    PmiAttributeValue::LengthMm(mm) => ("lengthMm", Self::real(*mm)),
+                                    PmiAttributeValue::LengthMm(mm) => {
+                                        ("lengthMm", Self::real(*mm))
+                                    }
                                 };
                                 Self::object([
                                     ("kind", Self::string(kind)),
@@ -216,7 +253,13 @@ impl From<&StepPmiModel> for Json {
                                         Self::array(&reference.datums, |datum| {
                                             Self::object([
                                                 ("entity", Self::usize(datum.entity)),
-                                                ("faceId", Self::string(datum.face_id.to_string())),
+                                                (
+                                                    "faceId",
+                                                    datum.face_id.map_or(Self::Null, |id| {
+                                                        Self::string(id.to_string())
+                                                    }),
+                                                ),
+                                                ("faceIds", faces_json(&datum.face_ids)),
                                                 (
                                                     "featureEntity",
                                                     Self::usize(datum.feature_entity),
@@ -234,6 +277,7 @@ impl From<&StepPmiModel> for Json {
                         ("description", Self::string(&tolerance.description)),
                         ("entity", Self::usize(tolerance.entity)),
                         ("faceId", Self::string(tolerance.face_id.to_string())),
+                        ("faceIds", faces_json(&tolerance.face_ids)),
                         ("kind", Self::string(tolerance.kind.as_step_entity())),
                         ("magnitude", Self::real(tolerance.magnitude)),
                         ("modifiers", modifiers_json(&tolerance.modifiers)),

@@ -25,6 +25,7 @@ import type { PrintStrengthProfile } from '../trussScreening'
 import type { MainSolidJob } from '../mainSolidProtocol'
 
 export type MainSolidExpectation =
+  | { kind: 'surfaceDeviation'; parts: number }
   | { kind: 'offsetDeviation'; options: Pick<OffsetDeviationOptions, 'tolerance' | 'maxCells'> }
   | ({ kind: 'profileBridgeChords' } & ReturnType<typeof profileBridgeChordExpectation>)
   | ({ kind: 'expressionShellInspect' } & ReturnType<typeof expressionInspectionExpectation>)
@@ -163,6 +164,7 @@ export type MainSolidExpectation =
       kind: Exclude<
         MainSolidJob['kind'],
         | 'offsetDeviation'
+        | 'surfaceDeviation'
         | 'periodicBand'
         | 'periodicStockIntersection'
         | 'closedSsNetworkBoolean'

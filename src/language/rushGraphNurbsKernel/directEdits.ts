@@ -31,6 +31,8 @@ function operation(n: Edit, m: NurbsBrep, surface: Lookup): DirectOperation {
       return { kind: 'delete', face: n.face, strategy: n.delete_strategy }
     case 'brep_reface':
       return { kind: 'reface', faceIds: n.members, join: n.fill_join }
+    case 'brep_resize_round':
+      return { kind: 'resize-round', faceIds: n.members, radiusMm: n.radius_mm, connected: n.connected }
     case 'brep_canonicalize':
       return {
         kind: 'canonicalize',

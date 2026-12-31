@@ -55,6 +55,7 @@ const REQUIRED_ALL_SIGNATURE_OPS: &[&str] = &[
 const MODIFIER_OPS: &[&str] = &[
     "brep_move_face", "brep_offset_face", "brep_replace_support",
     "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face", "brep_reface",
+    "brep_resize_round",
     "surface_reduce_revolved", "brep_simplify", "brep_canonicalize",
     "brep_snap_face", "brep_recognize_features", "brep_remove_feature",
     "brep_defeature", "brep_split_face", "brep_join_faces", "brep_merge_grid",
@@ -300,7 +301,7 @@ impl Compiler {
             "herringbone", "trim_to_walls",
             "transpose_axes", "require_exact_uv",
             "simplify_planes", "simplify_cylinders", "simplify_cones",
-            "suppressed", "remove_holes", "remove_pockets", "remove_fillets", "dry_run",
+            "suppressed", "remove_holes", "remove_pockets", "remove_fillets", "dry_run", "connected",
             "verified_profile", "return_field", "inspect_spans",
             "positive_side", "use_pcurve",
             "internal",

@@ -64,7 +64,8 @@ impl DirectBuilder<'_> {
                 let tolerance = self.tolerance_mm.clamp(1e-10, 1e-2);
                 verify_correspondence_within(&edge.curve, &c.pcurve, s, c.reversed, true, false, tolerance)?
             } else {
-                verify_correspondence(&edge.curve, &c.pcurve, s, c.reversed, true, false)?
+                let tolerance = if self.interior_point_selectors { self.tolerance_mm.clamp(1e-5, 1e-2) } else { 1e-5 };
+                verify_correspondence_within(&edge.curve, &c.pcurve, s, c.reversed, true, false, tolerance)?
             };
             self.remaining_trim_work = self
                 .remaining_trim_work

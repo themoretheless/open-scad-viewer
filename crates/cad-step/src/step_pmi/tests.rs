@@ -63,7 +63,7 @@ fn imports_complex_semantics_modifiers_and_persistent_faces() {
         DatumPrecedence::Primary
     );
     assert_eq!(tolerance.datum_references[0].datums[0].label, "A");
-    assert_eq!(tolerance.datum_references[0].datums[0].face_id, face("11"));
+    assert_eq!(tolerance.datum_references[0].datums[0].face_id, Some(face("11")));
     assert_eq!(
         tolerance.datum_references[0].modifiers,
         vec![PmiModifier::MaximumMaterialRequirement]

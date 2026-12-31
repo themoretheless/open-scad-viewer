@@ -113,13 +113,42 @@ it('keeps AP242 annotations with the original STEP graph without upgrading confo
   expect(result.retainedDocument!.graphIdentity).toBe(added.report.graphIdentity)
   expect(added.report.pmi!.tolerances[0]!.datumReferences[0]!.datums[0]!.faceId).toBe(ids[6])
   expect(exportRetainedStepForWorkbench(result.retainedModel!, result.retainedDocument).text).toBe(added.text)
-  const bad = added.text!.replace('#10,#499)', '#10,(#499,#490))')
+  // One item that names no face is left out and named, the rest is kept.
+  const bad = added.text!.replace('#10,#499)', '#10,#10)')
   const reopened = importStepForWorkbench(bad)
-  expect(reopened.pmi).toMatchObject({ status: 'unresolved', pmi: null, error: { kind: 'DanglingFace' } })
-  expect(reopened.report.metadataLoss.join(' ')).toContain('STEP PMI')
+  const kept = reopened.pmi!.pmi!
+  expect(reopened.pmi!.error).toBeNull()
+  expect(kept.tolerances.length + kept.datumFeatures.length).toBeLessThan(2)
+  expect(kept.diagnostics.some(d => d.kind === 'Skipped')).toBe(true)
   expect(reopened.retainedModel).toEqual(result.retainedModel)
   expect(reopened.report.semanticConformance).toEqual(result.report.semanticConformance)
 }, 60000)
+
+it('writes a size whose nominal value is measured on the body', async () => {
+  const { stepPmi } = await import('../src/kernel/cadStepPmi')
+  const text = readFileSync('crates/cad-step/tests/fixtures/curved-bracket-ap242.step', 'utf8')
+  const ids = stepPmi({ action: 'read', text }).report.faceIds
+  const size = {
+    kind: 'distance' as const,
+    faceId: ids[6]!,
+    toFaceId: ids[7]!,
+    deviations: [-0.1, 0.25] as [number, number],
+  }
+  const added = stepPmi({ action: 'dimension', text, dimensions: [size] })
+  const [row] = stepPmi({ action: 'read', text: added.text! }).report.pmi!.dimensions!
+  expect(row).toMatchObject({
+    nominal: 26,
+    lower: 25.9,
+    upper: 26.25,
+    unit: 'mm',
+    faceIds: [ids[6]],
+    toFaceIds: [ids[7]],
+  })
+  expect(() => stepPmi({ action: 'dimension', text, dimensions: [{ ...size, toFaceId: ids[6]! }] })).toThrow()
+  expect(() =>
+    stepPmi({ action: 'dimension', text, dimensions: [{ ...size, kind: 'diameter', toFaceId: null }] }),
+  ).toThrow()
+})
 
 it('matches PMI worker replies to the request and uses the tessellator face IDs for the projection', async () => {
   const { stepPmiInWorker } = await import('../src/kernel/retainedCadClient')

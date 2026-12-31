@@ -62,6 +62,9 @@ fn inputs(op: &Value) -> Result<Vec<String>> {
     if k == "reface" {
         reface::plan(op, &ids)?;
     }
+    if k == "resize-round" {
+        resize_round::plan(op, &ids)?;
+    }
     if k == "tooth" {
         tooth::plan(op)?;
     }

@@ -1,12 +1,18 @@
 //! Take a strip of faces out of a body and close the gap: the faces along its
 //! two sides are continued until they meet. Any surfaces will do; the new
 //! edges are their sections. A strip is a fillet or a chamfer, open or closed
-//! into a ring, of faces with four sides each.
-use super::reproject::{Places, certify, leading_away, reach, room_for, set_use, wires};
-use super::section::{Carrier, Section};
+//! into a ring, of faces with four sides each. Balls in the corners where strips meet go
+//! with them.
+use super::reproject::{
+    Places, certify, leading_away, reach, reaches, room_for, set_use, settle, stretch, wires,
+};
+use super::section::{Carrier, Section, domains};
 use super::*;
+use crate::boolean::trimmed_boolean::nearest;
 
 const FIT_SHARE: f64 = 0.25;
+/// Sine of an angle below which an edge only grazes a face.
+const GRAZING: f64 = 0.05;
 
 fn refused(message: impl Into<String>) -> Error {
     error(SUPPRESS_UNSUPPORTED, message)
@@ -44,6 +50,51 @@ struct Strip<'a> {
     merged: BTreeMap<usize, usize>,
     removed: BTreeSet<usize>,
     faces: &'a BTreeSet<usize>,
+    /// What stays of the vertices of a ball between strips.
+    hubs: BTreeSet<usize>,
+}
+
+/// The share of an edge, maybe past its end, at a known point.
+fn along_to(
+    curve: &Curve,
+    end: usize,
+    (point, far): ([f64; 3], f64),
+    near: f64,
+) -> Result<Option<f64>> {
+    let [a, b] = curve.domain();
+    for by in reaches(curve, far) {
+        let Ok(long) = stretch(curve, if end == 0 { [-by, 1.] } else { [0., 1. + by] }) else {
+            continue;
+        };
+        let (t, off) = nearest(&long, point)?;
+        if off <= near {
+            let share = (t - a) / (b - a);
+            let own = (share - end as f64).abs() < 1e-12;
+            return Ok(Some(if own { end as f64 } else { share }));
+        }
+    }
+    Ok(None)
+}
+
+/// How many times a surface has to grow, so that a low wall reaches as far as a strip is wide.
+fn widths(surface: &Surface, width: f64) -> Result<f64> {
+    let [[a, b], [c, d]] = domains(surface);
+    let (u, v) = (a.midpoint(b), c.midpoint(d));
+    let at = |u: f64, v: f64| -> Result<[f64; 3]> {
+        let p = surface.evaluate(u, v)?.point;
+        Ok([p[0], p[1], p[2]])
+    };
+    let own = dist(at(a, v)?, at(b, v)?).min(dist(at(u, c)?, at(u, d)?));
+    Ok((2. * width / own.max(width * 1e-3)).max(1.))
+}
+
+/// Which sides of a face with four sides lie along the strip, where both ways are possible.
+#[derive(Clone, Copy)]
+enum Along {
+    Between([usize; 2]),
+    Side(usize),
+    /// Those where the neighbours go on smoothly.
+    Smooth,
 }
 
 fn uses(model: &Model) -> BTreeMap<usize, Vec<Use>> {
@@ -65,7 +116,17 @@ pub(in super::super) fn heal(
     supports: [usize; 2],
     guard: &mut BudgetGuard,
 ) -> Result<Healed> {
-    Strip::new(source, faces, Some(supports), 0, &uses(source))?.close(guard)
+    let along = Along::Between(supports);
+    Strip::new(source, faces, along, &uses(source))?.close(guard)
+}
+
+/// Remove rounds that meet in balls.
+pub(in super::super) fn heal_rounds(
+    source: &Model,
+    faces: &BTreeSet<usize>,
+    guard: &mut BudgetGuard,
+) -> Result<Healed> {
+    Strip::new(source, faces, Along::Smooth, &uses(source))?.close(guard)
 }
 
 /// Remove one face together with the faces that continue it smoothly along the
@@ -96,7 +157,7 @@ pub(in super::super) fn heal_face(
     let mut refusal = None;
     for along in [first, 1 - first] {
         let strip = grow(source, face, along, &uses, guard)?;
-        match Strip::new(source, &strip, None, along, &uses).and_then(|s| s.close(guard)) {
+        match Strip::new(source, &strip, Along::Side(along), &uses).and_then(|s| s.close(guard)) {
             Ok(healed) => return Ok((healed, strip)),
             Err(e) if e.code == "BREP_RESOURCE_LIMIT" => return Err(e),
             Err(e) => refusal = refusal.or(Some(e)),
@@ -135,7 +196,7 @@ fn grow(
 }
 
 /// Whether two faces have the same tangent planes along their common edge.
-fn smooth(source: &Model, sides: [Use; 2]) -> Result<bool> {
+pub(in super::super) fn smooth(source: &Model, sides: [Use; 2]) -> Result<bool> {
     for share in [0.1, 0.5, 0.9] {
         let mut normals = [[0.; 3]; 2];
         for (normal, [f, wire, slot]) in normals.iter_mut().zip(sides) {
@@ -158,14 +219,19 @@ impl<'a> Strip<'a> {
     fn new(
         source: &'a Model,
         faces: &'a BTreeSet<usize>,
-        supports: Option<[usize; 2]>,
-        lone: usize,
+        way: Along,
         uses: &BTreeMap<usize, Vec<Use>>,
     ) -> Result<Self> {
         let mut quads = Vec::new();
+        let mut balls = Vec::new();
         for &f in faces {
             let record = &source.faces[f];
             let wire = &source.loops[record.outer].coedges;
+            let stays = |edge: usize| uses[&edge].iter().any(|u| !faces.contains(&u[0]));
+            if record.holes.is_empty() && !wire.iter().any(|c| stays(c.edge)) {
+                balls.push(f);
+                continue;
+            }
             if !record.holes.is_empty() || wire.len() != 4 {
                 return Err(refused(format!(
                     "Face {f} of the strip is not a patch with four sides"
@@ -186,13 +252,27 @@ impl<'a> Strip<'a> {
                 };
                 Some([p, q])
             };
-            let named = |k: usize| {
-                along(k).is_some_and(|[p, q]| {
-                    supports.is_none_or(|s| s == [p[0], q[0]] || s == [q[0], p[0]])
+            let named = |k: usize| -> Result<bool> {
+                let Some(sides) = along(k) else {
+                    return Ok(false);
+                };
+                Ok(match way {
+                    Along::Between(s) => {
+                        let both = sides.map(|u| u[0]);
+                        s == both || s == [both[1], both[0]]
+                    }
+                    Along::Side(_) => true,
+                    Along::Smooth => {
+                        smooth(source, [[f, record.outer, k], sides[0]])?
+                            && smooth(source, [[f, record.outer, k + 2], sides[1]])?
+                    }
                 })
             };
-            let k = match [named(0), named(1)] {
-                [true, true] => lone,
+            let k = match [named(0)?, named(1)?] {
+                [true, true] => match way {
+                    Along::Side(k) => k,
+                    _ => 0,
+                },
                 [true, false] => 0,
                 [false, true] => 1,
                 // A strip may pass from one support to the next.
@@ -221,19 +301,23 @@ impl<'a> Strip<'a> {
             });
         }
         let mut merged = BTreeMap::new();
-        for quad in &quads {
-            for end in 0..2 {
-                let pair = [quad.corners[0][end], quad.corners[1][end]];
-                let root = |mut v: usize| {
-                    while let Some(&next) = merged.get(&v).filter(|&&n| n != v) {
-                        v = next;
-                    }
-                    v
-                };
-                let [p, q] = pair.map(root);
-                merged.insert(p.max(q), p.min(q));
-                merged.insert(p.min(q), p.min(q));
-            }
+        let around = |f: usize| &source.loops[source.faces[f].outer].coedges;
+        let ends = (quads.iter())
+            .flat_map(|q| [0, 1].map(|end| [q.corners[0][end], q.corners[1][end]]))
+            .chain(
+                (balls.iter())
+                    .flat_map(|&f| around(f).iter().map(|c| source.edges[c.edge].vertices)),
+            );
+        for pair in ends {
+            let root = |mut v: usize| {
+                while let Some(&next) = merged.get(&v).filter(|&&n| n != v) {
+                    v = next;
+                }
+                v
+            };
+            let [p, q] = pair.map(root);
+            merged.insert(p.max(q), p.min(q));
+            merged.insert(p.min(q), p.min(q));
         }
         let flat: BTreeMap<usize, usize> = merged
             .keys()
@@ -248,6 +332,11 @@ impl<'a> Strip<'a> {
         let removed = quads
             .iter()
             .flat_map(|q| q.ends.into_iter().chain([q.sides[1].0]))
+            .chain(balls.iter().flat_map(|&f| around(f).iter().map(|c| c.edge)))
+            .collect();
+        let hubs = (balls.iter())
+            .flat_map(|&f| around(f))
+            .map(|c| flat[&source.edges[c.edge].vertices[0]])
             .collect();
         let mut carriers = BTreeMap::new();
         for quad in &quads {
@@ -260,7 +349,15 @@ impl<'a> Strip<'a> {
             }
             for f in sides {
                 if let std::collections::btree_map::Entry::Vacant(free) = carriers.entry(f) {
-                    free.insert(Carrier::new(&source.faces[f].surface)?);
+                    let width = (0..2)
+                        .map(|end| {
+                            let [p, q] =
+                                [0, 1].map(|s| source.vertices[quad.corners[s][end]].point);
+                            dist(p, q)
+                        })
+                        .fold(0., f64::max);
+                    let surface = &source.faces[f].surface;
+                    free.insert(Carrier::reaching(surface, widths(surface, width)?)?);
                 }
             }
         }
@@ -271,6 +368,7 @@ impl<'a> Strip<'a> {
             merged: flat,
             removed,
             faces,
+            hubs,
         })
     }
 
@@ -283,40 +381,90 @@ impl<'a> Strip<'a> {
             .map(|q| q.sides[0].0)
             .chain(self.removed.iter().copied())
             .collect();
-        let mut places = Places::new();
-        let mut shares: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        // Edges that cross the other side steeply tell the place best.
+        let mut met: Vec<(f64, usize, [usize; 2], usize, f64)> = Vec::new();
+        let mut found = Vec::new();
         for (e, edge) in self.source.edges.iter().enumerate() {
             if own.contains(&e) || edge.degenerate {
                 continue;
             }
             for end in 0..2 {
                 let v = edge.vertices[end];
-                let Some(across) = self.quads.iter().find_map(|q| {
+                let Some((across, width)) = self.quads.iter().find_map(|q| {
                     let side = (0..2).find(|&s| q.corners[s].contains(&v))?;
-                    Some(q.sides[1 - side].1[0])
+                    let slot = usize::from(q.corners[side][1] == v);
+                    let other = self.source.vertices[q.corners[1 - side][slot]].point;
+                    let width = dist(self.source.vertices[v].point, other);
+                    Some((q.sides[1 - side].1[0], width))
                 }) else {
                     continue;
                 };
                 guard.tick()?;
                 let target = &self.carriers[&across];
-                let (share, uv) = reach(&edge.curve, end, target, 1.)?.ok_or_else(|| {
-                    refused(format!(
-                        "Edge {e} does not reach face {across} on the other side of the strip"
-                    ))
-                })?;
-                let point = target.jet(uv)?[0];
-                let root = self.merged[&v];
-                if let Some((first, _)) = places.get(&root) {
-                    if dist(*first, point) > tolerance {
+                // A short straight edge may have to grow much.
+                let [p, q] = edge.vertices.map(|v| self.source.vertices[v].point);
+                let far = (width / dist(p, q).max(self.source.tolerance_mm)).max(1.);
+                let hit = reach(&edge.curve, end, target, far)?;
+                let steep = match hit {
+                    Some((share, uv)) => {
+                        let curve = stretch(&edge.curve, [share.min(0.), share.max(1.)])?;
+                        let [a, b] = edge.curve.domain();
+                        let [from, to] = curve.domain();
+                        let along = curve.evaluate((a + (b - a) * share).clamp(from, to))?.d1;
+                        let [_, du, dv] = target.jet(uv)?;
+                        let n = cross(du, dv);
+                        let along = along.map_or([0.; 3], |d| [d[0], d[1], d[2]]);
+                        dot(n, along).abs() / (norm(n) * norm(along)).max(f64::MIN_POSITIVE)
+                    }
+                    None => 0.,
+                };
+                met.push((steep, e, [end, v], across, far));
+                found.push(hit);
+            }
+        }
+        let mut order: Vec<usize> = (0..met.len()).collect();
+        order.sort_by(|&a, &b| met[b].0.total_cmp(&met[a].0));
+        let mut places = Places::new();
+        let mut shares: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        for i in order {
+            let (steep, e, [end, v], across, far) = met[i];
+            let root = self.merged[&v];
+            let known = places.get(&root).map(|p| p.0);
+            let share = match (found[i], known) {
+                (Some((share, uv)), None) => {
+                    let point = self.carriers[&across].jet(uv)?[0];
+                    places.insert(root, (point, uv));
+                    share
+                }
+                // An edge that runs out along the other side ends at the known place.
+                (_, Some(known)) if steep < GRAZING => {
+                    along_to(&self.source.edges[e].curve, end, (known, far), tolerance)?
+                        .ok_or_else(|| {
+                            refused(format!(
+                                "Edge {e} does not lead to the common point of face {across}"
+                            ))
+                        })?
+                }
+                (Some((share, uv)), Some(known)) => {
+                    let gap = dist(known, self.carriers[&across].jet(uv)?[0]);
+                    if gap > tolerance {
                         return Err(refused(format!(
-                            "The faces around vertex {v} do not meet in one point ({} mm)",
-                            dist(*first, point)
+                            "The faces around vertex {v} do not meet in one point ({gap} mm)"
                         )));
                     }
-                } else {
-                    places.insert(root, (point, uv));
+                    share
                 }
-                shares.entry(e).or_insert([0., 1.])[end] = share;
+                (None, _) => {
+                    return Err(refused(format!(
+                        "Edge {e} does not reach face {across} on the other side of the strip"
+                    )));
+                }
+            };
+            shares.entry(e).or_insert([0., 1.])[end] = share;
+        }
+        for &hub in &self.hubs {
+            if let std::collections::btree_map::Entry::Vacant(place) = places.entry(hub) {
+                place.insert(self.hub(hub, guard)?);
             }
         }
         for (q, end) in self.quads.iter().flat_map(|q| [(q, 0), (q, 1)]) {
@@ -337,6 +485,67 @@ impl<'a> Strip<'a> {
             }
         }
         Ok((places, shares))
+    }
+
+    /// Where the faces around a ball meet once it is gone.
+    fn hub(&self, root: usize, guard: &mut BudgetGuard) -> Result<([f64; 3], [f64; 2])> {
+        let mut around: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        for (q, end) in self.quads.iter().flat_map(|q| [(q, 0), (q, 1)]) {
+            if self.merged[&q.corners[0][end]] != root {
+                continue;
+            }
+            let end = if q.reversed[0] { 1 - end } else { end };
+            let [far, near] = self.starts(q, end)?;
+            around.insert(q.sides[1].1[0], far);
+            around.insert(q.sides[0].1[0], near);
+        }
+        let apart = || {
+            refused(format!(
+                "The faces around vertex {root} do not meet in one point"
+            ))
+        };
+        if around.len() < 3 {
+            return Err(apart());
+        }
+        let mut at = self.source.vertices[root].point;
+        for _ in 0..64 {
+            guard.tick()?;
+            // The point next to all tangent planes.
+            let (mut square, mut side, mut off) = ([[0.; 3]; 3], [0.; 3], 0f64);
+            for (face, uv) in &mut around {
+                let carrier = &self.carriers[face];
+                *uv = carrier.foot(at, [0.; 3], *uv)?[0];
+                let [p, du, dv] = carrier.jet(*uv)?;
+                let n = cross(du, dv);
+                let n = mul(n, 1. / norm(n));
+                let height = dot(n, sub(p, at));
+                off = off.max(dist(p, at));
+                for i in 0..3 {
+                    side[i] += height * n[i];
+                    (0..3).for_each(|k| square[i][k] += n[i] * n[k]);
+                }
+            }
+            if off <= self.source.tolerance_mm * 0.01 {
+                break;
+            }
+            let [a, b, c] = square;
+            let volume = dot(a, cross(b, c));
+            if volume.abs() < 1e-9 {
+                return Err(apart());
+            }
+            let step = add(
+                mul(cross(b, c), side[0]),
+                add(mul(cross(c, a), side[1]), mul(cross(a, b), side[2])),
+            );
+            at = add(at, mul(step, 1. / volume));
+        }
+        for (face, uv) in &around {
+            if dist(self.carriers[face].jet(*uv)?[0], at) > self.source.tolerance_mm * 8. {
+                return Err(apart());
+            }
+        }
+        let uv = around.values().next().copied().ok_or_else(apart)?;
+        Ok((at, uv))
     }
 
     /// The new edge follows the first side, which lies on the second carrier.
@@ -442,6 +651,7 @@ impl<'a> Strip<'a> {
         }
         for f in touched {
             staged.faces[f].surface = room_for(&staged, f, None, f)?;
+            settle(&mut staged, f, &changed);
         }
         certify(&staged, &changed, None, source.tolerance_mm * 8., guard)?;
         let rings = self.faces.iter().map(|&f| source.faces[f].outer).collect();

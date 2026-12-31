@@ -14,7 +14,7 @@ impl DirectBuilder<'_> {
         &mut self,
         associations: &Value,
         surface_id: usize,
-        usage:parameter_edges::Use,
+        usage: parameter_edges::Use,
     ) -> Result<Vec<Curve>> {
         let mut matching = Vec::new();
         for p in list(associations, "SURFACE_CURVE pcurves")? {
@@ -24,7 +24,7 @@ impl DirectBuilder<'_> {
             }
             if one_ref(&pa[1], "PCURVE surface")? == surface_id {
                 let rep = one_ref(&pa[2], "PCURVE reference_to_curve")?;
-                let mut curve_id=rep;
+                let mut curve_id = rep;
                 if self.ap242_composition {
                     curve_id = chart_units::parameter_item(self.entities, curve_id)?;
                 }
@@ -50,17 +50,30 @@ impl DirectBuilder<'_> {
                 // The same parameter geometry may be instanced on two charts
                 // with different dimensional meanings. Cache unscaled data.
                 matching.push(if self.ap242_composition {
-                    if let Some(ellipse)=usage.ellipse && let Some(arc)=self.elliptic_lift(surface_id,curve_id,ellipse,&pcurve)? {
-                        matching.push(if usage.reversed {arc.reverse()?}else{arc});
+                    if let Some(ellipse) = usage.ellipse
+                        && let Some(arc) =
+                            self.elliptic_lift(surface_id, curve_id, ellipse, &pcurve)?
+                    {
+                        matching.push(if usage.reversed { arc.reverse()? } else { arc });
                         continue;
                     }
-                    let pc=chart_units::chart(self.entities, surface_id, pcurve, self.scale, self.angle)?;
-                    if let Some(bounded)=usage.bound(self,surface_id,curve_id,&pc)? {
+                    let pc = chart_units::chart(
+                        self.entities,
+                        surface_id,
+                        pcurve,
+                        self.scale,
+                        self.angle,
+                    )?;
+                    if let Some(bounded) = usage.bound(self, surface_id, curve_id, &pc)? {
                         bounded
                     } else if usage.reversed {
-                        parameter_edges::loop_clock(self.entities,rep,pc)?
-                    } else {pc}
-                } else { pcurve });
+                        parameter_edges::loop_clock(self.entities, rep, pc)?
+                    } else {
+                        pc
+                    }
+                } else {
+                    pcurve
+                });
             }
         }
         if matching.is_empty() {
@@ -101,33 +114,25 @@ impl DirectBuilder<'_> {
                 && !surface.periodic_v;
             return match checked {
                 Ok(_) => Ok(pc),
-                Err(original) if repairable => {
-                    let repaired =
-                        rebuild_pcurve(id, world, &pc, surface, reversed).map_err(|_| original)?;
-                    let agreement_cells = verify_correspondence(
-                        world,
-                        &repaired,
-                        surface,
-                        reversed,
-                        self.whole_domain_proofs,
-                        false,
-                    )?;
-                    self.trim_repairs.push(crate::TrimRepair {
-                        entity: surface_id,
-                        curve: Some(id),
-                        action: "rebuildPCurve",
-                        chart_origin: None,
-                        agreement_cells,
-                    });
-                    Ok(repaired)
+                Err(original) => {
+                    // A curve that is only as near to its face as the file declares has no
+                    // closer image there, so the declared accuracy decides last.
+                    let mended = if repairable {
+                        self.mend_pcurve((id, surface_id), &pc, edge, original)
+                    } else {
+                        Err(original)
+                    };
+                    mended.or_else(|error| {
+                        self.agrees_as_declared(&pc, edge, require_exact)
+                            .map_or(Err(error), |_| Ok(pc))
+                    })
                 }
-                Err(original) => Err(original),
             };
         }
         if kind == "SEAM_CURVE" || surface.periodic_u || surface.periodic_v || degenerate {
-            let cursor = self.seam_use.entry((id, surface_id)).or_insert(0);
+            let cursor = self.seam_use.get(&(id, surface_id)).copied().unwrap_or(0);
             let pc = matching
-                .get(*cursor)
+                .get(cursor)
                 .ok_or_else(|| refuse("Surface curve has fewer pcurves than oriented uses"))?
                 .clone();
             verify_correspondence(
@@ -137,7 +142,12 @@ impl DirectBuilder<'_> {
                 reversed,
                 self.whole_domain_proofs,
                 require_exact,
-            )?;
+            )
+            .or_else(|error| {
+                self.agrees_as_declared(&pc, edge, require_exact)
+                    .map_err(|_| error)
+            })?;
+            let cursor = self.seam_use.entry((id, surface_id)).or_insert(0);
             *cursor += 1;
             return Ok(pc);
         }
@@ -151,6 +161,54 @@ impl DirectBuilder<'_> {
             },
             &matching,
             self.pcurve_use.entry((id, surface_id)).or_default(),
+        )
+    }
+
+    fn mend_pcurve(
+        &mut self,
+        (id, surface_id): (usize, usize),
+        pc: &Curve,
+        edge: EdgeUse<'_>,
+        original: Error,
+    ) -> Result<Curve> {
+        let EdgeUse {
+            world,
+            surface,
+            reversed,
+            ..
+        } = edge;
+        let repaired = rebuild_pcurve(id, world, pc, surface, reversed).map_err(|_| original)?;
+        let whole = self.whole_domain_proofs;
+        let agreement_cells =
+            verify_correspondence(world, &repaired, surface, reversed, whole, false)?;
+        self.trim_repairs.push(crate::TrimRepair {
+            entity: surface_id,
+            curve: Some(id),
+            action: "rebuildPCurve",
+            chart_origin: None,
+            agreement_cells,
+        });
+        Ok(repaired)
+    }
+
+    /// The check at the accuracy that the file declares, where it is coarser than the usual one.
+    fn agrees_as_declared(
+        &self,
+        pc: &Curve,
+        edge: EdgeUse<'_>,
+        require_exact: bool,
+    ) -> Result<usize> {
+        if !self.interior_point_selectors || require_exact {
+            return Err(refuse("The declared accuracy is not used here"));
+        }
+        super::correspondence::verify_correspondence_within(
+            edge.world,
+            pc,
+            edge.surface,
+            edge.reversed,
+            self.whole_domain_proofs,
+            false,
+            self.tolerance_mm.clamp(1e-5, 1e-2),
         )
     }
 }

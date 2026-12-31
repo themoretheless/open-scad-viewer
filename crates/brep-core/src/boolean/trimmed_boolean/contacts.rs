@@ -36,7 +36,7 @@ pub(super) fn heading(curve: &Curve, t: f64) -> Result<V3> {
 }
 
 /// The nearest point of a curve: parameter and distance.
-pub(super) fn nearest(curve: &Curve, p: V3) -> Result<(f64, f64)> {
+pub(crate) fn nearest(curve: &Curve, p: V3) -> Result<(f64, f64)> {
     let [a, b] = curve.domain();
     let mut marks = vec![a];
     marks.extend(curve.knots.iter().copied().filter(|&k| a < k && k < b));

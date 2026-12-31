@@ -126,3 +126,29 @@ fn offset_respects_another_hole_even_when_the_new_rim_would_swallow_it() {
         assert_eq!(m, before);
     }
 }
+
+/// The caps hold the bore as one closed curve, which no check of their outlines may refuse.
+#[test]
+fn every_flat_wall_moves() {
+    use brep_core::direct_edit::{FaceShift, shift_faces};
+    let (m, wall) = plate();
+    let volume = |m: &Model| {
+        mass_properties(m, 1e-8, 1_000_000)
+            .unwrap()
+            .signed_volume_mm3
+    };
+    let before = volume(&m);
+    let bore = PI * 16.;
+    let mut areas = Vec::new();
+    for face in (0..m.faces.len()).filter(|f| *f != wall) {
+        let budget = Budget::new(10_000_000, 8, 60_000).unwrap();
+        let done = shift_faces(&m, &[face], FaceShift::Normal(0.5), &budget).unwrap();
+        done.model.validate_continuous(1_000_000).unwrap();
+        areas.push(2. * (volume(&done.model) - before));
+    }
+    areas.sort_by(f64::total_cmp);
+    let expected = [600., 600., 960., 960., 4000. - bore, 4000. - bore];
+    for (got, want) in areas.iter().zip(expected) {
+        assert!((got - want).abs() < 1e-4, "{got} instead of {want}");
+    }
+}

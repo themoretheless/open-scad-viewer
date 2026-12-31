@@ -22,7 +22,10 @@ impl Tool<'_> {
             return Ok(None);
         }
         for ((i, k), (j, _)) in [(a, b), (b, a)] {
-            let end = self.end(&runs[i], k)?;
+            let ends = self.ends(&runs[i], k)?;
+            let [end] = &ends[..] else {
+                return Ok(None);
+            };
             if (end.turn < 0.) == inner || !runs[j].faces.contains(&end.face) {
                 return Ok(None);
             }

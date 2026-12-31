@@ -11,6 +11,7 @@ export const directEditErrors = {
   BREP_GEAR_PROFILE_EMBEDDING_UNPROVEN: { reason: 'toothEdit', input: 'body', step: 'reviewTooth', detail: true },
   BREP_PRISM_LIGHTENING_REFUSED: { reason: 'prismLighten', input: 'body', step: 'reviewCells', detail: true },
   BREP_PRISM_FINISH_REFUSED: { reason: 'prismFinish', input: 'body', step: 'reviewBlends', detail: true },
+  BREP_ROUND_REFUSED: { reason: 'roundEdit', input: 'face', step: 'reviewRound', detail: true },
   BREP_EULER_UNSUPPORTED: changeFace,
   BREP_EULER_INVALID_OPERATION: changeFace,
   BREP_CARRIER_EDIT_REFUSED: changeCarrier,

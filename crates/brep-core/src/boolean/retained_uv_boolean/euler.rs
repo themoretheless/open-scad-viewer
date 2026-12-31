@@ -149,17 +149,40 @@ fn occurrence(source: &Model, face: usize, signature: TopoId, role: &str) -> Top
 pub fn split_face_at_vertices(source: &Model, face: usize, vertices: [usize; 2]) -> Result<Model> {
     validate_staged(source)?;
     let rings = chart_boundary(source, face)?;
+    split_between(source, face, vertices, Some(&rings))
+}
+
+/// The same cut across a patch that goes away again, without a proof of its boundary.
+pub(crate) fn split_passing_patch(
+    source: &Model,
+    face: usize,
+    vertices: [usize; 2],
+) -> Result<Model> {
+    if !source.faces[face].holes.is_empty() {
+        return Err(refused("Only a patch without holes is cut without a proof"));
+    }
+    split_between(source, face, vertices, None)
+}
+
+fn split_between(
+    source: &Model,
+    face: usize,
+    vertices: [usize; 2],
+    rings: Option<&[Vec<Curve>]>,
+) -> Result<Model> {
     let f = &source.faces[face];
     let (i, a) = position(source, f, vertices[0])?;
     let (j, b) = position(source, f, vertices[1])?;
     let (curve, pcurves) = cut(&f.surface, a, b, source.tolerance_mm)?;
-    profile::check_open_cut(&rings, &pcurves[0])?;
+    if let Some(rings) = rings {
+        profile::check_open_cut(rings, &pcurves[0])?;
+    }
     let arcs = [
         outer_arc(source, f, i, j, pcurves[1].clone())?,
         outer_arc(source, f, j, i, pcurves[0].clone())?,
     ];
     let mut second = vec![];
-    for (&hole, ring) in f.holes.iter().zip(&rings[1..]) {
+    for (&hole, ring) in f.holes.iter().zip(rings.iter().flat_map(|r| &r[1..])) {
         let p = start(ring.first().ok_or_else(|| refused("Empty hole"))?)?;
         match profile::certify_point_winding(&arcs, p)?
             .windings
@@ -181,8 +204,10 @@ pub fn split_face_at_vertices(source: &Model, face: usize, vertices: [usize; 2])
     let other = source.faces.len();
     // A single point only proposes ownership. The complete original loop
     // must then be strictly contained and disjoint from every other curve.
-    chart_boundary(&m, face)?;
-    chart_boundary(&m, other)?;
+    if rings.is_some() {
+        chart_boundary(&m, face)?;
+        chart_boundary(&m, other)?;
+    }
     m.rebuild_topology_ids();
     retain_metadata(&mut m, source);
     m.1.edges[..source.edges.len()].copy_from_slice(&source.1.edges);

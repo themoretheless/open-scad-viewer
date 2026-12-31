@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import {computed,ref,toRaw,watch} from 'svet'
+import type {NurbsSurface} from '../kernel/nurbsSurface'
+import {facingBoundaries,type SurfaceBlendOptions} from '../kernel/surfaceBlend'
+import {useSurfaceBlend} from '../app/useSurfacePairJobs'
+const props=defineProps<{surfaces:[NurbsSurface,NurbsSurface];active:boolean;ru:boolean}>()
+const emit=defineEmits<{create:[patches:NurbsSurface[]]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const edges=['uMin','uMax','vMin','vMax'] as const
+const opened=ref(false),revision=ref(0),a=ref<typeof edges[number]>('uMax'),b=ref<typeof edges[number]>('uMin'),reverse=ref(false),tensionA=ref(1),tensionB=ref(1)
+function guess(){const found=facingBoundaries(props.surfaces[0],props.surfaces[1]);[a.value,b.value]=found.boundaries;reverse.value=found.reverse}
+watch(()=>props.surfaces,()=>{revision.value++;if(opened.value)guess()},{deep:true,flush:'sync'})
+function toggle(){opened.value=!opened.value;if(opened.value)guess()}
+const good=(x:number)=>Number.isFinite(x)&&x>=.1&&x<=10
+const valid=computed(()=>good(tensionA.value)&&good(tensionB.value))
+const options=computed<SurfaceBlendOptions|undefined>(()=>{
+ revision.value
+ if(!opened.value||!valid.value)return undefined
+ return {a:toRaw(props.surfaces[0]),b:toRaw(props.surfaces[1]),boundaries:[a.value,b.value],reverse:reverse.value,tension:[tensionA.value,tensionB.value]}
+})
+const {result,pending,error,run,cancel}=useSurfaceBlend(options,computed(()=>props.active&&opened.value))
+const reason=computed(()=>{
+ const text=error.value
+ if(!text)return ''
+ if(text.includes('SURFACE_BLEND_EDGES'))return label('Выбранные края касаются друг друга или одна поверхность там сходится в точку. Выберите другие края.','The chosen edges touch, or a surface ends in a point there. Choose other edges.')
+ if(text.includes('nonpositive homogeneous weights'))return label('Натяжение слишком велико для весов этих краёв. Уменьшите его.','The tension is too large for the weights of these edges. Reduce it.')
+ if(/periodic|clamped|seam/i.test(text))return label('Замкнутая сторона не даёт свободного края. Выберите другую сторону или разрежьте поверхность.','A closed side has no free edge. Choose another side or cut the surface.')
+ return label('Эти края нельзя соединить плавно. Выберите другие края или смените направление B.','These edges cannot be blended. Choose other edges or turn the direction of B.')
+})
+const shown=(x:number)=>x<1e-12?'0':x.toExponential(1)
+function create(){const r=result.value;if(r?.accepted){emit('create',r.patches);opened.value=false}}
+</script>
+<template>
+ <section class="body-diagnostics blend" @keydown.esc.stop.prevent="cancel">
+  <button type="button" :aria-expanded="opened" @click="toggle">{{ label('Плавный переход G2 между A и B','Smooth G2 blend between A and B') }}</button>
+  <div v-if="opened">
+   <label>{{ label('Край A','Edge of A') }}<select v-model="a"><option v-for="e in edges" :key="e">{{ e }}</option></select></label>
+   <label>{{ label('Край B','Edge of B') }}<select v-model="b"><option v-for="e in edges" :key="e">{{ e }}</option></select></label>
+   <label><span>{{ label('Край B идёт навстречу','Edge of B runs the other way') }}</span><input v-model="reverse" type="checkbox"></label>
+   <label>{{ label('Натяжение у A','Tension at A') }}<input v-model.number="tensionA" type="number" min=".1" max="10" step=".1" :aria-invalid="!good(tensionA)"></label>
+   <label>{{ label('Натяжение у B','Tension at B') }}<input v-model.number="tensionB" type="number" min=".1" max="10" step=".1" :aria-invalid="!good(tensionB)"></label>
+   <small v-if="!valid" role="alert">{{ label('Введите натяжение от 0,1 до 10.','Enter a tension from 0.1 to 10.') }}</small>
+   <button v-if="!pending" type="button" :disabled="!valid||!active" @click="run">{{ label('Рассчитать','Calculate') }}</button>
+   <button v-else type="button" @click="cancel">{{ label('Отменить · Esc','Cancel · Esc') }}</button>
+   <p v-if="pending" role="status">{{ label('Строю переход и проверяю стыки…','Building the blend and checking its seams…') }}</p>
+   <p v-if="reason" role="alert">{{ reason }}</p>
+   <template v-if="result">
+    <output v-if="result.quality" data-testid="surface-blend-quality">{{ label('Измерено на стыках: зазор','Measured at the seams: gap') }} {{ shown(result.quality.gap) }} mm, {{ label('угол','angle') }} {{ shown(result.quality.angle*180/Math.PI) }}°, {{ label('кривизна','curvature') }} {{ shown(result.quality.curvature) }} 1/mm</output>
+    <p v-if="result.folds" role="alert">{{ label('Переход складывается сам на себя. Уменьшите натяжение или смените направление B.','The blend folds over itself. Reduce the tension or turn the direction of B.') }}</p>
+    <p v-else-if="!result.accepted" role="alert">{{ label('Стыки не плавные: у выбранного края есть излом или острая точка. Выберите другой край.','The seams are not smooth: a chosen edge has a kink or a sharp point. Choose another edge.') }}</p>
+    <button class="primary" type="button" :disabled="!result.accepted||!active" @click="create">{{ label('Создать переход','Create the blend') }}<template v-if="result.patches.length>1"> ({{ result.patches.length }})</template></button>
+   </template>
+   <small>{{ label('Исходные поверхности не меняются. Новая поверхность не проверяется на пересечение с ними.','The source surfaces stay as they are. The new one is not checked for crossing them.') }}</small>
+  </div>
+ </section>
+</template>
+<style scoped>
+.blend{margin-top:6px}.blend>div{display:grid;gap:6px}.blend label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}.blend input[type=number]{width:80px}.blend p{margin:0}.blend small{color:var(--text-dim)}
+</style>

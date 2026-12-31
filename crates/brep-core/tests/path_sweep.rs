@@ -193,8 +193,11 @@ fn what_cannot_be_swept_is_refused() {
         path
     };
     assert!(message(&[ring(2.)], &back(30.)).contains("cross itself"));
-    // It ends exactly at the wall of the first part, or a little before it.
-    assert!(message(&[ring(2.)], &back(13.)).contains("cross itself"));
+    // It ends at the wall of the first part, or a little before it.
+    // A gap below the tolerance is a contact too, whatever the last bit of a sine says.
+    for short in [0., 4e-15, 1e-12, 1e-8, 5e-7] {
+        assert!(message(&[ring(2.)], &back(13. - short)).contains("cross itself"));
+    }
     path_sweep(&[ring(2.)], &back(12.9), 1e-7).unwrap();
 }
 

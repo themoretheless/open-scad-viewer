@@ -1,16 +1,35 @@
-import type { StepPmiRequest, StepPmiModel, StepTolerance } from '../../cadStepPmi'
+import type { StepDimension, StepPmiRequest, StepPmiModel, StepTolerance } from '../../cadStepPmi'
 import { isObjectRecord } from './predicates'
 
 const entity = (id: number) => Number.isSafeInteger(id) && id > 0
 const point = (p: number[]) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)
 const strings = (list: string[]) => Array.isArray(list) && list.every(x => typeof x === 'string')
+const validFaces = (ids: string[], faces: Set<string>) => strings(ids) && ids.every(id => faces.has(id))
+const limit = (x: number | null) => x === null || Number.isFinite(x)
+const validDimension = (d: StepDimension, faces: Set<string>) =>
+  isObjectRecord(d) &&
+  entity(d.entity) &&
+  typeof d.name === 'string' &&
+  (d.unit === 'mm' || d.unit === 'deg') &&
+  limit(d.nominal) &&
+  (d.nominal !== null || d.lower !== null) &&
+  strings(d.notes) &&
+  limit(d.lower) &&
+  limit(d.upper) &&
+  (d.lower === null) === (d.upper === null) &&
+  (d.fit === null || typeof d.fit === 'string') &&
+  validFaces(d.faceIds, faces) &&
+  (d.toFaceIds === null || validFaces(d.toFaceIds, faces))
+
 function validTolerance(t: StepTolerance, faces: Set<string>, data: StepPmiModel) {
   return (
     isObjectRecord(t) &&
     entity(t.entity) &&
     entity(t.shapeAspect) &&
     faces.has(t.faceId) &&
-    data.shapeAspectToFace[t.shapeAspect] === t.faceId &&
+    (t.faceIds
+      ? validFaces(t.faceIds, faces) && t.faceIds[0] === t.faceId
+      : data.shapeAspectToFace[t.shapeAspect] === t.faceId) &&
     Number.isFinite(t.magnitude) &&
     t.magnitude >= 0 &&
     typeof t.name === 'string' &&
@@ -32,7 +51,7 @@ function validTolerance(t: StepTolerance, faces: Set<string>, data: StepPmiModel
             entity(d.featureEntity) &&
             typeof d.label === 'string' &&
             strings(d.modifiers) &&
-            faces.has(d.faceId),
+            (d.faceId === null ? d.faceIds?.length === 0 : faces.has(d.faceId)),
         ),
     )
   )
@@ -65,6 +84,23 @@ function matches(request: StepPmiRequest, data: StepPmiModel) {
       if (anchor && line.points.some(p => anchor.every((x, i) => p[i] === x))) anchors.delete(line.semanticEntity)
     }
     return anchors.size === 0
+  }
+  if (request.action === 'dimension') {
+    const added = (data.dimensions ?? []).slice(-request.dimensions.length)
+    return (
+      added.length === request.dimensions.length &&
+      request.dimensions.every((input, i) => {
+        const row = added[i]!
+        return (
+          row.nominal !== null &&
+          row.unit === (input.kind === 'angle' ? 'deg' : 'mm') &&
+          row.faceIds.length === 1 &&
+          row.faceIds[0] === input.faceId &&
+          (row.toFaceIds?.[0] ?? null) === input.toFaceId &&
+          (row.lower === null) === (input.deviations === null)
+        )
+      })
+    )
   }
   const tail = data.tolerances.slice(-request.tolerances.length)
   return request.tolerances.every((input, i) => {
@@ -143,7 +179,9 @@ export function validPmiResult(request: StepPmiRequest, raw: unknown) {
     !Array.isArray(data.diagnostics)
   )
     return false
-  const semantic = data.datumFeatures.length + data.tolerances.length > 0
+  const dimensions = data.dimensions ?? []
+  if (!Array.isArray(dimensions) || !dimensions.every(d => validDimension(d, faces))) return false
+  const semantic = data.datumFeatures.length + data.tolerances.length + dimensions.length > 0
   if (
     (r.status === 'semantic') !== semantic ||
     !['semantic', 'empty', 'unresolved', 'presentation-only'].includes(r.status)
@@ -152,7 +190,12 @@ export function validPmiResult(request: StepPmiRequest, raw: unknown) {
   return (
     data.diagnostics.every(n => isObjectRecord(n) && typeof n.kind === 'string' && typeof n.message === 'string') &&
     data.datumFeatures.every(
-      d => isObjectRecord(d) && entity(d.entity) && typeof d.label === 'string' && faces.has(d.faceId),
+      d =>
+        isObjectRecord(d) &&
+        entity(d.entity) &&
+        typeof d.label === 'string' &&
+        faces.has(d.faceId) &&
+        (d.faceIds === undefined || validFaces(d.faceIds, faces)),
     ) &&
     data.shapeAspects.every(a => validAspect(a, faces)) &&
     data.tolerances.every(t => validTolerance(t, faces, data)) &&

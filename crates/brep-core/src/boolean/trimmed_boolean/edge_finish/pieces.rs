@@ -1,4 +1,6 @@
 //! The bodies between edges and their new faces, and putting them to the body.
+use super::build::Taken;
+use super::ends::Limit;
 use super::*;
 
 /// A body to add or to take away for some edges.
@@ -43,7 +45,11 @@ pub(super) fn tools(
     let mut balls = BTreeMap::new();
     if let Finish::Round { radius_mm } = finish {
         for &v in &tips {
-            if let Some(found) = ball::ball(tool, runs, v, radius_mm)? {
+            let found = match ball::ball(tool, runs, v, radius_mm)? {
+                None => tip::balls(tool, runs, v, radius_mm)?,
+                found => found,
+            };
+            if let Some(found) = found {
                 balls.insert(v, found);
             }
         }
@@ -58,9 +64,17 @@ pub(super) fn tools(
     for (run, cut) in runs.iter().zip(&cuts) {
         let joined = run.tips.map(|v| links.contains(&v));
         let taken = run.tips.map(|v| {
-            let ball = balls.get(&v);
-            ball.and_then(|b| b.taken.get(&run.edges[0]))
-                .map_or(0., |x| *x)
+            let ball = balls.get(&v)?;
+            let far = *ball.taken.get(&run.edges[0])?;
+            // Before the corner the round lies behind the other planes there.
+            let axis = run.frame.axis;
+            let others = (ball.lifts.iter()).filter(|n| far < 0. && dot(**n, axis).abs() > SMOOTH);
+            Some(Taken {
+                far,
+                limits: others
+                    .map(|n| Limit::Plane(ball.at, scale(*n, -1.)))
+                    .collect(),
+            })
         });
         let body = tool.build(
             run,
@@ -86,10 +100,13 @@ pub(super) fn tools(
     }));
     // A ball comes first: the tools of its edges then end at its flat sides.
     let mut out: Vec<_> = (balls.into_iter())
-        .map(|(v, b)| Piece {
-            body: b.tool,
-            inner: b.inner,
-            edges: at(v),
+        .flat_map(|(v, b)| {
+            let (inner, edges) = (b.inner, at(v));
+            (b.tools.into_iter()).map(move |body| Piece {
+                body,
+                inner,
+                edges: edges.clone(),
+            })
         })
         .collect();
     out.extend(along);

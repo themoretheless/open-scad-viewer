@@ -50,6 +50,40 @@ pub(super) fn written(
     Ok(good(&found)?.then_some(found))
 }
 
+/// The trim curve that an edge had on a face, moved and stretched to its places on a larger
+/// one. This is right where both faces run alike around the carrier.
+pub(super) fn moved(
+    curve: &Curve,
+    old: &Curve,
+    surface: &Surface,
+    ends: [[f64; 2]; 2],
+    tolerance: f64,
+) -> Result<Option<Curve>> {
+    let last = old.control_points.len() - 1;
+    for swap in [false, true] {
+        let from = |k: usize, i: usize| old.control_points[i][if swap { 1 - k } else { k }];
+        let span = [0, 1].map(|k| from(k, last) - from(k, 0));
+        if span.iter().any(|d| d.abs() <= 1e-9) {
+            return Ok(None);
+        }
+        let mut found = old.clone();
+        for (i, p) in found.control_points.iter_mut().enumerate() {
+            *p = (0..2)
+                .map(|k| {
+                    let share = (from(k, i) - from(k, 0)) / span[k];
+                    ends[0][k] + share * (ends[1][k] - ends[0][k])
+                })
+                .collect();
+        }
+        found.control_points[last] = ends[1].to_vec();
+        let proof = verify(curve, &found, surface, false, 0.5 * tolerance, 100_000)?;
+        if proof.status == Status::WithinTolerance {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
 /// The straight trim curve on the clock of an edge. Its weights let it run at another
 /// pace, as an arc does along a wider one; along a row it changes pace at every knot.
 fn plain(curve: &Curve, surface: &Surface, [a, b]: [[f64; 2]; 2]) -> Result<Option<Curve>> {
@@ -151,8 +185,8 @@ fn circle(curve: &Curve, near: f64) -> Result<Option<(V3, f64)>> {
 }
 
 /// Join the two arcs of one circle that go on through a corner of no other edge.
-/// The second one keeps no use.
-pub(super) fn bend(model: &mut Model, corner: usize) -> Result<()> {
+/// The second one keeps no use. The new arc has the `widest` angle at most.
+pub(super) fn bend(model: &mut Model, corner: usize, widest: f64) -> Result<()> {
     let near = 0.1 * model.tolerance_mm;
     let Some(pair) = corners(model, corner) else {
         return Ok(());
@@ -179,11 +213,9 @@ pub(super) fn bend(model: &mut Model, corner: usize) -> Result<()> {
     let rays = [pa, p, pb].map(|q| sub(q, middle));
     let turn = |a: V3, b: V3| norm(cross(a, b)).atan2(dot(a, b));
     let angle = turn(rays[0], rays[1]) + turn(rays[1], rays[2]);
-    // One arc of a quarter at most, as the kernel writes them, and it goes on.
+    // The second arc goes on where the first one ends.
     let whole = turn(rays[0], rays[2]);
-    if dist(middle, other) > near
-        || angle > std::f64::consts::FRAC_PI_2 + 1e-6
-        || (whole - angle).abs() * radius > near
+    if dist(middle, other) > near || angle > widest + 1e-6 || (whole - angle).abs() * radius > near
     {
         return Ok(());
     }

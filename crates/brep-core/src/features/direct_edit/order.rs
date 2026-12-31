@@ -40,24 +40,38 @@ fn edges_of(model: &Model, face: usize) -> impl Iterator<Item = usize> + '_ {
         .flat_map(|wire| model.loops[*wire].coedges.iter().map(|c| c.edge))
 }
 
-/// Whether the shell `one` lies inside of the shell `other`, which does not meet it.
-fn within(model: &Model, [one, other]: [usize; 2]) -> Result<bool> {
+/// Whether the shell `one` lies inside of the shell `other`, which does not meet it; none if
+/// no ray tells.
+fn within(model: &Model, [one, other]: [usize; 2]) -> Result<Option<bool>> {
     let Some(edge) = (model.shells[one].faces.iter()).find_map(|u| edges_of(model, u.face).next())
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let point = model.vertices[model.edges[edge].vertices[0]].point;
     let around = crate::solid_audit::isolated_outward_shell(model, other, true)?;
     let found =
         ray_parity::classify_point(&around, point, &RAYS, 1e-7, PLACE_CELLS, 8 * PLACE_CELLS)?;
-    Ok(found.parity == Some(true))
+    Ok(found.parity)
+}
+
+fn moved(model: &Model, shell: usize, renewed: &BTreeSet<usize>) -> bool {
+    (model.shells[shell].faces.iter())
+        .any(|u| edges_of(model, u.face).any(|e| renewed.contains(&e)))
+}
+
+/// Whether a cavity is no longer inside of its body.
+fn lost_cavity(model: &Model, renewed: &BTreeSet<usize>) -> bool {
+    model.bodies.iter().any(|body| {
+        let outer = body.outer_shell;
+        body.inner_shells.iter().any(|&s| {
+            (moved(model, outer, renewed) || moved(model, s, renewed))
+                && matches!(within(model, [s, outer]), Ok(Some(false)))
+        })
+    })
 }
 
 fn mixed_cavities(model: &Model, renewed: &BTreeSet<usize>) -> bool {
-    let moved = |s: usize| {
-        (model.shells[s].faces.iter())
-            .any(|u| edges_of(model, u.face).any(|e| renewed.contains(&e)))
-    };
+    let moved = |s: usize| moved(model, s, renewed);
     model.bodies.iter().any(|body| {
         let inner = &body.inner_shells;
         inner.iter().enumerate().any(|(i, &a)| {
@@ -65,7 +79,7 @@ fn mixed_cavities(model: &Model, renewed: &BTreeSet<usize>) -> bool {
                 (moved(a) || moved(b))
                     && [[a, b], [b, a]]
                         .into_iter()
-                        .any(|p| within(model, p).unwrap_or(false))
+                        .any(|p| matches!(within(model, p), Ok(Some(true))))
             })
         })
     })
@@ -80,6 +94,9 @@ pub(super) fn in_order(source: &Model, model: &Model, moved: Option<&[usize]>) -
         return Err(passed(format!(
             "The outlines of face {face} would run into each other or leave the face"
         )));
+    }
+    if lost_cavity(model, &renewed) {
+        return Err(passed("A cavity would lie outside of its body".into()));
     }
     if mixed_cavities(model, &renewed) {
         return Err(passed("One cavity would lie inside of another".into()));

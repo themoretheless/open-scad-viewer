@@ -4118,6 +4118,7 @@ export function createOwnNurbsResolver(
           case 'brep_tweak_face':
           case 'brep_delete_face':
           case 'brep_reface':
+          case 'brep_resize_round':
           case 'brep_canonicalize':
           case 'brep_simplify':
           case 'brep_snap_face':

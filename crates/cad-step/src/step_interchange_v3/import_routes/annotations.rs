@@ -5,9 +5,12 @@ use crate::step_interchange::{StepProtocol, inspect_step_schema};
 use crate::step_pmi::{
     GeometricToleranceKind as Kind, PmiPresentationLayout, PmiResult, StepPmiModel,
     export_step_pmi_presentation,
-    import::{binding::Faces, import_parsed_pmi},
+    import::{Reading, binding::Faces, import_parsed_pmi},
     presentation::drawing_block,
 };
+
+mod dimension;
+pub use dimension::{StepDimensionInput, StepDimensionKind};
 
 #[derive(Debug, Clone)]
 pub struct StepDatumInput {
@@ -58,7 +61,7 @@ pub(super) fn read(
             faces.entry(entity).or_default().insert(*id);
         }
     }
-    Ok(import_parsed_pmi(entities, &faces))
+    Ok(import_parsed_pmi(entities, &faces, Reading::Lenient))
 }
 
 /// A copy with annotations. Its repeated parts stand in `model` once when
@@ -117,6 +120,7 @@ impl Source {
         if model != self.geometry
             || !after.tolerances.starts_with(&self.pmi.tolerances)
             || !after.datum_features.starts_with(&self.pmi.datum_features)
+            || !after.dimensions.starts_with(&self.pmi.dimensions)
             || !after
                 .presentation_polylines
                 .starts_with(&self.pmi.presentation_polylines)
@@ -319,10 +323,19 @@ struct Author<'a> {
     products: Products,
     unit: usize,
     /// Datum letters are independent in every part.
-    labels: BTreeMap<(usize, String), (TopoId, usize)>,
+    labels: BTreeMap<(usize, String), (Vec<TopoId>, usize)>,
     source: &'a StepPmiModel,
+    entities: &'a BTreeMap<usize, Entity>,
+    degree: Option<usize>,
 }
 impl Author<'_> {
+    /// The units and the space of a representation of the file.
+    fn context(&self, rep: usize) -> Result<usize> {
+        match call(self.entities, rep)?.1 {
+            [_, _, Value::Ref(context), ..] => Ok(*context),
+            _ => Err(refuse("A STEP representation has no context")),
+        }
+    }
     fn datum(&mut self, d: &StepDatumInput, owner: usize) -> Result<usize> {
         let target = self.products.of(d.face_id)?;
         if target.part != owner {
@@ -331,11 +344,11 @@ impl Author<'_> {
             ));
         }
         let key = (owner, d.label.clone());
-        if let Some(&(face, id)) = self.labels.get(&key) {
-            if face != d.face_id {
+        if let Some((faces, id)) = self.labels.get(&key) {
+            if !faces.contains(&d.face_id) {
                 return Err(refuse("STEP datum label already identifies another face"));
             }
-            return Ok(id);
+            return Ok(*id);
         }
         if self
             .source
@@ -361,7 +374,7 @@ impl Author<'_> {
             .emit(format!("DATUM('','',#{shape},.F.,'{}')", d.label));
         self.out
             .emit(format!("SHAPE_ASPECT_RELATIONSHIP('','',#{feature},#{id})"));
-        self.labels.insert(key, (d.face_id, id));
+        self.labels.insert(key, (vec![d.face_id], id));
         Ok(id)
     }
     fn write(&mut self, t: &StepToleranceInput) -> Result<()> {
@@ -418,7 +431,17 @@ pub fn append_step_tolerances(
     changes: &[StepToleranceInput],
     shared: bool,
 ) -> Result<AnnotatedStep> {
-    if !(1..=128).contains(&changes.len()) {
+    append_step_requirements(text, changes, &[], shared)
+}
+
+/// The same with sizes and distances.
+pub fn append_step_requirements(
+    text: &str,
+    changes: &[StepToleranceInput],
+    sizes: &[StepDimensionInput],
+    shared: bool,
+) -> Result<AnnotatedStep> {
+    if !(1..=128).contains(&(changes.len() + sizes.len())) {
         return Err(refuse("Expected 1 to 128 STEP tolerances"));
     }
     let source = Source::load(text, shared)?;
@@ -433,7 +456,7 @@ pub fn append_step_tolerances(
         // A datum of a face that no product owns stays as it is.
         if let (Some(id), Ok(target)) = (d.datum_entity, products.of(d.face_id))
             && labels
-                .insert((target.part, d.label.clone()), (d.face_id, id))
+                .insert((target.part, d.label.clone()), (d.face_ids.clone(), id))
                 .is_some()
         {
             return Err(refuse("Duplicate existing STEP datum identification"));
@@ -445,9 +468,14 @@ pub fn append_step_tolerances(
         unit,
         labels,
         source: &source.pmi,
+        entities: &source.entities,
+        degree: None,
     };
     for change in changes {
         writer.write(change)?;
+    }
+    for size in sizes {
+        writer.dimension(&source.geometry, size)?;
     }
     let result = source.commit(text, &writer.out.block)?;
     let after = &result.pmi.tolerances[source.pmi.tolerances.len()..];
@@ -465,12 +493,21 @@ pub fn append_step_tolerances(
                     .any(|(r, d)| {
                         r.datums.len() != 1
                             || r.datums[0].label != d.label
-                            || r.datums[0].face_id != d.face_id
+                            || !r.datums[0].face_ids.contains(&d.face_id)
                     })
         })
     {
         return Err(refuse(
             "STEP writer did not retain the requested tolerances and bindings",
+        ));
+    }
+    let after = &result.pmi.dimensions[source.pmi.dimensions.len()..];
+    if after.len() != sizes.len()
+        || (after.iter().zip(sizes))
+            .any(|(row, size)| !dimension::kept(row, size, &source.geometry))
+    {
+        return Err(refuse(
+            "STEP writer did not retain the requested dimensions",
         ));
     }
     Ok(result)

@@ -5,8 +5,9 @@ use bridge_codec::{
     Result, Value, array_field, field, input, json, require_exact_fields, take_field,
 };
 use cad_step::{
-    AnnotatedStep, BoundPmi, StepDatumInput, StepImportWithPmi, StepToleranceInput,
-    append_step_presentation, append_step_tolerances, import_step_v10_with_pmi,
+    AnnotatedStep, BoundPmi, StepDatumInput, StepDimensionInput, StepDimensionKind,
+    StepImportWithPmi, StepToleranceInput, append_step_presentation, append_step_requirements,
+    import_step_v10_with_pmi,
     step_pmi::{GeometricToleranceKind, PmiPresentationLayout},
 };
 use std::collections::BTreeMap;
@@ -44,6 +45,25 @@ fn tolerance(v: &Value) -> Result<StepToleranceInput> {
     })
 }
 
+fn dimension(v: &Value) -> Result<StepDimensionInput> {
+    let keys = ["kind", "faceId", "toFaceId", "deviations"];
+    require_exact_fields(v, &keys, "STEP dimension")?;
+    let kind = match field::<String>(v, "kind")?.as_str() {
+        "diameter" => StepDimensionKind::Diameter,
+        "radius" => StepDimensionKind::Radius,
+        "distance" => StepDimensionKind::Distance,
+        "angle" => StepDimensionKind::Angle,
+        _ => return Err(input("Unknown STEP dimension kind")),
+    };
+    let to: Option<String> = field(v, "toFaceId")?;
+    Ok(StepDimensionInput {
+        kind,
+        face_id: target(v)?,
+        to_face_id: to.map(|id| TopoId::parse(&id).map_err(input)).transpose()?,
+        deviations: field(v, "deviations")?,
+    })
+}
+
 fn layouts(v: &Value) -> Result<BTreeMap<usize, PmiPresentationLayout>> {
     let rows = array_field(v, "layouts")?;
     if !(1..=2048).contains(&rows.len()) {
@@ -69,7 +89,10 @@ fn content(pmi: &BoundPmi) -> Result<(&'static str, Value, Value)> {
         Ok(model) => {
             let status = if model.is_presentation_only() {
                 "presentation-only"
-            } else if !model.tolerances.is_empty() || !model.datum_features.is_empty() {
+            } else if !model.tolerances.is_empty()
+                || !model.datum_features.is_empty()
+                || !model.dimensions.is_empty()
+            {
                 "semantic"
             } else if !model.diagnostics.is_empty() {
                 "unresolved"
@@ -111,6 +134,7 @@ pub(super) fn run(mut v: Value) -> Result<Value> {
     let mut keys = match action.as_str() {
         "read" => vec!["op", "action", "text"],
         "annotate" => vec!["op", "action", "text", "tolerances"],
+        "dimension" => vec!["op", "action", "text", "dimensions"],
         "presentation" => vec!["op", "action", "text", "heightMm", "layouts"],
         _ => return Err(input("Unknown AP242 annotation action")),
     };
@@ -133,7 +157,15 @@ pub(super) fn run(mut v: Value) -> Result<Value> {
                 return Err(input("Expected 1 to 128 STEP tolerances"));
             }
             let changes = rows.iter().map(tolerance).collect::<Result<Vec<_>>>()?;
-            append_step_tolerances(&text, &changes, shared)?
+            append_step_requirements(&text, &changes, &[], shared)?
+        }
+        "dimension" => {
+            let rows = array_field(&v, "dimensions")?;
+            if !(1..=128).contains(&rows.len()) {
+                return Err(input("Expected 1 to 128 STEP dimensions"));
+            }
+            let changes = rows.iter().map(dimension).collect::<Result<Vec<_>>>()?;
+            append_step_requirements(&text, &[], &changes, shared)?
         }
         _ => append_step_presentation(&text, &layouts(&v)?, field(&v, "heightMm")?, shared)?,
     };

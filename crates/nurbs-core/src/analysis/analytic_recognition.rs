@@ -398,6 +398,29 @@ fn samples(surface: &Surface) -> Result<Vec<[f64; 3]>> {
     Ok(out)
 }
 
+/// A torus whose tube is at least as wide as its ring, seen where it is outside of the axis,
+/// as rounds of narrow corners are. No primitive of the certified kind: the places of a grid
+/// lie on it within the tolerance, nothing is said about others.
+pub fn seen_spindle_torus(surface: &Surface, tolerance: f64) -> Result<Option<AnalyticPrimitive>> {
+    let points = samples(surface)?;
+    let on = |primitive: &AnalyticPrimitive| {
+        let AnalyticPrimitive::Torus { center, axis, major_radius, minor_radius } = *primitive
+        else {
+            return false;
+        };
+        let known = [major_radius, minor_radius].iter().all(|r| r.is_finite() && *r > 0.);
+        known
+            && major_radius <= minor_radius * (1. + 1e-6)
+            && points.iter().all(|p| {
+                let v: [f64; 3] = std::array::from_fn(|k| p[k] - center[k]);
+                let height = dot3(v, axis);
+                let out = (dot3(v, v) - height * height).max(0.).sqrt();
+                ((out - major_radius).hypot(height) - minor_radius).abs() <= tolerance
+            })
+    };
+    Ok(sections::proposals(&points).into_iter().find(on))
+}
+
 /// Recognize an analytic primitive within the absolute model tolerance.
 /// A small sample only proposes parameters. All admitted candidates pass
 /// the same bound on every nonempty knot cell. The costlier iterative fits

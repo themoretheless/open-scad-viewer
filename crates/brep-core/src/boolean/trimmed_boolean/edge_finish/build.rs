@@ -13,6 +13,12 @@ enum Held {
     None,
 }
 
+/// How far from its end a run starts or ends at a ball.
+pub(super) struct Taken {
+    pub(super) far: f64,
+    pub(super) limits: Vec<Limit>,
+}
+
 /// Where edges of the body cross these lines, as parameters of the edges.
 pub(super) type Crossed = BTreeMap<usize, Vec<f64>>;
 
@@ -92,7 +98,7 @@ impl Tool<'_> {
                     || (like(p, square[1]) && like(q, square[0]))
             })
             .filter(|c| c[0] == 0. && !run.closed && run.extent < 3.1)
-            .filter(|_| ends.iter().all(|e| e.beyond == 0. && e.limit.is_none()))
+            .filter(|_| ends.iter().all(|e| e.beyond == 0. && e.limits.is_empty()))
             .ok_or_else(|| {
                 refused("The size reaches the axis of the edge; choose a smaller one")
             })?;
@@ -134,7 +140,7 @@ impl Tool<'_> {
         &self,
         run: &Run,
         cut: &Cut,
-        (joined, taken): ([bool; 2], [f64; 2]),
+        (joined, taken): ([bool; 2], [Option<Taken>; 2]),
         turned: [bool; 2],
         guard: &mut BudgetGuard,
     ) -> Result<Model> {
@@ -144,19 +150,23 @@ impl Tool<'_> {
                 "The size reaches the axis of the edge; choose a smaller one",
             ));
         }
-        let mut ends = taken.map(|x| Reach {
-            beyond: -x,
-            contacts: [-x; 2],
-            ..Reach::default()
+        let free = [0, 1].map(|k| !run.closed && !joined[k] && taken[k].is_none());
+        let mut ends = taken.map(|t| {
+            t.map_or_else(Reach::default, |t| Reach {
+                beyond: -t.far,
+                contacts: [-t.far; 2],
+                limits: t.limits,
+                ..Reach::default()
+            })
         });
-        for k in (0..2).filter(|&k| !run.closed && !joined[k] && taken[k] == 0.) {
+        for k in (0..2).filter(|&k| free[k]) {
             ends[k] = self.reach(run, k, (cut, &wire), guard)?;
         }
         let mut over = false;
         let mut crossed = Crossed::new();
         let long = (0..2).all(|c| run.extent + ends[0].contacts[c] + ends[1].contacts[c] > 0.);
         if long || run.closed {
-            let (held, met) = self.supported(run, cut, ends.map(|e| e.contacts), guard)?;
+            let (held, met) = self.supported(run, cut, [0, 1].map(|k| ends[k].contacts), guard)?;
             over = held != [Held::All; 2];
             if run.corner.inner && over || held == [Held::None; 2] {
                 return Err(too_far());
@@ -170,7 +180,7 @@ impl Tool<'_> {
             self.clear(run, cut, (&ends, &crossed))?;
         } else {
             self.runs_out(run, cut, (&ends, &crossed), over)?;
-            for end in ends.iter().filter_map(|e| e.face) {
+            for &end in ends.iter().flat_map(|e| &e.faces) {
                 self.ends_whole(run, cut, end)?;
             }
         }
@@ -179,8 +189,8 @@ impl Tool<'_> {
         } else {
             Self::solid(run, &wire, -ends[0].beyond, run.extent + ends[1].beyond)?
         };
-        for (k, end) in ends.iter().enumerate() {
-            let Some(limit) = end.limit else { continue };
+        let limits = ends.iter().enumerate();
+        for (k, end, limit) in limits.flat_map(|(k, e)| e.limits.iter().map(move |l| (k, e, *l))) {
             tool = match limit {
                 Limit::Plane(..) if !run.frame.turned => {
                     boolean_by_faces(&tool, &block(limit, &tool)?, "intersection")?
@@ -356,7 +366,7 @@ impl Tool<'_> {
 
 /// The side of a limit where the run is, or for a run outside of a round figure the figure
 /// itself, as a body that is large enough for a tool.
-fn block(limit: Limit, tool: &Model) -> Result<Model> {
+pub(super) fn block(limit: Limit, tool: &Model) -> Result<Model> {
     let points = || tool.vertices.iter().map(|v| v.point);
     let first = tool.vertices[0].point;
     let size = 2. * points().fold(0f64, |m, p| m.max(dist(p, first)));

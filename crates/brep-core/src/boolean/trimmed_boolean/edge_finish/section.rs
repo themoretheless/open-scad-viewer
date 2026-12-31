@@ -125,7 +125,7 @@ pub(super) fn line(a: Uv, b: Uv) -> Curve {
 }
 
 /// The shorter arc between two points of a circle, in pieces of a third at most.
-fn arc(center: Uv, from: Uv, to: Uv) -> Vec<Curve> {
+pub(super) fn arc(center: Uv, from: Uv, to: Uv) -> Vec<Curve> {
     let (u, v) = (minus(from, center), minus(to, center));
     let angle = turn(u, v).atan2(dot(u, v));
     let n = if angle.abs() > std::f64::consts::TAU / 3. + 1e-9 {
@@ -255,7 +255,13 @@ impl Corner {
     }
 
     /// None when the walls are smooth there.
-    pub(super) fn new(at: Uv, walls: [Wall; 2]) -> Option<Self> {
+    pub(super) fn new(at: Uv, mut walls: [Wall; 2]) -> Option<Self> {
+        // A wall that misses the corner by rounding would cross the arc next to its end.
+        for wall in &mut walls {
+            if let Flat::Line(n, d) = &mut wall.flat {
+                *d = dot(*n, at);
+            }
+        }
         let rise = dot(walls[0].into, walls[1].outward);
         (rise.abs() > 1e-3).then_some(Self {
             at,

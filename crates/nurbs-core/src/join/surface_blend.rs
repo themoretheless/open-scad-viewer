@@ -181,3 +181,41 @@ pub fn g2_qualified(a:&Surface,b:&Surface,o:Options,tolerances:[f64;3],max_cells
     }
     Ok(result)
 }
+
+/// What a blend looks like at a grid of points; a quick look, not a proof.
+pub struct Measured {
+    /// Largest gap, difference of unit normals and difference of curvature tensors at both
+    /// support seams, or None where a surface has no normal.
+    pub seams:Option<[f64;3]>,
+    /// The blend turns over between two neighbouring points.
+    pub folds:bool,
+    pub points:usize,
+}
+pub fn measure(patches:&[Surface],a:&Surface,b:&Surface,o:Options)->Result<Measured> {
+    use crate::{surface_g2,surface_join::Boundary as Edge};
+    const ALONG:usize=16;
+    const ACROSS:usize=24;
+    check((1..=256).contains(&patches.len()),"A blend has 1..256 patches")?;
+    let sources=[canonical(a,o.boundaries[0])?,canonical(b,o.boundaries[1])?];
+    let mut out=Measured{seams:Some([0.;3]),folds:false,points:0};
+    for patch in patches {
+        let range=[patch.knots_u[patch.degree_u],patch.knots_u[patch.control_points.len()]];
+        for side in 0..2 {
+            let seam=surface_g2::SurfaceSeam {a:patch,ea:if side==0{Edge::VMin}else{Edge::VMax},b:&sources[side],
+                eb:if o.boundaries[side].end(){Edge::VMax}else{Edge::VMin},reverse:o.reverse_u[side]};
+            let found=surface_g2::sampled(seam,range,ALONG)?;
+            out.seams=out.seams.zip(found).map(|(x,y)|std::array::from_fn(|k|x[k].max(y[k])));
+            out.points+=ALONG;
+        }
+        let at=|i:usize,n:usize,from:f64,to:f64|(from+(to-from)*i as f64/n as f64).clamp(from,to);
+        let mut last:Vec<Option<[f64;3]>>=Vec::new();
+        for i in 0..=ALONG {
+            let row=(0..=ACROSS).map(|j|Ok(patch.evaluate(at(i,ALONG,range[0],range[1]),at(j,ACROSS,0.,1.))?.unit_normal())).collect::<Result<Vec<_>>>()?;
+            let turned=|x:&Option<[f64;3]>,y:&Option<[f64;3]>|matches!((x,y),(Some(x),Some(y)) if (0..3).map(|k|x[k]*y[k]).sum::<f64>()<0.);
+            out.folds|=row.iter().any(Option::is_none)||row.windows(2).any(|w|turned(&w[0],&w[1]))||last.iter().zip(&row).any(|(x,y)|turned(x,y));
+            out.points+=row.len();
+            last=row;
+        }
+    }
+    Ok(out)
+}

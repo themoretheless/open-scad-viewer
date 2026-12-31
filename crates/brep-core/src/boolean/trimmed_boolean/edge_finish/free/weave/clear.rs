@@ -457,9 +457,43 @@ fn distant(model: &Model, faces: [usize; 2], near: f64) -> Result<Option<bool>> 
     )?;
     Ok(if found.lower_bound_mm > near {
         Some(true)
+    } else if found.upper_bound_mm.is_some_and(|far| far <= near) {
+        Some(false)
     } else {
-        (found.upper_bound_mm.is_some_and(|far| far <= near)).then_some(false)
+        match found.parameters {
+            Some([uv, _]) if come_near(model, faces, uv, near)? => Some(false),
+            _ => None,
+        }
     })
+}
+
+/// Whether two faces come within `near` of each other beside a place of the first one,
+/// found by steps towards the other face. Cells close in on a tangent line too slowly.
+fn come_near(model: &Model, faces: [usize; 2], start: Uv, near: f64) -> Result<bool> {
+    let [own, other] = [Site::new(model, faces[0])?, Site::new(model, faces[1])?];
+    let gap = |uv: Uv| other.closest(own.carrier.point(uv)?);
+    let mut uv = start;
+    let (mut foot, mut far) = gap(uv)?;
+    let mut step = own.native.map(|[a, b]| (b - a) / 64.);
+    for _ in 0..64 {
+        if far <= near {
+            let outside = Some(false);
+            return Ok(own.holds(uv)? != outside && other.holds(foot)? != outside);
+        }
+        let mut better = false;
+        for (k, sign) in [(0, 1.), (0, -1.), (1, 1.), (1, -1.)] {
+            let mut next = uv;
+            next[k] = (uv[k] + sign * step[k]).clamp(own.native[k][0], own.native[k][1]);
+            let (at, d) = gap(next)?;
+            if d < far {
+                (uv, foot, far, better) = (next, at, d, true);
+            }
+        }
+        if !better {
+            step = step.map(|x| 0.5 * x);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether two faces without a common edge touch. Only a proved answer counts.

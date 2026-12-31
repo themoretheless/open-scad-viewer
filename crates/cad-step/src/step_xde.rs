@@ -2,17 +2,14 @@
 //! Density is normalized to kg/m³; validation area/volume use the kernel's
 //! mm²/mm³ conventions regardless of the source Part 21 units.
 
-use brep_core::analysis::mass_properties;
 use crate::step_part21::{Entity, Value, call, components, list, number, one_ref, string_value};
 use brep_core::{Model, TopoKind};
 use nurbs_core::Result;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct StepValidationProperties {
-    pub volume_mm3: Option<f64>,
-    pub surface_area_mm2: Option<f64>,
-}
+#[path = "step_xde/validation.rs"]
+pub(crate) mod validation;
+pub use validation::{StepValidationDiagnostic, StepValidationKind, StepValidationProperties};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StepProductMetadata {
@@ -42,24 +39,6 @@ pub struct StepXdeMetadata {
     pub unsupported: Vec<StepXdeUnsupported>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepValidationKind {
-    Volume,
-    SurfaceArea,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct StepValidationDiagnostic {
-    pub code: &'static str,
-    pub product: usize,
-    pub property: StepValidationKind,
-    pub declared: f64,
-    pub computed: f64,
-    pub absolute_error: f64,
-    pub relative_error: f64,
-    pub tolerance: f64,
-}
-
 impl StepXdeMetadata {
     pub fn validate_for_model(&self, model: &Model) -> Result<()> {
         if self.body_products.len() != model.bodies.len() {
@@ -72,77 +51,12 @@ impl StepXdeMetadata {
                 || product.density_kg_per_m3.is_some_and(|density| {
                     !density.is_finite() || density <= 0.
                 })
-                || [product.validation.volume_mm3, product.validation.surface_area_mm2]
-                    .into_iter()
-                    .flatten()
-                    .any(|value| !value.is_finite() || value < 0.)
+                || !product.validation.is_sane()
             {
                 return Err(super::refuse("Invalid typed STEP XDE product metadata"));
             }
         }
         Ok(())
-    }
-
-    /// Compares authored validation properties with independently integrated
-    /// mass properties.  A scoped single-product model is required: silently
-    /// comparing an assembly total with a component property would be wrong.
-    pub fn validation_diagnostics(
-        &self,
-        model: &Model,
-        absolute_tolerance: f64,
-        relative_tolerance: f64,
-    ) -> Result<Vec<StepValidationDiagnostic>> {
-        if !absolute_tolerance.is_finite()
-            || absolute_tolerance < 0.
-            || !relative_tolerance.is_finite()
-            || relative_tolerance < 0.
-        {
-            return Err(super::refuse("Validation tolerances must be finite and nonnegative"));
-        }
-        if !self.products.values().any(|product| {
-            product.validation.volume_mm3.is_some() || product.validation.surface_area_mm2.is_some()
-        }) {
-            return Ok(Vec::new());
-        }
-        if self.products.len() != 1 || model.bodies.is_empty() {
-            return Err(super::refuse(
-                "Validation diagnostics require one scoped XDE product and a non-empty model",
-            ));
-        }
-        let (&product_id, product) = self.products.iter().next().unwrap();
-        let computed = mass_properties(model, model.tolerance_mm, 200_000)?;
-        let mut diagnostics = Vec::new();
-        for (property, declared, computed) in [
-            (
-                StepValidationKind::Volume,
-                product.validation.volume_mm3,
-                computed.signed_volume_mm3.abs(),
-            ),
-            (
-                StepValidationKind::SurfaceArea,
-                product.validation.surface_area_mm2,
-                computed.surface_area_mm2,
-            ),
-        ] {
-            if let Some(declared) = declared {
-                let absolute_error = (declared - computed).abs();
-                let relative_error = absolute_error / computed.abs().max(f64::MIN_POSITIVE);
-                let tolerance = absolute_tolerance.max(relative_tolerance * computed.abs());
-                if absolute_error > tolerance {
-                    diagnostics.push(StepValidationDiagnostic {
-                        code: "STEP_XDE_VALIDATION_MISMATCH",
-                        product: product_id,
-                        property,
-                        declared,
-                        computed,
-                        absolute_error,
-                        relative_error,
-                        tolerance,
-                    });
-                }
-            }
-        }
-        Ok(diagnostics)
     }
 }
 
@@ -306,20 +220,6 @@ fn si_unit(entities: &BTreeMap<usize, Entity>, id: usize) -> Result<Option<(f64,
     Ok(None)
 }
 
-fn area_volume_factor(
-    entities: &BTreeMap<usize, Entity>,
-    unit: usize,
-    power: i32,
-) -> Result<Option<f64>> {
-    let Some((scale, name)) = si_unit(entities, unit)? else { return Ok(None) };
-    match name.as_str() {
-        "METRE" => Ok(Some((scale * 1000.).powi(power))),
-        "SQUARE_METRE" if power == 2 => Ok(Some((scale * 1000.).powi(2))),
-        "CUBIC_METRE" if power == 3 => Ok(Some((scale * 1000.).powi(3))),
-        _ => Ok(None),
-    }
-}
-
 fn density_factor(entities: &BTreeMap<usize, Entity>, unit: usize) -> Result<Option<f64>> {
     for (kind, args) in components(entities, unit)? {
         if kind == "DERIVED_UNIT" && !args.is_empty() {
@@ -388,7 +288,10 @@ pub(crate) fn parse(
                 entity: id,
                 id: decode_step_string(string_value(&args[0], "product id")?)?,
                 name: decode_step_string(string_value(&args[1], "product name")?)?,
-                description: decode_step_string(string_value(&args[2], "product description")?)?,
+                description: match &args[2] {
+                    Value::Omitted => String::new(),
+                    description => decode_step_string(string_value(description, "product description")?)?,
+                },
                 ..StepProductMetadata::default()
             });
         }
@@ -455,7 +358,11 @@ pub(crate) fn parse(
             && kind == "PROPERTY_DEFINITION"
             && args.len() == 3
         {
-            let name = decode_step_string(string_value(&args[0], "property name")?)?.to_ascii_lowercase();
+            let mut name = decode_step_string(string_value(&args[0], "property name")?)?.to_ascii_lowercase();
+            // Some writers name the kind of the property in its description.
+            if matches!(&args[1], Value::String(about) if about.eq_ignore_ascii_case("geometric validation property")) {
+                name = "geometric validation property".into();
+            }
             let definition = one_ref(&args[2], "property definition target")?;
             properties.insert(id, (name, definition));
         }
@@ -467,6 +374,9 @@ pub(crate) fn parse(
         {
             let property = one_ref(&args[0], "represented property")?;
             let Some((property_name, definition)) = properties.get(&property) else { continue };
+            if property_name.contains("geometric validation property") || property_name == "validation property" {
+                continue;
+            }
             let Some(product) = definition_product
                 .get(definition)
                 .or_else(|| shape_product.get(definition))
@@ -504,28 +414,12 @@ pub(crate) fn parse(
                             continue;
                         };
                         let unit = one_ref(&item_args[2], "measure unit")?;
-                        let normalized_name = format!("{property_name} {item_name}");
-                        let is_volume = measure_kind == "VOLUME_MEASURE" || normalized_name.contains("volume");
-                        let is_area = measure_kind == "AREA_MEASURE" || normalized_name.contains("area");
-                        let is_density = measure_kind == "DENSITY_MEASURE" || normalized_name.contains("density");
-                        let normalized = if is_density {
-                            density_factor(entities, unit)?.map(|factor| value * factor)
-                        } else if is_volume {
-                            area_volume_factor(entities, unit, 3)?.map(|factor| value * factor)
-                        } else if is_area {
-                            area_volume_factor(entities, unit, 2)?.map(|factor| value * factor)
-                        } else {
-                            None
-                        };
-                        if let Some(value) = normalized {
+                        if measure_kind != "DENSITY_MEASURE" && !format!("{property_name} {item_name}").contains("density") {
+                            continue;
+                        }
+                        if let Some(density) = density_factor(entities, unit)?.map(|factor| value * factor) {
                             if let Some(metadata) = result.products.get_mut(&product) {
-                                if is_density {
-                                    metadata.density_kg_per_m3 = Some(value);
-                                } else if is_volume {
-                                    metadata.validation.volume_mm3 = Some(value);
-                                } else {
-                                    metadata.validation.surface_area_mm2 = Some(value);
-                                }
+                                metadata.density_kg_per_m3 = Some(density);
                             }
                         } else {
                             result.unsupported.push(StepXdeUnsupported {
@@ -540,6 +434,20 @@ pub(crate) fn parse(
             }
         }
     }
+    let (stated, unread) = validation::read(entities, |target| {
+        let product = definition_product.get(&target).or_else(|| shape_product.get(&target));
+        product.copied().or(Some(target)).filter(|id| result.products.contains_key(id))
+    })?;
+    for (product, stated) in stated {
+        if let Some(metadata) = result.products.get_mut(&product) {
+            metadata.validation = stated;
+        }
+    }
+    result.unsupported.extend(unread.into_iter().map(|(entity, detail)| StepXdeUnsupported {
+        code: "STEP_XDE_UNIT_UNSUPPORTED",
+        entity,
+        detail,
+    }));
     for entity in entities.values() {
         if let Value::Call(kind, args) = &entity.value
             && kind == "APPLIED_NAME_ASSIGNMENT"
@@ -584,8 +492,9 @@ fn real(value: f64) -> String {
 pub(crate) fn emit(
     writer: &mut crate::step_v3_export::Writer,
     xde: &StepXdeMetadata,
-    definition: usize,
+    (definition, shape): (usize, usize),
     context: usize,
+    unit: (usize, f64),
 ) -> Result<()> {
     if xde.products.len() > 1 {
         return Err(super::refuse(
@@ -612,26 +521,6 @@ pub(crate) fn emit(
         let property = writer.emit(format!("PROPERTY_DEFINITION('density','',#{definition})"));
         writer.emit(format!("PROPERTY_DEFINITION_REPRESENTATION(#{property},#{representation})"));
     }
-    let mut measures = Vec::new();
-    if let Some(volume) = product.validation.volume_mm3 {
-        let unit = writer.emit("(NAMED_UNIT(*)SI_UNIT($,.CUBIC_METRE.)VOLUME_UNIT())".to_string());
-        measures.push(writer.emit(format!(
-            "MEASURE_REPRESENTATION_ITEM('volume',VOLUME_MEASURE({}),#{unit})",
-            real(volume * 1e-9)
-        )));
-    }
-    if let Some(area) = product.validation.surface_area_mm2 {
-        let unit = writer.emit("(NAMED_UNIT(*)SI_UNIT($,.SQUARE_METRE.)AREA_UNIT())".to_string());
-        measures.push(writer.emit(format!(
-            "MEASURE_REPRESENTATION_ITEM('surface area',AREA_MEASURE({}),#{unit})",
-            real(area * 1e-6)
-        )));
-    }
-    if !measures.is_empty() {
-        let items = measures.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
-        let representation = writer.emit(format!("REPRESENTATION('',({items}),#{context})"));
-        let property = writer.emit(format!("PROPERTY_DEFINITION('validation property','',#{definition})"));
-        writer.emit(format!("PROPERTY_DEFINITION_REPRESENTATION(#{property},#{representation})"));
-    }
+    validation::emit(writer, &product.validation, (shape, context), unit);
     Ok(())
 }

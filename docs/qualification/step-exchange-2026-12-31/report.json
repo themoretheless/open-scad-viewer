@@ -1,0 +1,2753 @@
+{
+ "tolerance": 0.0001,
+ "files": [
+  {
+   "file": "AP203 geometry only/nist_ctc_01_asme1_rd.stp",
+   "sha256": "e081d518484d5c708c6729353237f94a7d97da2b74a10d60d4c0d146d67a5855",
+   "bytes": 235171,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 139,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.931268665194715e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.984354172459652e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.949113027147859e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 807968.5577951723,
+      "centroidMm": [
+       -2.3475903360272,
+       -1.3536800796021191,
+       -32.298520531721714
+      ],
+      "volumeMm3": 14642823.521844985
+     }
+    }
+   },
+   "faces": 139,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 101,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 12,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_01_asme1_rd"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ctc_02_asme1_rc.stp",
+   "sha256": "e6df6d0ed68fd8a91bd3f8360c7047f2af3d61068b89050d84423fe8ddb93bcf",
+   "bytes": 1154600,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 663,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.5818233895212777e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.876276233541697e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 7.337888176102464e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 2481837.5833112146,
+      "centroidMm": [
+       0.0006635876368968872,
+       358.6342660967122,
+       -178.15911778884382
+      ],
+      "volumeMm3": 47101216.52189419
+     }
+    }
+   },
+   "faces": 663,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 4,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 7
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.sheet_faces_left_out:1",
+    "geometry.tolerance_widened",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 210,
+   "scene": {
+    "colours": 0,
+    "products": [
+     "NIST_CTC_02_ASME1_RC"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 0.000006601805829324053
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 0.000004050520410173792
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 0.0000010871226766255072
+      }
+     ],
+     "stated": {
+      "areaMm2": 2481847.636045,
+      "centroidMm": [
+       -0.000876966143434,
+       358.6349444541,
+       -178.1588021156
+      ],
+      "volumeMm3": 47101527.47498
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ctc_03_asme1_rc.stp",
+   "sha256": "95a775b1acdbc34de11319cb83b4cf6c6fdd7de8cbfc4af2d0afe5d3565cfdf8",
+   "bytes": 252128,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 139,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 7.014275612342335e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.2795024845491335e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 9.305215517706104e-16
+      }
+     ],
+     "stated": {
+      "areaMm2": 354978.60536897765,
+      "centroidMm": [
+       -118.20364940906273,
+       242.70162277983246,
+       69.36245700922439
+      ],
+      "volumeMm3": 331938.2592326148
+     }
+    }
+   },
+   "faces": 139,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 100,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 15,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_03_asme1_rc"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ctc_04_asme1_rd.stp",
+   "sha256": "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a",
+   "bytes": 793048,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 517,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 7.024927432749948e-18
+      }
+     ],
+     "stated": {
+      "areaMm2": 1023049.6776763683,
+      "centroidMm": [
+       -0.015702865710792047,
+       360.9618807487152,
+       -7.878446005359578
+      ],
+      "volumeMm3": 17519087.92286812
+     }
+    }
+   },
+   "faces": 517,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 29,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:3",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 44,
+   "scene": {
+    "colours": 1,
+    "products": [
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ctc_05_asme1_rd.stp",
+   "sha256": "5140b8f41fa1d0a069ea978e28c92a597f47220d0a11e667b79ff5f7c7243b86",
+   "bytes": 326817,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 208,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 8.803424985312387e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.351712891205481e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 4.1061013954047056e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 861242.9650139211,
+      "centroidMm": [
+       -0.004456331793110294,
+       -1.0106198289626265,
+       99.72357364366405
+      ],
+      "volumeMm3": 12694912.393791676
+     }
+    }
+   },
+   "faces": 208,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 6,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 7
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.sheet_faces_left_out:1",
+    "geometry.tolerance_widened",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 21,
+   "scene": {
+    "colours": 0,
+    "products": [
+     "NIST_CTC_05_ASME1_RD"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.806338228251897e-7
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 5.628471165282878e-8
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 3.5731147964410016e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 861242.9165391091,
+      "centroidMm": [
+       -0.00444232975083708,
+       -1.0106082709285138,
+       99.72360139103179
+      ],
+      "volumeMm3": 12694914.68692222
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_06_asme1_rd.stp",
+   "sha256": "5e30f0903f9470c14a98e70395ca005fe90bcd3fb704c381a80a69958838f169",
+   "bytes": 222799,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 144,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 3.808674025294868e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.205699715444907e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.045996357395983e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 283415.4224185317,
+      "centroidMm": [
+       0.00008448373338234511,
+       29.00883826675288,
+       -109.60007271512112
+      ],
+      "volumeMm3": 3323546.0740256016
+     }
+    }
+   },
+   "faces": 144,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 108,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 43,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_06_asme1_rd"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_07_asme1_rd.stp",
+   "sha256": "a0bc551656780b26d7a0ee1beedbc07d43f41efa092f74f3c2d8383417f04481",
+   "bytes": 402531,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 269,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 9.196950579410604e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.808748678545614e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.0974656058339481e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 391371.3810042105,
+      "centroidMm": [
+       0.7675280998543423,
+       -64.55623482816414,
+       0.03513010166979156
+      ],
+      "volumeMm3": 1726247.110365428
+     }
+    }
+   },
+   "faces": 269,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 1,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 35,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_07_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_08_asme1_rc.stp",
+   "sha256": "4b7011b0b86cf6301058aa954b76a9587d23478b6dee2660f4a80caf0dfe8b73",
+   "bytes": 450741,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 270,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 5.119121664982496e-18
+      }
+     ],
+     "stated": {
+      "areaMm2": 191687.87196739894,
+      "centroidMm": [
+       2.53110098894019,
+       -0.05918227678315586,
+       25.378916947992547
+      ],
+      "volumeMm3": 503592.2113690158
+     }
+    }
+   },
+   "faces": 270,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 3,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 0,
+   "scene": {
+    "colours": 1,
+    "products": [
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_09_asme1_rd.stp",
+   "sha256": "e29c09bd2d454601ff1a0d77c4c4ffaf2ed78eee71031ce49f7b7bb5a6d1d4e8",
+   "bytes": 263916,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 158,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 4.000439395409893e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 96614.23379832151,
+      "centroidMm": [
+       2.1859356318110073,
+       1.515035238643461,
+       4.554269807619331
+      ],
+      "volumeMm3": 136445.10482365958
+     }
+    }
+   },
+   "faces": 158,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 43,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 6
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 0,
+   "scene": {
+    "colours": 0,
+    "products": [
+     "NIST_FTC_09_ASME1_RD"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 9.018607724312236e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 8.933333681658178e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.940811328918447e-9
+      }
+     ],
+     "stated": {
+      "areaMm2": 96614.23380695238,
+      "centroidMm": [
+       2.185934719329844,
+       1.5150352387139119,
+       4.554269753453959
+      ],
+      "volumeMm3": 136445.10481135413
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_10_asme1_rb.stp",
+   "sha256": "2bd726f9fe86aeb96ab517ce876e5696e7951310df5c4fbca36276d65879067b",
+   "bytes": 323601,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 214,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 4.636384623148172e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 2.9984645157392604e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 4.921332996130873e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 48531.223737957516,
+      "centroidMm": [
+       5.016969590168269,
+       14.610780002711225,
+       0.00981601627490935
+      ],
+      "volumeMm3": 188318.05052212297
+     }
+    }
+   },
+   "faces": 214,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 18,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 50,
+   "scene": {
+    "colours": 18,
+    "products": [
+     "nist_ftc_10_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 geometry only/nist_ftc_11_asme1_rb.stp",
+   "sha256": "a5abfea460499dc31bc812aca68917948a117565fea4f5a080e36eb32f39650d",
+   "bytes": 7634,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 6,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.5233081145450677e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 6.513133750276304e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 4.997763079366404e-13
+      }
+     ],
+     "stated": {
+      "areaMm2": 5474.478731233784,
+      "centroidMm": [
+       -0.0000025092085447542766,
+       -1.2926188125862838e-10,
+       -0.35126106728932843
+      ],
+      "volumeMm3": 5129.385122114053
+     }
+    }
+   },
+   "faces": 6,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 1,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 4,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_11_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 with PMI/nist_ctc_01_asme1_ap203.stp",
+   "sha256": "a3058f47323c7e0e24249eeaa19939867e66b243058805f67cd1b93c41f6c806",
+   "bytes": 1190836,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 139,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.931268665194715e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.984354172459652e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.949113027147859e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 807968.5577951723,
+      "centroidMm": [
+       -2.3475903360272,
+       -1.3536800796021191,
+       -32.298520531721714
+      ],
+      "volumeMm3": 14642823.521844985
+     }
+    }
+   },
+   "faces": 139,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 103,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 6
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 12,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_01_asme1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 0.0000017758587793001962
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 8.122869740895938e-8
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.3062983273555276e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 807968.623428625,
+      "centroidMm": [
+       -2.34759451885768,
+       -1.35368249554456,
+       -32.298500367861
+      ],
+      "volumeMm3": 14642797.5186875
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 with PMI/nist_ctc_02_asme1_ap203.stp",
+   "sha256": "ae0049980cb11cb224447e1738b499d8e1c79423782b7a8e8489a4d5316660cc",
+   "bytes": 3361535,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 487,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 8.272922551926985e-14
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 2.999039968329226e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.3045935046878214e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 2481837.553000608,
+      "centroidMm": [
+       -0.0005014565159196722,
+       358.6345023632118,
+       -178.15890133267126
+      ],
+      "volumeMm3": 47101294.95027371
+     }
+    }
+   },
+   "faces": 487,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 189,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.tolerance_widened",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 186,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_02_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 with PMI/nist_ctc_03_asme1_ap203.stp",
+   "sha256": "294444aadbe1b427013250cd07ece07d9e6b6c718ebd570622deccf5702178de",
+   "bytes": 2020297,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 139,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 7.014275612342335e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.2795024845491335e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 9.305215517706104e-16
+      }
+     ],
+     "stated": {
+      "areaMm2": 354978.60536897765,
+      "centroidMm": [
+       -118.20364940906273,
+       242.70162277983246,
+       69.36245700922439
+      ],
+      "volumeMm3": 331938.2592326148
+     }
+    }
+   },
+   "faces": 139,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 105,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 6
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 15,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_03_asme1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.732305126566768e-10
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.3273786306212617e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 3.347432066840411e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 354978.6053694487,
+      "centroidMm": [
+       -118.20366933542904,
+       242.70162277622433,
+       69.36245784836844
+      ],
+      "volumeMm3": 331938.2591751127
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 with PMI/nist_ctc_04_asme1_ap203.stp",
+   "sha256": "d6d8f9b3439bb334b85b5c94edd613c02ccea2694407d9e79588991b068f1ebf",
+   "bytes": 1388915,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 405,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.4938255639608522e-12
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.3355305628576918e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.4613913602071547e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 1023089.0031905265,
+      "centroidMm": [
+       -0.0157026401907983,
+       360.9641659370335,
+       -7.877887490805328
+      ],
+      "volumeMm3": 17518889.071135
+     }
+    }
+   },
+   "faces": 405,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 87,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:1",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 112,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_04_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "AP203 with PMI/nist_ctc_05_asme1_ap203.stp",
+   "sha256": "9df8bf141d5e5b50856021b7c209dea93393dd5406bf0e85ccc70bb15f7d70a2",
+   "bytes": 1069563,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 156,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.9344759280260754e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.351713148696217e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 3.38148345353069e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 861242.8009539022,
+      "centroidMm": [
+       -0.004455747161876732,
+       -1.0106172642267168,
+       99.72358451336406
+      ],
+      "volumeMm3": 12694908.357853841
+     }
+    }
+   },
+   "faces": 156,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 87,
+    "tessellated": 0,
+    "tolerances": 0,
+    "validationProperties": 6
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "ap203.geometry_only"
+   ],
+   "pmi": {
+    "datums": 0,
+    "dimensions": 0,
+    "limited": 0,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 0
+   },
+   "protocol": "AP203",
+   "repairs": 47,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_05_asme1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 9.741226898349815e-7
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 2.5158527985312896e-7
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 6.19826030359538e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 861243.0176299132,
+      "centroidMm": [
+       -0.004448175816850716,
+       -1.010650608316097,
+       99.72363076924076
+      ],
+      "volumeMm3": 12694920.724252122
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ctc_01_asme1_ap242-e1.stp",
+   "sha256": "85a5752da05f53c456ca3a9e038c90358e1d5a3141d1f0d6e5f0970f2356e821",
+   "bytes": 396445,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 117,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.5437591704459573e-16
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.4424245720688828e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 7.364266500181686e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 807080.8282193866,
+      "centroidMm": [
+       -2.2926438836070093,
+       -1.3634516451679386,
+       -32.29744298878565
+      ],
+      "volumeMm3": 14644823.070294097
+     }
+    }
+   },
+   "faces": 117,
+   "held": {
+    "annotations": 27,
+    "datums": 3,
+    "dimensions": 12,
+    "persistentIds": 0,
+    "styledItems": 554,
+    "tessellated": 108,
+    "tolerances": 6,
+    "validationProperties": 1
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 3,
+    "dimensions": 8,
+    "limited": 8,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 24,
+      "why": "A dimension without a single value is not read"
+     },
+     {
+      "entity": 25,
+      "why": "A dimension without a single value is not read"
+     },
+     {
+      "entity": 126,
+      "why": "A dimension without a single value is not read"
+     },
+     {
+      "entity": 127,
+      "why": "A dimension without a single value is not read"
+     }
+    ],
+    "tolerances": 6
+   },
+   "protocol": "AP242",
+   "repairs": 4,
+   "scene": {
+    "colours": 118,
+    "products": [
+     "NIST Complex Test Case 1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.9647357199110485e-8
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.22389921834988e-8
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.119945986420555e-9
+      }
+     ],
+     "stated": {
+      "areaMm2": 807080.802199914,
+      "centroidMm": [
+       -2.29264395139875,
+       -1.36345168588643,
+       -32.2974419857648
+      ],
+      "volumeMm3": 14644822.6361138
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ctc_02_asme1_ap242-e2.stp",
+   "sha256": "99a0a2079ddeb64d05c2432cbe931fa17c89da60d8b0bcb0b11bd0ed94fa2e68",
+   "bytes": 1981342,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 635,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 7.804110181666148e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 9.490156750780393e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.005877273351763e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 2480623.5553622767,
+      "centroidMm": [
+       -0.004151705874171519,
+       358.62073533650045,
+       -178.1697373983116
+      ],
+      "volumeMm3": 47106785.94796808
+     }
+    }
+   },
+   "faces": 635,
+   "held": {
+    "annotations": 60,
+    "datums": 10,
+    "dimensions": 7,
+    "persistentIds": 0,
+    "styledItems": 2895,
+    "tessellated": 222,
+    "tolerances": 22,
+    "validationProperties": 4
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:2"
+   ],
+   "pmi": {
+    "datums": 6,
+    "dimensions": 7,
+    "limited": 7,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 56,
+      "why": "UNEQUALLY_DISPOSED_GEOMETRIC_TOLERANCE of this tolerance is not read"
+     },
+     {
+      "entity": 57,
+      "why": "UNEQUALLY_DISPOSED_GEOMETRIC_TOLERANCE of this tolerance is not read"
+     },
+     {
+      "entity": 58,
+      "why": "UNEQUALLY_DISPOSED_GEOMETRIC_TOLERANCE of this tolerance is not read"
+     },
+     {
+      "entity": 125,
+      "why": "Datum A names no face of the body"
+     },
+     {
+      "entity": 126,
+      "why": "Datum B names no face of the body"
+     },
+     {
+      "entity": 127,
+      "why": "Datum C names no face of the body"
+     },
+     {
+      "entity": 134,
+      "why": "Datum K names no face of the body"
+     }
+    ],
+    "tolerances": 22
+   },
+   "protocol": "AP242",
+   "repairs": 152,
+   "scene": {
+    "colours": 636,
+    "products": [
+     "Test Case 2 Baseline"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 4.432245462138648e-8
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.724030850625112e-7
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 5.801900183856414e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 2480624.4791306,
+      "centroidMm": [
+       -0.00415567842900755,
+       358.620787544608,
+       -178.169662485763
+      ],
+      "volumeMm3": 47106788.0321802
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ctc_03_asme1_ap242-e2.stp",
+   "sha256": "196b665776e759282f80fc8fb27d7bceb995df77cf78b7ce48347535a4d6cb5f",
+   "bytes": 673846,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 120,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 8.60910968733108e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 4.971120400614102e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.0590597955866497e-10
+      }
+     ],
+     "stated": {
+      "areaMm2": 354787.65017820813,
+      "centroidMm": [
+       -118.32974697903462,
+       242.8642282043629,
+       69.31685779270693
+      ],
+      "volumeMm3": 332122.9074498745
+     }
+    }
+   },
+   "faces": 120,
+   "held": {
+    "annotations": 43,
+    "datums": 6,
+    "dimensions": 10,
+    "persistentIds": 0,
+    "styledItems": 691,
+    "tessellated": 136,
+    "tolerances": 13,
+    "validationProperties": 2
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 6,
+    "dimensions": 9,
+    "limited": 8,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 37,
+      "why": "GEOMETRIC_TOLERANCE_WITH_DEFINED_AREA_UNIT of this tolerance is not read"
+     },
+     {
+      "entity": 269,
+      "why": "A dimension without a single value is not read"
+     }
+    ],
+    "tolerances": 13
+   },
+   "protocol": "AP242",
+   "repairs": 0,
+   "scene": {
+    "colours": 121,
+    "products": [
+     "Test Case 3 Baseline"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 4.4511435569652685e-10
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.101618190548172e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.1764030240702167e-10
+      }
+     ],
+     "stated": {
+      "areaMm2": 354787.650175344,
+      "centroidMm": [
+       -118.329746932968,
+       242.86422820302,
+       69.31685776493
+      ],
+      "volumeMm3": 332122.9076263
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ctc_04_asme1_ap242-e1.stp",
+   "sha256": "20b43b54ce25d4ed17cff794084c406e831c687f5b62471d3371eef33669e355",
+   "bytes": 1287291,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 483,
+    "validation": {
+     "errors": [
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.138539436276237e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.125972054636162e-16
+      }
+     ],
+     "stated": {
+      "areaMm2": 1022497.0529583804,
+      "centroidMm": [
+       -0.007981076915551277,
+       360.9458504909193,
+       -7.876743545549548
+      ],
+      "volumeMm3": 17519780.371588197
+     }
+    }
+   },
+   "faces": 483,
+   "held": {
+    "annotations": 27,
+    "datums": 8,
+    "dimensions": 10,
+    "persistentIds": 0,
+    "styledItems": 79,
+    "tessellated": 84,
+    "tolerances": 7,
+    "validationProperties": 19
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.sheet_faces_left_out:1",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 8,
+    "dimensions": 10,
+    "limited": 7,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 18835,
+      "why": "toleranced shape_aspect #18826 has no unique persistent face binding"
+     },
+     {
+      "entity": 18891,
+      "why": "toleranced shape_aspect #18866 has no unique persistent face binding"
+     }
+    ],
+    "tolerances": 5
+   },
+   "protocol": "AP242",
+   "repairs": 56,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "NIST PMI Test Case 4 Complex Model"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 8.629913902322757e-9
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 4.2049627018109015e-8
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 5.706063466463087e-9
+      }
+     ],
+     "stated": {
+      "areaMm2": 1022497.095954,
+      "centroidMm": [
+       -0.0079803627,
+       360.9458561866,
+       -7.8767441293
+      ],
+      "volumeMm3": 17519780.220394
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ctc_05_asme1_ap242-e1.stp",
+   "sha256": "59bbc09a34621c03106e4c1b2a5bc909fdb67463117c16c4965ee7a6fe5c1521",
+   "bytes": 878030,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 156,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.4672314881792252e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.3642352034939175e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 861245.1710496488,
+      "centroidMm": [
+       -0.004455726646909569,
+       -1.0106156971911358,
+       99.7234584838951
+      ],
+      "volumeMm3": 12694964.38862844
+     }
+    }
+   },
+   "faces": 156,
+   "held": {
+    "annotations": 22,
+    "datums": 4,
+    "dimensions": 6,
+    "persistentIds": 0,
+    "styledItems": 4,
+    "tessellated": 0,
+    "tolerances": 10,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 2,
+    "dimensions": 6,
+    "limited": 2,
+    "polylines": 573,
+    "skipped": [
+     {
+      "entity": 957,
+      "why": "toleranced shape_aspect #998 has no unique persistent face binding"
+     },
+     {
+      "entity": 1163,
+      "why": "Datum C names no face of the body"
+     },
+     {
+      "entity": 1164,
+      "why": "Datum D names no face of the body"
+     }
+    ],
+    "tolerances": 9
+   },
+   "protocol": "AP242",
+   "repairs": 55,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ctc_05_asme1",
+     "nist_ctc_05_asme1"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ftc_06_asme1_ap242-e2.stp",
+   "sha256": "b87afb7f25adc0d44d12e182209d50f0b085b533c0742fb8ffd58f4c87403447",
+   "bytes": 1971192,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 187,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.192003774995263e-10
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.9142540302806775e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 5.389474074171066e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 283413.0582687792,
+      "centroidMm": [
+       0.00008428585737610171,
+       29.008921777639387,
+       -109.60048377253551
+      ],
+      "volumeMm3": 3323557.0622898517
+     }
+    }
+   },
+   "faces": 187,
+   "held": {
+    "annotations": 90,
+    "datums": 10,
+    "dimensions": 24,
+    "persistentIds": 0,
+    "styledItems": 994,
+    "tessellated": 306,
+    "tolerances": 28,
+    "validationProperties": 2
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 6,
+    "dimensions": 24,
+    "limited": 19,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 294,
+      "why": "Datum H names no face of the body"
+     },
+     {
+      "entity": 295,
+      "why": "Datum G names no face of the body"
+     },
+     {
+      "entity": 296,
+      "why": "Datum J names no face of the body"
+     },
+     {
+      "entity": 297,
+      "why": "Datum K names no face of the body"
+     },
+     {
+      "entity": 348,
+      "why": "toleranced shape_aspect #2818 has no unique persistent face binding"
+     }
+    ],
+    "tolerances": 27
+   },
+   "protocol": "AP242",
+   "repairs": 8,
+   "scene": {
+    "colours": 188,
+    "products": [
+     "NIST PMI FTC 06 ASME1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.6748087727818298e-7
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.664283325476083e-7
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.9180076700163564e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 283413.011089723,
+      "centroidMm": [
+       0.0000844667839028049,
+       29.008906494,
+       -109.600480952032
+      ],
+      "volumeMm3": 3323556.50526143
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ftc_07_asme1_ap242-e2.stp",
+   "sha256": "aa8115c12e12a99cc439477cbfd222916f9ec629fbb3c9002b18e0c264c9a892",
+   "bytes": 1478375,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 304,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.697533668139522e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.895340025650615e-19
+      }
+     ],
+     "stated": {
+      "areaMm2": 391371.3925493107,
+      "centroidMm": [
+       0.7675164971049997,
+       -64.55624221086221,
+       0.035124672855610786
+      ],
+      "volumeMm3": 1726248.2867504081
+     }
+    }
+   },
+   "faces": 304,
+   "held": {
+    "annotations": 53,
+    "datums": 5,
+    "dimensions": 17,
+    "persistentIds": 0,
+    "styledItems": 14,
+    "tessellated": 192,
+    "tolerances": 27,
+    "validationProperties": 2
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.edge_refit",
+    "geometry.sheet_faces_left_out:2",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 5,
+    "dimensions": 17,
+    "limited": 17,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 14257,
+      "why": "GEOMETRIC_TOLERANCE_WITH_DEFINED_AREA_UNIT of this tolerance is not read"
+     }
+    ],
+    "tolerances": 27
+   },
+   "protocol": "AP242",
+   "repairs": 34,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_07_asme1",
+     ""
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 4.1478775298055167e-7
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.782926769349343e-9
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 7.784545527505586e-8
+      }
+     ],
+     "stated": {
+      "areaMm2": 391371.39402984,
+      "centroidMm": [
+       0.76753038264,
+       -64.55628822524,
+       0.035132517999999995
+      ],
+      "volumeMm3": 1726247.5707237597
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ftc_08_asme1_ap242-e1-tg.stp",
+   "sha256": "841a9ac51a32fe25b872f283b0b8770c77fee4e34adc8499f88a6e1bafd8e578",
+   "bytes": 2120356,
+   "held": {
+    "annotations": 0,
+    "datums": 0,
+    "dimensions": 0,
+    "persistentIds": 0,
+    "styledItems": 272,
+    "tessellated": 3336,
+    "tolerances": 0,
+    "validationProperties": 0
+   },
+   "message": "Empty product assembly container",
+   "stage": "import",
+   "stated": "none"
+  },
+  {
+   "file": "nist_ftc_08_asme1_ap242-e2.stp",
+   "sha256": "7b9283b4288d152fd181d76c39285d7c79fbba34fda1e14a41ac4a983f6d68b3",
+   "bytes": 4722264,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 247,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.155755449524388e-16
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 9.142482135440979e-18
+      }
+     ],
+     "stated": {
+      "areaMm2": 191705.94064372123,
+      "centroidMm": [
+       2.530873522953315,
+       -0.05917993592828519,
+       25.379548757304576
+      ],
+      "volumeMm3": 503633.021478902
+     }
+    }
+   },
+   "faces": 247,
+   "held": {
+    "annotations": 52,
+    "datums": 11,
+    "dimensions": 10,
+    "persistentIds": 0,
+    "styledItems": 3,
+    "tessellated": 221,
+    "tolerances": 33,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 11,
+    "dimensions": 10,
+    "limited": 9,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 33
+   },
+   "protocol": "AP242",
+   "repairs": 20,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_08_asme1_rc"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ftc_09_asme1_ap242-e1.stp",
+   "sha256": "f1215fe15a78085a9fa78dd81714caf774b59071be92580b04ebfdc19f52a1bd",
+   "bytes": 6109836,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 163,
+    "validation": null
+   },
+   "faces": 163,
+   "held": {
+    "annotations": 62,
+    "datums": 8,
+    "dimensions": 22,
+    "persistentIds": 0,
+    "styledItems": 925,
+    "tessellated": 662,
+    "tolerances": 31,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 8,
+    "dimensions": 22,
+    "limited": 21,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 31
+   },
+   "protocol": "AP242",
+   "repairs": 0,
+   "scene": {
+    "colours": 163,
+    "products": [
+     "",
+     "",
+     "",
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "states nothing"
+  },
+  {
+   "file": "nist_ftc_10_asme1_ap242-e2.stp",
+   "sha256": "9d7711f48e81831c5d1838fdac5c11c0de1aa9b61f3c1d67930a7638b3b25e69",
+   "bytes": 1879881,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 264,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 3.2719125482035e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.0154749693830122e-11
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 8.648365372086038e-12
+      }
+     ],
+     "stated": {
+      "areaMm2": 48531.22449546169,
+      "centroidMm": [
+       5.0169694461607275,
+       14.610778636787899,
+       0.0098196412992761
+      ],
+      "volumeMm3": 188318.0237628993
+     }
+    }
+   },
+   "faces": 264,
+   "held": {
+    "annotations": 91,
+    "datums": 11,
+    "dimensions": 26,
+    "persistentIds": 0,
+    "styledItems": 64,
+    "tessellated": 292,
+    "tolerances": 40,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:18"
+   ],
+   "pmi": {
+    "datums": 11,
+    "dimensions": 26,
+    "limited": 23,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 19060,
+      "why": "GEOMETRIC_TOLERANCE_WITH_DEFINED_UNIT of this tolerance is not read"
+     },
+     {
+      "entity": 19580,
+      "why": "toleranced shape_aspect #19562 has no unique persistent face binding"
+     },
+     {
+      "entity": 19617,
+      "why": "toleranced shape_aspect #19599 has no unique persistent face binding"
+     },
+     {
+      "entity": 19654,
+      "why": "toleranced shape_aspect #19636 has no unique persistent face binding"
+     }
+    ],
+    "tolerances": 37
+   },
+   "protocol": "AP242",
+   "repairs": 16,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_10_asme1",
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "nist_ftc_11_asme1_ap242-e2.stp",
+   "sha256": "20a92edf514ae0989d556f9c7b9f065aed741cfbb361b7fe4cb7938a1eb5c232",
+   "bytes": 1946454,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 42,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 5.1586908370838125e-19
+      }
+     ],
+     "stated": {
+      "areaMm2": 5473.559030545508,
+      "centroidMm": [
+       0.00815505001201086,
+       0.00011948584745777027,
+       -0.3503827726599263
+      ],
+      "volumeMm3": 5135.067311828061
+     }
+    }
+   },
+   "faces": 42,
+   "held": {
+    "annotations": 14,
+    "datums": 2,
+    "dimensions": 6,
+    "persistentIds": 0,
+    "styledItems": 1,
+    "tessellated": 66,
+    "tolerances": 4,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "geometry.edge_refit",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 2,
+    "dimensions": 6,
+    "limited": 4,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 4
+   },
+   "protocol": "AP242",
+   "repairs": 7,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_11_asme1_rb"
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "nist_stc_06_asme1_ap242-e3.stp",
+   "sha256": "71777c28da76da0e8a667e4cbe792d5f72c09b5c56440c9744d3d50ca96ecc8d",
+   "bytes": 1006401,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 144,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 3.050825356039065e-11
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 9.031996403125409e-12
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.2639410539679311e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 283414.45122020756,
+      "centroidMm": [
+       109.60007547893704,
+       -0.00008448497096448504,
+       29.008735131609665
+      ],
+      "volumeMm3": 3323540.5234588836
+     }
+    }
+   },
+   "faces": 144,
+   "held": {
+    "annotations": 82,
+    "datums": 6,
+    "dimensions": 17,
+    "persistentIds": 0,
+    "styledItems": 108,
+    "tessellated": 151,
+    "tolerances": 25,
+    "validationProperties": 2
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 6,
+    "dimensions": 17,
+    "limited": 16,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 25
+   },
+   "protocol": "AP242",
+   "repairs": 43,
+   "scene": {
+    "colours": 1,
+    "products": [
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "not read",
+   "written": "matches"
+  },
+  {
+   "file": "nist_stc_07_asme1_ap242-e3.stp",
+   "sha256": "2dddf9b8894bc241f7ffddf3dc4502baa3d49c374e8784039d14b86473d54832",
+   "bytes": 1945387,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 304,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 8.890623466710995e-19
+      }
+     ],
+     "stated": {
+      "areaMm2": 391371.4950428138,
+      "centroidMm": [
+       0.7675194239218012,
+       -64.55624754439123,
+       0.035098683769181724
+      ],
+      "volumeMm3": 1726245.3682004826
+     }
+    }
+   },
+   "faces": 304,
+   "held": {
+    "annotations": 102,
+    "datums": 5,
+    "dimensions": 45,
+    "persistentIds": 0,
+    "styledItems": 23,
+    "tessellated": 494,
+    "tolerances": 22,
+    "validationProperties": 0
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:2",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 5,
+    "dimensions": 45,
+    "limited": 45,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 16835,
+      "why": "GEOMETRIC_TOLERANCE_WITH_DEFINED_AREA_UNIT of this tolerance is not read"
+     }
+    ],
+    "tolerances": 22
+   },
+   "protocol": "AP242",
+   "repairs": 16,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_ftc_07_asme1",
+     "",
+     "",
+     "",
+     ""
+    ],
+    "validation": null
+   },
+   "stage": "read",
+   "stated": "none",
+   "written": "matches"
+  },
+  {
+   "file": "nist_stc_08_asme1_ap242-e3.stp",
+   "sha256": "64f24b914910ce8e20c9e4bd59637b4fd155715c7c7b51689466534ed7db1442",
+   "bytes": 2251152,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 270,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 1.0402642667698091e-15
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 7.565364758789739e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 191687.87252053886,
+      "centroidMm": [
+       2.531092909063662,
+       -0.059184695011164135,
+       25.37891672893382
+      ],
+      "volumeMm3": 503592.17840665247
+     }
+    }
+   },
+   "faces": 270,
+   "held": {
+    "annotations": 65,
+    "datums": 8,
+    "dimensions": 7,
+    "persistentIds": 0,
+    "styledItems": 1409,
+    "tessellated": 207,
+    "tolerances": 30,
+    "validationProperties": 3
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.sheet_faces_left_out:1"
+   ],
+   "pmi": {
+    "datums": 8,
+    "dimensions": 7,
+    "limited": 7,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 234,
+      "why": "toleranced shape_aspect #2306 has no unique persistent face binding"
+     },
+     {
+      "entity": 470,
+      "why": "toleranced shape_aspect #2119 has no unique persistent face binding"
+     }
+    ],
+    "tolerances": 28
+   },
+   "protocol": "AP242",
+   "repairs": 0,
+   "scene": {
+    "colours": 271,
+    "products": [
+     ""
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 6.289043149978405e-9
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 3.2402787160460225e-9
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 3.8856781711757086e-10
+      }
+     ],
+     "stated": {
+      "areaMm2": 191687.873141661,
+      "centroidMm": [
+       2.53109307374693,
+       -0.0591847313749045,
+       25.3789167065934
+      ],
+      "volumeMm3": 503592.175239539
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  },
+  {
+   "file": "nist_stc_09_asme1_ap242-e3.stp",
+   "sha256": "737423afcb223b87d92a4ea7646a97d8d55fb21cc24ba2fb72b952336bcf1fad",
+   "bytes": 5287678,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 125,
+    "validation": {
+     "errors": [
+      {
+       "property": "Centroid",
+       "relativeError": 3.172291764076422e-17
+      }
+     ],
+     "stated": {
+      "areaMm2": 96614.23382428772,
+      "centroidMm": [
+       2.185935375897406,
+       1.515035237045632,
+       4.554269223200948
+      ],
+      "volumeMm3": 136445.10479741942
+     }
+    }
+   },
+   "faces": 125,
+   "held": {
+    "annotations": 58,
+    "datums": 8,
+    "dimensions": 22,
+    "persistentIds": 0,
+    "styledItems": 119,
+    "tessellated": 557,
+    "tolerances": 27,
+    "validationProperties": 331
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata"
+   ],
+   "pmi": {
+    "datums": 8,
+    "dimensions": 22,
+    "limited": 20,
+    "polylines": 0,
+    "skipped": [],
+    "tolerances": 27
+   },
+   "protocol": "AP242",
+   "repairs": 0,
+   "scene": {
+    "colours": 1,
+    "products": [
+     ""
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 0.9999389672860144
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 0.99844981109485
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 0.00000241233689288343
+      }
+     ],
+     "stated": {
+      "areaMm2": 149.770313353976,
+      "centroidMm": [
+       2.18520488059242,
+       1.5150458298921199,
+       4.5544380376132
+      ],
+      "volumeMm3": 8.3276150558312
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "Volume off by 100 %, SurfaceArea off by 100 %",
+   "written": "matches"
+  },
+  {
+   "file": "nist_stc_10_asme1_ap242-e2.stp",
+   "sha256": "fba4f46cab1ce1402362038036884631b4a41afe1c9efc5681d358c39db7ed5f",
+   "bytes": 4875056,
+   "bodies": 1,
+   "copy": {
+    "bodies": 1,
+    "faces": 256,
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 2.5350520675462955e-10
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 1.0441019523124496e-10
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 2.8695580523458458e-11
+      }
+     ],
+     "stated": {
+      "areaMm2": 48486.45604031386,
+      "centroidMm": [
+       84.00765771918509,
+       14.608745257564967,
+       37.4990153965076
+      ],
+      "volumeMm3": 188312.95510453824
+     }
+    }
+   },
+   "faces": 256,
+   "held": {
+    "annotations": 68,
+    "datums": 9,
+    "dimensions": 27,
+    "persistentIds": 0,
+    "styledItems": 19,
+    "tessellated": 271,
+    "tolerances": 37,
+    "validationProperties": 2
+   },
+   "loss": [
+    "topology.occurrence_instance_ids_created",
+    "presentation_style",
+    "projection.non_exact_representations_retained_as_metadata",
+    "geometry.tolerance_widened"
+   ],
+   "pmi": {
+    "datums": 9,
+    "dimensions": 27,
+    "limited": 21,
+    "polylines": 0,
+    "skipped": [
+     {
+      "entity": 96,
+      "why": "GEOMETRIC_TOLERANCE_WITH_DEFINED_UNIT of this tolerance is not read"
+     }
+    ],
+    "tolerances": 37
+   },
+   "protocol": "AP242",
+   "repairs": 54,
+   "scene": {
+    "colours": 1,
+    "products": [
+     "nist_stc_10_asme1"
+    ],
+    "validation": {
+     "errors": [
+      {
+       "property": "Volume",
+       "relativeError": 0.0000037725261955909424
+      },
+      {
+       "property": "SurfaceArea",
+       "relativeError": 0.0000037447305727752565
+      },
+      {
+       "property": "Centroid",
+       "relativeError": 1.5835170047261036e-7
+      }
+     ],
+     "stated": {
+      "areaMm2": 48486.2744665371,
+      "centroidMm": [
+       84.0076805122325,
+       14.6087293037364,
+       37.4990364132354
+      ],
+      "volumeMm3": 188312.244641244
+     }
+    }
+   },
+   "stage": "read",
+   "stated": "matches",
+   "written": "matches"
+  }
+ ]
+}

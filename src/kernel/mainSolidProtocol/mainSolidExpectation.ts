@@ -70,6 +70,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
     return { kind: job.kind, sourceKey: periodicStockIntersectionSourceKey(job.request) }
   if (job.kind === 'closedSsNetworkBoolean')
     return { kind: job.kind, ...closedSsNetworkBooleanExpectation(job.request) }
+  if (job.kind === 'surfaceDeviation') return { kind: job.kind, parts: job.options.parts }
   if (job.kind === 'offsetDeviation')
     return { kind: job.kind, options: { tolerance: job.options.tolerance, maxCells: job.options.maxCells } }
   if (job.kind === 'minkowski3d')

@@ -181,3 +181,26 @@ fn saved_rational_curved_edge_blend_is_qualified_over_complete_supports() {
     assert!(!refused.complete&&!refused.within_tolerance);assert!(refused.support_seams.is_empty());
     assert_eq!((a,b),before);
 }
+
+#[test]
+fn a_measured_blend_meets_curved_edges_that_run_against_each_other() {
+    use nurbs_core::surface_blend::{self,Boundary,Options};
+    let strip=|from:f64,to:f64,z:f64,arch:f64,turned:bool| {
+        let xs=if turned {[20.,10.,0.]} else {[0.,10.,20.]};
+        nurbs_core::surface::Surface {degree_u:2,degree_v:1,knots_u:vec![0.,0.,0.,1.,1.,1.],knots_v:vec![0.,0.,1.,1.],
+            control_points:xs.iter().map(|&x|[from,to].iter().map(|&y|vec![x,y,z+if x==10. {arch} else {0.}]).collect()).collect(),
+            weights:vec![vec![1.,1.],vec![0.7,0.7],vec![1.,1.]],periodic_u:false,periodic_v:false}
+    };
+    let (a,b)=(strip(0.,10.,0.,3.,false),strip(16.,30.,8.,1.,true));
+    let with=|gains,reverse|Options{boundaries:[Boundary::VEnd,Boundary::VStart],gains,reverse_u:[false,reverse],max_patches:8};
+    let look=|a:&_,b:&_,o|{let made=surface_blend::g2(a,b,o).unwrap();surface_blend::measure(&made.patches,a,b,o).unwrap()};
+    let good=look(&a,&b,with([1.,0.7],true));
+    let seams=good.seams.unwrap();
+    assert!(seams[0]<1e-9&&seams[1]<1e-9&&seams[2]<1e-9,"{seams:?}");
+    assert!(!good.folds);
+    // Edges joined crosswise make a surface that turns over.
+    assert!(look(&a,&strip(16.,30.,0.,1.,false),with([1.,0.7],true)).folds);
+    // Far too fast across the edges: the blend runs past the other surface and back.
+    let flat=[strip(0.,10.,0.,0.,false),strip(10.5,20.5,0.,0.,false)];
+    assert!(look(&flat[0],&flat[1],with([3.,3.],false)).folds);
+}

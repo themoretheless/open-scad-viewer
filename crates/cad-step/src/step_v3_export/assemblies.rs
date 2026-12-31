@@ -163,7 +163,7 @@ fn export_shared_products(assembly: &crate::StepSharedAssembly, names: Option<(&
     }
     let tolerances: Vec<_> = definitions.iter().map(|model| model.tolerance_mm).collect();
     let (text, _, _) = export_step_direct_impl(
-        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), Encoding { unit, share_points: true, attributes: &attributes },
+        &model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(AssemblyExport { placements: &placements, groups, colours, names, definition_tolerances: &tolerances }), Encoding { unit, share_points: true, attributes: &attributes, stated: None },
     )?;
     Ok(text)
 }

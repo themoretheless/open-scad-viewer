@@ -6,7 +6,7 @@ import { type matchSolidSurface, type prepareSolidSurfaceSeams } from '../../ker
 import { surfaceMatchShift } from '../../kernel/surfaceMatchShift'
 import { type prepareSolidProfile } from '../../kernel/solidProfilePreparation'
 import { sweepGuideFailure, sweepGuideText } from '../../kernel/sweepGuide'
-import { evaluateNurbsSurface } from '../../kernel/nurbsSurface'
+import { evaluateNurbsSurface, type NurbsSurface } from '../../kernel/nurbsSurface'
 import { type FramedSweepResult, type SurfaceJetBoundary } from '../../kernel/nurbsConstructors'
 import { type DirectDocument, type DirectHistory, type Point2, type DirectBody } from '../../app/directModeling'
 import { profileBooleanOperation, type Pane } from './helpers'
@@ -433,6 +433,11 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
       ? surfaceMatchShift(before, result.candidate, advanced.value.matchBoundaryB)
       : null
   })
+  const surfaceMatchPair = computed<[NurbsSurface, NurbsSurface] | null>(() => {
+    const result = surfaceMatch.value?.value
+    const before = document.value.surfaces?.find(s => s.id === surfaceInputs.value[1])?.surface
+    return result?.report.accepted && before ? [before, result.candidate] : null
+  })
   const surfaceMatchLines = computed(() => {
     if (advancedOp.value !== 'nurbs-match' && advancedOp.value !== 'nurbs-prepare') return []
     const result = surfaceMatch.value?.value,
@@ -818,6 +823,7 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
     curveMatchGuides,
     surfaceMatch,
     surfaceMatchMoved,
+    surfaceMatchPair,
     surfaceMatchLines,
     surfaceMatchError,
     resultAdvanced,

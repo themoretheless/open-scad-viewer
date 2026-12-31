@@ -186,6 +186,11 @@ impl Patch {
         out
     }
 
+    /// Weighted poles with their weights.
+    pub(super) fn net(&self) -> &[Vec<[f64; 4]>] {
+        &self.net
+    }
+
     /// Poles along both sides.
     pub(super) fn poles(&self) -> [usize; 2] {
         [self.net.len(), self.net[0].len()]

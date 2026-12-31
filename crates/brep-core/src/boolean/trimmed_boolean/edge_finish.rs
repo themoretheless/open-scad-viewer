@@ -4,8 +4,8 @@
 //! The material between the edge and the new face is built as a body of its own and is
 //! cut away, or added in an inner corner, by the general Boolean. So the rest of the body
 //! may have any shape. An edge is finished together with every edge that goes on smoothly.
-//! A ball rounds the corner of three planes whose edges are all rounded; in other corners
-//! the new faces cut each other. Where outer and inner edges meet, one is finished first
+//! Balls round a corner of planes whose edges are all rounded; in other corners the new
+//! faces cut each other. Where outer and inner edges meet, one is finished first
 //! and the others then go around the corner along its new face.
 use super::symmetry::{Flat, Frame, frame};
 use super::*;
@@ -27,8 +27,10 @@ mod inside;
 mod pieces;
 mod section;
 mod stages;
+pub(crate) use stages::lying_on;
 mod strip;
 mod taper;
+mod tip;
 pub use finish::Finish;
 use pieces::{joined, tools};
 use section::{Corner, Cut, around, outline, rectangle, sector};

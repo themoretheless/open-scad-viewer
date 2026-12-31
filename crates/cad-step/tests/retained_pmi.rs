@@ -1,7 +1,7 @@
 use cad_step::{
     StepAssemblyOccurrence, StepSharedAssembly, export_step_shared_assembly, export_step_v10,
     import_step_v10, import_step_v10_with_pmi,
-    step_pmi::{GeometricToleranceKind, PmiErrorKind},
+    step_pmi::{GeometricToleranceKind, PmiDiagnosticKind},
 };
 
 const BRACKET: &str = include_str!("fixtures/curved-bracket-ap242.step");
@@ -26,7 +26,7 @@ fn qualified_import_keeps_source_graph_face_ids_datum_chain_and_millimetres() {
     assert_eq!(t.face_id, orig.1.faces[7]);
     let d = &t.datum_references[0].datums[0];
     assert_eq!(d.label, "A");
-    assert_eq!(d.face_id, orig.1.faces[6]);
+    assert_eq!(d.face_id, Some(orig.1.faces[6]));
     assert_eq!(data.tolerances[1].kind, GeometricToleranceKind::Flatness);
     assert_eq!(data.tolerances[1].magnitude, 0.05);
     let again = export_step_v10(&report.document).unwrap();
@@ -35,37 +35,124 @@ fn qualified_import_keeps_source_graph_face_ids_datum_chain_and_millimetres() {
 }
 
 #[test]
-fn ambiguous_or_incompatible_tolerances_do_not_bind_or_overwrite_geometry() {
-    for (attrs, kind) in [
-        (
-            ATTRIBUTES.replace("#10,#499", "#10,(#490,#499)"),
-            PmiErrorKind::DanglingFace,
-        ),
-        (
-            ATTRIBUTES.replace("#10,#499", "#10,(#499,#509)"),
-            PmiErrorKind::DanglingFace,
-        ),
-        (
-            ATTRIBUTES.replace("25.),#707", "25.),#510"),
-            PmiErrorKind::MalformedSemantic,
-        ),
+fn a_tolerance_that_is_not_understood_is_named_and_the_others_stay() {
+    for (attrs, why) in [
+        (ATTRIBUTES.replace("25.),#707", "25.),#510"), ""),
         (
             ATTRIBUTES.replace("LENGTH_MEASURE(25.", "PLANE_ANGLE_MEASURE(25."),
-            PmiErrorKind::MalformedSemantic,
+            "length",
         ),
-        (
-            ATTRIBUTES.replace(",$,#708,#701", ",$,$,#701"),
-            PmiErrorKind::UnsupportedEntity,
-        ),
-        (
-            ATTRIBUTES.replace("25.),#707", "-1.),#707"),
-            PmiErrorKind::MalformedSemantic,
-        ),
+        (ATTRIBUTES.replace(",$,#708,#701", ",$,$,#701"), "magnitude"),
+        (ATTRIBUTES.replace("25.),#707", "-1.),#707"), "millimetres"),
     ] {
         let r = import_step_v10_with_pmi(&extend(BRACKET, &attrs)).unwrap();
         assert_eq!(r.model.faces.len(), 8);
-        assert_eq!(r.pmi.unwrap_err().kind, kind, "{attrs}");
+        let pmi = r.pmi.unwrap();
+        assert_eq!(pmi.tolerances.len(), 1, "{attrs}");
+        assert_eq!(pmi.tolerances[0].name, "flat");
+        let note = pmi
+            .diagnostics
+            .iter()
+            .find(|d| d.kind == PmiDiagnosticKind::Skipped);
+        let note = note.unwrap_or_else(|| panic!("{attrs}"));
+        assert_eq!(note.entity, Some(709));
+        assert!(note.message.contains(why), "{}", note.message);
     }
+}
+
+#[test]
+fn a_tolerance_of_two_faces_has_both() {
+    let two = ATTRIBUTES.replace("#10,#499", "#10,(#490,#499)");
+    let r = import_step_v10_with_pmi(&extend(BRACKET, &two)).unwrap();
+    let pmi = r.pmi.unwrap();
+    assert_eq!(pmi.tolerances.len(), 2);
+    let mut both = vec![r.model.1.faces[6], r.model.1.faces[7]];
+    both.sort();
+    for t in &pmi.tolerances {
+        assert_eq!(t.face_ids, both);
+        assert_eq!(t.face_id, both[0]);
+    }
+    assert!(pmi.to_json().unwrap().contains("\"faceIds\":["));
+    // A tolerance of the whole part names the product, not a feature.
+    let whole = ATTRIBUTES.replace("$,#708,#701)", "$,#708,#4)");
+    let pmi = import_step_v10_with_pmi(&extend(BRACKET, &whole))
+        .unwrap()
+        .pmi
+        .unwrap();
+    assert_eq!(pmi.tolerances[0].face_ids.len(), 8, "{:?}", pmi.diagnostics);
+}
+
+#[test]
+fn sizes_and_distances_carry_their_limits_and_faces() {
+    let unit = |id: usize, ty: &str, v: &str, unit: usize, name: &str| {
+        let kind = if ty == "LENGTH_MEASURE" {
+            "LENGTH_MEASURE_WITH_UNIT"
+        } else {
+            "PLANE_ANGLE_MEASURE_WITH_UNIT"
+        };
+        format!(
+            "#{id}=({kind}() MEASURE_REPRESENTATION_ITEM() MEASURE_WITH_UNIT({ty}({v}),#{unit}) REPRESENTATION_ITEM('{name}'));\n"
+        )
+    };
+    let mm = "LENGTH_MEASURE";
+    let attrs = format!(
+        "{ATTRIBUTES}
+#800=DIMENSIONAL_SIZE(#701,'thickness');
+#801=SHAPE_DIMENSION_REPRESENTATION('',(#810),#10);
+#802=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#800,#801);
+#803=PLUS_MINUS_TOLERANCE(#804,#800);
+#804=TOLERANCE_VALUE(#811,#812);
+{}{}{}
+#820=DIMENSIONAL_LOCATION('linear distance',$,#701,#703);
+#821=SHAPE_DIMENSION_REPRESENTATION('',(#830,#831,#832),#10);
+#822=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#820,#821);
+{}{}{}
+#840=ANGULAR_LOCATION('angle',$,#701,#703,.EQUAL.);
+#841=SHAPE_DIMENSION_REPRESENTATION('',(#842),#10);
+#843=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#840,#841);
+{}#845=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));
+#850=DIMENSIONAL_SIZE(#701,'diameter');
+#851=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#850,#801);
+#852=PLUS_MINUS_TOLERANCE(#853,#850);
+#853=LIMITS_AND_FITS('H','hole','7','');
+#860=DIMENSIONAL_SIZE(#701,'radius');
+#861=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#860,#801);
+#862=PLUS_MINUS_TOLERANCE(#863,#860);
+#863=TOLERANCE_VALUE(#812,#811);
+#870=DIMENSIONAL_SIZE(#701,'no value');",
+        unit(810, mm, "12000.", 707, "nominal value"),
+        unit(811, mm, "-100.", 707, ""),
+        unit(812, mm, "200.", 707, ""),
+        unit(830, mm, "5.", 509, "nominal value"),
+        unit(831, mm, "5.5", 509, "upper limit"),
+        unit(832, mm, "4.75", 509, "lower limit"),
+        unit(842, "PLANE_ANGLE_MEASURE", "0.5", 845, "nominal value"),
+    );
+    let r = import_step_v10_with_pmi(&extend(BRACKET, &attrs)).unwrap();
+    let pmi = r.pmi.unwrap();
+    let (top, base) = (vec![r.model.1.faces[7]], vec![r.model.1.faces[6]]);
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    let [size, distance, angle, bore] = &pmi.dimensions[..] else {
+        panic!("{:?}", pmi.dimensions)
+    };
+    assert!(
+        near(size.nominal.unwrap(), 12.) && size.name == "thickness" && size.to_face_ids.is_none()
+    );
+    let [low, high] = size.limits.unwrap();
+    assert!(near(low, 11.9) && near(high, 12.2));
+    assert_eq!((&size.face_ids, &distance.to_face_ids), (&top, &Some(base)));
+    assert_eq!(
+        (distance.nominal, distance.limits),
+        (Some(5.), Some([4.75, 5.5]))
+    );
+    assert!(angle.angular && near(angle.nominal.unwrap(), 0.5_f64.to_degrees()));
+    assert_eq!(bore.fit.as_deref(), Some("H7 hole"));
+    let skipped: Vec<_> = (pmi.diagnostics.iter())
+        .filter(|d| d.kind == PmiDiagnosticKind::Skipped)
+        .map(|d| d.entity)
+        .collect();
+    assert_eq!(skipped, [Some(860), Some(870)]);
+    assert!(pmi.to_json().unwrap().contains("\"unit\":\"deg\""));
 }
 
 #[test]
@@ -88,7 +175,7 @@ fn converted_length_and_unicode_name_are_independent_of_body_units() {
 }
 
 #[test]
-fn repeated_definition_cannot_pick_the_last_materialized_occurrence() {
+fn a_tolerance_of_a_repeated_part_belongs_to_every_copy() {
     let pose = |x| StepAssemblyOccurrence {
         definition: 0,
         transform: [
@@ -125,9 +212,8 @@ fn repeated_definition_cannot_pick_the_last_materialized_occurrence() {
     );
     let r = import_step_v10_with_pmi(&source).unwrap();
     assert_eq!(r.model.bodies.len(), 2);
-    let err = r.pmi.unwrap_err();
-    assert_eq!(err.kind, PmiErrorKind::DanglingFace);
-    assert_eq!(err.entity, Some(80005));
+    let pmi = r.pmi.unwrap();
+    assert_eq!(pmi.tolerances[0].face_ids.len(), 2);
 }
 
 #[test]
@@ -153,13 +239,15 @@ fn drawing_scale_and_explicit_links_do_not_walk_into_model_edge_curves() {
     assert_eq!(mark.points, [[0., 10., 20.], [25., 30., 40.]]);
     assert_eq!(parsed.tolerances[1].magnitude, 0.05);
     let conflict = extend(&source, "#732=DRAUGHTING_MODEL('other',(#720),#508);");
-    assert_eq!(
-        import_step_v10_with_pmi(&conflict)
-            .unwrap()
-            .pmi
-            .unwrap_err()
-            .kind,
-        PmiErrorKind::InvalidPresentation
+    // The picture is left out as a whole, the tolerances stay.
+    let parsed = import_step_v10_with_pmi(&conflict).unwrap().pmi.unwrap();
+    assert!(parsed.presentation_polylines.is_empty());
+    assert_eq!(parsed.tolerances.len(), 2);
+    assert!(
+        parsed
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == PmiDiagnosticKind::Skipped)
     );
 }
 
@@ -229,7 +317,7 @@ fn append_then_attach_frames_retains_bindings_and_every_original_entity() {
     assert_eq!(data.tolerances[0].name, changes[0].name);
     assert_eq!(
         data.tolerances[1].datum_references[0].datums[0].face_id,
-        before.1.faces[6]
+        Some(before.1.faces[6])
     );
     let mut places = BTreeMap::new();
     let links = [
@@ -329,9 +417,17 @@ fn legacy_datum_set_uses_rank_and_refuses_mixed_systems() {
     assert_eq!(refs[0].datums[0].label, "A");
     assert_eq!(refs[1].datums[0].label, "B");
     for refs in ["#743,#743", "#706,#742", "#706,#706"] {
-        assert_eq!(
-            report(refs).unwrap_err().kind,
-            PmiErrorKind::MalformedSemantic
+        let pmi = report(refs).unwrap();
+        assert!(
+            pmi.tolerances
+                .iter()
+                .all(|t| t.entity != p.tolerances[0].entity),
+            "{refs}"
+        );
+        assert!(
+            pmi.diagnostics
+                .iter()
+                .any(|d| d.kind == PmiDiagnosticKind::Skipped)
         );
     }
 }
@@ -354,4 +450,220 @@ fn explicit_metre_measure_in_mm_representation_retains_value_and_warns() {
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].entity, Some(709));
     assert!(notes[0].message.contains("25 mm"));
+}
+
+#[test]
+fn written_sizes_take_their_value_from_the_body_and_read_back() {
+    use cad_step::{StepDimensionInput, StepDimensionKind as Kind, append_step_requirements};
+    let model = import_step_v10(BRACKET).unwrap().0;
+    let faces = &model.1.faces;
+    let ask = |kind, from: usize, to: Option<usize>, deviations| StepDimensionInput {
+        kind,
+        face_id: faces[from],
+        to_face_id: to.map(|i: usize| faces[i]),
+        deviations,
+    };
+    let write = |rows: &[StepDimensionInput]| append_step_requirements(BRACKET, &[], rows, false);
+    let mut found = [0; 4];
+    for from in 0..faces.len() {
+        for kind in [Kind::Diameter, Kind::Radius] {
+            if let Ok(copy) = write(&[ask(kind, from, None, Some([-0.1, 0.25]))]) {
+                let [row] = &copy.pmi.dimensions[..] else {
+                    panic!()
+                };
+                let ([low, high], value) = (row.limits.unwrap(), row.nominal.unwrap());
+                assert!((low - value + 0.1).abs() < 1e-12 && (high - value - 0.25).abs() < 1e-12);
+                assert_eq!(copy.model.1, model.1);
+                found[usize::from(kind == Kind::Radius)] += 1;
+            }
+        }
+        for to in 0..faces.len() {
+            for (slot, kind) in [(2, Kind::Distance), (3, Kind::Angle)] {
+                if let Ok(copy) = write(&[ask(kind, from, Some(to), None)]) {
+                    let row = &copy.pmi.dimensions[0];
+                    assert_eq!(
+                        (&row.face_ids[..], row.angular),
+                        (&[faces[from]][..], slot == 3)
+                    );
+                    assert!(row.nominal.unwrap() > 0. && row.limits.is_none());
+                    found[slot] += 1;
+                }
+            }
+        }
+    }
+    assert!(found[2] > 0 && found[3] > 0, "{found:?}");
+    // Two at once, and again on the copy.
+    let first = write(&[
+        ask(Kind::Distance, 6, Some(7), Some([0., 0.])),
+        ask(Kind::Distance, 7, Some(6), None),
+    ])
+    .unwrap();
+    assert_eq!(first.pmi.dimensions.len(), 2);
+    let more = ask(Kind::Distance, 6, Some(7), Some([-0.5, -0.25]));
+    let second = append_step_requirements(&first.source, &[], &[more], false).unwrap();
+    assert_eq!(second.pmi.dimensions.len(), 3);
+    for wrong in [
+        ask(Kind::Diameter, 6, None, None),
+        ask(Kind::Distance, 6, None, None),
+        ask(Kind::Distance, 6, Some(6), None),
+        ask(Kind::Distance, 6, Some(7), Some([0.2, 0.1])),
+        ask(Kind::Distance, 6, Some(7), Some([f64::NAN, 0.1])),
+        ask(Kind::Angle, 6, Some(7), None),
+    ] {
+        assert!(write(std::slice::from_ref(&wrong)).is_err(), "{wrong:?}");
+    }
+}
+
+#[test]
+fn the_diameter_of_a_cylinder_is_written_and_a_far_axis_is_measured() {
+    use cad_step::{StepDimensionInput, StepDimensionKind as Kind, append_step_requirements};
+    let place = |x| StepAssemblyOccurrence {
+        definition: 0,
+        transform: [
+            [1., 0., 0., x],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    };
+    let body = brep_core::cylinder(6., 10.).unwrap();
+    let doc = StepSharedAssembly::from_placed_solids(vec![body], vec![place(0.)]).unwrap();
+    let source = export_step_shared_assembly(&doc).unwrap();
+    let model = import_step_v10(&source).unwrap().0;
+    let mut read = Vec::new();
+    for (&face_id, kind) in
+        (model.1.faces.iter()).flat_map(|f| [(f, Kind::Diameter), (f, Kind::Radius)])
+    {
+        let row = StepDimensionInput {
+            kind,
+            face_id,
+            to_face_id: None,
+            deviations: Some([-0.1, 0.]),
+        };
+        if let Ok(copy) = append_step_requirements(&source, &[], &[row], false) {
+            read.push((
+                copy.pmi.dimensions[0].name.clone(),
+                copy.pmi.dimensions[0].nominal,
+            ));
+        }
+    }
+    read.sort_by(|a, b| a.0.cmp(&b.0));
+    read.dedup();
+    assert_eq!(
+        read,
+        [("diameter".into(), Some(12.)), ("radius".into(), Some(6.))]
+    );
+}
+
+/// What the review of the reading has found, one variant each.
+#[test]
+fn odd_files_keep_what_is_clear_and_name_the_rest() {
+    let read = |more: &str| {
+        let r = import_step_v10_with_pmi(&extend(BRACKET, &format!("{ATTRIBUTES}{more}"))).unwrap();
+        (r.model.1.faces, r.pmi.unwrap())
+    };
+    let skipped = |pmi: &cad_step::step_pmi::StepPmiModel, id| {
+        (pmi.diagnostics.iter())
+            .any(|d| d.kind == PmiDiagnosticKind::Skipped && d.entity == Some(id))
+    };
+    // A member without a face does not take that of its neighbour.
+    let (_, pmi) = read(
+        "
+#800=SHAPE_ASPECT('bare','',#4,.T.);
+#801=COMPOSITE_SHAPE_ASPECT('both','',#4,.T.);
+#802=SHAPE_ASPECT_RELATIONSHIP('','',#801,#701);
+#803=SHAPE_ASPECT_RELATIONSHIP('','',#801,#800);
+#804=FLATNESS_TOLERANCE('bare','',#710,#800);
+#805=FLATNESS_TOLERANCE('both','',#710,#801);",
+    );
+    assert!(skipped(&pmi, 804) && pmi.tolerances.iter().any(|t| t.entity == 805));
+    assert_eq!(pmi.tolerances.len(), 3);
+    // A location in the long form is a distance, not a membership of the datum.
+    let (faces, pmi) = read("
+#800=(DIMENSIONAL_LOCATION() DIRECTED_DIMENSIONAL_LOCATION() SHAPE_ASPECT_RELATIONSHIP('linear distance',$,#701,#703));
+#801=SHAPE_DIMENSION_REPRESENTATION('',(#802,#803),#10);
+#802=(LENGTH_MEASURE_WITH_UNIT() MEASURE_REPRESENTATION_ITEM() MEASURE_WITH_UNIT(LENGTH_MEASURE(4.),#509) QUALIFIED_REPRESENTATION_ITEM((#805)) REPRESENTATION_ITEM('Nominal Value'));
+#803=DESCRIPTIVE_REPRESENTATION_ITEM('dimensional note','theoretical');
+#804=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#800,#801);
+#805=TYPE_QUALIFIER('maximum');
+#806=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#800,#801);");
+    assert_eq!(pmi.datum_features[0].face_ids, [faces[6]]);
+    let [row] = &pmi.dimensions[..] else {
+        panic!("{:?}", pmi.diagnostics)
+    };
+    assert_eq!(
+        (row.nominal, &row.notes[..]),
+        (Some(4.), &["maximum".to_string(), "theoretical".into()][..])
+    );
+    // A usage that is not understood does not take the other items with it.
+    let (_, pmi) = read(
+        "
+#800=SHAPE_ASPECT('odd','',#4,.T.);
+#801=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#800,$,#499);
+#802=SHAPE_ASPECT('bad \\X2\\04','',#4,.T.);
+#803=DATUM_FEATURE('f2','',#4,.T.);",
+    );
+    assert_eq!(pmi.tolerances.len(), 2);
+    for id in [801, 802, 803] {
+        assert!(skipped(&pmi, id), "{id} {:?}", pmi.diagnostics);
+    }
+    // A long pattern.
+    let mut pattern = "\n#800=COMPOSITE_SHAPE_ASPECT('holes','',#4,.T.);\n#801=FLATNESS_TOLERANCE('all','',#710,#800);".to_string();
+    for i in 0..2000 {
+        let (aspect, usage, member) = (1000 + 3 * i, 1001 + 3 * i, 1002 + 3 * i);
+        pattern += &format!(
+            "
+#{aspect}=SHAPE_ASPECT('','',#4,.T.);
+#{usage}=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#{aspect},#10,#499);
+#{member}=SHAPE_ASPECT_RELATIONSHIP('','',#800,#{aspect});"
+        );
+    }
+    let (faces, pmi) = read(&pattern);
+    let all = pmi.tolerances.iter().find(|t| t.entity == 801).unwrap();
+    assert_eq!(all.face_ids, [faces[7]]);
+}
+
+/// Files for scripts/verify-step-dimensions.py, which asks OpenCascade what they say.
+#[test]
+fn dimension_files_for_another_reader_are_written() {
+    use cad_step::{StepDimensionInput, StepDimensionKind as Kind, append_step_requirements};
+    let place = StepAssemblyOccurrence {
+        definition: 0,
+        transform: [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    };
+    let body = brep_core::cylinder(6., 10.).unwrap();
+    let doc = StepSharedAssembly::from_placed_solids(vec![body], vec![place]).unwrap();
+    let cylinder = export_step_shared_assembly(&doc).unwrap();
+    let write = |source: &str, kind, from: usize, to: Option<usize>, deviations| {
+        let faces = import_step_v10(source).unwrap().0.1.faces;
+        let row = StepDimensionInput {
+            kind,
+            face_id: faces[from],
+            to_face_id: to.map(|i| faces[i]),
+            deviations: Some(deviations),
+        };
+        append_step_requirements(source, &[], &[row], false).map(|copy| copy.source)
+    };
+    let side = (0..import_step_v10(&cylinder).unwrap().0.1.faces.len())
+        .find_map(|i| write(&cylinder, Kind::Diameter, i, None, [-0.1, 0.05]).ok());
+    let files = [
+        (
+            "distance",
+            write(BRACKET, Kind::Distance, 6, Some(7), [-0.1, 0.25]).unwrap(),
+        ),
+        ("diameter", side.unwrap()),
+    ];
+    let Some(folder) = std::env::var_os("STEP_DIMENSION_OUTPUT") else {
+        return;
+    };
+    let folder = std::path::PathBuf::from(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text) in files {
+        std::fs::write(folder.join(name).with_extension("step"), text).unwrap();
+    }
 }

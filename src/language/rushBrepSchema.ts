@@ -122,6 +122,14 @@ export const directEdits = [
   }),
   z.strictObject({
     id,
+    op: z.literal('brep_resize_round'),
+    input: id,
+    members: z.array(face).min(1).max(64),
+    radius_mm: scalar,
+    connected: z.boolean().default(true),
+  }),
+  z.strictObject({
+    id,
     op: z.literal('brep_canonicalize'),
     input: id,
     tolerance_mm: scalar.default(1e-3),

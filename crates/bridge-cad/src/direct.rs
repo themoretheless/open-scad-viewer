@@ -16,6 +16,7 @@ mod boss_thread;
 mod hole;
 mod lighten;
 pub(super) mod reface;
+mod resize_round;
 mod simplify;
 mod tooth;
 pub(super) fn journal(v: Value) -> Result<Value> {
@@ -139,6 +140,7 @@ fn fields(edit: &Value) -> Result<&str> {
         "split-face" => &["kind", "face", "vertices"],
         "merge-grid" => &["kind", "faceIds"],
         "reface" => &["kind", "faceIds", "join"],
+        "resize-round" => &["kind", "faceIds", "radiusMm", "connected"],
         "join-faces" => &["kind", "edge"],
         "split-edge" => &["kind", "edge", "parameter"],
         "join-edges" => &["kind", "edge", "vertex"],
@@ -163,7 +165,7 @@ fn canonical(m: &Model, edit: &Value) -> Result<Value> {
         return blend::canonical(m, edit);
     }
     let mut op = edit.clone();
-    if matches!(edit["kind"].as_str(), Some("merge-grid" | "reface")) {
+    if matches!(edit["kind"].as_str(), Some("merge-grid" | "reface" | "resize-round")) {
         op["faceIds"] = json!(ids(m, &grid::indices(m, edit)?));
     }
     for (k, list) in [
@@ -346,6 +348,7 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
         "tooth" => tooth::execute(m, v),
         "merge-grid" => grid::execute(m, v),
         "reface" => reface::execute(m, v, b),
+        "resize-round" => resize_round::execute(m, v, b),
         "lighten" => lighten::execute(m, v),
         "hole" => hole::execute(m, v),
         "boss-thread" => boss_thread::execute(m, v),
@@ -395,8 +398,11 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
                 _ => return Err(input("Select local, strict or carrier scope for an offset")),
             };
             let r = match de::offset_face(m, f, distance_mm, de::OffsetOptions { strict }, b) {
+                // The distance of a cylinder is the change of its radius.
                 Err(e) if !strict => {
-                    return shifted(m, f, FaceShift::Normal(distance_mm), e, b);
+                    let inward = f < m.0.faces.len() && de::bore_wall(m, f, b)?;
+                    let along = if inward { -distance_mm } else { distance_mm };
+                    return shifted(m, f, FaceShift::Normal(along), e, b);
                 }
                 done => done?,
             };

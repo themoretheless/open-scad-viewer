@@ -171,7 +171,7 @@ def ap242_pmi(request, check):
     from OCP.TCollection import TCollection_ExtendedString
     from OCP.TDocStd import TDocStd_Document
     from OCP.TDF import TDF_AttributeIterator
-    from OCP.XCAFDoc import XCAFDoc_DocumentTool, XCAFDoc_GeomTolerance, XCAFDoc_Datum
+    from OCP.XCAFDoc import XCAFDoc_DocumentTool, XCAFDoc_GeomTolerance, XCAFDoc_Datum, XCAFDoc_Dimension
     from OCP.XCAFDoc import XCAFDoc_ShapeTool
     try:
         from OCP.collections import Sequence_TDF_Label as Labels
@@ -208,6 +208,9 @@ def ap242_pmi(request, check):
         for kind, value in specs.items()
     ]
     out = request('brep_step_pmi', action='annotate', text=text, tolerances=annotations)
+    # The two planes are 26 mm apart: the kernel measures that itself.
+    out = request('brep_step_pmi', action='dimension', text=out['text'], dimensions=[
+        dict(kind='distance', faceId=ids[6], toFaceId=ids[7], deviations=[-.1, .25])])
     pmi = out['report']['pmi']
     layouts = [
         dict(entity=obj['entity'], anchorMm=[15, 7, 26 if i else 0], frameOriginMm=[33, 6 * i, 26])
@@ -244,3 +247,15 @@ def ap242_pmi(request, check):
                     check_target(tool, datum, 0)
             if todo:
                 raise AssertionError(f'XDE missed {list(todo)}')
+            labels = Labels()
+            tool.GetDimensionLabels(labels)
+            if labels.Length() != 1:
+                raise AssertionError(f'XDE read {labels.Length()} dimensions of {name}, expected one')
+            size = attribute(labels.Value(1), XCAFDoc_Dimension)
+            check('AP242 dimension (mm)', abs(size.GetValue() - 26), 1e-12)
+            # Releases differ in the sign of the lower deviation.
+            check('AP242 lower deviation (mm)', abs(abs(size.GetLowerTolValue()) - .1), 1e-12)
+            check('AP242 upper deviation (mm)', abs(size.GetUpperTolValue() - .25), 1e-12)
+            first, second = Labels(), Labels()
+            if not tool.GetRefShapeLabel_s(labels.Value(1), first, second) or (first.Length(), second.Length()) != (1, 1):
+                raise AssertionError('The XDE dimension is not bound to two faces')

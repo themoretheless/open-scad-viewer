@@ -13,6 +13,7 @@ pub(super) struct Attributes<'a> {
     pub rows: &'a [StepFaceAttributes],
     pub unit: StepLengthUnit,
     pub model: &'a Model,
+    pub stated: Option<&'a StepValidationProperties>,
 }
 
 pub(super) fn write_representation(
@@ -167,6 +168,12 @@ pub(super) fn write_representation(
         let owner = if owners.len() == 1 { owners[0] } else { owners[body.unwrap_or(0)] };
         face_attributes::write(w, row, number + 1, owner, (attributes.unit, unit), face_entities);
     }
+    if let [owner] = owners[..]
+        && let Some(stated) = attributes.as_ref().and_then(|a| a.stated)
+    {
+        let own_unit = (unit, w.unit.millimetres());
+        validation::emit(w, stated, (owner.shape, owner.context), own_unit);
+    }
     if let Some(semantic) = semantic {
         crate::step_interchange_v3::step_presentation::emit(
             w,
@@ -175,7 +182,13 @@ pub(super) fn write_representation(
             body_entities,
             representation,
         )?;
-        crate::step_interchange_v3::step_xde::emit(w, &semantic.xde, definition, context)?;
+        crate::step_interchange_v3::step_xde::emit(
+            w,
+            &semantic.xde,
+            (definition, shape),
+            context,
+            (unit, w.unit.millimetres()),
+        )?;
     }
     Ok(())
 }

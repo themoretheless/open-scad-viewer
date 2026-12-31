@@ -2,7 +2,7 @@
 //! are continued or trimmed: edges leading away from the face end where they
 //! meet the new surface, its own edges become sections of the two carriers.
 use super::carry::class_name;
-use super::section::{Carrier, Section, closed, domains, seam_away, widen};
+use super::section::{Carrier, Section, Station, closed, domains, seam_away, widen};
 use super::*;
 use nurbs_core::curve_extension::{Continuity, End, extend_curve_to_parameter};
 
@@ -198,6 +198,12 @@ pub(crate) fn stretch(curve: &Curve, shares: [f64; 2]) -> Result<Curve> {
     }
 }
 
+/// Shares of an edge by which it may grow; a straight one also by more.
+pub(super) fn reaches(curve: &Curve, far: f64) -> impl Iterator<Item = f64> + use<> {
+    let farther = (far > 1. && curve.control_points.len() == 2).then_some(2. * far);
+    REACH.into_iter().chain(farther)
+}
+
 /// Follow one edge past its end, or back, to a surface: its share there and
 /// the parameters on the surface.
 pub(super) fn reach(
@@ -208,8 +214,7 @@ pub(super) fn reach(
 ) -> Result<Option<(f64, [f64; 2])>> {
     let [a, b] = curve.domain();
     let start = [a, b][end];
-    let farther = (far > 1. && curve.control_points.len() == 2).then_some(2. * far);
-    for by in REACH.into_iter().chain(farther) {
+    for by in reaches(curve, far) {
         let Ok(long) = stretch(curve, if end == 0 { [-by, 1.] } else { [0., 1. + by] }) else {
             continue;
         };
@@ -223,6 +228,64 @@ pub(super) fn reach(
         }
     }
     Ok(None)
+}
+
+/// A pcurve that was only close to its edge leaves the edge when both are continued. Then
+/// find it anew on the surface.
+fn follow(
+    surface: &Surface,
+    old: &brep_topology::Coedge<Curve>,
+    longer: Curve,
+    curve: &Curve,
+    tolerance: f64,
+    guard: &mut BudgetGuard,
+) -> Result<Curve> {
+    let carrier = Carrier::new(surface)?;
+    let ([a, b], [c, d]) = (curve.domain(), longer.domain());
+    let mut off = 0f64;
+    for i in 0..=16 {
+        guard.tick()?;
+        let share = f64::from(i) / 16.;
+        let q = curve.evaluate((a + (b - a) * share).min(b))?.point;
+        let along = if old.reversed { 1. - share } else { share };
+        let uv = longer.evaluate((c + (d - c) * along).min(d))?.point;
+        off = off.max(dist(carrier.point([uv[0], uv[1]])?, [q[0], q[1], q[2]]));
+    }
+    if off <= tolerance {
+        return Ok(longer);
+    }
+    let own = old.pcurve.domain();
+    let stations = (0..=8)
+        .map(|i| {
+            let share = f64::from(i) / 8.;
+            let uv = old
+                .pcurve
+                .evaluate((own[0] + (own[1] - own[0]) * share).min(own[1]))?
+                .point;
+            // The old part has the same parameters on the longer curves.
+            let along = (own[0] + (own[1] - own[0]) * share - c) / (d - c);
+            let along = if old.reversed { 1. - along } else { along };
+            let t = (a + (b - a) * along).clamp(a, b);
+            Ok(Station {
+                t,
+                uv: [[uv[0], uv[1]]; 2],
+            })
+        })
+        .collect::<Result<_>>()?;
+    let section = Section {
+        carriers: [&carrier; 2],
+        old: curve,
+        shift: [[0.; 3]; 2],
+        common: [0.; 3],
+        stations,
+        touches: Vec::new(),
+    };
+    let found = section.pcurve(curve, 0, tolerance * 0.25, guard)?;
+    if old.reversed {
+        found.reverse()
+    } else {
+        Ok(found)
+    }
 }
 
 /// New places of vertices, with their parameters on a new carrier.
@@ -271,6 +334,14 @@ pub(crate) fn leading_away(
                     [low, high]
                 };
                 let pcurve = stretch(&coedge.pcurve, part)?;
+                let curve = &staged.edges[coedge.edge].curve;
+                let longer = curve.control_points.len() > 2 && (low < 0. || high > 1.);
+                let pcurve = if longer {
+                    let fine = source.tolerance_mm;
+                    follow(&record.surface, coedge, pcurve, curve, fine, guard)?
+                } else {
+                    pcurve
+                };
                 staged.loops[wire].coedges[slot] =
                     brep_topology::Coedge::new(coedge.edge, coedge.reversed, pcurve);
                 touched.insert(f);

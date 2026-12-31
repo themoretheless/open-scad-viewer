@@ -50,7 +50,7 @@ fn product_json(
     product: &StepProductMetadata,
     style: Option<StepPresentationStyle>,
     bodies: Vec<Value>,
-    diagnostics: Vec<Value>,
+    (compared, diagnostics): (bool, Vec<Value>),
 ) -> Result<Value> {
     Ok(json!({
         "entity":product.entity,
@@ -64,7 +64,9 @@ fn product_json(
         "validation":{
             "volumeMm3":product.validation.volume_mm3,
             "surfaceAreaMm2":product.validation.surface_area_mm2,
+            "centroidMm":product.validation.centroid_mm,
         },
+        "validationCompared":compared,
         "validationDiagnostics":diagnostics,
         "display":display(style)?,
         "bodies":bodies,
@@ -73,12 +75,12 @@ fn product_json(
 
 /// Product tree and display data of an imported model.
 fn describe(model: &Model, semantic: &StepSemanticMetadata) -> Result<Value> {
-    let diagnostics = if semantic.xde.products.len() == 1 {
-        semantic.xde.validation_diagnostics(model, 1e-7, 1e-6)?
-    } else {
-        // An aggregate assembly mass cannot validate a component's authored value.
-        Vec::new()
-    };
+    // Files state six digits and more; the read surfaces may lie a tolerance off.
+    let validated = semantic.xde.validated_product();
+    let found = semantic.xde.validation_diagnostics(model, 1e-7, 1e-4);
+    // A body too intricate for the integrals stays without a comparison.
+    let compared = validated.filter(|_| found.is_ok());
+    let diagnostics = found.unwrap_or_default();
     let diagnostics: Vec<Value> = diagnostics
         .into_iter()
         .map(|diagnostic| {
@@ -88,6 +90,7 @@ fn describe(model: &Model, semantic: &StepSemanticMetadata) -> Result<Value> {
                 "property":match diagnostic.property {
                     StepValidationKind::Volume => "volume",
                     StepValidationKind::SurfaceArea => "surfaceArea",
+                    StepValidationKind::Centroid => "centroid",
                 },
                 "declared":diagnostic.declared,
                 "computed":diagnostic.computed,
@@ -188,7 +191,7 @@ fn describe(model: &Model, semantic: &StepSemanticMetadata) -> Result<Value> {
             product,
             semantic.presentation.product_styles.get(&entity).cloned(),
             bodies,
-            product_diagnostics,
+            (compared == Some(entity), product_diagnostics),
         )?);
     }
 
@@ -324,6 +327,7 @@ mod tests {
             material: Some("Сталь 09Г2С".into()),
             density_kg_per_m3: Some(7850.),
             validation: StepValidationProperties {
+                centroid_mm: None,
                 volume_mm3: Some(24.),
                 surface_area_mm2: Some(52.),
             },
@@ -347,6 +351,7 @@ mod tests {
         assert_eq!(product["material"], json!("Сталь 09Г2С"));
         assert_eq!(product["densityKgPerM3"], json!(7850.));
         assert_eq!(product["validationDiagnostics"], json!([]));
+        assert_eq!(product["validationCompared"], json!(true));
         assert_eq!(product["display"]["rgba"], json!([0, 0, 255, 255]));
         let faces = &product["bodies"][0]["faces"];
         assert_eq!(faces[0]["display"]["rgba"], json!([255, 0, 0, 255]));

@@ -4,6 +4,8 @@ import type { IsolatedSsContactRequest } from '../isolatedSsContact'
 import type { PeriodicBandRequest, PeriodicStockIntersectionRequest } from '../periodicBand'
 import type { FrozenGraphRestoreOptions } from '../frozenGraphBody'
 import type { OffsetDeviationOptions } from '../nurbsOffsetDeviation'
+import type { SurfaceDeviationOptions } from '../surfaceDeviation'
+import type { SurfaceBlendOptions } from '../surfaceBlend'
 import type { SourceGraphPreviewOptions } from '../sourceGraphG2Preview'
 import type { SolidMinkowskiOptions } from '../solidMinkowski'
 import type { createG2RunoutSurface } from '../geometricG2'
@@ -77,6 +79,8 @@ import type { ResidentDocumentRef, ResidentDocumentOptions } from '../mainSolidP
 export type MainSolidJob =
   | RetainedCadJob
   | { kind: 'offsetDeviation'; options: OffsetDeviationOptions }
+  | { kind: 'surfaceDeviation'; options: SurfaceDeviationOptions }
+  | { kind: 'surfaceBlend'; options: SurfaceBlendOptions }
   | { kind: 'profileBridgeChords'; options: ProfileBridgeChordOptions }
   | { kind: 'expressionShellInspect'; options: ExpressionInspectionOptions }
   | { kind: 'expressionShellRestore'; options: ExpressionShellOptions }
@@ -266,6 +270,8 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   expressionShellRestore: true,
   sourceBodyRestore: true,
   offsetDeviation: true,
+  surfaceDeviation: true,
+  surfaceBlend: true,
   offsetContactQualification: true,
   offsetEnvelopeFit: true,
   offsetEnvelope: true,

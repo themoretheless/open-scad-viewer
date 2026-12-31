@@ -8,6 +8,7 @@ use crate::step_interchange_v3::{
     STEP_INTERCHANGE_V9_CAPABILITY, StepRegularityEvidence, StepSemanticMetadata, StepV3Report,
     StepV8Certificate, refuse,
 };
+use crate::step_interchange_v3::step_xde::{StepValidationProperties, validation};
 use crate::step_part21::{Value, parse};
 use brep_core::{Coedge, Edge, Face, FaceUse, Loop, Model, TopoId, TopoKind};
 use nurbs_core::{Result, curve::Curve, surface::Surface};
@@ -401,7 +402,7 @@ fn export_step_direct_impl(
             &mut w, unit, model.tolerance_mm,
             representation::RepresentationItems { geometry_type:None, faces: &face_entities, bodies: &body_entities, surface_models: &surface_models },
             semantic, assembly,
-            Some(representation::Attributes { rows: encoding.attributes, unit: encoding.unit, model }),
+            Some(representation::Attributes { rows: encoding.attributes, unit: encoding.unit, model, stated: encoding.stated.as_ref() }),
         )?;
     }
     if w.max_roundoff_mm > model.tolerance_mm * 0.125 {
@@ -575,6 +576,20 @@ pub fn export_step_v9_in_units(model: &Model, unit: StepLengthUnit, share_points
 pub fn export_step_v9_with_attributes(
     model: &Model, unit: StepLengthUnit, share_points: bool, attributes: &[StepFaceAttributes],
 ) -> Result<(String, StepV8Certificate, StepV3Report)> {
+    attributed(model, unit, share_points, attributes, None)
+}
+
+/// The same with the geometric validation properties of solid bodies.
+pub fn export_step_v9_measured(
+    model: &Model, unit: StepLengthUnit, attributes: &[StepFaceAttributes],
+) -> Result<(String, StepV8Certificate, StepV3Report)> {
+    attributed(model, unit, false, attributes, measured(model))
+}
+
+fn attributed(
+    model: &Model, unit: StepLengthUnit, share_points: bool, attributes: &[StepFaceAttributes],
+    stated: Option<StepValidationProperties>,
+) -> Result<(String, StepV8Certificate, StepV3Report)> {
     // Compatibility API follows STEP /9 source-preserving chart semantics.
     let mut certificate = certify_step_v8_topology(model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
@@ -586,8 +601,24 @@ pub fn export_step_v9_with_attributes(
         "authored_nurbs_charts_preserved",
     ]);
     let (text, _, report) =
-        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, Encoding { unit, share_points, attributes })?;
+        export_step_direct_impl(model, true, true, STEP_INTERCHANGE_V9_CAPABILITY, None, None, Encoding { unit, share_points, attributes, stated })?;
     Ok((text, certificate, report))
+}
+
+/// The volume, area and centroid of solid bodies, which another system can compare with
+/// what it reads. None for sheets and for bodies whose integrals do not converge.
+fn measured(model: &Model) -> Option<StepValidationProperties> {
+    let shells: usize = model.bodies.iter().map(|body| 1 + body.inner_shells.len()).sum();
+    if shells == 0 || shells != model.shells.len() {
+        return None;
+    }
+    let measure = |(tolerance, work)| brep_core::analysis::mass_properties(model, tolerance, work);
+    let mass = [(1e-8, 300_000), (1e-6, 20_000_000)].into_iter().find_map(|way| measure(way).ok())?;
+    Some(StepValidationProperties {
+        volume_mm3: Some(mass.signed_volume_mm3),
+        surface_area_mm2: Some(mass.surface_area_mm2),
+        centroid_mm: Some(mass.centroid),
+    })
 }
 
 mod assemblies;

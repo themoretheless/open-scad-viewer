@@ -109,6 +109,7 @@ pub fn dispatch(v: Value) -> Routed {
         "brep_partition_face" => faces::partition(v),
         "brep_merge_faces" => faces::merge(v),
         "brep_sheet_boolean" => models::boolean(v),
+        "brep_check_faces" => sewing::check_faces(v),
         "brep_inspect_defects" => sewing::diagnostics(v),
         "brep_sew" => sewing::sew(v),
         "brep_rebuild_material" => material::rebuild(v),

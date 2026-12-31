@@ -201,7 +201,8 @@ fn transparency(entities: &BTreeMap<usize, Entity>, id: usize, depth: usize) -> 
     let (kind, args) = call(entities, id)?;
     let walk = |items: &Value, label: &str| -> Result<Option<f64>> {
         for item in list(items, label)? {
-            if let Some(value) = transparency(entities, one_ref(item, label)?, depth + 1)? {
+            let Value::Ref(item) = item else { continue };
+            if let Some(value) = transparency(entities, *item, depth + 1)? {
                 return Ok(Some(value));
             }
         }
@@ -300,7 +301,9 @@ pub(super) fn colour(entities: &BTreeMap<usize, Entity>, id: usize, depth: usize
         }
         "PRESENTATION_STYLE_ASSIGNMENT" | "PRESENTATION_STYLE_BY_CONTEXT" if matches!(args.first(), Some(Value::List(_))) => {
             for item in list(&args[0], "presentation styles")? {
-                if let Some(colour) = colour(entities, one_ref(item, "presentation style")?, depth + 1)? {
+                // `NULL_STYLE(.NULL.)` stands for no style of its own.
+                let Value::Ref(item) = item else { continue };
+                if let Some(colour) = colour(entities, *item, depth + 1)? {
                     return Ok(Some(colour));
                 }
             }

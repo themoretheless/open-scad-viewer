@@ -40,6 +40,7 @@ export const editKinds = [
   'lighten',
   'tooth',
   'fillet',
+  'resize-round',
   'chamfer',
   'split-face',
   'join-faces',
@@ -79,6 +80,7 @@ export function nameEdit(k: DirectOperation['kind'], ru: boolean) {
     blend: ['Переходы на рёбрах', 'Edge blends'],
     fillet: ['Скруглить ребро', 'Fillet edge'],
     chamfer: ['Снять фаску', 'Chamfer edge'],
+    'resize-round': ['Изменить скругление', 'Change round'],
     'split-face': ['Разделить грань', 'Split face'],
     'merge-grid': ['Объединить участки NURBS', 'Merge NURBS patches'],
     'join-faces': ['Объединить грани', 'Join faces'],
@@ -333,6 +335,8 @@ export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: D
     }
     case 'reface':
       return { kind, faceIds: [face], join: 'best' }
+    case 'resize-round':
+      return { kind, faceIds: [face], radiusMm: 1, connected: true }
     case 'join-faces':
       return { kind, edge: m.edges.length - 1 }
     case 'join-edges': {

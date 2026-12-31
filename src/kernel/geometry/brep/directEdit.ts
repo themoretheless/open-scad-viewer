@@ -142,6 +142,9 @@ export type DirectOperation<Ref extends string | number = string | number> =
   | { kind: 'merge-grid'; faceIds: Ref[] }
   /** Faces give way to one new face for every hole that they leave. */
   | { kind: 'reface'; faceIds: Ref[]; join: FillJoin }
+  /** Give rounds of the body another radius. Zero leaves sharp edges. Connected rounds, joined through balls in
+   * corners, change too; otherwise they keep their radius. */
+  | { kind: 'resize-round'; faceIds: Ref[]; radiusMm: number; connected: boolean }
   | { kind: 'split-edge'; edge: Ref; parameter: number }
   | { kind: 'join-edges'; edge: Ref; vertex: Ref }
   | {
@@ -216,6 +219,9 @@ export interface FilledHole {
 
 export interface DirectReport {
   filled?: FilledHole[]
+  /** Edges with a changed radius, and those rounded anew as they were. */
+  roundedEdges?: number
+  keptEdges?: number
   toleranceMm?: number
   sourceFaces: number
   resultFaces: number
