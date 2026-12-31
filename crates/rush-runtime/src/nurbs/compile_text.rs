@@ -173,7 +173,7 @@ fn lower_text(
     }
     const DIRECT_OPS:&[&str]=&[
         "brep_move_face", "brep_offset_face", "brep_replace_support",
-        "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face",
+        "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face", "brep_reface",
         "brep_canonicalize", "brep_simplify", "brep_snap_face", "brep_recognize_features", "brep_remove_feature",
         "brep_defeature", "brep_split_face", "brep_join_faces", "brep_merge_grid",
         "brep_split_edge", "brep_join_edges", "brep_round_edge",
@@ -324,7 +324,7 @@ fn lower_text(
             }
             if direct {
                 let dimension=match key.as_str(){
-                    "id"|"op"|"input"|"target_geometry"|"support_kind"|"delete_strategy"|"feature_kind"|
+                    "id"|"op"|"input"|"target_geometry"|"support_kind"|"delete_strategy"|"fill_join"|"feature_kind"|
                     "pattern"|"cut_axis"|"transpose_axes"|"require_exact_uv"|"simplify_planes"|"simplify_cylinders"|"simplify_cones"|
                     "move_scope"|"offset_scope"|"remove_holes"|"remove_pockets"|"remove_fillets"|"dry_run"|"suppressed"=>continue,
                     "angle_deg"=>ANGLE,

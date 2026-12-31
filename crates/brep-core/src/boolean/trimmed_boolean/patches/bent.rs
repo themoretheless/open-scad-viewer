@@ -1,6 +1,7 @@
 //! A bent wall between two pieces that lie closely one above the other: both bend much
 //! more than they are apart, so that no plane passes between them.
 use super::*;
+use crate::boolean::trimmed_boolean::contacts::nearest;
 
 /// Terms of a height over a plane: 1, a, b, a², ab, b².
 const TERMS: usize = 6;

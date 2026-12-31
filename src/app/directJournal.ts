@@ -171,6 +171,10 @@ function edit(e: DirectOperation<string>) {
       )
     case 'merge-grid':
       return fields('faceIds') && ids(e.faceIds, 64, face) && e.faceIds.length >= 2
+    case 'reface':
+      return (
+        fields('faceIds', 'join') && ids(e.faceIds, 64, face) && ['best', 'smooth', 'sharp'].includes(e.join as string)
+      )
     case 'join-faces':
       return fields('edge')
     case 'split-edge':

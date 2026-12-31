@@ -2,7 +2,7 @@
 //! continuous edge-to-surface agreement after all topology changes.
 use brep_core::{
     Model,
-    direct_edit::{GapBudget, close_gaps},
+    direct_edit::{GapBudget, close_gaps, fill_holes},
     healing::{
         SewnChain,
         edge_sew::{FreeSewBudget, SewRecord, sew_free_edges_bounded},
@@ -135,6 +135,30 @@ pub(super) fn close(mut v: Value) -> Result<Value> {
         "validation":validation,"met":met,"skipped":skipped,"splitEdges":r.split_edges,
         "sewnEdges":r.sewn_edges,"movedMm":r.moved_mm,
         "solid":solid,"notSolid":r.not_solid}),
+    )
+}
+
+/// Give every hole one face; `edges` picks some of the free edges only.
+pub(super) fn fill(mut v: Value) -> Result<Value> {
+    use super::direct::{budget, reface};
+    let model: Model = take_field(&mut v, "model")?;
+    let picked: Option<Vec<usize>> = match v.get("edges") {
+        Some(_) => Some(field(&v, "edges")?),
+        None => None,
+    };
+    let r = fill_holes(&model, picked.as_deref(), reface::options(&v)?, &budget())?;
+    let validation = audit(&v, &r.model)?;
+    let skipped = (r.skipped.iter())
+        .map(|s| {
+            let names = s.edges.iter().map(ToString::to_string).collect::<Vec<_>>();
+            json!({"edges":names,"reason":s.reason})
+        })
+        .collect::<Vec<_>>();
+    let closed = !r.model.shells.is_empty() && r.model.shells.iter().all(|s| s.closed);
+    Ok(
+        json!({"closed":closed,"freeEdges":free_edges(&r.model)?,"solid":!r.model.bodies.is_empty(),
+        "model":r.model,"validation":validation,"filled":reface::filled(&r.filled),
+        "skipped":skipped,"toleranceMm":r.tolerance_mm,"notSolid":r.not_solid}),
     )
 }
 

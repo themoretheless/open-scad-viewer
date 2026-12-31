@@ -441,6 +441,10 @@ jobs:
           if-no-files-found: error
       - name: Qualify current WASM graph caps and pole queries
         run: node --import tsx scripts/qualify-global-geometry.mts docs/qualification/global-geometry-2026-10-14/nonplanar-fixtures.json.gz global-geometry-wasm.json
+      - name: Cut a face whose rim is crossed four times and use the result again
+        run: |
+          node --import tsx scripts/check-crossed-hole-flux-wasm.mts public/wasm/geometry-kernel.wasm tests/fixtures/crossed-hole-chain.json
+          node --import tsx scripts/check-crossed-hole-flux-wasm.mts public/wasm/geometry-kernel.wasm tests/fixtures/crossed-hole-chain.json --discover
       # The steps above check the kernel built from this commit. The app itself
       # admits only the qualified kernel, so the rest runs on the one that ships.
       - name: Return to the qualified kernel modules

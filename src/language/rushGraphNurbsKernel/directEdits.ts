@@ -29,6 +29,8 @@ function operation(n: Edit, m: NurbsBrep, surface: Lookup): DirectOperation {
       return { kind: 'tweak', face: n.face, origin: n.origin_mm, axis: n.axis, angleDeg: n.angle_deg }
     case 'brep_delete_face':
       return { kind: 'delete', face: n.face, strategy: n.delete_strategy }
+    case 'brep_reface':
+      return { kind: 'reface', faceIds: n.members, join: n.fill_join }
     case 'brep_canonicalize':
       return {
         kind: 'canonicalize',

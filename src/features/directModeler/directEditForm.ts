@@ -47,6 +47,7 @@ export const editKinds = [
   'split-edge',
   'join-edges',
   'delete',
+  'reface',
   'snap',
   'defeature',
 ] as const
@@ -87,6 +88,7 @@ export function nameEdit(k: DirectOperation['kind'], ru: boolean) {
     rechart: ['Перестроить карту поверхности', 'Rechart surface'],
     simplify: ['Упростить поверхности', 'Simplify surfaces'],
     delete: ['Удалить грань', 'Delete face'],
+    reface: ['Заменить грани одной', 'Replace faces by one'],
     snap: ['Подогнать поверхность', 'Fit surface'],
     defeature: ['Упростить деталь', 'Simplify part'],
     recognize: ['Распознать элементы', 'Recognize features'],
@@ -329,6 +331,8 @@ export function initialEdit(kind: EditKind, m: NurbsBrep, face: number, body?: D
       )
       return { kind, faceIds: adjacent >= 0 ? [face, adjacent] : [face] }
     }
+    case 'reface':
+      return { kind, faceIds: [face], join: 'best' }
     case 'join-faces':
       return { kind, edge: m.edges.length - 1 }
     case 'join-edges': {

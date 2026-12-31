@@ -7,6 +7,8 @@
 use super::spline::{breaks, fit};
 use super::*;
 
+#[path = "section/exact.rs"]
+mod exact;
 #[path = "section/rulings.rs"]
 mod rulings;
 #[path = "section/turns.rs"]
@@ -108,7 +110,16 @@ pub(crate) struct Carrier {
 
 impl Carrier {
     pub(crate) fn new(surface: &Surface) -> Result<Self> {
+        Self::reaching(surface, 1.)
+    }
+
+    /// With room for `far` widths on each side where the surface runs straight.
+    pub(super) fn reaching(surface: &Surface, far: f64) -> Result<Self> {
         let native = domains(surface);
+        let straight = [
+            surface.degree_u == 1 && surface.control_points.len() == 2,
+            surface.degree_v == 1 && surface.control_points[0].len() == 2,
+        ];
         let mut wide = surface.clone();
         for (axis, closed) in closed(surface).into_iter().enumerate() {
             let [a, b] = native[axis];
@@ -117,7 +128,14 @@ impl Carrier {
             }
             // Each end by itself: a cone has room only away from its apex.
             for share in [[1., 0.], [0., 1.]] {
-                for part in [1., 0.5, 0.25, 0.1, 0.02] {
+                for part in [
+                    if straight[axis] { far } else { 1. },
+                    1.,
+                    0.5,
+                    0.25,
+                    0.1,
+                    0.02,
+                ] {
                     let by = part * (b - a);
                     if let Ok(next) = widen(&wide, axis, [a - share[0] * by, b + share[1] * by]) {
                         wide = next;
@@ -403,6 +421,8 @@ pub(crate) struct Section<'a> {
     pub(crate) old: &'a Curve,
     /// Displacement of the two ends of the edge.
     pub(crate) shift: [V3; 2],
+    /// What the whole edge moves by.
+    pub(crate) common: V3,
     pub(crate) stations: Vec<Station>,
     pub(crate) touches: Vec<Touch>,
 }
@@ -421,18 +441,27 @@ impl Section<'_> {
         };
         let (point, speed) = moving(self.old, t)?;
         let share = (t - a) / (b - a);
-        let origin = add(
-            point,
-            add(mul(self.shift[0], 1. - share), mul(self.shift[1], share)),
-        );
-        let drift = mul(sub(self.shift[1], self.shift[0]), 1. / (b - a));
+        // Beside the common way only what the ends move along the edge shifts the plane, so
+        // that the section never runs back when it becomes much shorter.
+        let common = self.common;
+        let rest = self.shift.map(|way| sub(way, common));
+        let off = [dot(rest[0], direction(a)?), dot(rest[1], direction(b)?)];
         // The turn of the normal inside one knot span; it only shapes the fit.
         let h = 1e-5 * (b - a);
         let ahead = self.old.knots.iter().any(|&k| k > t && k < t + h) || t + h > b;
         let step = if ahead { -h } else { h };
         let normal = direction(t)?;
         let turn = mul(sub(direction(t + step)?, normal), 1. / step);
-        Ok([origin, normal, add(speed, drift), turn])
+        let across = add(mul(rest[0], 1. - share), mul(rest[1], share));
+        let deep = off[0] + share * (off[1] - off[0]);
+        let beside = add(across, mul(normal, deep - dot(normal, across)));
+        let ahead = dot(normal, speed) + (off[1] - off[0]) / (b - a) - dot(turn, beside);
+        Ok([
+            add(add(point, common), beside),
+            normal,
+            mul(normal, ahead),
+            turn,
+        ])
     }
 
     /// Solve one station starting from the nearest one already known.
@@ -473,6 +502,9 @@ impl Section<'_> {
         let [a, au, av] = first.jet([x[0], x[1]])?;
         let (_, j) = system(&mut x.clone())?;
         let along = dot(normal, speed) - dot(turn, sub(a, origin));
+        if along <= 0. {
+            return Err(refused("An edge would run back over itself"));
+        }
         let slope = solve(j, [0., 0., 0., along])
             .ok_or_else(|| refused("The new surface touches a neighbour along an edge"))?;
         let here = Station {
@@ -486,8 +518,20 @@ impl Section<'_> {
         Ok((a, add(mul(au, slope[0]), mul(av, slope[1]))))
     }
 
-    /// Walk along the whole edge from its start.
+    /// Walk along the whole edge from its start. An edge that is carried away goes along
+    /// with its ends; one that shrinks or grows much stays where it is meanwhile.
     pub(crate) fn walk(&mut self, start: [Uv; 2], guard: &mut BudgetGuard) -> Result<()> {
+        let [from, to] = self.shift;
+        self.common = mul(add(from, to), 0.5);
+        let first = self.walked(start, guard);
+        if first.is_ok() || self.common == [0.; 3] {
+            return first;
+        }
+        (self.common, self.stations) = ([0.; 3], Vec::new());
+        self.walked(start, guard).or(first)
+    }
+
+    fn walked(&mut self, start: [Uv; 2], guard: &mut BudgetGuard) -> Result<()> {
         let [a, b] = self.old.domain();
         self.station(a, Some(start))?;
         let steps = (1. / STRIDE) as usize;
@@ -585,80 +629,6 @@ impl Section<'_> {
             curve.control_points[slot] = end.to_vec();
         }
         Ok(curve)
-    }
-
-    /// The section of a plane with a surface whose rulings share one point is
-    /// the projective image of any curve crossing those rulings.
-    fn exact(&self, planes: [Option<PlaneFrame>; 2]) -> Option<Curve> {
-        let (plane, ruled) = match planes {
-            [Some(plane), None] => (plane.equation(), 1),
-            [None, Some(plane)] => (plane.equation(), 0),
-            _ => return None,
-        };
-        let (center, axis) = center(&self.carriers[ruled].surface)?;
-        if ruled == 1 {
-            return image(self.old, plane, center);
-        }
-        let surface = &self.carriers[0].surface;
-        let across = 1 - axis;
-        let rail = surface
-            .iso(
-                [turns::SurfaceAxis::U, turns::SurfaceAxis::V][axis],
-                domains(surface)[axis][0],
-            )
-            .ok()?;
-        let (from, to) = (
-            self.stations.first()?.uv[0][across],
-            self.stations.last()?.uv[0][across],
-        );
-        // An end next to a knot would leave a piece too short for a direction.
-        let [low, high] = rail.domain();
-        let settled = |x: f64| {
-            (rail.knots.iter().copied())
-                .find(|k| (k - x).abs() <= 1e-5 * (high - low))
-                .unwrap_or(x)
-        };
-        let (from, to) = (settled(from), settled(to));
-        if from == to {
-            return None;
-        }
-        let mut rail = rail.trim(from.min(to), from.max(to)).ok()?;
-        if from > to {
-            rail = rail.reverse().ok()?;
-        }
-        // On the clock of the edge.
-        let ([a, b], [c, d]) = (rail.domain(), self.old.domain());
-        for knot in &mut rail.knots {
-            let x = (*knot - a) / (b - a);
-            *knot = if x == 1. { d } else { c + x * (d - c) };
-        }
-        image(&rail, plane, center)
-    }
-
-    fn follows(&self, curve: &Curve, ends: [V3; 2], tolerance: f64) -> Result<bool> {
-        let [a, b] = curve.domain();
-        let reaches =
-            |t: f64, p: V3| Ok::<_, Error>(dist(at(&curve.evaluate(t)?.point), p) <= tolerance);
-        if !reaches(a, ends[0])? || !reaches(b, ends[1])? {
-            return Ok(false);
-        }
-        for i in 0..=16 {
-            let t = if i == 16 {
-                b
-            } else {
-                a + (b - a) * f64::from(i) / 16.
-            };
-            let p = at(&curve.evaluate(t)?.point);
-            for (side, carrier) in self.carriers.iter().enumerate() {
-                let Ok([uv, _]) = carrier.foot(p, [0.; 3], self.known(t, side)) else {
-                    return Ok(false);
-                };
-                if dist(carrier.jet(uv)?[0], p) > tolerance {
-                    return Ok(false);
-                }
-            }
-        }
-        Ok(true)
     }
 
     /// Where the curve crosses a full knot of a carrier. Quarters of a circle

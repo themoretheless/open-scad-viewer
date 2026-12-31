@@ -22,6 +22,7 @@ mod chains;
 mod ends;
 mod finish;
 mod free;
+pub(crate) use free::{first_contact, newly_touching, stands_free, tangled};
 mod inside;
 mod pieces;
 mod section;

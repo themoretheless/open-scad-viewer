@@ -3090,6 +3090,7 @@ export function createOwnNurbsResolver(
               data: createProfileBrepLoft(
                 n.sections.map(s => s.map(r => r.map(needCurve))),
                 n.heights,
+                n.guides?.map(g => g.map(needCurve)),
               ),
             }
             break
@@ -4116,6 +4117,7 @@ export function createOwnNurbsResolver(
           case 'brep_replace_surface':
           case 'brep_tweak_face':
           case 'brep_delete_face':
+          case 'brep_reface':
           case 'brep_canonicalize':
           case 'brep_simplify':
           case 'brep_snap_face':

@@ -161,7 +161,7 @@ async function run(command?:EditCommand,highlight?:{faces:number[];edge?:number|
 function showSelection(){
  const e=edit.value,m=target.value?.brep
  if(!e||!m)return
- if(e.kind==='merge-grid')void run(undefined,{faces:e.faceIds.map(f=>typeof f==='number'?f:m.topologyIds!.faces.indexOf(f))})
+ if(e.kind==='merge-grid'||e.kind==='reface')void run(undefined,{faces:e.faceIds.map(f=>typeof f==='number'?f:m.topologyIds!.faces.indexOf(f))})
  if(e.kind==='blend')void run(undefined,{faces:[],edge:e.edges.map(x=>typeof x.edge==='number'?x.edge:m.topologyIds!.edges.indexOf(x.edge))})
  if('face'in e)void run(undefined,{faces:[typeof e.face==='number'?e.face:m.topologyIds!.faces.indexOf(e.face)]})
  if('edge'in e)void run(undefined,{faces:[],edge:typeof e.edge==='number'?e.edge:m.topologyIds!.edges.indexOf(e.edge)})
@@ -321,7 +321,7 @@ function apply(){
      </label>
      <strong v-else>{{nameEdit(edit.kind,ru)}}</strong>
      <DirectOperationFields :key="key" :edit="edit" :model="target.brep" :unit="unit" :ru="ru" :revising="!!revisionId" @validity="validity" @replace="replaceWith"/>
-     <button v-if="'face'in edit||'edge'in edit||(edit.kind==='blend'||edit.kind==='merge-grid')&&!revisionId" type="button" data-testid="direct-highlight" :disabled="!!invalid.length" @click="showSelection">{{t('Подсветить выбор','Highlight selection')}}</button>
+     <button v-if="'face'in edit||'edge'in edit||(edit.kind==='blend'||edit.kind==='merge-grid'||edit.kind==='reface')&&!revisionId" type="button" data-testid="direct-highlight" :disabled="!!invalid.length" @click="showSelection">{{t('Подсветить выбор','Highlight selection')}}</button>
      <button v-if="edit.kind==='defeature'&&!revisionId" type="button" data-testid="direct-estimate" @click="estimate">{{t('Оценить без изменения','Estimate without editing')}}</button>
      <label v-if="steps.length&&!revisionId">{{t('Зависит от','Depends on')}}
       <select v-model="dependencies" multiple data-testid="direct-dependencies">
@@ -345,6 +345,7 @@ function apply(){
    <small v-if="error" role="alert" data-testid="direct-error">{{error}}</small>
    <output v-if="preview" data-testid="direct-report">
     <span>{{t('Грани','Faces')}} · {{preview.model.faces.length}} · {{t('Шаги','Steps')}} · {{preview.steps.length}}</span>
+    <strong v-if="preview.model.bodies.length>1" data-testid="direct-split-body">{{t('Деталь распадается на отдельные тела','The part falls apart into separate bodies')}} · {{preview.model.bodies.length}}</strong>
     <span v-if="preview.analysis?.removedFeatures">{{t('К удалению','To remove')}} · {{preview.analysis.removedFeatures.length}}</span>
     <span v-if="preview.analysis?.volumeAfterMm3!==undefined">{{t('Объём после','Volume after')}} · {{preview.analysis.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>
     <span v-if="last?.volumeAfterMm3!==undefined">{{t('Объём','Volume')}} · {{last.volumeAfterMm3.toPrecision(8)}} {{t('мм³','mm³')}}</span>

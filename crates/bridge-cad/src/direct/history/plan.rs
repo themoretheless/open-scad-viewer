@@ -59,6 +59,9 @@ fn inputs(op: &Value) -> Result<Vec<String>> {
             "A tensor grid needs 2 to 64 distinct face identities",
         ));
     }
+    if k == "reface" {
+        reface::plan(op, &ids)?;
+    }
     if k == "tooth" {
         tooth::plan(op)?;
     }

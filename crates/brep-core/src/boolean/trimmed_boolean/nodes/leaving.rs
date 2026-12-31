@@ -121,6 +121,18 @@ impl Work<'_> {
                     if contacts.shared.contains_key(&faces) {
                         continue;
                     }
+                    if a.tip.is_some() || b.tip.is_some() {
+                        let (side, tip) = if a.tip.is_some() {
+                            (0, [a, b])
+                        } else {
+                            (1, [b, a])
+                        };
+                        if self.tip_is_drawn(side, tip)? {
+                            touches.entry(faces).or_default().push(node.point);
+                            continue;
+                        }
+                        return Err(unsupported("The tip of a surface lies on the other solid"));
+                    }
                     let n = self.sites[0][a.face].outward(a.uv)?;
                     let m = self.sites[1][b.face].outward(b.uv)?;
                     let across = cross(n, m);

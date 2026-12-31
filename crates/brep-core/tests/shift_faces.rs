@@ -1,7 +1,7 @@
 //! Curved faces moved along their normals or by a vector, checked by volume.
 use brep_core::analytic_features::{EdgeFinish, finish_edge};
 use brep_core::direct_edit::{FaceShift, ShiftFacesReport, replace_face, shift_faces};
-use brep_core::{Model, cuboid, cylinder, frustum, sphere, torus, tube};
+use brep_core::{Model, boolean, cuboid, cylinder, frustum, sphere, torus, transform, tube};
 use nurbs_core::foundation::guards::Budget;
 use std::f64::consts::PI;
 
@@ -213,4 +213,36 @@ fn a_leaning_wall() {
     let report = shift(&cone, curved(&cone), FaceShift::Turn(axis, 0.05));
     report.model.validate().unwrap();
     assert!((report.volume_after_mm3 / report.volume_before_mm3 - 1.).abs() < 0.02);
+}
+
+/// A wall that would become as thin as a line is no wall.
+#[test]
+fn a_bore_keeps_off_the_sides_and_other_bores() {
+    let placed = |radius: f64, x: f64| {
+        let row = |k: usize| std::array::from_fn(|i| [f64::from(i == k), [x, 25., -10.][k]][i / 3]);
+        let bore = cylinder(radius, 32.).unwrap();
+        transform::affine(&bore, [row(0), row(1), row(2), [0., 0., 0., 1.]]).unwrap()
+    };
+    let plate = cuboid([0.; 3], [80., 50., 12.]).unwrap();
+    let one = boolean(&plate, &placed(5., 20.), "difference").unwrap();
+    let two = boolean(&one, &placed(4., 40.), "difference").unwrap();
+    let budget = Budget::new(20_000_000, 8, 120_000).unwrap();
+    let wall = |model: &Model, x: f64| {
+        (model.faces.iter())
+            .position(|f| {
+                let net = f.surface.control_points.iter().flatten();
+                let ends = net.fold([f64::MAX, f64::MIN], |[a, b], p| [a.min(p[0]), b.max(p[0])]);
+                f.surface.degree_u.max(f.surface.degree_v) > 1 && ends[0] < x && ends[1] > x - 1e-9
+            })
+            .unwrap()
+    };
+    let moved = |model: &Model, face: usize, by: f64| {
+        shift_faces(model, &[face], FaceShift::Vector([by, 0., 0.]), &budget)
+    };
+    for (by, free) in [(-14.9, true), (-15., false), (-17., false), (5., true)] {
+        assert_eq!(moved(&one, wall(&one, 20.), by).is_ok(), free, "{by}");
+    }
+    for (by, free) in [(10.9, true), (11., false), (13., false)] {
+        assert_eq!(moved(&two, wall(&two, 20.), by).is_ok(), free, "{by}");
+    }
 }

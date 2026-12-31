@@ -105,6 +105,22 @@ const profiles = Object.freeze({
       DirectModeler: 515_000,
     }),
   }),
+  // Runtime v269: raw 25,164,822 bytes; one face over holes, and lofts along guides
+  // Raised over v268: geometry chunk +278,000, DirectModeler +6,000 and total +303,000: the build
+  // is 18,649,745 bytes. The kernel is at its raw limit, and the denser code packs worse.
+  '71bf0ef842d5e3ff6c18fcb8802058ecfb9e722c9e16b13f9cb204f293b259ec': Object.freeze({
+    ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
+    version: 285,
+    geometryChunkBytes: 9_668_000,
+    // Linux Node 20 packs about 5,600 bytes more than macOS.
+    totalAssetBytes: 18_663_000,
+    rawGeometryBytes: 25_165_824,
+    namedJsChunkBytes: Object.freeze({
+      ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,
+      DirectModeler: 519_000,
+      index: 375_000,
+    }),
+  }),
   // Runtime v268: raw 25,165,131 bytes; lofts that divide, and cuts in imported parts
   // Raised over v267: geometry chunk +20,000 and total +20,000: the build is 18,337,238 bytes.
   ae7766b4a662874324ad4e661597675ce0236a4f776f1513931be000f6babe94: Object.freeze({

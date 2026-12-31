@@ -40,11 +40,21 @@ export interface ShapeRequest {
   combs: boolean
   /** Length of a tooth for a unit of curvature; without it the longest one takes a tenth of the shape. */
   combScale?: number | undefined
+  limits?: SeamLimits | undefined
 }
+/** What still counts as joined, as smooth and as equally curved. */
+export interface SeamLimits {
+  maxGapMm: number
+  maxAngleDeg: number
+  /** Step of the curvature as a part of the larger one. */
+  maxCurvaturePart: number
+}
+export const SEAM_LIMITS: Readonly<SeamLimits> = { maxGapMm: 0.01, maxAngleDeg: 0.1, maxCurvaturePart: 0.05 }
 /** Lines over a curve or a surface, cheap enough to follow a control point while it is dragged. */
-export const shapeLines = ({ curve, surface, combScale, ...rest }: ShapeRequest): ShapeLines =>
+export const shapeLines = ({ curve, surface, combScale, limits, ...rest }: ShapeRequest): ShapeLines =>
   callGeometryRust('cad_shape_lines', {
     ...rest,
+    ...limits,
     curve: curve ?? null,
     surface: surface ?? null,
     combScale: combScale ?? null,

@@ -420,7 +420,14 @@ fn spread(
             .flatten()
         {
             let key = pieces[k].key;
-            if pieces[k].both || touching.contains(&key) {
+            // Faces that only share a tip may lie on both sides of a plane through it.
+            let tip = match key {
+                EKey::Orig(side, e) | EKey::Piece(side, e, _) => {
+                    work.models[side].edges[e].degenerate
+                }
+                EKey::Net(_) => false,
+            };
+            if pieces[k].both || tip || touching.contains(&key) {
                 continue;
             }
             if let Some(&j) = owner.get(&key) {

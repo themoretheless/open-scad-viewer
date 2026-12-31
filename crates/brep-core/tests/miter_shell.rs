@@ -315,3 +315,187 @@ fn supporting_circles_and_caps_require_strict_clearance() {
         );
     }
 }
+
+/// The least wall of an inward shell: proven distance from the faces of the
+/// source, without the open ones, to the faces that are new.
+fn thinnest(source: &Model, open: &[usize], hollow: &Model) -> [f64; 2] {
+    let same = |face: usize, own: usize| {
+        let (a, b) = (&hollow.faces[face].surface, &source.faces[own].surface);
+        a.control_points == b.control_points
+    };
+    let all = 0..hollow.faces.len();
+    let old = |f: &usize| (0..source.faces.len()).any(|own| same(*f, own));
+    let rim = |f: &usize| open.iter().any(|own| same(*f, *own));
+    let outer: Vec<_> = all.clone().filter(|f| old(f) && !rim(f)).collect();
+    let inner: Vec<_> = all.filter(|f| !old(f) && !rim(f)).collect();
+    assert!(!outer.is_empty() && !inner.is_empty());
+    let limits = brep_core::shell_distance::DistanceLimits {
+        tolerance_mm: 0.2,
+        tolerance_uv: 1e-9,
+        max_cells: 200_000,
+        max_domain_cells: 8_000_000,
+    };
+    let found = brep_core::shell_distance::distance_between_face_sets(
+        hollow, &outer, hollow, &inner, limits,
+    )
+    .unwrap();
+    [found.lower_bound_mm, found.upper_bound_mm.unwrap()]
+}
+
+/// Bodies of planes and round faces: every wall moves along its normals.
+#[test]
+fn a_plate_with_a_bore_and_a_rounded_block_become_hollow() {
+    let place = |m: &Model, x: f64, y: f64, z: f64| {
+        let rows = [
+            [1., 0., 0., x],
+            [0., 1., 0., y],
+            [0., 0., 1., z],
+            [0., 0., 0., 1.],
+        ];
+        transform::affine(m, rows).unwrap()
+    };
+    let bore = place(&analytic::cylinder(5., 32.).unwrap(), 20., 25., -10.);
+    let block = cuboid([0.; 3], [80., 50., 12.]).unwrap();
+    let plate = brep_core::boolean(&block, &bore, "difference").unwrap();
+    let part = |grow: f64, height: f64| {
+        ((80. + 2. * grow) * (50. + 2. * grow) - PI * (5. - grow).powi(2)) * height
+    };
+    let whole = part(0., 12.);
+    let (top, bottom, side) = (at(&plate, 2, 12.), at(&plate, 2, 0.), at(&plate, 0, 80.));
+    let cup = shell(&plate, &[top], -1., whole - part(-1., 11.));
+    assert_eq!((cup.bodies.len(), cup.shells.len()), (1, 1));
+    shell(&plate, &[top, bottom], -1.5, whole - part(-1.5, 12.));
+    shell(&plate, &[top], 1., part(1., 13.) - whole);
+    let closed = shell(&plate, &[], -1., whole - part(-1., 10.));
+    assert_eq!(closed.bodies[0].inner_shells.len(), 1);
+    let hollow = mass_properties(&closed, 1e-7, 1_000_000).unwrap();
+    assert!((whole - hollow.signed_volume_mm3 - part(-1., 10.)).abs() < 2e-6);
+    for (model, open) in [(&cup, vec![top]), (&closed, vec![])] {
+        let [low, high] = thinnest(&plate, &open, model);
+        assert!(low > 0.8 && (high - 1.).abs() < 1e-6, "{low} {high}");
+    }
+    let inner = ((80. - 1.) * 48. - PI * 36.) * 10.;
+    shell(&plate, &[side], -1., whole - inner);
+    // Twice the wall is the whole height, and a bore that closes.
+    assert!(miter_shell(&plate, &[], 6., "inward", 1_000_000).is_err());
+    assert!(miter_shell(&plate, &[], 5., "outward", 1_000_000).is_err());
+
+    let upright = (block.edges.iter())
+        .position(|e| {
+            e.vertices
+                .iter()
+                .all(|v| block.vertices[*v].point[..2] == [80., 50.])
+        })
+        .unwrap();
+    let size = brep_core::analytic_features::EdgeFinish::Round { radius_mm: 6. };
+    let round = brep_core::analytic_features::finish_edge(&block, upright, size)
+        .unwrap()
+        .0;
+    let area = |grow: f64| {
+        let r: f64 = 6. + grow;
+        (80. + 2. * grow) * (50. + 2. * grow) - r * r * (1. - PI / 4.)
+    };
+    let top = at(&round, 2, 12.);
+    shell(&round, &[top], -2., 12. * area(0.) - 10. * area(-2.));
+    shell(&round, &[top], 2., 14. * area(2.) - 12. * area(0.));
+    // A wall as thick as the radius leaves a sharp edge on its other side.
+    for wall in [5.5, 6., 8.] {
+        let r: f64 = (6f64 - wall).max(0.);
+        let inside = (80. - 2. * wall) * (50. - 2. * wall) - r * r * (1. - PI / 4.);
+        let cup = shell(
+            &round,
+            &[top],
+            -wall,
+            12. * area(0.) - (12. - wall) * inside,
+        );
+        let bottom = at(&round, 2, 0.);
+        assert!(cup.bodies.len() == 1 && bottom != top);
+        shell(&round, &[top, bottom], -wall, 12. * (area(0.) - inside));
+    }
+}
+
+/// Every opening of a turned box, inward and outward: the rim keeps its plane.
+#[test]
+fn an_open_box_is_the_same_in_every_position() {
+    let straight = cuboid([0.; 3], [10., 8., 6.]).unwrap();
+    let (right, rear, top) = (
+        at(&straight, 0, 10.),
+        at(&straight, 1, 8.),
+        at(&straight, 2, 6.),
+    );
+    for m in [straight.clone(), tilted(&straight)] {
+        shell(&m, &[top], 1., 360.);
+        shell(&m, &[top, right], 1., 290.);
+        shell(&m, &[top, right, rear], 1., 213.);
+        shell(&m, &[top], -1., 480. - 8. * 6. * 5.);
+        assert_eq!(shell(&m, &[], 1., 480.).shells.len(), 2);
+    }
+    let hexagon: Vec<[f64; 2]> = (0..6)
+        .map(|k| (f64::from(k) * PI / 3.).sin_cos())
+        .map(|(y, x)| [10. * x, 10. * y])
+        .collect();
+    let bar = extrude_polygon(&hexagon, 0., 20.).unwrap();
+    let area = |grow: f64| 6. * (10. * 0.75f64.sqrt() + grow).powi(2) / 3f64.sqrt();
+    let top = at(&bar, 2, 20.);
+    shell(&bar, &[top], 2., 22. * area(2.) - 20. * area(0.));
+    shell(&bar, &[top], -2., 20. * area(0.) - 18. * area(-2.));
+}
+
+/// The material of a body with a cavity has a wall on each side of the cavity as well.
+#[test]
+fn a_hollow_body_gets_a_wall_along_its_cavity() {
+    let ball = analytic::sphere(10.).unwrap();
+    let hole = analytic::sphere(5.).unwrap();
+    let hollow = brep_core::boolean(&ball, &hole, "difference").unwrap();
+    let v = |r: f64| 4. / 3. * PI * r.powi(3);
+    let walls = shell(&hollow, &[], -1., v(10.) - v(9.) + v(6.) - v(5.));
+    assert_eq!((walls.bodies.len(), walls.shells.len()), (2, 4));
+    shell(&hollow, &[], 1., v(11.) - v(10.) + v(5.) - v(4.));
+    // The walls meet, and a cavity that would turn inside out.
+    assert!(miter_shell(&hollow, &[], 3., "inward", 1_000_000).is_err());
+    assert!(miter_shell(&hollow, &[], 6., "outward", 1_000_000).is_err());
+}
+
+/// A box rounded along all edges, with a wall from below its radius to beyond it.
+#[test]
+fn a_box_rounded_all_over_takes_a_wall_of_any_thickness() {
+    use brep_core::edge_finish::{Finish, finish_edges};
+    let block = cuboid([0.; 3], [40., 30., 20.]).unwrap();
+    let round = |edges: &[usize]| {
+        finish_edges(&block, edges, Finish::Round { radius_mm: 3. })
+            .unwrap()
+            .model
+    };
+    // Volume of a box with edges and corners of a radius.
+    let volume = |[a, b, c]: [f64; 3], r: f64| {
+        let [x, y, z] = [a, b, c].map(|s| s - 2. * r);
+        x * y * z
+            + 2. * r * (x * y + y * z + z * x)
+            + PI * r * r * (x + y + z)
+            + 4. / 3. * PI * r.powi(3)
+    };
+    let all: Vec<usize> = (0..block.edges.len()).collect();
+    let ball = round(&all);
+    let whole = volume([40., 30., 20.], 3.);
+    for wall in [2.5, 3., 4.] {
+        let r = (3f64 - wall).max(0.);
+        let inside = [40., 30., 20.].map(|s: f64| s - 2. * wall);
+        for m in [ball.clone(), tilted(&ball)] {
+            let hollow = shell(&m, &[], -wall, whole - volume(inside, r));
+            assert_eq!(hollow.shells.len(), 2);
+        }
+    }
+    // Open on top: only the other edges are round.
+    let low = |i: &usize| {
+        let ends = block.edges[*i].vertices.map(|v| block.vertices[v].point[2]);
+        ends != [20.; 2]
+    };
+    let bowl = round(&all.iter().copied().filter(low).collect::<Vec<_>>());
+    let half = |s: [f64; 3], r: f64| volume([s[0], s[1], 2. * s[2]], r) / 2.;
+    let whole = half([40., 30., 20.], 3.);
+    for wall in [2.5, 3., 4.] {
+        let r = (3f64 - wall).max(0.);
+        let inside = [40. - 2. * wall, 30. - 2. * wall, 20. - wall];
+        shell(&bowl, &[at(&bowl, 2, 20.)], -wall, whole - half(inside, r));
+    }
+}

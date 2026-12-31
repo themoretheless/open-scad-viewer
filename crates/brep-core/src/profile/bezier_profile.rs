@@ -142,6 +142,21 @@ pub(crate) fn rejoin(curve: &Curve, pieces: &mut [Curve]) {
 }
 /// The same boundaries with every span halved until it runs one way along an
 /// axis, as the proofs here need. Spans that never do are left whole.
+/// Every span of a closed boundary begins where the one before it ends when
+/// rounding has put them apart by no more than the tolerance.
+pub(crate) fn close_ends(wire: &mut [Curve], tolerance: f64) {
+    for i in 0..wire.len() {
+        let end = wire[i].control_points.last().cloned();
+        let next = (i + 1) % wire.len();
+        if let (Some(end), Some(start)) = (end, wire[next].control_points.first_mut()) {
+            let far = (start.iter().zip(&end)).fold(0_f64, |m, (a, b)| m.hypot(a - b));
+            if far <= tolerance {
+                *start = end;
+            }
+        }
+    }
+}
+
 pub(crate) fn one_way_spans(wires: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {
     fn split(curve: &Curve, tolerance: f64, depth: u8, out: &mut Vec<Curve>) -> Result<()> {
         if depth == 0 || injective(curve, tolerance) {

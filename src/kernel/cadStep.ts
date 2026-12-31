@@ -5,6 +5,8 @@ import { bodyPoints, type DirectBody } from '../app/directModeling'
 import { inspectPolygonMesh } from './geometry/polygon'
 import { cross3, unit3, dot3 } from '../app/directSketchGeometry'
 import { MM_PER_UNIT, stepLengthUnit, stepLengthUnitEntities, type DocumentLengthUnit } from '../app/documentUnits'
+/** Written into the file, so that its reader knows the faces are not exact. */
+const MESH_NOTE = 'Triangle mesh; curved faces are approximated by flat ones'
 const UTF8_ENCODER = new TextEncoder()
 /**
  * ISO 10303-21/AP214 faceted BREP. Kernel millimetres are written in `unit` (document units),
@@ -27,7 +29,7 @@ export function exportFacetedStep(bodies: DirectBody[], unit: DocumentLengthUnit
   const app = add("APPLICATION_CONTEXT('automotive_design')")
   add(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${app})`)
   const pc = add(`PRODUCT_CONTEXT('',${app},'mechanical')`),
-    product = add(`PRODUCT('model','model','',(${pc}))`),
+    product = add(`PRODUCT('model','model','${MESH_NOTE}',(${pc}))`),
     formation = add(`PRODUCT_DEFINITION_FORMATION('1','',${product})`),
     dc = add(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`),
     definition = add(`PRODUCT_DEFINITION('design','',${formation},${dc})`),
@@ -68,7 +70,7 @@ export function exportFacetedStep(bodies: DirectBody[], unit: DocumentLengthUnit
   })
   const representation = add(`FACETED_BREP_SHAPE_REPRESENTATION('',(${solids.join(',')}),${context})`)
   add(`SHAPE_DEFINITION_REPRESENTATION(${shape},${representation})`)
-  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Faceted solids'),'2;1');\nFILE_NAME('model.step','${new Date().toISOString()}',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${entities.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Faceted solids','${MESH_NOTE}'),'2;1');\nFILE_NAME('model.step','${new Date().toISOString()}',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${entities.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`
 }
 /** Reads planar poly-loop BREP only. Reject unsupported topology instead of dropping it. */
 export function importFacetedStep(text: string): DirectBody[] {

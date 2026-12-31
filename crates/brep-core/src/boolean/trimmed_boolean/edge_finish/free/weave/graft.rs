@@ -236,6 +236,7 @@ impl Loom<'_, '_> {
             carriers: [&own, &carrier],
             old: &old,
             shift: [[0.; 3]; 2],
+            common: [0.; 3],
             stations,
             touches: Vec::new(),
         };

@@ -181,7 +181,7 @@ pub(super) fn carry_surface(
                 for (u, v) in us.iter().flat_map(|&u| vs.iter().map(move |&v| (u, v))) {
                     let (point, normal) = site(&from, [u, v])?;
                     let (moved, facing) = site(&out, [u, v])?;
-                    if dot(normal, facing) <= 0.5 {
+                    if dot(normal, facing) <= 0.5 || turned_over(&from, &out, [u, v], normal)? {
                         return Err(refused(
                             "The surface folds over itself at this distance; its radius of curvature is smaller",
                         ));
@@ -262,6 +262,20 @@ fn interpolate(
 
 /// Point and unit normal. At a pole and at a full knot, where the surface has
 /// no derivatives of its own, the normal is the one right beside.
+/// Whether the surface has passed its own center: both directions run backwards then,
+/// so that the normal is the old one.
+fn turned_over(from: &Surface, out: &Surface, [u, v]: [f64; 2], normal: V3) -> Result<bool> {
+    let [old, new] = [from, out].map(|s| s.evaluate_validated(u, v));
+    let (old, new) = (old?, new?);
+    let (Some((u0, v0)), Some((u1, v1))) = (old.first_derivatives(), new.first_derivatives())
+    else {
+        return Ok(false);
+    };
+    let across = |a: V3, b: V3| dot(cross(a, b), normal);
+    // The trace of the map from the old tangents to the new ones, over a positive area.
+    Ok((across(u1, v0) + across(u0, v1)) * across(u0, v0) < 0.)
+}
+
 pub(super) fn site(surface: &Surface, [u, v]: [f64; 2]) -> Result<(V3, V3)> {
     // An authored trim may pass the edge of a patch by a rounding error.
     let [du, dv] = section::domains(surface);

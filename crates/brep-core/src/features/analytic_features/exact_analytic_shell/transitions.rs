@@ -6,6 +6,9 @@ use crate::imprint_pipeline::cavity;
 use crate::intersections::sphere_sphere::recognize_any;
 use crate::intersections::{recognize_cone, recognize_cylinder, recognize_torus};
 
+/// Work on moving all walls of a body.
+const WALL_WORK: usize = 50_000_000;
+
 pub const MITER_SHELL_CAPABILITY: &str = "miter-shell/1";
 
 /// A signed support offset. Selected cap planes stay at the original level.
@@ -130,22 +133,29 @@ pub fn miter_shell(
             crate::operations::thick_grid::shell(source, &open, thickness, inward, max_cells)?;
         (r, "orthogonal_miter_verified_plane_arrangement")
     } else {
-        if source
-            .faces
-            .iter()
-            .any(|f| f.surface.degree_u != 1 || f.surface.degree_v != 1)
-        {
-            return Err(refuse(
-                SHELL_MIXED_OPENING_REFUSED,
-                "Unrecognized curved shell support",
-            ));
+        let flat = |f: &crate::Face| f.surface.degree_u == 1 && f.surface.degree_v == 1;
+        let convex = (source.faces.iter().all(flat)
+            && crate::operations::convex_planes(source).is_ok())
+        .then(|| {
+            if inward {
+                crate::operations::shell_planar(source, &open, thickness)
+            } else {
+                crate::operations::shell_planar_outward(source, &open, thickness)
+            }
+        });
+        match convex {
+            Some(Ok(r)) => (r, "convex_support_plane_miter"),
+            Some(Err(e)) if e.code == "BREP_INVALID_SELECTION" => return Err(e),
+            // The planes hold no cavity, unless this body is one of many small faces.
+            Some(Err(_)) => (
+                moved_walls(source, &open, d).map_err(|_| collapsed())?,
+                "walls_moved_along_their_normals",
+            ),
+            None => (
+                moved_walls(source, &open, d)?,
+                "walls_moved_along_their_normals",
+            ),
         }
-        let r = if inward {
-            crate::operations::shell_planar(source, &open, thickness)
-        } else {
-            crate::operations::shell_planar_outward(source, &open, thickness)
-        }?;
-        (r, "convex_support_plane_miter")
     };
     if body.is_empty() {
         return Err(collapsed());
@@ -165,6 +175,163 @@ pub fn miter_shell(
         scale,
         "BREP_ANALYTIC_SHELL_AUDIT_REFUSED",
     )
+}
+
+/// The space between the body and the same body with all walls but the open ones moved
+/// along their normals.
+fn moved_walls(source: &Model, open: &[usize], d: f64) -> Result<Model> {
+    if open.is_empty() && d < 0. && narrowest(source) <= -2. * d {
+        return Err(collapsed());
+    }
+    match kept_walls(source, open, d) {
+        Err(e) if e.code == SHELL_REFUSED => {
+            if d < 0.
+                && let Some(inner) = super::rounded::inside(source, open, -d)?
+            {
+                return if open.is_empty() {
+                    closed(source, &inner, true)
+                } else {
+                    crate::boolean(source, &inner, "difference")
+                };
+            }
+            let Some((sharp, open)) = without_small_rounds(source, open, d) else {
+                return Err(e);
+            };
+            // A round no larger than the wall leaves a sharp edge on its other side.
+            let Ok(moved) = shifted(&sharp, &open, d) else {
+                return Err(e);
+            };
+            if !open.is_empty() {
+                let [big, small] = if d < 0. {
+                    [source, &moved]
+                } else {
+                    [&moved, source]
+                };
+                return crate::boolean(big, small, "difference");
+            }
+            closed(source, &moved, d < 0.)
+        }
+        other => other,
+    }
+}
+
+fn shifted(source: &Model, open: &[usize], d: f64) -> Result<Model> {
+    use crate::direct_edit::{FaceShift, shift_faces};
+    let walls: Vec<usize> = (0..source.faces.len())
+        .filter(|f| !open.contains(f))
+        .collect();
+    let budget = nurbs_core::foundation::guards::Budget::with_iterations(WALL_WORK)?;
+    let moved = shift_faces(source, &walls, FaceShift::Normal(d), &budget).map_err(|e| {
+        let message = format!("A wall of this thickness could not be built: {}", e.message);
+        refuse(SHELL_REFUSED, &message)
+    })?;
+    if moved.moved_faces.iter().any(|f| open.contains(f)) {
+        return Err(refuse(
+            SHELL_REFUSED,
+            "An open face joins its neighbour smoothly; open that one as well",
+        ));
+    }
+    Ok(moved.model)
+}
+
+fn kept_walls(source: &Model, open: &[usize], d: f64) -> Result<Model> {
+    let moved = shifted(source, open, d)?;
+    let [big, small] = if d < 0. {
+        [source, &moved]
+    } else {
+        [&moved, source]
+    };
+    if let Some(layer) = super::layer::between(source, big, small, open)?
+        && layer.validate().is_ok()
+    {
+        return Ok(layer);
+    }
+    if open.is_empty() {
+        return closed(source, &moved, d < 0.);
+    }
+    crate::boolean(big, small, "difference")
+}
+
+pub(super) fn flat_normal(face: &crate::Face) -> Option<([f64; 3], f64)> {
+    let s = &face.surface;
+    let net = &s.control_points;
+    if [s.degree_u, s.degree_v] != [1, 1] || [net.len(), net[0].len()] != [2, 2] {
+        return None;
+    }
+    let corner = |i: usize, j: usize| net[i][j].first_chunk::<3>().copied();
+    let (o, u, v) = (corner(0, 0)?, corner(1, 0)?, corner(0, 1)?);
+    let n = unit3(cross3(sub3(u, o), sub3(v, o)))?;
+    Some((n, dot3(n, o)))
+}
+
+/// Upper bound of the size along the axes and across the flat faces.
+fn narrowest(source: &Model) -> f64 {
+    let points = || {
+        (source.faces.iter())
+            .flat_map(|f| f.surface.control_points.iter().flatten())
+            .filter_map(|p| p.first_chunk::<3>().copied())
+    };
+    let flat = (source.faces.iter()).filter_map(|f| flat_normal(f).map(|(n, _)| n));
+    let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    (axes.into_iter().chain(flat))
+        .map(|n| {
+            let [low, high] = points().fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], p| {
+                let x = dot3(p, n);
+                [a.min(x), b.max(x)]
+            });
+            high - low
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The body with the rounded edges sharp again that a wall of this thickness makes
+/// sharp on its other side, and the open faces in it.
+fn without_small_rounds(source: &Model, open: &[usize], d: f64) -> Option<(Model, Vec<usize>)> {
+    use crate::aag::Aag;
+    use crate::aag_fillets::find_fillet_chains;
+    use crate::direct_edit::defeature_fillet::{DefeatureFilletOptions, defeature_fillet_batch};
+    let budget = nurbs_core::foundation::guards::Budget::with_iterations(WALL_WORK).ok()?;
+    let mut aag = Aag::build(source, &budget).ok()?;
+    aag.attach_face_attrs(source, &budget).ok()?;
+    let mut chains = find_fillet_chains(source, &aag, &budget).ok()?;
+    chains.retain(|chain| {
+        let bulges = |&f: &usize| {
+            let net = &source.faces[f].surface.control_points;
+            let p = &net[net.len() / 2][net[0].len() / 2];
+            let at = [(f, [p[0], p[1], p[2]])];
+            crate::surface_values::surface_values(source, &at, [0., 0., 1.])
+                .ok()
+                .and_then(|v| v[0].curvatures)
+                .is_some_and(|k| (k[0] + k[1]) * d < 0.)
+        };
+        chain.radius_max <= d.abs() * (1. + 1e-6)
+            && chain.faces.iter().all(bulges)
+            && !chain.faces.iter().any(|f| open.contains(f))
+    });
+    if chains.is_empty() {
+        return None;
+    }
+    let options = DefeatureFilletOptions { atomic: true };
+    let sharp = defeature_fillet_batch(source, &chains, options, &budget)
+        .ok()?
+        .model;
+    // The other faces keep their order and their planes.
+    let gone = |f: usize| {
+        (chains.iter().flat_map(|c| &c.faces))
+            .filter(|g| **g < f)
+            .count()
+    };
+    let kept: Vec<usize> = open.iter().map(|&f| f - gone(f)).collect();
+    let same = open.iter().zip(&kept).all(|(&f, &g)| {
+        let site = |model: &Model, f: usize| model.faces.get(f).and_then(flat_normal);
+        match (site(source, f), site(&sharp, g)) {
+            (Some((n, x)), Some((m, y))) => {
+                dot3(n, m) > 1. - 1e-9 && (x - y).abs() <= 8. * source.tolerance_mm
+            }
+            _ => false,
+        }
+    });
+    same.then_some((sharp, kept))
 }
 
 fn check_support(error: f64, source: &Model) -> Result<()> {

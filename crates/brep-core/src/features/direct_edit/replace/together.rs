@@ -97,9 +97,23 @@ pub fn shift_faces(
     }
     let mut guard = budget.guard("shift-faces");
     guard.check()?;
-    let mut work = Together::new(source, faces, shift, &mut guard)?;
-    work.corners(&mut guard)?;
-    let (staged, changed) = work.staged(&mut guard)?;
+    let mut placed = |far: f64| -> Result<_> {
+        let mut work = Together::new(source, faces, (shift, far), &mut guard)?;
+        work.corners(&mut guard)?;
+        let staged = work.staged(&mut guard)?;
+        Ok((work, staged))
+    };
+    // Flat neighbours are continued farther only where that is not enough: numbers on a
+    // much larger plane are less exact.
+    let mut found = placed(1.);
+    if !matches!(shift, FaceShift::Turn(..)) {
+        for far in FARTHER {
+            if found.as_ref().is_err_and(|e| e.code == REPLACE_UNSUPPORTED) {
+                found = placed(far).or(found);
+            }
+        }
+    }
+    let (work, (staged, changed)) = found?;
     let tally = certify(&staged, &changed, None, work.tolerance, &mut guard)?;
     let class = classify_surface(
         &source.faces[first].surface,
@@ -128,6 +142,9 @@ pub fn shift_faces(
     })
 }
 
+/// Widths by which flat neighbours are continued for a face that moves far.
+const FARTHER: [f64; 2] = [8., 100.];
+
 struct Together<'a> {
     source: &'a Model,
     uses: BTreeMap<usize, Vec<Use>>,
@@ -145,20 +162,21 @@ struct Together<'a> {
     shares: BTreeMap<usize, [f64; 2]>,
     tolerance: f64,
     deviation: f64,
+    far: f64,
 }
 
 impl<'a> Together<'a> {
     fn new(
         source: &'a Model,
         faces: &[usize],
-        shift: FaceShift,
+        (shift, far): (FaceShift, f64),
         guard: &mut BudgetGuard,
     ) -> Result<Self> {
         let uses = uses(source);
         let group = smooth_group(source, faces, &uses, guard)?;
-        let shift = match shift {
-            FaceShift::Normal(d) => tips_along(source, &group, d, &uses, guard)?.unwrap_or(shift),
-            _ => shift,
+        let tips = match shift {
+            FaceShift::Normal(d) => tips_along(source, &group, d, &uses, guard)?,
+            _ => BTreeMap::new(),
         };
         let mut base = source.clone();
         let (mut targets, mut beside) = (BTreeMap::new(), BTreeMap::new());
@@ -169,6 +187,7 @@ impl<'a> Together<'a> {
             } else {
                 1.
             };
+            let shift = tips.get(&f).map_or(shift, |v| FaceShift::Vector(*v));
             let image = |p: V3, n: V3| match shift {
                 FaceShift::Normal(d) => add(p, mul(n, d * sign)),
                 FaceShift::Vector(v) => add(p, v),
@@ -188,7 +207,7 @@ impl<'a> Together<'a> {
                 deviation = deviation.max(off);
                 new
             };
-            targets.insert(f, Carrier::new(&new)?);
+            targets.insert(f, Carrier::reaching(&new, far)?);
             base.faces[f].surface = new;
         }
         let (mut rims, mut seams) = (BTreeMap::new(), BTreeSet::new());
@@ -220,7 +239,7 @@ impl<'a> Together<'a> {
                     let pair = if own { [one, two] } else { [two, one] };
                     let other = pair[1][0];
                     if let std::collections::btree_map::Entry::Vacant(slot) = beside.entry(other) {
-                        slot.insert(Carrier::new(&source.faces[other].surface)?);
+                        slot.insert(Carrier::reaching(&source.faces[other].surface, far)?);
                     }
                     rims.insert(edge, pair);
                 }
@@ -238,6 +257,7 @@ impl<'a> Together<'a> {
             shares: BTreeMap::new(),
             tolerance: source.tolerance_mm * 8.,
             deviation,
+            far,
         };
         for &edge in &work.seams {
             guard.tick()?;
@@ -392,7 +412,7 @@ impl<'a> Together<'a> {
             }
             for face in self.goals(e, &rims) {
                 let goal = self.carrier(face);
-                let (share, uv) = reach(curve, end, goal)?.ok_or_else(|| {
+                let (share, uv) = reach(curve, end, goal, self.far)?.ok_or_else(|| {
                     refused(format!(
                         "Edge {e} does not reach the new boundary at face {face}"
                     ))
@@ -435,6 +455,7 @@ impl<'a> Together<'a> {
             carriers: [self.carrier(own[0]), self.carrier(other[0])],
             old: &self.source.edges[edge].curve,
             shift,
+            common: [0.; 3],
             stations: Vec::new(),
             touches: Vec::new(),
         }
@@ -545,45 +566,59 @@ fn uses(source: &Model) -> BTreeMap<usize, Vec<Use>> {
     uses
 }
 
-/// A cone with its tip on the face: the parallel cone is the same one moved
-/// along the axis, and has a tip again.
+/// Cones with their tip on the body: the parallel cone is the same one moved
+/// along the axis, and has a tip again. By face, how far it moves.
 fn tips_along(
     source: &Model,
     group: &BTreeSet<usize>,
     distance: f64,
     uses: &BTreeMap<usize, Vec<Use>>,
     guard: &mut BudgetGuard,
-) -> Result<Option<FaceShift>> {
-    let tip = uses
-        .iter()
-        .any(|(&e, uses)| source.edges[e].degenerate && uses.iter().any(|u| group.contains(&u[0])));
-    if !tip {
-        return Ok(None);
-    }
-    let mut by: Option<V3> = None;
-    for &f in group {
-        guard.tick()?;
-        let surface = &source.faces[f].surface;
-        let budget = Budget::new(1_000_000, 8, 10_000)?;
-        let class = classify_surface(surface, source.tolerance_mm.max(1e-7), &budget)?;
-        let (SurfaceClass::Cone, Some(axis)) = (class.class, class.axis) else {
-            return Ok(None);
-        };
-        let [[a, b], [c, d]] = super::section::domains(surface);
-        let (_, normal) = site(surface, [a + 0.3 * (b - a), c + 0.4 * (d - c)])?;
-        let sign = if face_use_reversed(source, f) {
-            -1.
-        } else {
-            1.
-        };
-        let slope = dot(normal, axis.direction) * sign;
-        let vector = mul(axis.direction, distance / slope);
-        if by.is_some_and(|by| dist(by, vector) > source.tolerance_mm) {
-            return Ok(None);
+) -> Result<BTreeMap<usize, V3>> {
+    let mut found = BTreeMap::new();
+    for (_, uses_here) in uses.iter().filter(|(e, _)| source.edges[**e].degenerate) {
+        for &[f, ..] in uses_here {
+            if !group.contains(&f) || found.contains_key(&f) {
+                continue;
+            }
+            // Together with the faces that continue the cone, if these are the same one.
+            let around = smooth_group(source, &[f], uses, guard)?;
+            let ways = (around.iter())
+                .map(|&f| cone_shift(source, f, distance, guard))
+                .collect::<Result<Vec<_>>>()?;
+            let Some(ways) = ways.into_iter().collect::<Option<Vec<V3>>>() else {
+                continue;
+            };
+            if (ways.iter()).all(|way| dist(*way, ways[0]) <= source.tolerance_mm) {
+                found.extend(around.into_iter().map(|f| (f, ways[0])));
+            }
         }
-        by = by.or(Some(vector));
     }
-    Ok(by.map(FaceShift::Vector))
+    Ok(found)
+}
+
+fn cone_shift(
+    source: &Model,
+    face: usize,
+    distance: f64,
+    guard: &mut BudgetGuard,
+) -> Result<Option<V3>> {
+    guard.tick()?;
+    let surface = &source.faces[face].surface;
+    let budget = Budget::new(1_000_000, 8, 10_000)?;
+    let class = classify_surface(surface, source.tolerance_mm.max(1e-7), &budget)?;
+    let (SurfaceClass::Cone, Some(axis)) = (class.class, class.axis) else {
+        return Ok(None);
+    };
+    let [[a, b], [c, d]] = super::section::domains(surface);
+    let (_, normal) = site(surface, [a + 0.3 * (b - a), c + 0.4 * (d - c)])?;
+    let sign = if face_use_reversed(source, face) {
+        -1.
+    } else {
+        1.
+    };
+    let slope = dot(normal, axis.direction) * sign;
+    Ok(Some(mul(axis.direction, distance / slope)))
 }
 
 /// The faces and everything that continues them without an edge to feel.

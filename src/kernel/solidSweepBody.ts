@@ -8,6 +8,7 @@ import type { SweepGuideReport } from './sweepGuide'
 import {
   booleanNurbsBrep,
   createMiterBrepProfileBody,
+  createPathSweepBrep,
   createProgressiveMiterBrepProfileBody,
   tessellateNurbsBrep,
   type NurbsBrep,
@@ -33,6 +34,8 @@ export interface SolidSweepBodyOptions {
   guideId?: string
   /** The profile also grows with the distance to the guide. */
   guideScaled?: boolean
+  /** Hollow body with walls of this thickness, in mm; zero gives a full one. */
+  wall?: number
 }
 
 /** Most turns one sweep may make, in degrees. */
@@ -54,7 +57,8 @@ function curveById(document: DirectDocument, id: string, reversed: boolean): Nur
 
 /**
  * Solid sweep tool: the closed profile is carried along a polyline path with mitred stations
- * and capped at both ends. Arc, circle and spline paths go through `buildSmoothSweepToolBrep`.
+ * and capped at both ends. A path of lines and arcs that join smoothly gives exact walls;
+ * splines, and curved paths with a twist or a guide, go through `buildSmoothSweepToolBrep`.
  * The profile stays where it was drawn and must lie in the plane normal to the path start.
  * A twisted polyline sweep is refined by the kernel until its walls are proved to stay within
  * the path tolerance.
@@ -63,7 +67,7 @@ export function buildSweepToolBrep(
   document: DirectDocument,
   options: Pick<
     SolidSweepBodyOptions,
-    'profileId' | 'pathId' | 'reversed' | 'pathTolerance' | 'twist' | 'guideId' | 'guideScaled'
+    'profileId' | 'pathId' | 'reversed' | 'pathTolerance' | 'twist' | 'guideId' | 'guideScaled' | 'wall'
   >,
   onGuide?: (report: SweepGuideReport) => void,
 ): NurbsBrep {
@@ -83,7 +87,12 @@ export function buildSweepToolBrep(
     throw new DirectInputError('DIRECT_SURFACE_INPUTS', 'A solid sweep needs a closed profile curve.', undefined, [
       options.profileId,
     ])
-  // C9: arc, circle and spline paths are sampled to a chordal tolerance and the profile is
+  if (!((options.pathTolerance ?? DEFAULT_SWEEP_PATH_TOLERANCE_MM) > 0))
+    throw new DirectInputError('DIRECT_SWEEP_PATH', 'The path tolerance must be positive.', undefined, [options.pathId])
+  const wall = options.wall ?? 0
+  const exact = exactSweep(profile, path, wall, [options.profileId, options.pathId], !twist && !options.guideId)
+  if (exact) return exact
+  // C9: spline paths are sampled to a chordal tolerance and the profile is
   // carried along them with a rotation-minimizing frame.
   const smooth = (guide?: SweepGuide) =>
     buildSmoothSweepToolBrep(profile, path, [options.profileId, options.pathId], options.pathTolerance, twist, guide)
@@ -136,6 +145,43 @@ export function buildSweepToolBrep(
     if (twist)
       throw new DirectInputError('DIRECT_SWEEP_TWIST', String(error), 'sweepTwist', [options.profileId, options.pathId])
     throw error
+  }
+}
+
+/** The exact body along lines and arcs, or nothing where the other ways of sweeping are needed. */
+function exactSweep(
+  profile: NurbsCurve,
+  path: NurbsCurve,
+  wall: number,
+  ids: [string, string],
+  plain: boolean,
+): NurbsBrep | null {
+  const refuse = (message: string) => new DirectInputError('DIRECT_SWEEP_WALL', message, 'sweepWall', ids)
+  if (!(wall >= 0)) throw refuse('The wall thickness must be positive.')
+  if (!plain) {
+    if (wall) throw refuse('A wall thickness cannot be combined with a twist or a guide.')
+    return null
+  }
+  if (!wall && path.degree === 1 && !path.periodic) return null
+  try {
+    return createPathSweepBrep([[profile]], [path], wall || undefined)
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error)
+    if (text.includes('not made of straight lines')) {
+      if (wall) throw refuse('Walls of a given thickness need a path of lines and arcs that join smoothly.')
+      return null
+    }
+    if (/centre of a bend|cross itself|comes back turned/.test(text))
+      throw new DirectInputError('DIRECT_SWEEP_PATH', text, undefined, [ids[1]])
+    if (text.includes('plane across'))
+      throw new DirectInputError(
+        'DIRECT_SURFACE_INPUTS',
+        'The profile must lie in the plane normal to the path at its start.',
+        undefined,
+        ids,
+      )
+    if (wall) throw refuse(text)
+    return null
   }
 }
 

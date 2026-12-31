@@ -299,7 +299,7 @@ impl<'a> Strip<'a> {
                 };
                 guard.tick()?;
                 let target = &self.carriers[&across];
-                let (share, uv) = reach(&edge.curve, end, target)?.ok_or_else(|| {
+                let (share, uv) = reach(&edge.curve, end, target, 1.)?.ok_or_else(|| {
                     refused(format!(
                         "Edge {e} does not reach face {across} on the other side of the strip"
                     ))
@@ -347,6 +347,7 @@ impl<'a> Strip<'a> {
             carriers: [far, near],
             old,
             shift,
+            common: [0.; 3],
             stations: Vec::new(),
             touches: Vec::new(),
         }

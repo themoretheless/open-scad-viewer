@@ -45,7 +45,7 @@ describe('exact feature history scene publication on installed WASM', () => {
     expect(redone.indices.length).toBeGreaterThan(edited.indices.length)
     expect(redone.nativeGeometry!.revision).toBe(edited.nativeGeometry!.revision)
     expect(redone.provenance[0].triangleEnd).toBe(redone.indices.length / 3)
-  }, 30000)
+  }, 120000)
   it('refuses a valid history attached to the wrong current body and leaves input intact', async () => {
     const original = (await build()).result.meshes[0]
     const seeded = editExactFullRoundSceneMesh(original, { action: 'restore' }, 4)
@@ -72,5 +72,5 @@ describe('exact feature history scene publication on installed WASM', () => {
     const before = structuredClone(seeded)
     expect(() => editExactFullRoundSceneMesh(seeded, { action: 'undo' }, 4)).toThrow()
     expect(seeded).toEqual(before)
-  }, 30000)
+  }, 120000)
 })

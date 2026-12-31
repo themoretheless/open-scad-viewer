@@ -348,22 +348,33 @@ export const extrudeBrepPolygon = (
   holes: [number, number][][] = [],
 ): NurbsBrep => callGeometryRust('brep_nurbs_extrude_polygon', { profile, holes, zMin, zMax })
 /** Planar-triangulated construction, not a smooth NURBS loft. */
-/** Native bilinear side patches between admitted parallel convex sections. */
+/** Native bilinear side patches between admitted parallel convex sections; with guides a smooth wall that follows them. */
 export const createRuledSketchLoft = (
   sketches: DirectSketch[],
   ids: string[],
+  guides: NurbsCurve[][] = [],
 ): { brep: NurbsBrep; mesh: PolygonMesh } => {
-  const r = callGeometryRust<{ brep: NurbsBrep; mesh: PolygonMesh }>('cad_ruled_sketch_loft', { sketches, ids })
+  const r = callGeometryRust<{ brep: NurbsBrep; mesh: PolygonMesh }>('cad_ruled_sketch_loft', { sketches, ids, guides })
   normalizePolygonMesh(r.mesh)
   return r
 }
 export const createRuledBrepLoft = (sections: [number, number, number][][]): NurbsBrep =>
   callGeometryRust('brep_nurbs_ruled_loft', { sections })
-/** Every section is a list of closed outlines and holes; each outline leads to the nearest one of the next section. */
-export const createProfileBrepLoft = (sections: NurbsCurve[][][], heights: number[]): NurbsBrep =>
-  callGeometryRust('brep_nurbs_profile_loft', { sections, heights })
+/** Every section is a list of closed outlines and holes; each outline leads to the nearest one of the next section.
+ * With guides, chains of curves in space, every section is one outline and the smooth wall follows them. */
+export const createProfileBrepLoft = (
+  sections: NurbsCurve[][][],
+  heights: number[],
+  guides: NurbsCurve[][] = [],
+): NurbsBrep => callGeometryRust('brep_nurbs_profile_loft', { sections, heights, guides })
 export const createFacetedBrepLoft = (sections: [number, number, number][][]): NurbsBrep =>
   callGeometryRust('brep_nurbs_faceted_loft', { sections })
+/**
+ * Exact solid along lines and arcs that join smoothly. The closed loops lie across the start of the
+ * path; `wallMm` keeps a layer of this thickness along their boundary.
+ */
+export const createPathSweepBrep = (loops: NurbsCurve[][], path: NurbsCurve[], wallMm?: number): NurbsBrep =>
+  callGeometryRust('brep_nurbs_path_sweep', { loops, path, ...(wallMm === undefined ? {} : { wallMm }) })
 /** Planar-triangulated polyline sweep, not an analytic pipe. */
 export const createFacetedBrepSweep = (
   profile: [number, number][],

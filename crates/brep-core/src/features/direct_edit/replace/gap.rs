@@ -311,7 +311,7 @@ impl<'a> Meeting<'a> {
                 }
                 let (share, point) = if let Some((_, f)) = best {
                     let carrier = &self.carriers[&f];
-                    let found = reach(curve, end, carrier).map_err(blame)?;
+                    let found = reach(curve, end, carrier, 1.).map_err(blame)?;
                     let (share, uv) = found.ok_or_else(|| {
                         blame(refused(format!(
                             "Edge {e} does not reach face {f} across a gap"
@@ -319,7 +319,7 @@ impl<'a> Meeting<'a> {
                     })?;
                     (share, carrier.jet(uv).map_err(blame)?[0])
                 } else if let Some(fence) = self.fence(v).map_err(blame)? {
-                    let found = reach(curve, end, &fence).map_err(blame)?;
+                    let found = reach(curve, end, &fence, 1.).map_err(blame)?;
                     let (share, uv) = found.ok_or_else(|| {
                         blame(refused(format!("Edge {e} does not lead across a gap")))
                     })?;
@@ -540,6 +540,7 @@ impl<'a> Meeting<'a> {
                 carriers: [carriers[1]; 2],
                 old: &curve,
                 shift: [[0.; 3]; 2],
+                common: [0.; 3],
                 stations,
                 touches: Vec::new(),
             };
@@ -552,6 +553,7 @@ impl<'a> Meeting<'a> {
                 carriers,
                 old,
                 shift,
+                common: [0.; 3],
                 stations: Vec::new(),
                 touches: Vec::new(),
             };

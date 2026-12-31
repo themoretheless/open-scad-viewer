@@ -6,6 +6,8 @@ pub mod defects;
 pub mod edge_chords;
 pub mod face_curvature;
 pub(crate) mod model_validation;
+#[cfg(feature = "codec")]
+pub mod seams;
 pub mod sewn_relation;
 pub mod shell_distance;
 pub mod shell_nesting;
@@ -14,6 +16,7 @@ pub mod shell_relation;
 pub mod shell_thickness;
 pub mod solid_audit;
 pub mod solid_distance;
+pub mod surface_values;
 pub mod through_wall;
 pub mod through_wall_cylinder;
 pub mod volume_validity;

@@ -377,3 +377,82 @@ fn a_slanted_parting_line_ends_at_its_walls() {
         assert!((volume(&report) - 480.).abs() < 1e-6, "{slope} {rim}");
     }
 }
+
+#[test]
+fn a_gap_closes_up_to_the_limit_and_not_beyond() {
+    let size = [30., 20., 10.];
+    // Two sides that both stop short of an edge by 0.05.
+    let wide = 0.05 * 2f64.sqrt();
+    let open = joined(&sides(size, 0.05));
+    let below = close(&open, wide * 0.999);
+    assert_eq!((below.met.len(), below.sewn_edges), (0, 0));
+    assert_eq!(below.model, open);
+    for limit in [wide * (1. + 1e-9), wide * 1.5] {
+        let done = close(&open, limit);
+        assert_eq!(done.met.len(), 12);
+        assert!((volume(&done) - 6000.).abs() < 1e-6);
+    }
+    // Narrower than the tolerance of the model: sewn as it is.
+    let near = close(&joined(&sides(size, 2e-7)), 0.1);
+    assert!((volume(&near) - 6000.).abs() < 1e-3);
+    // A drawing in inches keeps its proportions.
+    let inch = |v: f64| v * 25.4;
+    let done = close(&joined(&sides(size.map(inch), inch(0.05))), inch(0.1));
+    assert!((volume(&done) / 25.4f64.powi(3) - 6000.).abs() < 1e-6);
+}
+
+#[test]
+fn closing_twice_changes_nothing() {
+    let once = close(&joined(&sides([30., 20., 10.], 0.05)), 0.1);
+    volume(&once);
+    let twice = close(&once.model, 0.1);
+    assert_eq!((twice.met.len(), twice.sewn_edges), (0, 0));
+    assert_eq!(twice.model, once.model);
+}
+
+#[test]
+fn a_thin_wall_is_never_closed_upon_itself() {
+    for thick in [0.3, 0.15, 0.08] {
+        let done = close(&joined(&sides([30., 20., thick], 0.01)), 0.1);
+        let faces = done.model.faces.len();
+        assert_eq!(faces, 6, "{thick}: a side went");
+        if done.free_edges == 0 {
+            assert!((volume(&done) - 600. * thick).abs() < 1e-6, "{thick}");
+        } else {
+            assert!(
+                !done.skipped.is_empty(),
+                "{thick}: left open without a reason"
+            );
+        }
+    }
+    let done = close(&joined(&sides([30., 20., 0.3], 0.01)), 0.1);
+    assert!((volume(&done) - 180.).abs() < 1e-6);
+}
+
+#[test]
+fn boxes_seen_from_inside_and_a_face_turned_over() {
+    let near = sides([10., 8., 6.], 0.05);
+    let far = near.iter().map(|side| {
+        let mut side = side.clone();
+        for p in side.control_points.iter_mut().flatten() {
+            p[0] += 40.;
+        }
+        side
+    });
+    let mut source = joined(&near.iter().cloned().chain(far).collect::<Vec<_>>());
+    for face in source.shells.iter_mut().flat_map(|s| &mut s.faces) {
+        face.reversed = !face.reversed;
+    }
+    let report = close(&source, 0.2);
+    assert_eq!(report.not_solid, None);
+    assert_eq!(report.model.bodies.len(), 2);
+    let mass = brep_core::analysis::mass_properties(&report.model, 1e-6, 500_000).unwrap();
+    assert!((mass.signed_volume_mm3 - 960.).abs() < 1e-8);
+    // One face against the others leaves the box open, and the reason is told.
+    let mut source = joined(&near);
+    let face = &mut source.shells[1].faces[0];
+    face.reversed = !face.reversed;
+    let report = close(&source, 0.2);
+    assert!(report.free_edges > 0);
+    assert!(report.not_solid.unwrap().contains("opposite sides"));
+}

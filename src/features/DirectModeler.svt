@@ -48,7 +48,7 @@ import solidLayout from '../../forma-studio/project/viewport/solid-workbench.jso
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, BodySeamsPanel, SurfaceMapPanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -134,7 +134,12 @@ import { MESH_EXPORT_FORMATS, MESH_FORMAT_LABELS } from '../exchange/meshConvert
 import { solidDocumentToMeshDocument } from '../kernel/solidBridge'
 import type {SolidBrepToolOptions} from '../kernel/solidBrepTool'
 import type {BrepMassBounds} from '../kernel/geometry/brep/massBounds'
+import type {BrepFillReport} from '../kernel/geometry/brep/fillHoles'
 import type {BrepGapReport} from '../kernel/geometry/brep/closeGaps'
+import type {FaceSeam} from '../kernel/geometry/brep/faceSeams'
+import type {SeamLimits} from '../kernel/surfaceShape'
+import {SEAM_COLORS,shownSeams} from '../app/bodySeams'
+import {useSurfaceMap} from './directModeler/useSurfaceMap'
 import {formatEnclosure} from '../app/provenInterval'
 import type {SolidNurbsEditOptions} from '../kernel/solidNurbsEdit'
 import { type SolidNurbsCurve } from '../kernel/solidNurbs'
@@ -508,7 +513,7 @@ function setProfileTarget(id:string){
 const pointTrimPick=shallowRef<{point:[number,number];matrix:NurbsScreenProjection;radius:number}|null>(null)
 const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'full-round'|'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'live-pattern'|'push'|'hole'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|'profile-xor'|null>(null)
 const loftPreviewId=ref(''),surfaceInputs=ref<string[]>([]),surfaceReversed=ref<boolean[]>([])
-const advanced=ref({radiusB:10,rotation:0,axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTwist:0,sweepGuide:'',sweepGuideScaled:false,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundSourceId:'',fullRoundSourceScaleZ:1,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
+const advanced=ref({radiusB:10,rotation:0,axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTwist:0,sweepWall:0,sweepGuide:'',sweepGuideScaled:false,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundSourceId:'',fullRoundSourceScaleZ:1,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
 const brepSegments=ref(4),filletSegments=ref(12)
 const revolveGeometry=ref<'faceted'|'exact'>('faceted')
 function setPickedEdge(index:number){edgeIndex.value=index;edgeIndexes.value=updateEdgeSelection(edgeIndexes.value,index);advancedOp.value=null}
@@ -586,7 +591,7 @@ function startVertexDrag(e:PointerEvent,index:number){
  svg.setPointerCapture(e.pointerId)
 }
 const nativeNurbsWorker=createSolidPreviewWorker(),nativeNurbsPending=ref(false)
-const nativeBrepMode=ref<'mass'|'massBounds'|'mesh'|'closeGaps'|null>(null)
+const nativeBrepMode=ref<'mass'|'massBounds'|'mesh'|'closeGaps'|'showGaps'|'fillHoles'|'seams'|'surfaceMap'|'surfaceProbe'|null>(null)
 let nativeNurbsGeneration=0
 const gizmoWorker=createSolidPreviewWorker(),gizmoPending=ref(false)
 let gizmoEpoch=0,gizmoRevision=0,gizmoRunning=false,gizmoPublishing=false,gizmoHistoryPending=false
@@ -981,11 +986,20 @@ function resetWorkplane() { cancelGesture();activePlane.value=xyPlane();workplan
 const { manifoldMetrics, manifoldMetricsPending, manifoldMetricsRevision, manifoldMetricsRetryVisible, manifoldMetricsExportPending, manifoldMetricsExportError, exportManifoldMetrics, volumeDistanceOpen, volumeContact, materialPathOpen, materialPathOverlay, measurementOpen, measureTarget, measureA, measureB, curveParameter, formatMeasurement, clearanceOpen, clearanceRevision, clearanceRetryVisible, measurementTarget, clearanceMeasurement, clearancePending, measurementPending, curvaturePending, vertexAValid, vertexBValid, curveParameterValid, measurementRevision, curvatureRevision, measurementRetryVisible, curvatureRetryVisible, measurement, curvatureMeasurement, edgeDistanceOpen, edgeDistanceA, edgeDistanceB, edgeDistanceBudget, edgeDistanceRevision, edgeDistanceRetryVisible, edgeDistancePending, edgeDistance, faceDistanceOpen, faceDistanceA, faceDistanceB, faceDistanceBudget, faceDistanceRevision, faceDistanceRetryVisible, faceDistancePending, faceDistance, shellDistanceOpen, shellDistanceBudget, shellDistanceRevision, shellDistanceRetryVisible, shellDistancePending, shellDistance } = useMeasurements({ document, edgeIndex, label, props, selectedBody, selectedBodies, selection })
 const { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints } = useDiagnostics({ document, label, props, selectedBody })
 const brepMass=shallowRef<BrepMassProperties|null>(null),brepMassBounds=shallowRef<BrepMassBounds|null>(null)
-const gapReport=shallowRef<BrepGapReport|null>(null),maxGapMm=ref(0.1)
+const fillReport=shallowRef<BrepFillReport|null>(null),gapReport=shallowRef<BrepGapReport|null>(null),maxGapMm=ref(0.1)
+const gapLines=shallowRef<{free:number[][][];left:number[][][];report:BrepGapReport}|null>(null)
 const openBrep=computed(()=>!!selectedBody.value?.brep?.shells.some(s=>!s.closed))
 watch(selectedBody,()=>{brepMass.value=null;brepMassBounds.value=null})
-watch(selection,()=>{gapReport.value=null})
-function closeSelectedGaps(){gapReport.value=null;void runNativeBrep({kind:'closeGaps',id:selection.value,maxGapMm:maxGapMm.value})}
+watch([selection,maxGapMm,document],()=>{gapLines.value=null})
+const bodySeams=shallowRef<FaceSeam[]|null>(null),sharpSeamDeg=ref(20)
+const seamLines=computed(()=>bodySeams.value?shownSeams(bodySeams.value,sharpSeamDeg.value):[])
+watch([selection,document],()=>{bodySeams.value=null})
+const {surfaceMap,surfaceProbe,surfaceKind,surfaceLimits,surfaceShown,surfaceFrame,showSurfaceMap,hideSurfaceMap,probeOnClick}=useSurfaceMap({camera,selection,document,busy:nativeNurbsPending,run:options=>void runNativeBrep(options)})
+function showBodySeams(asked:{reachMm:number;limits:SeamLimits}){void runNativeBrep({kind:'seams',id:selection.value,...asked})}
+watch(selection,()=>{gapReport.value=null;fillReport.value=null})
+function showSelectedGaps(){gapReport.value=null;fillReport.value=null;void runNativeBrep({kind:'showGaps',id:selection.value,maxGapMm:maxGapMm.value})}
+function fillSelectedHoles(){gapReport.value=null;fillReport.value=null;void runNativeBrep({kind:'fillHoles',id:selection.value})}
+function closeSelectedGaps(){gapReport.value=null;fillReport.value=null;void runNativeBrep({kind:'closeGaps',id:selection.value,maxGapMm:maxGapMm.value})}
 function boundSelectedBrep(){void runNativeBrep({kind:'massBounds',id:selection.value})}
 function measureSelectedBrep(){void runNativeBrep({kind:'mass',id:selection.value})}
 function retessellateSelectedBrep(){void runNativeBrep({kind:'mesh',id:selection.value,segments:brepSegments.value})}
@@ -1001,7 +1015,11 @@ async function runNativeBrep(options:Exclude<SolidBrepToolOptions,{kind:'display
   if(result.kind==='mass')brepMass.value=result.mass
   else if(result.kind==='massBounds')brepMassBounds.value=result.bounds
   else if(result.kind==='mesh')void commitInWorker(()=>result.document)
-  else if(result.kind==='closeGaps'){gapReport.value=result.report;const closed=result.document;if(closed)void commitInWorker(()=>closed)}
+  else if(result.kind==='surfaceMap')surfaceMap.value=result.map
+  else if(result.kind==='surfaceProbe')surfaceProbe.value=result.probe
+  else if(result.kind==='seams')bodySeams.value=result.seams
+  else if(result.kind==='showGaps')gapLines.value={free:result.free,left:result.left,report:result.report}
+  else if(result.kind==='closeGaps'||result.kind==='fillHoles'){if(result.kind==='closeGaps')gapReport.value=result.report;else fillReport.value=result.report;const closed=result.document;if(closed)void commitInWorker(()=>closed)}
  }catch(e){if(generation===nativeNurbsGeneration)error.value=e instanceof Error?e.message:String(e)}
  finally{if(generation===nativeNurbsGeneration){nativeNurbsPending.value=false;nativeBrepMode.value=null}}
 }
@@ -1434,6 +1452,7 @@ function cancelLongPress() { clearTimeout(longPress); longPress = undefined }
 
 /** Pointer down on the canvas itself: with the GPU layer active, resolve the surface by ray. */
 function downAt(e: PointerEvent, pane: Pane) {
+  if (pane === '3d' && e.button === 0) probeOnClick(e, position(e))
   // Shift stays in: with a body under the cursor `down` turns it into add-to-selection,
   // and only without one does it fall back to panning.
   if (pane === '3d' && gpuActive.value && e.button !== 1) {
@@ -1455,6 +1474,7 @@ function downAt(e: PointerEvent, pane: Pane) {
  * polygon under the pointer is the fallback when the ray finds nothing.
  */
 function downOnPolygon(e: PointerEvent, id: string, triangle: number) {
+  if (e.button === 0) probeOnClick(e, position(e))
   if (e.button === 0) {
     try {
       // A plain click keeps the polygon the user sees; only Alt or a repeat click cycles.
@@ -1685,7 +1705,7 @@ const extraTargetChoices=computed(()=>document.value.bodies.filter(b=>b.id!==tar
 function sweepBodyOptions(operation:string|null,a:typeof advanced.value){
  if(operation!=='nurbs-sweep'||a.sweepResult==='surface')return {}
  const [targetId='',...targetIds]=a.sweepResult==='new'?[]:[a.sweepTarget,...a.sweepExtraTargets.filter(id=>id!==a.sweepTarget)]
- return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value,pathTolerance:a.sweepPathTolerance,twist:a.sweepTwist,...(document.value.curves?.some(c=>c.id===a.sweepGuide)?{guideId:a.sweepGuide,guideScaled:a.sweepGuideScaled}:{})}}
+ return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value,pathTolerance:a.sweepPathTolerance,twist:a.sweepTwist,...(a.sweepWall&&!a.sweepGuide&&!a.sweepTwist?{wall:a.sweepWall}:{}),...(document.value.curves?.some(c=>c.id===a.sweepGuide)?{guideId:a.sweepGuide,guideScaled:a.sweepGuideScaled}:{})}}
 }
 function setSweepResult(mode:SweepResultMode){const a=advanced.value;a.sweepResult=mode;if(mode!=='surface'&&mode!=='new'&&!document.value.bodies.some(b=>b.id===a.sweepTarget))a.sweepTarget=document.value.bodies.find(b=>b.brep)?.id??document.value.bodies[0]?.id??''}
 /** C9: the shaped end holds until the height is changed by hand. */
@@ -2235,7 +2255,7 @@ const commandHint = computed(() => {
   if (advancedOp.value === 'nurbs-point-trim') return label('Задайте точку и сохраняемый конец. Зелёный — результат; Enter применяет, Esc отменяет.','Set the cut point and retained endpoint. Green is the result; Enter applies, Esc cancels.')
   if (advancedOp.value === 'nurbs-curve-match') return label('Выберите концы A и B, проверьте угловой допуск. Enter — применить, Esc — отменить.','Choose endpoints A and B and check the angular tolerance. Enter applies; Esc cancels.')
   if (advancedOp.value === 'nurbs-match') return label('A — опорная поверхность, B — изменяемая. Проверьте границы и допуск перед применением.', 'A is the reference surface; B is edited. Check the boundaries and tolerance before applying.')
-  if (advancedOp.value === 'loft') return label('Выберите сечения по порядку. Эскизы одной плоскости подряд — одно сечение.', 'Select sections in order. Sketches of one plane in a row are one section.')
+  if (advancedOp.value === 'loft') return label('Выберите замкнутые сечения по порядку. Незамкнутые эскизы и кривые станут направляющими.', 'Select closed sections in order. Open sketches and curves become guides.')
   if (cornerActive.value) return label('Выберите вершину и задайте радиус.', 'Choose a vertex and enter the radius.')
   if (solidActive.value) return label('Задайте размер и проверьте предпросмотр.', 'Enter a dimension and inspect the preview.')
   return label('Измените параметры и проверьте предпросмотр.', 'Adjust parameters and inspect the preview.')

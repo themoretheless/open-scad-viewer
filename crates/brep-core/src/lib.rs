@@ -52,7 +52,7 @@ pub use crate::features::aag_features;
 pub use crate::features::aag_fillets;
 pub use crate::features::analytic_features;
 pub use crate::features::direct_edit;
-pub use crate::boolean::trimmed_boolean::edge_finish;
+pub use crate::boolean::trimmed_boolean::{edge_finish, extent};
 pub use crate::features::drilled_hole;
 pub use crate::features::edge_tangency;
 pub use crate::features::feature_family;
@@ -82,6 +82,9 @@ pub mod coverage_verifier {
     pub use nurbs_intersect::coverage_verifier::*;
 }
 pub use crate::body_analysis::face_curvature;
+#[cfg(feature = "codec")]
+pub use crate::body_analysis::seams;
+pub use crate::body_analysis::surface_values;
 use crate::boolean::coaxial_revolution_boolean;
 use crate::boolean::cone_sphere_boolean;
 use crate::boolean::cylinder_sphere_boolean;
@@ -197,13 +200,13 @@ pub use crate::sweep_offset::sweep_retained_walls;
 pub use crate::sweep_offset::sweep_station_reconstruction;
 pub use analytic::{
     AffinePose, AffineStationLimits, AffineStationWalls, FiberedBody, FiberedBodyAttempt,
-    FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, LoftPlane, LoftSection, LoftStation, SmoothStationWalls,
+    FiberedBodyLimits, FiberedBodyReport, FiberedSource, GuidedLoft, LoftCap, LoftPlane, LoftSection, LoftStation, SmoothStationWalls,
     affine_station_walls, branching_loft, capped_loft_surfaces, capped_loft_with_caps,
     capped_loft_with_caps_checked, construct_fibered_body, cylinder, frustum, natural_section_loft,
     periodic_section_loft, progressive_affine_profile_body, progressive_authored_profile_body,
     progressive_guided_profile_body, progressive_profile_body, rational_section_loft, revolve,
     revolve_angle, revolve_region, revolve_region_angle, revolve_wire, revolve_wire_angle,
-    profile_loft, profile_loft_in_planes, ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
+    guided_loft, path_sweep, profile_loft, profile_loft_in_planes, ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
     verify_fibered_body,
 };
 pub use analytic_boolean::{BooleanCertificate, analytic_boolean, analytic_boolean_audited};

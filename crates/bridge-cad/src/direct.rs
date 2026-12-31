@@ -15,6 +15,7 @@ mod history;
 mod boss_thread;
 mod hole;
 mod lighten;
+pub(super) mod reface;
 mod simplify;
 mod tooth;
 pub(super) fn journal(v: Value) -> Result<Value> {
@@ -137,6 +138,7 @@ fn fields(edit: &Value) -> Result<&str> {
         "simplify" => simplify::KEYS,
         "split-face" => &["kind", "face", "vertices"],
         "merge-grid" => &["kind", "faceIds"],
+        "reface" => &["kind", "faceIds", "join"],
         "join-faces" => &["kind", "edge"],
         "split-edge" => &["kind", "edge", "parameter"],
         "join-edges" => &["kind", "edge", "vertex"],
@@ -161,7 +163,7 @@ fn canonical(m: &Model, edit: &Value) -> Result<Value> {
         return blend::canonical(m, edit);
     }
     let mut op = edit.clone();
-    if edit["kind"].as_str() == Some("merge-grid") {
+    if matches!(edit["kind"].as_str(), Some("merge-grid" | "reface")) {
         op["faceIds"] = json!(ids(m, &grid::indices(m, edit)?));
     }
     for (k, list) in [
@@ -343,6 +345,7 @@ fn execute(m: &Model, v: &Value) -> Result<(Model, Value)> {
         "blend" => blend::execute(m, v),
         "tooth" => tooth::execute(m, v),
         "merge-grid" => grid::execute(m, v),
+        "reface" => reface::execute(m, v, b),
         "lighten" => lighten::execute(m, v),
         "hole" => hole::execute(m, v),
         "boss-thread" => boss_thread::execute(m, v),

@@ -101,6 +101,7 @@ pub(super) fn signature(name: &str) -> Option<&'static [&'static str]> {
         "brep_replace_surface" => &["face", "target_geometry"],
         "brep_tweak_face" => &["face", "origin_mm", "axis", "angle_deg"],
         "brep_delete_face" => &["face", "delete_strategy"],
+        "brep_reface" => &["members", "fill_join"],
         "brep_canonicalize" => &["tolerance_mm", "area_delta_cap_mm2", "max_candidates", "max_agreement_cells"],
         "brep_simplify" => &["tolerance_mm", "max_relative_volume_delta", "simplify_planes", "simplify_cylinders", "simplify_cones", "max_replacements"],
         "brep_snap_face" => &["face", "tolerance_mm"],

@@ -26,6 +26,17 @@ it('closes the gaps of an open body and leaves it alone when they are too wide',
   }
   expect(run(0.01)).toMatchObject({ document: null, report: { solid: false, closed: false, freeEdges: 24 } })
 
+  const shown = applySolidBrepTool(document, { kind: 'showGaps', id: 'sides', maxGapMm: 0.1 })
+  if (shown.kind !== 'showGaps') throw Error('Expected the gaps')
+  expect([shown.free.length, shown.left.length, shown.report.sewnEdges]).toEqual([24, 0, 12])
+  const asked = mainSolidExpectation({
+    kind: 'brepTool',
+    document,
+    options: { kind: 'showGaps', id: 'sides', maxGapMm: 0.1 },
+  })
+  expect(mainSolidResult(asked, shown)).toBe(true)
+  expect(mainSolidResult(asked, { ...shown, left: [[[0, 0]]] })).toBe(false)
+
   const closed = run(0.1)
   expect(closed.report).toMatchObject({ solid: true, closed: true, freeEdges: 0, sewnEdges: 12, skipped: [] })
   const body = closed.document!.bodies[0]!

@@ -265,7 +265,9 @@ fn station_regions(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Ring>
     use crate::bezier_profile;
     let mut spans = Vec::with_capacity(loops.len());
     for wire in loops {
-        spans.push(single_spans(wire, 0)?);
+        let mut own = single_spans(wire, 0)?;
+        bezier_profile::close_ends(&mut own, tolerance);
+        spans.push(own);
     }
     let general = spans
         .iter()
@@ -307,6 +309,22 @@ fn station_regions(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Ring>
             .collect()
     };
     components.iter().map(region).collect()
+}
+
+/// Boundary and holes of the one region of a profile, with the material on their left and
+/// at least three spans each.
+pub(super) fn material_wires(loops: &[Vec<Curve>], tolerance: f64) -> Result<Vec<Vec<Curve>>> {
+    let rings = station_rings(loops, tolerance)
+        .map_err(|e| Error::new(e.code, e.message.replace("loft section", "profile")))?;
+    let wire = |(i, ring): (usize, Ring)| {
+        let mut spans = single_spans(&ring.spans, 3)?;
+        if i > 0 {
+            spans.reverse();
+            spans = spans.iter().map(Curve::reverse).collect::<Result<_>>()?;
+        }
+        Ok(spans)
+    };
+    rings.into_iter().enumerate().map(wire).collect()
 }
 
 /// Pair every hole with the nearest one of the previous station, as seen from
@@ -406,6 +424,28 @@ fn curve(piece: &Piece, place: impl Fn(P2) -> Vec<f64>) -> Curve {
         weights: piece.iter().map(|p| p[2]).collect(),
         periodic: false,
     }
+}
+
+/// Planes that face along the loft, and the outline of every section in space,
+/// counterclockwise in its plane.
+pub(super) fn outer_outlines(
+    sections: &[LoftSection],
+    tolerance: f64,
+) -> Result<(Vec<LoftPlane>, Vec<Vec<Curve>>)> {
+    let mut outlines = Vec::with_capacity(sections.len());
+    let stations = face_along(sections, tolerance)?;
+    for station in &stations {
+        let mut rings = station_rings(&station.loops, tolerance)?;
+        if rings.len() > 1 {
+            return Err(refused("A smooth loft takes sections without holes"));
+        }
+        let mut spans = rings.swap_remove(0).spans;
+        for p in spans.iter_mut().flat_map(|c| &mut c.control_points) {
+            *p = station.plane.place([p[0], p[1]]).to_vec();
+        }
+        outlines.push(spans);
+    }
+    Ok((stations.into_iter().map(|s| s.plane).collect(), outlines))
 }
 
 /// Solid through sections in planes of any directions, in the order given.

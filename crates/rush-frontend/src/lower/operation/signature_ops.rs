@@ -54,7 +54,7 @@ const REQUIRED_ALL_SIGNATURE_OPS: &[&str] = &[
 
 const MODIFIER_OPS: &[&str] = &[
     "brep_move_face", "brep_offset_face", "brep_replace_support",
-    "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face",
+    "brep_rechart_face", "brep_replace_surface", "brep_tweak_face", "brep_delete_face", "brep_reface",
     "surface_reduce_revolved", "brep_simplify", "brep_canonicalize",
     "brep_snap_face", "brep_recognize_features", "brep_remove_feature",
     "brep_defeature", "brep_split_face", "brep_join_faces", "brep_merge_grid",
@@ -410,6 +410,7 @@ fn signature_text_choices(key: &str) -> Option<(&'static [&'static str], &'stati
         "move_scope" => Some((&["plane", "carrier"], "Invalid move scope")),
         "offset_scope" => Some((&["strict", "local", "carrier"], "Invalid offset scope")),
         "support_kind" => Some((&["cap", "sphere", "frustum", "torus", "tube"], "Invalid support kind")),
+        "fill_join" => Some((&["best", "smooth", "sharp"], "Choose best, smooth or sharp")),
         "delete_strategy" => Some((&["auto", "cap", "extend", "patch"], "Invalid delete strategy")),
         "feature_kind" => Some((&["fillet", "pocket", "hole"], "Invalid feature kind")),
         "bottom_end" | "top_end" => Some((&["sharp", "round", "chamfer", "counterbore"], "Unknown bore end profile")),

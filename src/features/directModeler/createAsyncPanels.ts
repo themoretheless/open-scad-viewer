@@ -14,6 +14,8 @@ const DirectEditPanel = defineAsyncComponent(() => import('../../components/Dire
 const RetainedFeaturePanel = defineAsyncComponent(() => import('../../components/RetainedFeaturePanel.svt'))
 const SurfaceBodyPanel = defineAsyncComponent(() => import('../../components/SurfaceBodyPanel.svt'))
 const SurfaceInspectionPanel = defineAsyncComponent(() => import('../../components/SurfaceInspectionPanel.svt'))
+const SurfaceMapPanel = defineAsyncComponent(() => import('../../components/SurfaceMapPanel.svt'))
+const BodySeamsPanel = defineAsyncComponent(() => import('../../components/BodySeamsPanel.svt'))
 const SurfaceShapePanel = defineAsyncComponent(() => import('../../components/SurfaceShapePanel.svt'))
 const MaterialTextureControls = defineAsyncComponent(() => import('../../components/MaterialTextureControls.svt'))
 const SurfaceDistanceCheck = defineAsyncComponent(() => import('../../components/SurfaceDistanceCheck.svt'))
@@ -63,6 +65,8 @@ const panels = {
   DirectEditPanel,
   RetainedFeaturePanel,
   SurfaceInspectionPanel,
+  BodySeamsPanel,
+  SurfaceMapPanel,
   SurfaceShapePanel,
   MaterialTextureControls,
   SurfaceDistanceCheck,

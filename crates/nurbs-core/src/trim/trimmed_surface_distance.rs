@@ -412,6 +412,20 @@ pub fn swept_ball_clearance(
     Ok(SweptBallClearance { signed_margin_mm, centerline_distance })
 }
 
+/// The patch without what lies beyond the rectangle of the region, so that the
+/// search does not begin with the unused part of a long carrier.
+fn within(patch: Patch, surface: &Surface, extent: [[f64; 2]; 2]) -> Result<Patch> {
+    let domain: [[f64; 2]; 2] = std::array::from_fn(|k| {
+        let [lo, hi] = patch.domain[k];
+        [lo.max(extent[k][0]), hi.min(extent[k][1])]
+    });
+    // A patch wholly beyond it is left to the classification.
+    if domain == patch.domain || domain.iter().any(|d| d[0] >= d[1]) {
+        return Ok(patch);
+    }
+    Patch::new(surface, patch.span, domain)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn distance_with_regions(
     a: &Surface, b: &Surface, regions: [Option<&TrimDomain>; 2],
@@ -445,10 +459,14 @@ fn distance_with_regions(
         max: max_domain_cells,
         points: std::array::from_fn(|_| HashMap::new()),
     };
-    let mut prepare = |patches: Vec<Patch>, side| -> Result<Vec<Part>> {
+    let mut prepare = |patches: Vec<Patch>, side: usize| -> Result<Vec<Part>> {
         patches
             .into_iter()
             .map(|patch| {
+                let patch = match domains.regions[side] {
+                    Some(region) => within(patch, [a, b][side], region.extent())?,
+                    None => patch,
+                };
                 let location = domains.classify(side, patch.domain)?;
                 Ok(Part { patch, location })
             })

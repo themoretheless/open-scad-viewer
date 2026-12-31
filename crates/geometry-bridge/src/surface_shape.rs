@@ -13,10 +13,22 @@ const EDGES: [(SeamEdge, &str); 4] =
     [(SeamEdge::UMin, "u0"), (SeamEdge::UMax, "u1"), (SeamEdge::VMin, "v0"), (SeamEdge::VMax, "v1")];
 /// Places of a comb line and of a compared seam.
 const SAMPLES: usize = 48;
-/// Limits of a smooth seam: the gap in mm, the angle in radians and the step of the curvature.
-const GAP: f64 = 0.01;
-const ANGLE: f64 = 0.1 * std::f64::consts::PI / 180.;
-const PART: f64 = 0.05;
+/// Limits of a smooth seam unless the request brings its own: the gap in mm, the angle in degrees and the
+/// step of the curvature as a part of the larger one.
+const LIMITS: [f64; 3] = [0.01, 0.1, 0.05];
+
+fn seam_limits(v: &Value) -> Result<[f64; 3]> {
+    let mut limits = LIMITS;
+    for (limit, name) in limits.iter_mut().zip(["maxGapMm", "maxAngleDeg", "maxCurvaturePart"]) {
+        if let Some(own) = field::<Option<f64>>(v, name)? {
+            if !own.is_finite() || own < 0. {
+                return Err(input("A limit of a seam must be finite and not negative"));
+            }
+            *limit = own;
+        }
+    }
+    Ok(limits)
+}
 
 fn along(p: Point, q: Point, t: f64) -> Point {
     std::array::from_fn(|k| p[k] + q[k] * t)
@@ -89,8 +101,53 @@ fn size<'a>(points: impl Iterator<Item = &'a Point>) -> f64 {
     apart(low, high)
 }
 
+/// How far a seam of the given length holds.
+fn continuity([gap, angle, step, part]: class_a::Place, length: f64, limits: [f64; 3]) -> &'static str {
+    // Two almost flat edges differ by a large part of nothing.
+    let smooth = part <= limits[2] || step * length <= 1e-3;
+    match () {
+        () if gap > limits[0] => "none",
+        () if angle.to_degrees() > limits[1] => "G0",
+        () if !smooth => "G1",
+        () => "G2",
+    }
+}
+
+/// All seams between the faces of a body or between its unsewn sheets.
+pub fn body_seams(v: Value) -> Result<Value> {
+    let model: brep_core::Model = field(&v, "model")?;
+    let limits = seam_limits(&v)?;
+    let seams = brep_core::seams::face_seams(&model, field(&v, "reachMm")?, field(&v, "maxSeams")?)?;
+    let found = seams.iter().map(|seam| {
+        let [gap, angle, step, part] = seam.worst;
+        json!({
+            "faces": seam.faces, "edges": seam.edges, "continuity": continuity(seam.worst, seam.length, limits),
+            "maxGapMm": gap, "maxAngleDeg": angle.to_degrees(), "maxCurvatureStep": step, "maxCurvaturePart": part,
+            "places": seam.places, "line": seam.line,
+        })
+    });
+    Ok(json!({"seams": found.collect::<Vec<_>>()}))
+}
+
+/// Curvature and slope of the faces of a body at given points, each beside its face.
+pub fn body_values(v: Value) -> Result<Value> {
+    let model: brep_core::Model = field(&v, "model")?;
+    let (faces, points): (Vec<usize>, Vec<Point>) = (field(&v, "faces")?, field(&v, "points")?);
+    if faces.len() != points.len() {
+        return Err(input("Every point needs its face"));
+    }
+    let asked: Vec<_> = faces.into_iter().zip(points).collect();
+    let found = brep_core::surface_values::surface_values(&model, &asked, field(&v, "direction")?)?;
+    let low: Vec<_> = found.iter().map(|at| at.curvatures.map(|k| k[0])).collect();
+    let high: Vec<_> = found.iter().map(|at| at.curvatures.map(|k| k[1])).collect();
+    let slopes: Vec<_> = found.iter().map(|at| at.slope.map(f64::to_degrees)).collect();
+    let feet: Vec<_> = found.iter().map(|at| at.point).collect();
+    let off: Vec<_> = found.iter().map(|at| at.off).collect();
+    Ok(json!({"low": low, "high": high, "slopesDeg": slopes, "points": feet, "offMm": off}))
+}
+
 /// Every edge of `surface` that lies next to an edge of another one, with the continuity between them.
-fn seams(surface: &Surface, others: &[Surface]) -> Result<Vec<Value>> {
+fn seams(surface: &Surface, others: &[Surface], limits: [f64; 3]) -> Result<Vec<Value>> {
     let trio = |s: &Surface, edge| -> Result<[Point; 3]> {
         let at = |t| Ok::<_, crate::Error>(class_a::edge_place(s, edge, t)?.0.point);
         Ok([at(0.)?, at(0.5)?, at(1.)?])
@@ -113,14 +170,7 @@ fn seams(surface: &Surface, others: &[Surface]) -> Result<Vec<Value>> {
                     continue;
                 }
                 let seam = class_a::seam_match((surface, *edge_a), (other, edge_b), reverse, SAMPLES + 1)?;
-                // Two almost flat edges differ by a large part of nothing.
-                let smooth = seam.max_part <= PART || seam.max_step * length <= 1e-3;
-                let reached = match () {
-                    () if seam.max_gap > GAP => "none",
-                    () if seam.max_angle > ANGLE => "G0",
-                    () if !smooth => "G1",
-                    () => "G2",
-                };
+                let reached = continuity([seam.max_gap, seam.max_angle, seam.max_step, seam.max_part], length, limits);
                 found.push(json!({
                     "other": index, "edge": name_a, "otherEdge": name_b, "reverse": reverse, "continuity": reached,
                     "maxGapMm": seam.max_gap, "maxAngleDeg": seam.max_angle.to_degrees(),
@@ -163,7 +213,7 @@ pub fn lines(v: Value) -> Result<Value> {
         if others.len() > 64 {
             return Err(input("Shape lines compare at most 64 neighbouring surfaces"));
         }
-        met = seams(surface, &others)?;
+        met = seams(surface, &others, seam_limits(&v)?)?;
     }
     let sharpest = combs.iter().flatten().map(|(_, bend)| math_core::norm(*bend)).fold(0., f64::max);
     let reach = size(combs.iter().flatten().map(|(p, _)| p));
@@ -222,6 +272,31 @@ mod tests {
         let crease = reached(sheet);
         assert_eq!((crease["continuity"].as_str(), crease["reverse"].as_bool()), (Some("G0"), Some(true)));
         assert!((crease["maxAngleDeg"].as_f64().unwrap() - 45.).abs() < 1e-9);
+    }
+    #[test]
+    fn a_narrow_peak_is_found_and_the_limits_belong_to_the_request() {
+        // The far edge of the sheet leaves the straight one by a bump much narrower than the step of the samples.
+        let (middle, half) = (0.4871, 0.004);
+        let edge = |bump: f64| [0., middle - half, middle, middle + half, 1.].map(|y| if y == middle { [0., y * 100., bump] } else { [0., y * 100., 0.] });
+        let sheet = |bump: f64, side: f64| {
+            let far = edge(0.).map(|p| [side, p[1], 0.]);
+            json!({
+                "degreeU": 1, "degreeV": 1, "knotsU": [0., 0., 1., 1.], "knotsV": [0., 0., middle - half, middle, middle + half, 1., 1.],
+                "controlPoints": [edge(bump), far], "weights": vec![vec![1.; 5]; 2], "periodicU": false, "periodicV": false,
+            })
+        };
+        let ask = |bump: f64, gap: Value| {
+            lines(json!({"surface": sheet(bump, -20.), "others": [sheet(0., 20.)], "view": [0., 0., 1.], "across": [1., 0., 0.], "stripes": 0, "combs": false, "maxGapMm": gap})).unwrap()["seams"][0].clone()
+        };
+        let seam = ask(0.5, Value::Null);
+        assert!((seam["maxGapMm"].as_f64().unwrap() - 0.5).abs() < 1e-3, "{seam:?}");
+        assert_eq!(seam["continuity"].as_str(), Some("none"));
+        assert_ne!(ask(0.5, json!(0.6))["continuity"].as_str(), Some("none"));
+        // Edges that run at different speeds still lie on each other.
+        let mut slow = sheet(0., 20.);
+        slow["knotsV"] = json!([0., 0., 0.2, 0.3, 0.4, 1., 1.]);
+        let even = lines(json!({"surface": sheet(0., -20.), "others": [slow], "view": [0., 0., 1.], "across": [1., 0., 0.], "stripes": 0, "combs": false})).unwrap()["seams"].clone();
+        assert!(even.as_array().unwrap().iter().all(|s| s["maxGapMm"].as_f64().unwrap() < 1e-6), "{even:?}");
     }
     #[test]
     fn combs_know_the_radius_and_zebra_follows_the_wall() {

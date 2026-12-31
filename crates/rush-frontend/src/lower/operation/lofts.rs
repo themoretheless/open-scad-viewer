@@ -106,7 +106,9 @@ impl Compiler {
             let key = key.ok_or_else(|| crate::error("Loft options must be named"))?;
             let depth = match (name, key.as_str()) {
                 ("brep_rational_loft" | "brep_natural_loft" | "brep_profile_loft", "sections") => Some(3),
-                ("brep_capped_loft", "start" | "end" | "sides") => Some(2),
+                ("brep_capped_loft", "start" | "end" | "sides") | ("brep_profile_loft", "guides") => {
+                    Some(2)
+                }
                 ("brep_capped_loft", "cap_surfaces") => Some(1),
                 ("brep_capped_loft", "cap_trims") => Some(3),
                 ("loft_match_surface", "sections" | "guides") => Some(1),

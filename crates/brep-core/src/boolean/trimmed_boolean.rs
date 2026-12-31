@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod arcs;
 mod contacts;
 pub mod edge_finish;
+pub mod extent;
 mod figures;
 pub(crate) mod gap;
 mod nodes;
@@ -47,6 +48,7 @@ mod regions;
 mod sections;
 pub(crate) mod shells;
 mod symmetry;
+mod tips;
 mod touch;
 mod twofold;
 

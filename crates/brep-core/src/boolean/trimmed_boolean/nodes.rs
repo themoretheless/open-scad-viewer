@@ -55,6 +55,8 @@ pub(super) struct Corner {
     /// From the first direction to the second, counterclockwise around the
     /// normal of the surface; none inside the face.
     sector: Option<[V3; 2]>,
+    /// At the tip of a face, the parameters around it.
+    pub(super) tip: Option<[Uv; 2]>,
 }
 
 /// Everything two boundaries have in common before their sections are traced.
@@ -533,9 +535,6 @@ impl Work<'_> {
         let model = self.models[side];
         let going = |c: &Coedge, start: bool| -> Result<V3> {
             let edge = &model.edges[c.edge];
-            if edge.degenerate {
-                return Err(unsupported("The tip of a surface lies on the other solid"));
-            }
             let [a, b] = edge.curve.domain();
             let d = heading(&edge.curve, if start == c.reversed { b } else { a })?;
             Ok(if c.reversed { scale(d, -1.) } else { d })
@@ -545,6 +544,7 @@ impl Work<'_> {
                 face,
                 uv,
                 sector: None,
+                tip: None,
             }]),
             On::Edge(e, t) => (self.uses[side][e].iter())
                 .map(|&(face, c)| {
@@ -554,6 +554,7 @@ impl Work<'_> {
                         face,
                         uv: on_use(model, c, t)?.0,
                         sector: Some([d, scale(d, -1.)]),
+                        tip: None,
                     })
                 })
                 .collect(),
@@ -568,6 +569,20 @@ impl Work<'_> {
                                 continue;
                             }
                             let before = &all[(i + all.len() - 1) % all.len()];
+                            // Around a tip there is one part, with the closed edge.
+                            if model.edges[before.edge].degenerate {
+                                continue;
+                            }
+                            if model.edges[c.edge].degenerate {
+                                let ends = tips::ends_of(c)?;
+                                out.push(Corner {
+                                    face,
+                                    uv: ends[0],
+                                    sector: None,
+                                    tip: Some(ends),
+                                });
+                                continue;
+                            }
                             let [a, b] = c.pcurve.domain();
                             let from = c.trim().map_or(a, |trim| trim.pcurve_parameter[0]);
                             let uv = c.pcurve.evaluate(from.clamp(a, b))?.point;
@@ -575,6 +590,7 @@ impl Work<'_> {
                                 face,
                                 uv: [uv[0], uv[1]],
                                 sector: Some([going(c, true)?, scale(going(before, false)?, -1.)]),
+                                tip: None,
                             });
                         }
                     }

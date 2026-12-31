@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import {computed,ref} from 'svet'
+import {SURFACE_BANDS,surfaceColor,type SurfaceProbe,type SurfaceQuantity,type SurfaceRange} from '../app/surfaceMap'
+
+const props=defineProps<{shown:boolean;probe:SurfaceProbe|null;busy:boolean;ru:boolean;kind:SurfaceQuantity;range:SurfaceRange}>()
+const emit=defineEmits<{show:[direction:[number,number,number],segments:number];hide:[];kind:[SurfaceQuantity];range:[SurfaceRange|null]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const x=ref(0),y=ref(0),z=ref(1),detail=ref(12)
+const valid=computed(()=>[x,y,z].every(v=>Number.isFinite(v.value))&&Math.hypot(x.value,y.value,z.value)>1e-9&&Number.isInteger(detail.value)&&detail.value>=1&&detail.value<=32)
+function show(){if(!props.busy&&valid.value)emit('show',[x.value,y.value,z.value],detail.value)}
+const digits=(value:number)=>String(Number(value.toPrecision(5)))
+const unit=computed(()=>props.kind==='slope'?'°':label(' 1/мм',' 1/mm'))
+function limit(index:0|1,event:Event){
+  const value=(event.target as HTMLInputElement).valueAsNumber
+  const next:SurfaceRange=[...props.range];next[index]=value
+  if(next[1]>next[0])emit('range',next)
+}
+const radius=(value:number)=>Math.abs(value)>1e-9?`R ${digits(1/Math.abs(value))} ${label('мм','mm')}`:label('плоско','flat')
+</script>
+<template>
+  <details class="surface-map" data-testid="surface-map">
+    <summary>{{ label('Карта кривизны и уклона','Curvature and slope map') }}</summary>
+    <label>{{ label('Показывать','Show') }}<select :value="kind" data-map-kind @change="emit('kind',($event.target as HTMLSelectElement).value as SurfaceQuantity)"><option value="curvature">{{ label('Кривизну','Curvature') }}</option><option value="slope">{{ label('Уклон и нависание','Slope and overhang') }}</option></select></label>
+    <fieldset><legend>{{ label('Направление X, Y, Z','Direction X, Y, Z') }}</legend><input v-model.number="x" type="number" step=".1" aria-label="X"><input v-model.number="y" type="number" step=".1" aria-label="Y"><input v-model.number="z" type="number" step=".1" aria-label="Z"></fieldset>
+    <label>{{ label('Подробность показа','Display detail') }}<input v-model.number="detail" type="number" min="1" max="32" step="1" data-map-detail></label>
+    <div class="buttons">
+      <button type="button" :aria-disabled="busy||!valid" data-map-show @click="show">{{ label('Показать карту','Show the map') }}</button>
+      <button v-if="shown" type="button" data-map-hide @click="emit('hide')">{{ label('Скрыть','Hide') }}</button>
+    </div>
+    <div v-if="shown" data-map-report>
+      <div class="scale" aria-hidden="true"><span v-for="band in SURFACE_BANDS" :key="band" :style="{background:surfaceColor(band-1)}"></span></div>
+      <div class="ends"><label>{{ label('От','From') }}<input :value="Number(digits(range[0]))" type="number" step="any" data-map-from @change="limit(0,$event)"></label><label>{{ label('До','To') }}<input :value="Number(digits(range[1]))" type="number" step="any" data-map-to @change="limit(1,$event)"></label><button type="button" data-map-auto @click="emit('range',null)">{{ label('Весь диапазон','Whole range') }}</button></div>
+      <small>{{ kind==='slope'?label('0° — грань вдоль направления, 90° — смотрит по нему, меньше нуля — нависает.','0° is a face along the direction, 90° looks along it, below zero it hangs over.'):label('Больше нуля — выпукло, меньше — вогнуто. Фиолетовое: нормали нет.','Above zero it bulges, below it is hollow. Violet: no normal.') }}</small>
+      <output v-if="probe" role="status" data-map-probe>
+        <strong>{{ label('Грань','Face') }} {{ probe.face+1 }} [{{ probe.point.map(v=>v.toFixed(3)).join(', ') }}]</strong>
+        <span v-if="probe.low!==null&&probe.high!==null">{{ label('Кривизны','Curvatures') }}: {{ digits(probe.low) }} ({{ radius(probe.low) }}) · {{ digits(probe.high) }} ({{ radius(probe.high) }}){{ kind==='curvature'?unit:label(' 1/мм',' 1/mm') }}</span>
+        <span v-if="probe.slopeDeg!==null">{{ label('Уклон','Slope') }}: {{ digits(probe.slopeDeg) }}°</span>
+        <span v-if="probe.low===null||probe.slopeDeg===null">{{ label('Здесь у грани нет нормали.','The face has no normal here.') }}</span>
+      </output>
+      <small v-else>{{ label('Щёлкните деталь: число берётся с самой поверхности, а не с сетки.','Click the part: the number comes from the surface, not from the mesh.') }}</small>
+    </div>
+  </details>
+</template>
+<style scoped>
+.surface-map,.surface-map label,output{display:grid;gap:6px;min-width:0}
+.surface-map fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;border:0;padding:0;margin:0}
+.surface-map output,.surface-map input{font-variant-numeric:tabular-nums}
+.surface-map small{display:block;color:var(--text-dim)}
+.buttons,.ends{display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+.ends label{flex:1 1 0}
+.surface-map input{width:100%;min-width:0;box-sizing:border-box}
+.scale{display:flex;height:12px;border-radius:3px;overflow:hidden}
+.scale span{flex:1}
+</style>

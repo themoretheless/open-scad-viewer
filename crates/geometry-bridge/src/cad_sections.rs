@@ -330,6 +330,20 @@ pub fn ruled(v: Value) -> Result<Value> {
                 .ok_or_else(|| input("Loft section is missing."))
         })
         .collect::<Result<_>>()?;
+    let guides = guides(&v)?;
+    if !guides.is_empty() {
+        let sections = profiles
+            .iter()
+            .map(|profile| {
+                let [origin, x, y] = plane(profile)?;
+                Ok(brep_core::LoftSection {
+                    loops: section_loops(profile)?,
+                    plane: brep_core::LoftPlane { origin, x, y },
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return displayed(brep_core::guided_loft(&sections, &guides, 1e-7)?.model);
+    }
     let polygons = profiles.iter().all(|s| {
         ["retainedProfile", "analytic"]
             .iter()
@@ -353,8 +367,27 @@ pub fn ruled(v: Value) -> Result<Value> {
             None => profile_loft(&profiles)?,
         },
     };
+    displayed(model)
+}
+
+fn displayed(model: brep_core::Model) -> Result<Value> {
     let mesh = super::brep::nurbs(&model, 4)?.built.mesh;
     Ok(value_codec::json!({"brep":model,"mesh":mesh}))
+}
+
+/// Curves that the wall of a loft follows; a guide is a chain of curves in space.
+pub(crate) fn guides(v: &Value) -> Result<Vec<Vec<Curve>>> {
+    let mut guides: Vec<Vec<Curve>> = match v.get("guides").filter(|g| !g.is_null()) {
+        Some(_) => field(v, "guides")?,
+        None => return Ok(Vec::new()),
+    };
+    for curve in guides.iter_mut().flatten() {
+        curve.validate()?;
+        for p in &mut curve.control_points {
+            p.resize(3, 0.);
+        }
+    }
+    Ok(guides)
 }
 
 #[cfg(test)]

@@ -205,6 +205,7 @@ export const cadKernelFixtures: Record<string, ToolMatrixFixture> = {
   brep_split_edge: fixture({ model: cuttingSheet, edge: 1, parameter: 0.5 }),
   brep_sew_free_edges: fixture({ model: cuttingSheet, userCapMm: 1e-7, cumulativeCapMm: 0 }),
   brep_close_gaps: fixture({ model: cuttingSheet, maxGapMm: 0.1, maxMoveMm: 0.4 }),
+  brep_fill_holes: fixture({ model: cuttingSheet, join: 'best' }),
   brep_verify_sewn_chain: {
     get validArgs() {
       return JSON.parse(readFileSync(new URL('../fixtures/cad-kernel/adjacent-sheets.json', import.meta.url), 'utf8'))

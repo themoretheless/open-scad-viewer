@@ -5,10 +5,13 @@ use brep_core::{ChangeKind, TopoKind, retained_uv_boolean::merge_surface_grid_fa
 
 pub(super) fn indices(m: &Model, v: &Value) -> Result<Vec<usize>> {
     let values = bridge_codec::array_field(v, "faceIds")?;
-    if !(2..=64).contains(&values.len()) {
-        return Err(input(
-            "Choose 2 to 64 faces forming rectangular tensor groups",
-        ));
+    let alone = v["kind"].as_str() == Some("reface");
+    if values.len() > 64 || values.len() < if alone { 1 } else { 2 } {
+        return Err(input(if alone {
+            "Choose 1 to 64 faces"
+        } else {
+            "Choose 2 to 64 faces forming rectangular tensor groups"
+        }));
     }
     let selected = values
         .iter()
@@ -20,7 +23,7 @@ pub(super) fn indices(m: &Model, v: &Value) -> Result<Vec<usize>> {
         .len()
         != selected.len()
     {
-        return Err(input("Select each tensor face once"));
+        return Err(input("Select each face once"));
     }
     Ok(selected)
 }

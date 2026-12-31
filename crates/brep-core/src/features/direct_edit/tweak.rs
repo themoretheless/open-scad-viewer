@@ -108,6 +108,7 @@ pub fn tweak_face(
     let staged = tweak.rebuild(&moved, &absorbed, &mut guard)?;
     staged.validate()?;
     let audit = crate::solid_audit::audit_solid(&staged)?;
+    super::order::in_order(source, &staged, None)?;
     let volume_before = volume_of(source)?;
     let volume_after = volume_of(&staged)?;
     let moment = tweak.driven_moment(plane.normal);

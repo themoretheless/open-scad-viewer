@@ -471,7 +471,13 @@ pub(super) fn drawn(models: [&Model; 2], limit: f64) -> Result<Option<[Model; 2]
     let mut out = models.map(Model::clone);
     let mut any = false;
     for _ in 0..LINES {
-        let Some((side, face, cutter)) = Work::new([&out[0], &out[1]], tolerance)?.line()? else {
+        let work = Work::new([&out[0], &out[1]], tolerance)?;
+        if let Some(tip) = work.tip_line()? {
+            out[tip.side] = tips::parted(&out[tip.side], &tip)?;
+            any = true;
+            continue;
+        }
+        let Some((side, face, cutter)) = work.line()? else {
             break;
         };
         let Some(next) = scored(&out[side], face, cutter, limit)? else {

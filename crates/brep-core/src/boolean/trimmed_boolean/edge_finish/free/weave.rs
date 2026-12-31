@@ -5,6 +5,7 @@ use crate::features::direct_edit::suppression::compact;
 use brep_topology::{Edge, Face, FaceUse, Loop, Vertex};
 
 mod clear;
+pub(crate) use clear::{first_contact, newly_touching, stands_free, tangled};
 mod graft;
 
 /// One piece of the new face.
@@ -438,6 +439,7 @@ impl<'a, 'm> Loom<'a, 'm> {
             carriers,
             old: curve,
             shift: [[0.; 3]; 2],
+            common: [0.; 3],
             stations: (known.iter())
                 .map(
                     |(t, s)| crate::features::direct_edit::replace::section::Station {

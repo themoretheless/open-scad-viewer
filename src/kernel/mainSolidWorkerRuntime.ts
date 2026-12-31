@@ -112,8 +112,9 @@ installSolidGeometryHost(requestJson => {
 })
 /** The kernel reports an empty result by one code; which edit emptied the body tells the user what to change. */
 function bodyEditRefusal(error: unknown, operation: string): unknown {
-  if (errorCode(error) !== 'BREP_OPERATION_FAILED') return error
   const message = error instanceof Error ? error.message : String(error)
+  const missed = operation === 'split' && message === 'The plane must intersect the body.'
+  if (!missed && errorCode(error) !== 'BREP_OPERATION_FAILED') return error
   if (operation === 'push') return new DirectInputError('DIRECT_PUSH_CONSUMES', message, 'distance')
   if (operation === 'split') return new DirectInputError('DIRECT_SPLIT_MISSES', message, 'distance')
   return error

@@ -204,10 +204,12 @@ pub(super) fn reach(
     curve: &Curve,
     end: usize,
     target: &Carrier,
+    far: f64,
 ) -> Result<Option<(f64, [f64; 2])>> {
     let [a, b] = curve.domain();
     let start = [a, b][end];
-    for by in REACH {
+    let farther = (far > 1. && curve.control_points.len() == 2).then_some(2. * far);
+    for by in REACH.into_iter().chain(farther) {
         let Ok(long) = stretch(curve, if end == 0 { [-by, 1.] } else { [0., 1. + by] }) else {
             continue;
         };
@@ -354,12 +356,13 @@ impl<'a> Reprojection<'a> {
                     if own.contains(&e) || edge.degenerate || edge.vertices[end] != v {
                         continue;
                     }
-                    let (share, uv) = reach(&edge.curve, end, &self.target)?.ok_or_else(|| {
-                        error(
-                            REPLACE_OUT_OF_DOMAIN,
-                            format!("Edge {e} does not reach the target patch"),
-                        )
-                    })?;
+                    let (share, uv) =
+                        reach(&edge.curve, end, &self.target, 1.)?.ok_or_else(|| {
+                            error(
+                                REPLACE_OUT_OF_DOMAIN,
+                                format!("Edge {e} does not reach the target patch"),
+                            )
+                        })?;
                     let point = self.target.jet(uv)?[0];
                     match place {
                         Some((first, _)) if dist(first, point) > self.tolerance => {
@@ -410,6 +413,7 @@ impl<'a> Reprojection<'a> {
             carriers: [&self.target, &self.beside[&rim.beside[0]]],
             old: &self.source.edges[rim.edge].curve,
             shift,
+            common: [0.; 3],
             stations: Vec::new(),
             touches: Vec::new(),
         })

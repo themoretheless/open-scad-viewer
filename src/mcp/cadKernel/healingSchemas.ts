@@ -33,6 +33,12 @@ export const healingInputs = {
     maxPairChecks: z.number().int().min(1).max(10_000_000).default(1_000_000),
     maxCells,
   }),
+  brep_fill_holes: z.strictObject({
+    model,
+    edges: z.array(index).min(1).max(4096).optional(),
+    join: z.enum(['best', 'smooth', 'sharp']).default('best'),
+    maxCells,
+  }),
   brep_verify_sewn_chain: z.strictObject({
     first: model,
     second: model,
@@ -95,6 +101,24 @@ export const healingOutputs = {
     splitEdges: index,
     sewnEdges: index,
     movedMm: scalar.nonnegative(),
+    solid: z.boolean(),
+    notSolid: z.string().nullable(),
+  }),
+  brep_fill_holes: z.object({
+    ...validated,
+    closed: z.boolean(),
+    freeEdges: z.array(index),
+    filled: z.array(
+      z.object({
+        faceId: names,
+        sides: index,
+        smooth: z.boolean(),
+        offMm: scalar.nonnegative(),
+        angleDeg: scalar.nonnegative().nullable(),
+      }),
+    ),
+    skipped: z.array(z.object({ edges: z.array(names), reason: z.string() })),
+    toleranceMm: positive,
     solid: z.boolean(),
     notSolid: z.string().nullable(),
   }),

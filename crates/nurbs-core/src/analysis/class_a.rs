@@ -660,4 +660,4 @@ mod algorithm_chain_segments;
 use algorithm_chain_segments::chain_segments;
 #[path="class_a/zebra.rs"]
 mod zebra;
-pub use zebra::{SeamMatch, edge_place, seam_match, zebra_lines};
+pub use zebra::{Place, SeamMatch, edge_place, seam_match, surfaces_match, zebra_lines};

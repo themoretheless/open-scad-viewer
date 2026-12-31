@@ -138,6 +138,7 @@ describe('OpenSCAD MCP server', () => {
         'brep_split_edge',
         'brep_sew_free_edges',
         'brep_close_gaps',
+        'brep_fill_holes',
         'brep_verify_sewn_chain',
         'cad_parse_quantity',
         'brep_inspect_defects',

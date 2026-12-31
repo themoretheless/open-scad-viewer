@@ -8,7 +8,9 @@ import {
 } from '../../mainSolidProtocol'
 import type { CertifiedInterval } from '../../geometry/brep'
 import type { BrepGapReport } from '../../geometry/brep/closeGaps'
+import type { BrepFillReport } from '../../geometry/brep/fillHoles'
 import type { BrepMassBounds } from '../../geometry/brep/massBounds'
+import type { SurfaceMap } from '../../geometry/brep/surfaceValues'
 import type { SolidBooleanResult } from '../../solidBoolean'
 import type { SolidBrepToolResult } from '../../solidBrepTool'
 import { arrayOf, numericSequenceOf } from '../mainSolidExpectation'
@@ -87,6 +89,40 @@ function validGapReport(r: BrepGapReport | undefined): boolean {
   )
 }
 
+function validFillReport(r: BrepFillReport): boolean {
+  return (
+    !!r &&
+    Array.isArray(r.filled) &&
+    r.filled.every(
+      f =>
+        typeof f.faceId === 'string' &&
+        isSafeNonnegativeCount(f.sides) &&
+        f.sides > 0 &&
+        typeof f.smooth === 'boolean' &&
+        isNonnegativeFinite(f.offMm) &&
+        (f.smooth ? isNonnegativeFinite(f.angleDeg) : (f.angleDeg ?? null) === null),
+    ) &&
+    Array.isArray(r.skipped) &&
+    r.skipped.every(h => Array.isArray(h.edges) && h.edges.length > 0 && typeof h.reason === 'string') &&
+    isNonnegativeFinite(r.toleranceMm) &&
+    isSafeNonnegativeCount(r.freeEdges) &&
+    typeof r.closed === 'boolean' &&
+    typeof r.solid === 'boolean' &&
+    (r.notSolid === null || typeof r.notSolid === 'string')
+  )
+}
+
+const numberOrNone = (value: unknown) => value === null || finite(value)
+function validSurfaceMap({ positions, indices, faces, low, high, slopesDeg }: SurfaceMap): boolean {
+  const slots = positions.length / 3
+  return (
+    positions.every(finite) &&
+    indices.length === faces.length * 3 &&
+    indices.every(slot => isSafeNonnegativeCount(slot) && slot < slots) &&
+    faces.every(isSafeNonnegativeCount) &&
+    [low, high, slopesDeg].every(values => values.length === slots && values.every(numberOrNone))
+  )
+}
 export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: 'brepTool' }>, value: unknown): boolean {
   const v = value as SolidBrepToolResult
   if (v.id !== job.id || v.kind !== job.operation) return false
@@ -115,10 +151,35 @@ export function validBrepToolResult(job: Extract<MainSolidExpectation, { kind: '
   if (v.kind === 'mesh') {
     return validDirectDocument(v.document) && v.document.bodies.some(b => b.id === v.id)
   }
-  if (v.kind === 'closeGaps')
+  if (v.kind === 'closeGaps' || v.kind === 'fillHoles')
     return (
-      validGapReport(v.report) &&
+      (v.kind === 'closeGaps' ? validGapReport(v.report) : validFillReport(v.report)) &&
       (v.document === null || (validDirectDocument(v.document) && v.document.bodies.some(b => b.id === v.id)))
+    )
+  if (v.kind === 'showGaps') {
+    const lines = (all: unknown) =>
+      Array.isArray(all) && all.every(l => Array.isArray(l) && l.length > 1 && l.every(vector))
+    return validGapReport(v.report) && lines(v.free) && lines(v.left)
+  }
+  if (v.kind === 'seams')
+    return (
+      Array.isArray(v.seams) &&
+      v.seams.every(
+        s =>
+          ['none', 'G0', 'G1', 'G2'].includes(s.continuity) &&
+          [s.maxGapMm, s.maxAngleDeg, s.maxCurvatureStep, s.maxCurvaturePart].every(isNonnegativeFinite) &&
+          arrayOf(s.places, 4, vector) &&
+          Array.isArray(s.line) &&
+          s.line.length > 1 &&
+          s.line.every(vector),
+      )
+    )
+  if (v.kind === 'surfaceMap') return validSurfaceMap(v.map)
+  if (v.kind === 'surfaceProbe')
+    return (
+      isSafeNonnegativeCount(v.probe.face) &&
+      vector(v.probe.point) &&
+      [v.probe.low, v.probe.high, v.probe.slopeDeg].every(numberOrNone)
     )
   if (v.kind === 'massBounds') return validMassBounds(v.bounds)
   if (v.kind !== 'mass' || !v.mass) return false

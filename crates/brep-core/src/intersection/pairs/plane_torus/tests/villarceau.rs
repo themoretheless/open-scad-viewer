@@ -214,3 +214,37 @@ fn villarceau_circles_are_clipped_by_the_rectangle() {
         UnresolvedReason::TangencyOrMultipleRoot
     );
 }
+
+/// The reference pair M2: the plane 3x + 4z = 0 and a torus of radii 5 and 3.
+#[test]
+fn a_smaller_square_leaves_arcs_wherever_the_seam_lies() {
+    let torus = crate::analytic::torus(5., 3.).unwrap();
+    for turn in [0., 0.3, TAU / 4., 2.] {
+        let (sin, cos) = f64::sin_cos(turn);
+        let turned = |[x, y, z]: [f64; 3]| [cos * x - sin * y, sin * x + cos * y, z];
+        let (u, v) = (turned([0.8, 0., -0.6]), turned([0., 1., 0.]));
+        let run = |half: f64| {
+            let side = |a: [f64; 3]| a.map(|x| 2. * half * x);
+            let corner = std::array::from_fn(|i| -half * (u[i] + v[i]));
+            let plane = plane_patch(corner, side(u), side(v));
+            let report = intersect_plane_torus(&plane, &torus, Options::default()).unwrap();
+            assert!(report.unresolved.is_empty(), "{turn} {report:?}");
+            check(&plane, &torus, 5., &report)
+        };
+        let shared = [[3.2, 0., -2.4], [-3.2, 0., 2.4]].map(turned);
+        // Inside |a|, |b| <= 4.5 a circle about (0, 3) keeps what lies below.
+        let arc = TAU / 2. - 2. * 0.9_f64.acos();
+        for (half, full, angle) in [(10., true, TAU), (4.5, false, arc)] {
+            let circles = run(half);
+            assert_eq!(circles.len(), 2, "{turn} {half}");
+            for (_, whole, swept, nodes) in &circles {
+                assert_eq!(*whole, full);
+                assert!((swept - angle).abs() < 1e-3, "{swept} {angle}");
+                assert_eq!(nodes.len(), 2);
+                for p in &shared {
+                    assert!(nodes.iter().any(|q| distance(p, q) < 1e-11), "{nodes:?}");
+                }
+            }
+        }
+    }
+}

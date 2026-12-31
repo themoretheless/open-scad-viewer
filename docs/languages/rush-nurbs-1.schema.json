@@ -27551,6 +27551,20 @@
                     }
                   ]
                 }
+              },
+              "guides": {
+                "minItems": 1,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  }
+                }
               }
             },
             "required": [
@@ -50945,6 +50959,58 @@
               "input",
               "face",
               "delete_strategy"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "op": {
+                "type": "string",
+                "const": "brep_reface"
+              },
+              "input": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+              },
+              "members": {
+                "minItems": 1,
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^f:[0-9a-f]{32}$"
+                    }
+                  ]
+                }
+              },
+              "fill_join": {
+                "default": "best",
+                "type": "string",
+                "enum": [
+                  "best",
+                  "smooth",
+                  "sharp"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "op",
+              "input",
+              "members",
+              "fill_join"
             ],
             "additionalProperties": false
           },

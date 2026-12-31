@@ -3,14 +3,15 @@
 //! finds all sections of two surfaces and all points of a curve on a surface:
 //! two graphs over a common plane whose normals differ everywhere in a cell
 //! meet there in one arc at most.
-use super::contacts::nearest;
 use super::*;
 use nurbs_core::{curve::Curve, surface::Surface};
 
 pub(super) type Uv = [f64; 2];
 
 mod bent;
+mod known;
 use bent::Skirt;
+use known::known;
 
 /// Cells of one pair of faces, or of one edge and one face.
 const CELLS: usize = 60_000;
@@ -209,6 +210,14 @@ impl Patch {
     pub(super) fn size(&self) -> f64 {
         let first = self.hull[0];
         self.hull.iter().fold(0., |m, p| dist(first, *p).max(m))
+    }
+
+    /// The least and the largest height of its poles along a direction.
+    pub(super) fn across(&self, up: V3) -> [f64; 2] {
+        (self.hull.iter().map(|p| dot(*p, up)))
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], h| {
+                [a.min(h), b.max(h)]
+            })
     }
 
     fn spread(&self) -> f64 {
@@ -515,60 +524,6 @@ fn within(
         (start, at) = (uv, add(from, scale(along, low.midpoint(high))));
     }
     Ok(None)
-}
-
-/// Whether a narrow strip of a surface follows a known edge from end to end. Both surfaces
-/// hold the edge, so between them only the width of the strip counts, not its length.
-fn beside(strip: &Patch, other: &Patch, common: &[&Curve], height: f64) -> Result<bool> {
-    let [u, v] = strip.sides();
-    let wide = u.min(v);
-    if common.is_empty()
-        || wide > 2e-3 * strip.root.min(other.root)
-        || wide * (strip.spread() + other.spread()).min(1.) > height
-    {
-        return Ok(false);
-    }
-    let along = [0., 0.25, 0.5, 0.75, 1.].map(|t| if u < v { [0.5, t] } else { [t, 0.5] });
-    for curve in common {
-        let mut follows = true;
-        for at in along {
-            follows = follows && nearest(curve, strip.inner(at))?.1 <= 2. * wide;
-        }
-        if follows {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// Whether a small cell lies at an edge or at a point of contact that both faces know
-/// already and is too flat to hide a section of its own that rises over `height`.
-fn known(
-    (p, q): (&Patch, &Patch),
-    (common, touches): (&[&Curve], &[V3]),
-    height: f64,
-) -> Result<bool> {
-    if beside(p, q, common, height)? || beside(q, p, common, height)? {
-        return Ok(true);
-    }
-    let size = p.size().max(q.size());
-    if (common.is_empty() && touches.is_empty())
-        || size > 2e-3 * p.root.min(q.root)
-        || size * (p.spread() + q.spread()).min(1.) > height
-    {
-        return Ok(false);
-    }
-    let at = common_middle(&p.hull, &q.hull);
-    let reach = 2. * (p.size() + q.size());
-    if touches.iter().any(|t| dist(*t, at) <= reach) {
-        return Ok(true);
-    }
-    for curve in common {
-        if nearest(curve, at)?.1 <= reach {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Whether the middle of a tiny piece is outside of its face for certain.

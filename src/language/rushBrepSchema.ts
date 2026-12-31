@@ -115,6 +115,13 @@ export const directEdits = [
   }),
   z.strictObject({
     id,
+    op: z.literal('brep_reface'),
+    input: id,
+    members: z.array(face).min(1).max(64),
+    fill_join: z.enum(['best', 'smooth', 'sharp']).default('best'),
+  }),
+  z.strictObject({
+    id,
     op: z.literal('brep_canonicalize'),
     input: id,
     tolerance_mm: scalar.default(1e-3),

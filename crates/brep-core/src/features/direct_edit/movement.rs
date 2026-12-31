@@ -293,6 +293,7 @@ pub(super) fn move_face_local(
     staged.refresh_change_set(&[model]);
     staged.validate()?;
     let audit = crate::solid_audit::audit_solid(&staged)?;
+    super::order::in_order(model, &staged, None)?;
     let volume_before = volume_of(model)?;
     let volume_after = volume_of(&staged)?;
     guard.check()?;

@@ -3,6 +3,7 @@ import { moveSceneGroup, validateNewGroup } from '../forma/paletteKernel.mjs'
 import type { SolidInstanceBatchCache } from './solidInstanceBatchCache'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { transformSketch } from '../app/directSketchGeometry'
+import { loftInputs } from '../app/loftGuides'
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
 import { transformSelection } from '../app/directSolidTools'
 import {
@@ -216,16 +217,22 @@ export function applySolidSceneEdit(
       r2[3] = p.z
       return resolveSolidInstances(d, instanceCache)
     }
-    case 'loft':
-      if (p.ids.length < 2 || p.ids.length > 64)
+    case 'loft': {
+      const { sections, guides } = loftInputs(d, p.ids)
+      if (sections.length < 2 || sections.length > 64)
         throw new DirectInputError(
           'DIRECT_LOFT_SECTIONS',
           'Select 2–64 closed sketches in loft order.',
           undefined,
           p.ids,
         )
-      d.bodies.push({ id: p.createdId, name: 'Ruled loft', ...createRuledSketchLoft(d.sketches, p.ids) })
+      d.bodies.push({
+        id: p.createdId,
+        name: guides.length ? 'Guided loft' : 'Ruled loft',
+        ...createRuledSketchLoft(d.sketches, sections, guides),
+      })
       return parseDirectDocument(stringifyMeshJson(d))
+    }
     default:
       throw Error('Unsupported scene edit.')
   }

@@ -62,6 +62,7 @@ it.each([
   ['whole tensor grid', 'brep_cylinder(2mm,8mm).brep_history_start().brep_merge_grid([0,1,2,3])'],
   ['face seam', record + '.brep_split_face(0,[0,2]).brep_join_faces(12)'],
   ['edge vertex', record + '.brep_split_edge(0,0.5).brep_join_edges(12,8)'],
+  ['one face for several', record + '.brep_split_face(0,[0,2]).brep_reface([0,6],"best")'],
   ['support replacement', 'brep_tube(10mm,4mm,5mm).brep_history_start().brep_replace_support(5,"tube",[12mm,3mm])'],
   [
     'feature recognition',

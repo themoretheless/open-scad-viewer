@@ -1,5 +1,6 @@
 //! Analytic plane/torus intersection for a canonical planar patch operand
-//! and a ring-torus solid for axial sections and isolated support points.
+//! and a ring-torus solid: axial and oblique sections and isolated support
+//! points.
 //!
 //! The plane operand is the canonical finite rectangular planar patch of
 //! `plane_sphere::recognize_plane` (one-face open model, exact bilinear

@@ -109,6 +109,7 @@ export interface SolidSurfaceBuildOptions {
     | 'twist'
     | 'guideId'
     | 'guideScaled'
+    | 'wall'
   >
 }
 const SOLID_SURFACE_BUILDS = new Set<string>(['nurbs-loft', 'nurbs-sweep', 'nurbs-patch', 'nurbs-runout'])

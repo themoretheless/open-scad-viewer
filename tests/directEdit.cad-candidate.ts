@@ -494,6 +494,30 @@ it('checks the seam proof, face references and undo prefix of a closed grid edit
   expect(isDirectJournal(altered)).toBe(false)
 }, 180000)
 
+it('checks the new faces of an edit that replaces faces by one', async () => {
+  const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 10] } })
+  const req = change(root, append('one', { kind: 'reface', faceIds: [0], join: 'best' }))
+  const result = await execute(req)
+  const step = result.steps[0]!,
+    report = step.report!,
+    made = report.filled![0]!
+  expect(report.filled).toMatchObject([{ sides: 4, smooth: false }])
+  expect(result.model.topologyIds!.faces).toContain(made.faceId)
+  const accept = valid(req, result)
+  expect(accept({})).toBe(true)
+  for (const filled of [
+    undefined,
+    [],
+    [made, made],
+    [{ ...made, faceId: root.model.topologyIds!.faces[0]! }],
+    [{ ...made, sides: 0 }],
+    [{ ...made, offMm: 1 }],
+  ])
+    expect(accept({ steps: [{ ...step, report: { ...report, filled } }] })).toBe(false)
+  const undo = await execute(change(result, { action: 'undo' }))
+  expect((await execute(change(undo, { action: 'redo' }))).resultHash).toBe(result.resultHash)
+}, 180000)
+
 it('keeps the turns of a modeled thread through the worker boundary and a STEP file', async () => {
   const root = await execute({ action: 'create', stock: { kind: 'block', min: [0, 0, 0], max: [20, 20, 10] } })
   const top = root.model.faces.findIndex(f => f.surface.controlPoints.flat().every(p => p[2] === 10))

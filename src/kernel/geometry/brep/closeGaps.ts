@@ -1,4 +1,5 @@
 import { callGeometryRust } from '../kernel'
+import { sampleNurbsCurve } from '../../nurbsCurve'
 import type { NurbsBrep } from './core'
 
 /** What closing the gaps between unsewn faces did, without the model. */
@@ -48,4 +49,16 @@ export function closeNurbsBrepGaps(model: NurbsBrep, maxGapMm: number): { model:
       notSolid: result.notSolid ?? null,
     },
   }
+}
+
+/** Points along the edges that belong to one face only, at most `limit` of them. */
+export function freeEdgeLines(model: NurbsBrep, limit = 2_000): number[][][] {
+  const { edges } = callGeometryRust<{ edges: { index: number }[] }>('brep_free_edges', {
+    model,
+    maxCells: 1_000_000,
+  })
+  return edges.slice(0, limit).map(({ index }) => {
+    const { curve } = model.edges[index]!
+    return sampleNurbsCurve(curve, curve.degree === 1 && curve.controlPoints.length === 2 ? 1 : 24)
+  })
 }

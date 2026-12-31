@@ -326,6 +326,7 @@ impl Pair<'_> {
             carriers: order.map(|k| self.carriers[k]),
             old: &guide,
             shift: [[0.; 3]; 2],
+            common: [0.; 3],
             stations,
             touches,
         };
@@ -381,6 +382,7 @@ pub(super) fn lay(
         carriers: [carrier; 2],
         old: curve,
         shift: [[0.; 3]; 2],
+        common: [0.; 3],
         stations: stations.into_iter().flatten().collect(),
         touches: Vec::new(),
     };

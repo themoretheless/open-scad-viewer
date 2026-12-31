@@ -405,6 +405,23 @@ pub fn push_planar_face(model: &Model, face_id: usize, distance: f64) -> Result<
     out.validate()?;
     Ok(out)
 }
+/// The part of a side that stays would close the opening again.
+fn whole_sides(planes: &[Plane], faces: &[FaceUse], openings: &[usize], near: f64) -> Result<()> {
+    let open = |f: &FaceUse| openings.contains(&f.face);
+    let own = || planes.iter().zip(faces);
+    for (a, _) in own().filter(|(_, f)| open(f)) {
+        let same = |b: &Plane| {
+            norm(sub(a.normal, b.normal)) <= 1e-9 && (a.offset - b.offset).abs() <= near
+        };
+        if own().any(|(b, f)| !open(f) && same(b)) {
+            return Err(Error::new(
+                "BREP_INVALID_SELECTION",
+                "Select all coplanar parts of an opening",
+            ));
+        }
+    }
+    Ok(())
+}
 /// Exact planar inward shell of a convex body. Selected opening planes extend
 /// the inner cutter outside the original envelope before the native Boolean.
 pub fn shell_planar(model: &Model, openings: &[usize], thickness: f64) -> Result<Model> {
@@ -429,6 +446,7 @@ pub fn shell_planar(model: &Model, openings: &[usize], thickness: f64) -> Result
             "Unknown shell opening face",
         ));
     }
+    whole_sides(&planes, faces, openings, model.tolerance_mm)?;
     for (plane, face) in planes.iter_mut().zip(faces) {
         plane.offset += if openings.contains(&face.face) {
             thickness * 2.
@@ -472,9 +490,13 @@ pub fn shell_planar_outward(model: &Model, openings: &[usize], thickness: f64) -
             "Unknown shell opening face",
         ));
     }
+    whole_sides(&source_planes, faces, openings, model.tolerance_mm)?;
+    // The rims stay at the level of the opened faces.
     let mut envelope_planes = source_planes.clone();
-    for plane in &mut envelope_planes {
-        plane.offset += thickness;
+    for (plane, face) in envelope_planes.iter_mut().zip(faces) {
+        if !openings.contains(&face.face) {
+            plane.offset += thickness;
+        }
     }
     let envelope = model_from_planes(&envelope_planes, model.tolerance_mm)?;
     let mut cutter_planes = source_planes;

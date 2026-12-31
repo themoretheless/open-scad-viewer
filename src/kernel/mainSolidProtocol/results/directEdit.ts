@@ -18,7 +18,7 @@ function changeMatches(change: DirectChange, record: DirectChange<string>, model
   if ('face' in edit && typeof edit.face === 'number') edit.face = model.topologyIds?.faces[edit.face] ?? ''
   if ('edge' in edit && typeof edit.edge === 'number') edit.edge = model.topologyIds?.edges[edit.edge] ?? ''
   const vertex = (x: string | number) => (typeof x === 'string' ? x : (model.topologyIds?.vertices[x] ?? ''))
-  if (edit.kind === 'merge-grid')
+  if (edit.kind === 'merge-grid' || edit.kind === 'reface')
     edit.faceIds = edit.faceIds.map(id => (typeof id === 'number' ? (model.topologyIds?.faces[id] ?? '') : id))
   if (edit.kind === 'blend')
     edit.edges = edit.edges.map(item => {
@@ -401,6 +401,26 @@ function gridMatches(edit: DirectOperation<string>, r: DirectReport, tolerance: 
   )
 }
 
+/** Every hole that the taken faces left has one new face, named in the result. */
+function fillsMatch(edit: DirectOperation<string>, r: DirectReport, model?: NurbsBrep) {
+  if (edit.kind !== 'reface') return r.filled === undefined
+  const made = r.filled
+  if (!Array.isArray(made) || r.resultFaces !== r.sourceFaces - edit.faceIds.length + made.length) return false
+  const keys = model?.topologyIds?.faces
+  return (
+    new Set(made.map(f => f.faceId)).size === made.length &&
+    made.every(
+      f =>
+        /^f:[0-9a-f]{32}$/.test(f.faceId) &&
+        f.sides > 0 &&
+        (edit.join === 'best' || f.smooth === (edit.join === 'smooth')) &&
+        Number.isFinite(f.offMm) &&
+        f.offMm >= 0 &&
+        (!model || (keys?.includes(f.faceId) && f.offMm <= model.toleranceMm)),
+    )
+  )
+}
+
 function stepsMatch(p: DirectEditPreview) {
   const plan = journalSteps(p.document)
   if (!Array.isArray(p.steps) || p.steps.length !== plan.length) return false
@@ -416,7 +436,8 @@ function stepsMatch(p: DirectEditPreview) {
       if (!reportValid(report, p.model.toleranceMm) || !report || (faces !== undefined && report.sourceFaces !== faces))
         return false
       const result = i === last ? p.model : undefined
-      if (!gridMatches(step.edit, report, p.model.toleranceMm, result)) return false
+      if (!gridMatches(step.edit, report, p.model.toleranceMm, result) || !fillsMatch(step.edit, report, result))
+        return false
       if (!toothMatches(step.edit, report, source, result) || !blendMatches(step.edit, report, result)) return false
       faces = report.resultFaces
     }

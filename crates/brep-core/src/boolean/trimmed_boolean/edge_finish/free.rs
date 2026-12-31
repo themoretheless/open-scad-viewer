@@ -14,6 +14,7 @@ mod law;
 mod roll;
 mod spine;
 mod weave;
+pub(crate) use weave::{first_contact, newly_touching, stands_free, tangled};
 use law::Law;
 use roll::{Across, Roller, Side, Station};
 use spine::Spine;

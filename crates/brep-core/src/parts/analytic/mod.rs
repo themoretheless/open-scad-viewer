@@ -29,7 +29,9 @@ mod trimmed_cap_loft;
 
 mod cylinder;
 mod fibered_body;
+mod guided_loft;
 mod parametric_edges;
+mod path_sweep;
 mod profile_loft;
 mod revolve_region_angle;
 pub(crate) mod revolve_sized;
@@ -39,6 +41,8 @@ pub use fibered_body::{
     FiberedBody, FiberedBodyAttempt, FiberedBodyLimits, FiberedBodyReport, FiberedSource,
     construct_fibered_body, verify_fibered_body,
 };
+pub use guided_loft::{GuidedLoft, guided_loft};
+pub use path_sweep::path_sweep;
 pub use rational_loft::{
     AffinePose, AffineStationLimits, AffineStationWalls, affine_station_walls,
 };

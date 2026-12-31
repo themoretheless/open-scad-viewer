@@ -4,6 +4,7 @@
 //! then joins the edges with its own proofs.
 use super::replace::gap::{Gap, meet};
 use super::*;
+use crate::boolean::trimmed_boolean::shells;
 use crate::healing::edge_sew::{FreeSewBudget, sew_free_edges_bounded, use_table};
 use crate::healing::split_edge;
 use nurbs_core::curve::{Curve, CurveSampler};
@@ -14,7 +15,7 @@ const SAMPLES: usize = 16;
 const CLEAR: f64 = 2.;
 const MAX_SPLITS: usize = 256;
 /// How well the volume has to be known to tell the outside of a shell.
-const VOLUME_SHARE: f64 = 1e-3;
+pub(super) const VOLUME_SHARE: f64 = 1e-3;
 const VOLUME_CELLS: usize = 200_000;
 
 #[derive(Clone, Copy, Debug)]
@@ -128,7 +129,7 @@ fn with_rings(model: &Model) -> Result<Vec<Free>> {
 }
 
 /// The nearest point of the curve: its distance and parameter.
-fn nearest(model: &Model, edge: usize, p: V3) -> Result<(f64, f64)> {
+pub(crate) fn nearest(model: &Model, edge: usize, p: V3) -> Result<(f64, f64)> {
     let curve = &model.edges[edge].curve;
     let options = nurbs_core::point_inversion::PointInversionOptions::default();
     let on = |curve: &Curve| -> Result<(f64, f64)> {
@@ -163,7 +164,10 @@ fn apart(a: &Free, b: &Free, by: f64) -> bool {
 
 /// The width of the gap if both edges run beside each other from end to end.
 fn width(model: &Model, a: &Free, b: &Free, limit: f64) -> Result<Option<f64>> {
-    let opposite = a.against == b.against;
+    wide(model, [a, b], a.against == b.against, limit)
+}
+
+fn wide(model: &Model, [a, b]: [&Free; 2], opposite: bool, limit: f64) -> Result<Option<f64>> {
     let across = |k: usize| if opposite { SAMPLES - k } else { k };
     let mut widest = 0f64;
     for k in [0, SAMPLES] {
@@ -179,6 +183,27 @@ fn width(model: &Model, a: &Free, b: &Free, limit: f64) -> Result<Option<f64>> {
         }
     }
     Ok(Some(widest))
+}
+
+/// Why a surface stays open where two free edges lie together, but their faces look
+/// to different sides.
+fn contrary(model: &Model, limit: f64, search: &mut Search) -> Result<Option<String>> {
+    let edges = free(model)?;
+    for (i, a) in edges.iter().enumerate() {
+        for b in &edges[i + 1..] {
+            if a.wire == b.wire || apart(a, b, limit) {
+                continue;
+            }
+            search.spend()?;
+            if a.length.min(b.length) > CLEAR * limit
+                && wide(model, [a, b], a.against != b.against, limit)?.is_some()
+            {
+                let reason = "Two neighbouring faces look to opposite sides; turn one of them over";
+                return Ok(Some(reason.into()));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The same edge with curves that end where they start instead of going round.
@@ -342,9 +367,9 @@ fn pairs(model: &Model, limit: f64, seams: bool, search: &mut Search) -> Result<
 
 /// Give the only shell of a model its body once it is closed. The shell may
 /// look inwards as a whole; the ordinary audit of a solid decides.
-fn solidify(model: Model) -> Result<(Model, Option<String>)> {
+pub(super) fn solidify(model: Model, cells: usize) -> Result<(Model, Option<String>)> {
     if !model.bodies.is_empty() || model.shells.len() != 1 || !model.shells[0].closed {
-        return Ok((model, None));
+        return several(model);
     }
     let mut refusal = String::new();
     for turned in [false, true] {
@@ -360,16 +385,65 @@ fn solidify(model: Model) -> Result<(Model, Option<String>)> {
         });
         solid.inherit_topology_ids(&[&model]);
         solid.validate()?;
-        // The audit does not say which way the shell looks; its volume does.
-        let material = crate::solid_audit::audit_solid(&solid)
-            .and_then(|_| crate::analysis::mass_properties(&solid, VOLUME_SHARE, VOLUME_CELLS));
+        // The audit does not say which way the shell looks.
+        let material = crate::solid_audit::audit_solid(&solid).and_then(|_| {
+            if let Ok(outward) = shells::encloses(&solid, 0) {
+                return if outward {
+                    Ok(())
+                } else {
+                    Err(unsupported("The surface looks inwards"))
+                };
+            }
+            crate::analysis::mass_properties(&solid, VOLUME_SHARE, cells).map(|_| ())
+        });
         match material {
-            Ok(_) => return Ok((solid, None)),
+            Ok(()) => return Ok((solid, None)),
             Err(e) if !turned => refusal = e.message,
             Err(_) => {}
         }
     }
     Ok((model, Some(refusal)))
+}
+
+/// Bodies of closed shells that have none yet, when there is more than one shell.
+fn several(model: Model) -> Result<(Model, Option<String>)> {
+    let owned: BTreeSet<usize> = (model.bodies.iter())
+        .flat_map(|b| std::iter::once(b.outer_shell).chain(b.inner_shells.iter().copied()))
+        .collect();
+    let loose: Vec<usize> = (0..model.shells.len())
+        .filter(|s| model.shells[*s].closed && !owned.contains(s))
+        .collect();
+    if loose.is_empty() {
+        return Ok((model, None));
+    }
+    let made = |model: &Model| {
+        let bodies = shells::bodies(model, &loose)?;
+        let mut solid = model.clone();
+        solid.bodies.extend(bodies);
+        solid.inherit_topology_ids(&[model]);
+        solid.validate()?;
+        if solid.shells.iter().all(|s| s.closed) {
+            crate::solid_audit::audit_solid(&solid)?;
+        }
+        Ok(solid)
+    };
+    let error: Error = match made(&model) {
+        Ok(solid) => return Ok((solid, None)),
+        Err(e) => e,
+    };
+    // Shells of their own that look inwards are turned; of two nested ones one is a cavity.
+    let mut turned = model.clone();
+    for &s in &loose {
+        if matches!(shells::encloses(&model, s), Ok(false)) {
+            for face in &mut turned.shells[s].faces {
+                face.reversed = !face.reversed;
+            }
+        }
+    }
+    Ok(match made(&turned) {
+        Ok(solid) => (solid, None),
+        Err(_) => (model, Some(error.message)),
+    })
 }
 
 fn sew(
@@ -516,7 +590,10 @@ pub fn close_gaps(source: &Model, limits: GapBudget, budget: &Budget) -> Result<
         moved_mm,
         ..
     } = work;
-    let (model, not_solid) = solidify(model)?;
+    let (model, mut not_solid) = solidify(model, VOLUME_CELLS)?;
+    if not_solid.is_none() && model.bodies.is_empty() {
+        not_solid = contrary(&model, max_gap_mm, &mut search)?;
+    }
     Ok(GapReport {
         free_edges: with_rings(&model)?.len(),
         model,

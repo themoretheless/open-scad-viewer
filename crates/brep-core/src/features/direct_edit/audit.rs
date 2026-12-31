@@ -504,6 +504,7 @@ fn finish_rebuild(
             "Incremental dirty-region validation failed",
         ));
     }
+    super::order::in_order(source, &staged, Some(seeds))?;
     Ok(IncrementalRebuildReport {
         model: staged,
         dirty,

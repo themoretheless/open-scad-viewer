@@ -140,6 +140,8 @@ export type DirectOperation<Ref extends string | number = string | number> =
   | { kind: 'split-face'; face: Ref; vertices: Ref[] }
   | { kind: 'join-faces'; edge: Ref }
   | { kind: 'merge-grid'; faceIds: Ref[] }
+  /** Faces give way to one new face for every hole that they leave. */
+  | { kind: 'reface'; faceIds: Ref[]; join: FillJoin }
   | { kind: 'split-edge'; edge: Ref; parameter: number }
   | { kind: 'join-edges'; edge: Ref; vertex: Ref }
   | {
@@ -201,7 +203,20 @@ export type DirectOperation<Ref extends string | number = string | number> =
     }
   | { kind: 'delete'; face: Ref; strategy: 'auto' | 'cap' | 'extend' | 'patch' }
 
+export type FillJoin = 'best' | 'smooth' | 'sharp'
+export interface FilledHole {
+  faceId: string
+  sides: number
+  smooth: boolean
+  /** Largest distance from the edges of the hole. */
+  offMm: number
+  /** Largest angle to a neighbour of a smooth face. */
+  angleDeg?: number | null
+}
+
 export interface DirectReport {
+  filled?: FilledHole[]
+  toleranceMm?: number
   sourceFaces: number
   resultFaces: number
   closed: boolean

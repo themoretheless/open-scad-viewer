@@ -426,6 +426,16 @@ impl TrimDomain {
         }
         best
     }
+    /// Rectangle around every curve with the band beside it: beyond it the
+    /// winding is zero, so all points there are outside.
+    pub(crate) fn extent(&self) -> Rectangle {
+        let ends = self.joins.iter().flat_map(|join| &join.ends).map(|end| end.bounds);
+        let pieces = self.curves.iter().flat_map(|curve| &curve.pieces).map(|piece| piece.bounds);
+        let around = pieces.chain(ends).reduce(hull);
+        around.map_or([[f64::NEG_INFINITY, f64::INFINITY]; 2], |b| {
+            b.map(|x| [(x.lo - 2. * self.tolerance_uv).next_down(), (x.hi + 2. * self.tolerance_uv).next_up()])
+        })
+    }
     /// Enclosure of the first actual boundary point of a prepared single loop.
     pub(crate) fn first_endpoint_box(&self) -> Rectangle {
         self.curves[0].pieces[0].ends[0].bounds.map(|p| [p.lo, p.hi])

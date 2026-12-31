@@ -1001,7 +1001,7 @@ export function useCommandPalette(options: CommandPaletteOptions) {
       }),
       catalogCommand('loft', () => beginAdvanced('loft'), {
         detail: label('Эскиз', 'Sketch'),
-        enabled: !!sketch && selectedIds.value.length >= 2,
+        enabled: document.value.sketches.filter(s => selectedIds.value.includes(s.id)).length >= 2,
         disabledReason: label('Выберите два и более эскиза', 'Select two or more sketches'),
       }),
       catalogCommand('fillet', () => beginCorner('fillet'), {

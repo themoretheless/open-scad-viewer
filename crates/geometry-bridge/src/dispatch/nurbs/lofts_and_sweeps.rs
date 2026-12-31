@@ -14,6 +14,7 @@ pub(super) const OPS: &[&str] = &[
     "brep_nurbs_progressive_profile_body",
     "brep_nurbs_ruled_loft",
     "brep_nurbs_profile_loft",
+    "brep_nurbs_path_sweep",
 ];
 
 pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
@@ -67,6 +68,12 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
             encode(brep_core::analytic::ruled_loft_indexed(&sections)?)
         }
         "brep_nurbs_profile_loft" => handle_profile_loft(&v),
+        "brep_nurbs_path_sweep" => encode(brep_core::path_sweep(
+            &field::<Vec<Vec<Curve>>>(&v, "loops")?,
+            &field::<Vec<Curve>>(&v, "path")?,
+            optional_field(&v, "wallMm")?,
+            1e-7,
+        )?),
         _ => unreachable!("lofts_and_sweeps admits only its OPS"),
     }
 }
@@ -95,6 +102,10 @@ fn handle_profile_loft(v: &Value) -> Result<Value> {
             loops,
             plane: brep_core::LoftPlane::level(height),
         });
+    }
+    let guides = crate::cad_sections::guides(v)?;
+    if !guides.is_empty() {
+        return encode(brep_core::guided_loft(&level, &guides, 1e-7)?.model);
     }
     encode(brep_core::branching_loft(&level, 1e-7)?)
 }

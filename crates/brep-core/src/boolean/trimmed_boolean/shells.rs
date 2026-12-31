@@ -109,18 +109,48 @@ pub(super) fn group(
     if model.shells.len() < 2 {
         return Ok(());
     }
-    let alone: Vec<Model> = (0..model.shells.len())
-        .map(|s| isolated_outward_shell(model, s, false))
+    let shells: Vec<(usize, Probe)> = (model.shells.iter().enumerate())
+        .map(|(s, shell)| (s, probes[shell.faces[0].face]))
+        .collect();
+    model.bodies = grouped(model, &shells, near)?;
+    model.inherit_topology_ids(sources);
+    Ok(())
+}
+
+/// What a closed shell that stands alone encloses; none when no ray tells.
+pub(crate) fn encloses(model: &Model, shell: usize) -> Result<bool> {
+    let alone = isolated_outward_shell(model, shell, false)?;
+    Ok(!hollow(
+        &Caster::new(&alone),
+        probe(model, shell)?,
+        model.tolerance_mm,
+    )?)
+}
+
+fn probe(model: &Model, shell: usize) -> Result<Probe> {
+    let look = |u: &FaceUse| Probe::of(&Site::new(model, u.face).ok()?).ok();
+    (model.shells[shell].faces.iter().find_map(look))
+        .ok_or_else(|| unsupported("The side of a shell is not decided"))
+}
+
+/// Bodies of some closed shells, each with the cavities in it.
+pub(crate) fn bodies(model: &Model, shells: &[usize]) -> Result<Vec<Body>> {
+    let shells: Vec<(usize, Probe)> = (shells.iter())
+        .map(|&s| Ok((s, probe(model, s)?)))
         .collect::<Result<_>>()?;
-    let alone: Vec<Caster> = alone.iter().map(Caster::new).collect();
-    let probe = |s: usize| -> Probe {
-        let FaceUse { face, .. } = model.shells[s].faces[0];
-        probes[face]
-    };
+    grouped(model, &shells, model.tolerance_mm)
+}
+
+fn grouped(model: &Model, shells: &[(usize, Probe)], near: f64) -> Result<Vec<Body>> {
+    let alone: BTreeMap<usize, Model> = (shells.iter())
+        .map(|&(s, _)| Ok((s, isolated_outward_shell(model, s, false)?)))
+        .collect::<Result<_>>()?;
+    let alone: BTreeMap<usize, Caster> = alone.iter().map(|(s, m)| (*s, Caster::new(m))).collect();
+    let probes: BTreeMap<usize, Probe> = shells.iter().copied().collect();
     let mut bodies: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut cavities = Vec::new();
-    for (s, shell) in alone.iter().enumerate() {
-        if hollow(shell, probe(s), near)? {
+    for (&s, shell) in &alone {
+        if hollow(shell, probes[&s], near)? {
             cavities.push(s);
         } else {
             bodies.insert(s, Vec::new());
@@ -130,7 +160,7 @@ pub(super) fn group(
     let around = |s: usize| -> Result<Vec<usize>> {
         let mut out = Vec::new();
         for &o in outer.iter().filter(|&&o| o != s) {
-            if decided(&alone[o], probe(s).point)? {
+            if decided(&alone[&o], probes[&s].point)? {
                 out.push(o);
             }
         }
@@ -147,12 +177,10 @@ pub(super) fn group(
         let (_, owner) = nearest.ok_or_else(|| unsupported("A cavity lies outside every body"))?;
         bodies.entry(owner).or_default().push(s);
     }
-    model.bodies = (bodies.into_iter())
+    Ok((bodies.into_iter())
         .map(|(outer_shell, inner_shells)| Body {
             outer_shell,
             inner_shells,
         })
-        .collect();
-    model.inherit_topology_ids(sources);
-    Ok(())
+        .collect())
 }

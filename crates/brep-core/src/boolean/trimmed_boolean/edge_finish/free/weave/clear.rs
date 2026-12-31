@@ -1,6 +1,6 @@
 //! The new faces against the rest of the body.
 use super::*;
-use crate::boolean::trimmed_boolean::patches::{crossings, is_touching};
+use crate::boolean::trimmed_boolean::patches::{crossings, is_touching, piercings};
 use crate::model::face_domain::FaceDomain;
 
 /// New edges must not meet others of the same faces away from their common ends, and no
@@ -194,6 +194,91 @@ pub(super) fn clear(
     Ok(())
 }
 
+/// Whether a face runs through no other face of the body.
+pub(crate) fn stands_free(model: &Model, face: usize, guard: &mut BudgetGuard) -> Result<bool> {
+    let near = 10. * model.tolerance_mm;
+    let edges_of = |f: usize| -> BTreeSet<usize> {
+        super::super::super::nodes::boundary(model, f)
+            .map(|c| c.edge)
+            .collect()
+    };
+    let hull_of = |f: usize| {
+        let net = model.faces[f].surface.control_points.iter().flatten();
+        hull(&net.map(|p| [p[0], p[1], p[2]]).collect::<Vec<V3>>())
+    };
+    let (own, a, site) = (edges_of(face), hull_of(face), Site::new(model, face)?);
+    for f in (0..model.faces.len()).filter(|f| *f != face) {
+        guard.tick()?;
+        let b = hull_of(f);
+        if (0..3).any(|k| a[0][k] > b[1][k] || b[0][k] > a[1][k]) {
+            continue;
+        }
+        let (other, sites) = (edges_of(f), [&site, &Site::new(model, f)?]);
+        let free = if own.is_disjoint(&other) {
+            match pair(model, sites, [&own, &other], near, guard) {
+                Err(e) if e.message == in_the_way().message => false,
+                done => done.map(|()| true)?,
+            }
+        } else {
+            true
+        };
+        // Beside a common edge or corner it stays above the other face or below it.
+        let crosses = |guard: &mut BudgetGuard| {
+            one_side(sites, true, near, guard).is_err()
+                && one_side(sites, false, near, guard).is_err()
+        };
+        if !free || crosses(guard) {
+            return Ok(false);
+        }
+        if !own.is_disjoint(&other)
+            && (passes(sites, near, guard)? || passes([sites[1], sites[0]], near, guard)?)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether one face goes through another beside which it lies, seen by neighbouring places
+/// of the first over and under the second. Every piece of it has places of its own.
+fn passes([one, other]: [&Site; 2], near: f64, guard: &mut BudgetGuard) -> Result<bool> {
+    const PLACES: usize = 9;
+    for (patch, [low, high]) in one.patches.iter().zip(&one.bounds) {
+        if !other.meets(*low, *high, near) {
+            continue;
+        }
+        let mut feet = Vec::with_capacity(PLACES * PLACES);
+        for uv in patch.grid([PLACES; 2]) {
+            guard.tick()?;
+            let p = one.carrier.point(uv)?;
+            let foot = (other.carrier.far_foot(p, [0.; 3], other.near(p)?).ok())
+                .map(|[foot, _]| -> Result<_> {
+                    let up = other.outward(foot)?;
+                    Ok((uv, foot, dot(sub(p, other.carrier.point(foot)?), up)))
+                })
+                .transpose()?;
+            feet.push(foot.filter(|f| f.2.abs() > 5. * near));
+        }
+        for i in 0..feet.len() {
+            let beside = [(i % PLACES + 1 < PLACES).then_some(i + 1), Some(i + PLACES)];
+            for j in beside.into_iter().flatten().filter(|j| *j < feet.len()) {
+                let (Some(a), Some(b)) = (feet[i], feet[j]) else {
+                    continue;
+                };
+                if (a.2 > 0.) != (b.2 > 0.)
+                    && one.holds(a.0)? == Some(true)
+                    && one.holds(b.0)? == Some(true)
+                    && other.holds(a.1)? == Some(true)
+                    && other.holds(b.1)? == Some(true)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn hull(points: &[V3]) -> [V3; 2] {
     let of = |start: f64, pick: fn(f64, f64) -> f64| {
         std::array::from_fn(|k| points.iter().fold(start, |m, p| pick(m, p[k])))
@@ -283,6 +368,39 @@ fn pair(
     let ends: Vec<V3> = (corners[0].intersection(&corners[1]))
         .map(|v| model.vertices[*v].point)
         .collect();
+    // A section that both faces hold ends where an edge of one goes through the other, or
+    // it is closed and lies within both.
+    for (site, own) in [(sites[1], edges[0]), (sites[0], edges[1])] {
+        for edge in own
+            .iter()
+            .map(|e| &model.edges[*e])
+            .filter(|e| !e.degenerate)
+        {
+            let (from, to) = super::super::super::nodes::reach(&edge.curve);
+            if !site.meets(from, to, 0.) {
+                continue;
+            }
+            // An edge along the carrier of the other face tells nothing.
+            let through = match piercings(
+                (&edge.curve, edge.curve.domain()),
+                site,
+                (&ends, near),
+                guard,
+            ) {
+                Err(e) if e.code == "BREP_UNSUPPORTED_OPERATION" => continue,
+                found => found?,
+            };
+            for (_, uv) in through {
+                if site.holds(uv)? != Some(true) {
+                    continue;
+                }
+                let p = site.carrier.point(uv)?;
+                if ends.iter().all(|v| dist(*v, p) > 100. * near) {
+                    return Err(in_the_way());
+                }
+            }
+        }
+    }
     let cells = match crossings(sites, (&[], &ends), &|_, _| Ok(None), 100. * near, guard) {
         // It may touch the next face of a smooth wall there.
         Err(e) if is_touching(&e) && !ends.is_empty() => return Ok(()),
@@ -300,4 +418,132 @@ fn pair(
         }
     }
     Ok(())
+}
+
+/// The faces whose outlines run into each other, lie within one another or leave the face,
+/// if there are any; `renewed` are the edges that have changed.
+pub(crate) fn tangled(
+    model: &Model,
+    renewed: &BTreeSet<usize>,
+    guard: &mut BudgetGuard,
+) -> Option<usize> {
+    let verdicts = [too_far().message, in_the_way().message];
+    (0..model.faces.len()).find(|&f| {
+        let own: BTreeSet<usize> =
+            (super::super::super::nodes::boundary(model, f).map(|c| c.edge)).collect();
+        !own.is_disjoint(renewed)
+            && (apart(model, renewed, &BTreeSet::from([f]), guard))
+                .and_then(|()| swallowed(model, f, &own))
+                .is_err_and(|e| verdicts.contains(&e.message))
+    })
+}
+
+/// Whether two faces are farther from each other than `near`, or none if that is not found
+/// out soon.
+fn distant(model: &Model, faces: [usize; 2], near: f64) -> Result<Option<bool>> {
+    const WORK: usize = 4096;
+    let [a, b] = faces.map(|f| FaceDomain::new(model, f, 1e-7));
+    let (a, b) = (a?, b?);
+    let found = nurbs_core::trimmed_surface_distance::distance_below(
+        &model.faces[faces[0]].surface,
+        &a.region,
+        &model.faces[faces[1]].surface,
+        &b.region,
+        4. * near,
+        &[],
+        near,
+        WORK,
+        16 * WORK,
+    )?;
+    Ok(if found.lower_bound_mm > near {
+        Some(true)
+    } else {
+        (found.upper_bound_mm.is_some_and(|far| far <= near)).then_some(false)
+    })
+}
+
+/// Whether two faces without a common edge touch. Only a proved answer counts.
+fn meet(model: &Model, [f, g]: [usize; 2], guard: &mut BudgetGuard) -> Result<bool> {
+    let near = 10. * model.tolerance_mm;
+    let sites = [&Site::new(model, f)?, &Site::new(model, g)?];
+    let none = BTreeSet::new();
+    match pair(model, sites, [&none, &none], near, guard) {
+        // Neighbours that are too close to be told apart by their cells.
+        Err(e) if e.message == in_the_way().message => {
+            let limits = crate::shell_distance::DistanceLimits {
+                tolerance_mm: near,
+                tolerance_uv: 1e-7,
+                max_cells: 20_000,
+                max_domain_cells: 200_000,
+            };
+            let found =
+                crate::shell_distance::distance_between_face_sets(model, &[f], model, &[g], limits);
+            Ok(!found.is_ok_and(|d| d.lower_bound_mm > near))
+        }
+        // Cells do not see a round face that stands on another in one point.
+        done => {
+            let done = done.map(|()| false);
+            let bent = |f: usize| {
+                let s = &model.faces[f].surface;
+                s.degree_u.max(s.degree_v) > 1
+            };
+            if (bent(f) || bent(g)) && matches!(distant(model, [f, g], near), Ok(Some(false))) {
+                return Ok(true);
+            }
+            done
+        }
+    }
+}
+
+fn hull_of(model: &Model, face: usize) -> [V3; 2] {
+    let net = model.faces[face].surface.control_points.iter().flatten();
+    hull(&net.map(|p| [p[0], p[1], p[2]]).collect::<Vec<V3>>())
+}
+
+fn hulls_apart([a, b]: [&[V3; 2]; 2], near: f64) -> bool {
+    (0..3).any(|k| a[0][k] > b[1][k] + near || b[0][k] > a[1][k] + near)
+}
+
+/// The first of the pairs of faces, none of which has a common corner, that touches.
+pub(crate) fn first_contact(
+    model: &Model,
+    pairs: impl Iterator<Item = [usize; 2]>,
+    guard: &mut BudgetGuard,
+) -> Result<Option<[usize; 2]>> {
+    let near = 10. * model.tolerance_mm;
+    let hulls: Vec<[V3; 2]> = (0..model.faces.len()).map(|f| hull_of(model, f)).collect();
+    for [f, g] in pairs {
+        if !hulls_apart([&hulls[f], &hulls[g]], near) && meet(model, [f, g], guard)? {
+            return Ok(Some([f, g]));
+        }
+    }
+    Ok(None)
+}
+
+/// A pair of faces without a common corner that touch each other, one of them among
+/// `faces`, where they did not in the `source`, which has the same entities.
+pub(crate) fn newly_touching(
+    [source, model]: [&Model; 2],
+    faces: &[usize],
+    guard: &mut BudgetGuard,
+) -> Result<Option<[usize; 2]>> {
+    let ends_of = |f: usize| -> BTreeSet<usize> {
+        super::super::super::nodes::boundary(model, f)
+            .flat_map(|c| model.edges[c.edge].vertices)
+            .collect()
+    };
+    let near = 10. * model.tolerance_mm;
+    for &f in faces {
+        let (ends, own) = (ends_of(f), hull_of(model, f));
+        for g in (0..model.faces.len()).filter(|g| *g != f) {
+            if !hulls_apart([&own, &hull_of(model, g)], near)
+                && ends.is_disjoint(&ends_of(g))
+                && meet(model, [f, g], guard)?
+                && !meet(source, [f, g], guard)?
+            {
+                return Ok(Some([f, g]));
+            }
+        }
+    }
+    Ok(None)
 }

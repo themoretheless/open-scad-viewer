@@ -47,7 +47,7 @@ impl LoftPlane {
         }
     }
 
-    pub(super) fn normal(&self) -> P3 {
+    pub(in super::super) fn normal(&self) -> P3 {
         cross(self.x, self.y)
     }
 
@@ -127,7 +127,9 @@ pub fn face_along(sections: &[LoftSection], tolerance: f64) -> Result<Vec<super:
 fn carried(x: P3, from: P3, to: P3) -> Result<P3> {
     let cosine = dot(from, to);
     if cosine < -1. + 1e-6 {
-        return Err(refused("Neighbouring loft planes face each other"));
+        return Err(refused(
+            "Two neighbouring loft sections look in opposite directions; check their order, or add a section between them",
+        ));
     }
     let axis = cross(from, to);
     let once = cross(axis, x);

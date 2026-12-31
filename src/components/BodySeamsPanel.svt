@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import {computed,ref} from 'svet'
+import type {FaceSeam} from '../kernel/geometry/brep/faceSeams'
+import {SEAM_LIMITS,type SeamLimits} from '../kernel/surfaceShape'
+import {SEAM_COLORS,shownSeams} from '../app/bodySeams'
+
+const props=defineProps<{seams:FaceSeam[]|null;busy:boolean;ru:boolean;sharp:number}>()
+const emit=defineEmits<{show:[{reachMm:number;limits:SeamLimits}];hide:[];sharp:[number]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const gap=ref(SEAM_LIMITS.maxGapMm),angle=ref(SEAM_LIMITS.maxAngleDeg),part=ref(SEAM_LIMITS.maxCurvaturePart*100),reach=ref(0.5)
+const valid=computed(()=>[gap,angle,part,reach].every(x=>typeof x.value==='number'&&Number.isFinite(x.value)&&x.value>=0))
+function show(){
+  if(props.busy||!valid.value)return
+  emit('show',{reachMm:reach.value,limits:{maxGapMm:gap.value,maxAngleDeg:angle.value,maxCurvaturePart:part.value/100}})
+}
+const shown=computed(()=>props.seams?shownSeams(props.seams,props.sharp):[])
+const NAMES={
+  none:['Разрыв','Open'],G0:['Излом (G0)','Crease (G0)'],G1:['Скачок кривизны (G1)','Curvature step (G1)'],G2:['Гладкий (G2)','Smooth (G2)'],
+} as const
+const kinds=computed(()=>(['none','G0','G1','G2'] as const).map(kind=>({kind,seams:shown.value.filter(seam=>seam.continuity===kind)})))
+const digits=(value:number)=>String(Number(value.toPrecision(3)))
+/** The number that keeps the seam from the next class. */
+const measured=(seam:FaceSeam)=>seam.continuity==='none'?`${digits(seam.maxGapMm)} ${label('мм','mm')}`
+  :seam.continuity==='G0'?`${digits(seam.maxAngleDeg)}°`:`${digits(seam.maxCurvatureStep)} ${label('1/мм','1/mm')}`
+const most=(seams:FaceSeam[],kind:FaceSeam['continuity'])=>{
+  const size=(seam:FaceSeam)=>kind==='none'?seam.maxGapMm:kind==='G0'?seam.maxAngleDeg:seam.maxCurvatureStep
+  return seams.reduce((a,b)=>size(b)>size(a)?b:a)
+}
+</script>
+<template>
+  <details class="body-seams" data-testid="body-seams">
+    <summary>{{ label('Стыки граней: G0, G1, G2','Seams of the faces: G0, G1, G2') }}</summary>
+    <label>{{ label('Зазор не больше, мм','Gap up to, mm') }}<input v-model.number="gap" type="number" min="0" step=".001" data-seam-gap></label>
+    <label>{{ label('Угол не больше, °','Angle up to, °') }}<input v-model.number="angle" type="number" min="0" max="90" step=".05" data-seam-angle></label>
+    <label>{{ label('Разница кривизны до, %','Curvature differs up to, %') }}<input v-model.number="part" type="number" min="0" max="100" step="1" data-seam-part></label>
+    <label>{{ label('Соседние края ближе, мм','Edges beside each other within, mm') }}<input v-model.number="reach" type="number" min="0" step=".1" data-seam-reach></label>
+    <div class="buttons">
+      <button type="button" :aria-disabled="busy||!valid" data-seam-show @click="show">{{ label('Показать стыки','Show seams') }}</button>
+      <button v-if="seams" type="button" data-seam-hide @click="emit('hide')">{{ label('Скрыть','Hide') }}</button>
+    </div>
+    <div v-if="seams" role="status" data-seam-report>
+      <label>{{ label('Не показывать рёбра острее, °','Leave out edges sharper than, °') }}<input :value="sharp" type="number" min="0" max="180" step="5" data-seam-sharp @input="emit('sharp',Number(($event.target as HTMLInputElement).value))"></label>
+      <ul>
+        <li v-for="{kind,seams:found} in kinds" :key="kind" :data-continuity="kind">
+          <span class="mark" :style="{background:SEAM_COLORS[kind]}"></span>{{ label(...NAMES[kind]) }}: {{ found.length }}<template v-if="found.length&&kind!=='G2'"> · {{ label('наибольшее','largest') }} {{ measured(most(found,kind)) }}</template>
+        </li>
+      </ul>
+      <small>{{ label('Острых рёбер скрыто: ','Sharp edges left out: ') }}{{ seams.length-shown.length }}. {{ label('Это замеры вдоль рёбер, не доказательство на всём участке.','These are measurements along the edges, not a proof for the whole length.') }}</small>
+    </div>
+  </details>
+</template>
+<style scoped>
+.body-seams,.body-seams label,.body-seams ul{display:grid;gap:6px;min-width:0}
+.body-seams ul{margin:0;padding:0;list-style:none}
+.body-seams li{font-variant-numeric:tabular-nums}
+.body-seams small{display:block;color:var(--text-dim)}
+.buttons{display:flex;flex-wrap:wrap;gap:6px}
+.mark{display:inline-block;width:12px;height:4px;margin-right:6px;vertical-align:middle;border-radius:2px}
+</style>

@@ -158,7 +158,7 @@ it('C9 sweep smooth: refuses paths tighter than the profile radius with a regist
   const message = code(() =>
     sweep(circleNurbsCurve([1.5, 0, 0], [0, 1, 0], 2), circleNurbsArc([0, 0, 0], [0, 0, 1], 1.5, 0, 90)),
   )
-  expect(message).toMatch(/^DIRECT_SWEEP_PATH: The sweep path bends tighter/)
+  expect(message).toMatch(/^DIRECT_SWEEP_PATH: The profile reaches/)
 })
 
 it('C9 sweep smooth: refuses self-intersecting paths and swept tubes that cut through themselves', () => {

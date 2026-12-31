@@ -231,6 +231,8 @@ it('round-trips faceted STEP as closed solids and rejects analytic files', async
   const { exportFacetedStep, importFacetedStep } = await import('../src/kernel/cadStep')
   const text = exportFacetedStep([box(), box('1', 20)]),
     b = importFacetedStep(text)
+  // Both the header and the product say that this is no exact shape.
+  expect(text.match(/Triangle mesh; curved faces are approximated/g)).toHaveLength(2)
   expect(b).toHaveLength(2)
   expect(volume(doc(...b))).toBeCloseTo(2000)
   expect(() => importFacetedStep(text.replace('FACE_SURFACE', 'ADVANCED_FACE'))).toThrow('supports planar')

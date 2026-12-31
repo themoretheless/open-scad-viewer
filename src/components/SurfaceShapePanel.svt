@@ -2,7 +2,7 @@
 import {computed,onUnmounted,ref,shallowRef,toRaw,watch} from 'svet'
 import type {NurbsCurve} from '../kernel/nurbsCurve'
 import type {NurbsSurface} from '../kernel/nurbsSurface'
-import {shapeLines,type ShapeLines} from '../kernel/surfaceShape'
+import {SEAM_LIMITS,shapeLines,type ShapeLines} from '../kernel/surfaceShape'
 import {alignControlPoint,slideControlPoint,type ControlAxis} from '../app/controlPointMoves'
 import type {DocumentLengthUnit} from '../app/documentUnits'
 import {dimensionLabel,displayQuantity,lengthUnitText} from '../app/documentQuantity'
@@ -15,6 +15,9 @@ const props=defineProps<{
 const emit=defineEmits<{display:[ShapeLines|null];move:[Point]}>()
 const label=(ru:string,en:string)=>dimensionLabel(props.ru?ru:en,props.unit)
 const opened=ref(false),zebra=ref(true),stripes=ref(12),combs=ref(true),height=ref(1),step=ref(25)
+const maxGap=ref(SEAM_LIMITS.maxGapMm),maxAngle=ref(SEAM_LIMITS.maxAngleDeg),maxPart=ref(SEAM_LIMITS.maxCurvaturePart*100)
+// An emptied or half-typed field keeps the usual limit.
+const limit=(value:unknown,usual:number)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:usual
 const result=shallowRef<ShapeLines|null>(null),error=ref('')
 // The scale of the first picture stays while a point is dragged, or the teeth would never seem to grow.
 let scale:{id:string;value:number}|null=null
@@ -28,6 +31,10 @@ function draw(){
       curve:toRaw(props.curve),surface:toRaw(props.surface),others:props.neighbours.map(item=>toRaw(item.surface)),
       view:props.view,across:props.across,stripes:zebra.value&&props.surface?stripes.value:0,combs:combs.value,
       combScale:base?base*height.value:undefined,
+      limits:{
+        maxGapMm:limit(maxGap.value,SEAM_LIMITS.maxGapMm),maxAngleDeg:limit(maxAngle.value,SEAM_LIMITS.maxAngleDeg),
+        maxCurvaturePart:limit(maxPart.value,SEAM_LIMITS.maxCurvaturePart*100)/100,
+      },
     })
     if(!base&&next.combScale>0){
       scale={id:props.id,value:next.combScale}
@@ -42,7 +49,7 @@ function clear(){
   if(frame)cancelAnimationFrame(frame)
   frame=0;result.value=null;error.value='';emit('display',null)
 }
-watch(()=>[props.id,props.curve,props.surface,props.neighbours,props.view,props.across,props.active,opened.value,zebra.value,stripes.value,combs.value,height.value],()=>{
+watch(()=>[props.id,props.curve,props.surface,props.neighbours,props.view,props.across,props.active,opened.value,zebra.value,stripes.value,combs.value,height.value,maxGap.value,maxAngle.value,maxPart.value],()=>{
   if(!opened.value||!props.active){scale=null;clear();return}
   frame||=requestAnimationFrame(draw)
 })
@@ -84,6 +91,12 @@ const share=(value:number)=>Math.round(value*100)
           <small>{{ label('зазор','gap') }} {{ length(seam.maxGapMm) }} · {{ label('угол','angle') }} {{ seam.maxAngleDeg.toFixed(2) }}° · {{ label('кривизна отличается на','curvature differs by') }} {{ share(seam.maxCurvaturePart) }} %</small>
         </li>
       </ul>
+      <fieldset v-if="surface&&neighbours.length" class="limits">
+        <legend>{{ label('Пределы стыка','Seam limits') }}</legend>
+        <label>{{ label('Зазор, мм','Gap, mm') }}<input v-model.number="maxGap" type="number" min="0" step=".001" data-shape-max-gap></label>
+        <label>{{ label('Угол, °','Angle, °') }}<input v-model.number="maxAngle" type="number" min="0" max="90" step=".05" data-shape-max-angle></label>
+        <label>{{ label('Кривизна, %','Curvature, %') }}<input v-model.number="maxPart" type="number" min="0" max="100" step="1" data-shape-max-part></label>
+      </fieldset>
       <p v-if="error" role="alert">{{ label('Не удалось построить линии.','The lines could not be built.') }} {{ error }}</p>
       <label>{{ label('Шаг сдвига, %','Slide step, %') }}
         <input v-model.number="step" type="number" min="1" max="100" step="1" data-shape-step>
@@ -105,6 +118,7 @@ const share=(value:number)=>Math.round(value*100)
 .surface-shape label.check input{flex:none;width:auto;margin:0}
 .surface-shape ul{margin:0;padding:0;list-style:none}
 .surface-shape p{margin:0}
+.surface-shape .limits{display:grid;gap:6px;min-width:0;margin:0;padding:6px;border:1px solid var(--border);border-radius:6px}
 .surface-shape small{display:block;color:var(--text-dim)}
 .surface-shape output,.surface-shape li{font-variant-numeric:tabular-nums}
 .moves{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

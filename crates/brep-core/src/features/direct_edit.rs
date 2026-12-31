@@ -444,9 +444,13 @@ pub const REPLACE_INVALID: &str = "BREP_REPLACE_INVALID";
 pub const REPLACE_UNSUPPORTED: &str = "BREP_REPLACE_UNSUPPORTED";
 pub const REPLACE_OUT_OF_DOMAIN: &str = "BREP_REPLACE_OUT_OF_DOMAIN";
 #[cfg(feature = "codec")]
-mod gaps;
+pub(crate) mod gaps;
 #[cfg(feature = "codec")]
 pub use gaps::{GapBudget, GapReport, MetGap, SkippedGap, close_gaps};
+#[cfg(feature = "codec")]
+mod fill;
+#[cfg(feature = "codec")]
+pub use fill::{FillJoin, FillOptions, FillReport, FilledHole, SkippedHole, fill_holes, reface};
 pub(crate) mod replace;
 pub use replace::{
     EdgeCorrespondenceCertificate, FaceShift, RechartOptions, ReplaceFaceReport, ShiftFacesReport,
@@ -508,6 +512,7 @@ pub const MOVE_UNSUPPORTED: &str = "BREP_MOVE_UNSUPPORTED";
 pub const MOVE_INVALID: &str = "BREP_MOVE_INVALID";
 
 mod movement;
+mod order;
 pub use movement::{MoveFaceReport, move_face};
 pub(crate) use movement::{canonical_polygons, restore_unchanged_ids};
 

@@ -37,8 +37,8 @@ fn wrap(error: Error) -> Error {
 /// One face-owned use of an edge, with the shell sense of its face.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Use {
-    shell: usize,
-    face: usize,
+    pub(crate) shell: usize,
+    pub(crate) face: usize,
     pub(crate) face_reversed: bool,
     pub(crate) wire: usize,
     pub(crate) slot: usize,

@@ -618,6 +618,7 @@ pub(super) fn offset_cylinder(
     // Contour: validate → audit → measure. Failure discards the clone.
     staged.validate()?;
     let audit = crate::solid_audit::audit_solid(&staged)?;
+    super::order::in_order(model, &staged, None)?;
     let volume_before = volume_of(model)?;
     let volume_after = volume_of(&staged)?;
     let CylinderOffsetPlan {
