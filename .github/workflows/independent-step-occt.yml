@@ -167,6 +167,7 @@ jobs:
         run: python scripts/verify-step-roundtrip-corpus.py "$STEP_OUTPUT_ROOT/roundtrip-corpus"
 
       - name: Cut the changed outside parts in OCCT and read them again
+        if: ${{ !cancelled() }}
         env:
           STEP_RETURNED_INPUT: ${{ github.workspace }}/output/qualification/independent-step/returned
         run: |
@@ -174,6 +175,7 @@ jobs:
           cargo test --locked --manifest-path crates/Cargo.toml -p cad-step --test outside_parts_step what_another_kernel_has_cut_is_read_again -- --exact
 
       - name: Compare the stated volume, area and centroid with OCCT
+        if: ${{ !cancelled() }}
         env:
           STEP_VALIDATION_OUTPUT: ${{ github.workspace }}/output/qualification/independent-step/validation
         run: |
@@ -182,6 +184,7 @@ jobs:
           python scripts/verify-step-validation-properties.py "$STEP_VALIDATION_OUTPUT"
 
       - name: Read the written dimensions with OCCT
+        if: ${{ !cancelled() }}
         env:
           STEP_DIMENSION_OUTPUT: ${{ github.workspace }}/output/qualification/independent-step/dimensions
         run: |
@@ -189,6 +192,7 @@ jobs:
           python scripts/verify-step-dimensions.py "$STEP_DIMENSION_OUTPUT"
 
       - name: Verify the sections of the bracket with a G2 transition in OCCT
+        if: ${{ !cancelled() }}
         run: python scripts/verify-bracket-g2-sections.py "$STEP_OUTPUT_ROOT/roundtrip-corpus/bracket-g2.step" 1.5
 
       - name: Upload fresh fixtures and OCCT reports

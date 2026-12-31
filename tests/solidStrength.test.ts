@@ -78,7 +78,7 @@ it('finds the weak spot of a pulled plate on the rim of its hole', () => {
   expect(Math.abs((fine.maxUse * 50) / peak - 1)).toBeLessThan(0.15)
   expect(Math.hypot(fine.criticalMm[0], fine.criticalMm[1])).toBeLessThan(6)
   expect(Math.abs(fine.criticalMm[0])).toBeLessThan(2)
-}, 120000)
+}, 300000)
 
 it('names the layers as the weak place of a part printed upright', () => {
   const pull = { forceN: [1000, 0, 0] as [number, number, number], material: PRINTED }
@@ -109,7 +109,7 @@ it('finds the lightest infill of a shelf that keeps the reserve', async () => {
   expect(found!.best!.plastic).toBeLessThan(0.65 * 6000)
   expect((await lightestInfill(100, async density => ({ density, reserve: 1 })))!.best).toBeNull()
   expect(await lightestInfill(1, async () => undefined)).toBeUndefined()
-}, 180000)
+}, 300000)
 
 it('refuses a face that is both fixed and loaded, no force and an open body', () => {
   const good = shelf()

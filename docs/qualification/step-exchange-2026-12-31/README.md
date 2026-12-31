@@ -11,7 +11,7 @@ hash in [the table](report.md) and in [report.json](report.json).
 | Validation properties of assemblies, curves, sheets, PMI | no | no | – |
 | [Styles 1.10](https://www.mbx-if.org/home/wp-content/uploads/2026/08/rec_prac_styling_org_v1.10.pdf): colours of parts, bodies and faces, layers | yes | yes | step_semantic_metadata tests |
 | [PMI 4.1](https://www.mbx-if.org/home/wp-content/uploads/2024/06/rec_pracs_pmi_v41.pdf): tolerances and datums | yes, item by item: one that is not understood is named, the others stay | yes, for one face each | retained_pmi tests, the NIST files |
-| PMI: sizes and distances with limits and fits | yes | no | retained_pmi tests, the NIST files |
+| PMI: sizes and distances with limits and fits | yes | diameters, radii, distances and angles with deviations | retained_pmi tests, the NIST files; OpenCascade in CI |
 | [Persistent ids 1.8](https://www.mbx-if.org/home/wp-content/uploads/2026/03/rec_pracs_PID_v1.8.pdf) | no | no | no NIST file has them |
 | [Tessellated geometry 1.1](https://www.mbx-if.org/home/wp-content/uploads/2024/05/rec_prac_3dtess_geo_v11.pdf) | as a mesh | as a mesh | step_tessellated tests |
 

@@ -34,8 +34,9 @@ for expect_path in sorted(root.glob('*.expect.json')):
         solids += 1
         explorer.Next()
     volume_props, area_props = GProp_GProps(), GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, volume_props)
-    BRepGProp.SurfaceProperties_s(shape, area_props)
+    # Without a precision OpenCascade integrates spline faces with few points, 0.2 % off.
+    BRepGProp.VolumeProperties_s(shape, volume_props, 1e-9)
+    BRepGProp.SurfaceProperties_s(shape, area_props, 1e-9)
     centre = volume_props.CentreOfMass().Coord()
     rel = lambda a, e: abs(a - e) / max(abs(e), 1.0)
     report = dict(
