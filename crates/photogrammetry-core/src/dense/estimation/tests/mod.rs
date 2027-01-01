@@ -690,3 +690,20 @@ fn source_selection_rejects_pure_rotation_and_prefers_supported_baseline() {
     };
     assert_eq!(select_views(&sparse, 0, 3), vec![2]);
 }
+
+#[test]
+fn a_range_behind_the_swept_depths_is_ignored() {
+    let options = DenseOptions::default();
+    let n = options.depth_hypotheses;
+    let mut scores = vec![-0.5; n];
+    scores[20] = 0.95;
+    let (near, far) = (1., 4.);
+    let pick = |low: f64, high: f64| {
+        let ranges = (vec![low], vec![high]);
+        let span = 1. / near - 1. / far;
+        super::finish_host_views::pick_depth(&scores, Some(&ranges), 0, near, far, span, &options)
+    };
+    let free = pick(0., 0.).unwrap();
+    assert_eq!(pick(5., 5.2).unwrap(), free);
+    assert_eq!(pick(4., 4.1).unwrap(), free);
+}

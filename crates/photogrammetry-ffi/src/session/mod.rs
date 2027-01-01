@@ -2,11 +2,12 @@
 use super::*;
 use photogrammetry_core::{
     Image, Reconstruction, ReconstructionOptions, ReconstructionOutcome, SelfCalibration,
-    camera::PoseStatus,
     calibration::{Calibration, RectificationOptions, RectificationReport, RectifiedImage},
+    camera::PoseStatus,
     dense::{
-        DenseDiagnostics, DenseEstimator, DenseOptions, HOST_SWEEP_LINEAR_INDEXING_VARIANT_LABEL,
-        HostSweepView, PreparedView, SWEEP_WGSL, Surface, host_sweep_linear_indexing_wgsl,
+        DenseDiagnostics, DenseEstimator, DenseOptions, DenseReconstruction,
+        HOST_SWEEP_LINEAR_INDEXING_VARIANT_LABEL, HostSweepView, PreparedView, SWEEP_WGSL, Surface,
+        ViewDepth, host_sweep_linear_indexing_wgsl,
     },
     diagnostics::ReconstructionReport,
 };
@@ -21,6 +22,10 @@ struct Session {
     rectify_high: BTreeMap<(String, usize, usize), f64>,
     sparse: Option<Reconstruction>,
     dense: Option<Surface>,
+    /// What every view measured itself, for closing `dense`.
+    views: Vec<ViewDepth>,
+    /// `dense` closed into a body.
+    solid: Option<Surface>,
     /// Opt-in GPU stages (native builds with the `gpu` feature); wasm32 and
     /// unsupported platforms fall back to the CPU reference.
     acceleration: photogrammetry_core::Acceleration,
@@ -43,12 +48,18 @@ thread_local! {
 mod chessboard;
 mod hosts;
 mod ingest;
+mod solid;
+#[cfg(test)]
+mod solid_scene;
+#[cfg(test)]
+mod solid_tests;
+pub use chessboard::chessboard_host;
 #[cfg(test)]
 use hosts::{JS_MAX_SAFE_COUNTER, browser_dense_options, dense_report_value};
-pub use chessboard::chessboard_host;
 pub use hosts::{dense_finish_host, dense_prepare_host, set_acceleration_host};
 pub use hosts::{sparse_finish_host, sparse_prepare_host};
 pub use ingest::{add, add_calibrated};
+pub use solid::{atlas_host, solid_compact_host, solid_host};
 fn report_value(report: &ReconstructionReport) -> Value {
     let images = report
         .images

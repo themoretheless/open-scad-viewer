@@ -167,8 +167,8 @@ const jsChunkBudgets = [
   [/^assets\/forma-palette-bytes-[^/]+\.js$/, 118_000],
   // Both the original file and its packed delivery form have the same delivery limit.
   [/^assets\/forma-solid-[^/]+\.bin$/, 415_000],
-  // Photogrammetry kernel bytes with lens self-calibration and chessboards, measured: 265,268 bytes.
-  [/^assets\/photogrammetry-bytes-[^/]+\.js$/, 270_000],
+  // Photogrammetry kernel bytes with the closed body, texture atlas and metrology, measured: 428,998 bytes (was 265,268).
+  [/^assets\/photogrammetry-bytes-[^/]+\.js$/, 432_000],
   // Sweep preview and boundary proof status app shell, measured: 241,848 bytes.
   // Merge of origin/main UI changes: measured 250,058 bytes (was 245,473 for the integration batch).
   [/^assets\/index-[^/]+\.js$/, 250_600],

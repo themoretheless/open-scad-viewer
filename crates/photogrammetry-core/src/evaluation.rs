@@ -237,7 +237,7 @@ impl Tree {
     }
 }
 
-fn summarize(mut values: Vec<f64>, tolerance: f64) -> DistanceSummary {
+pub(crate) fn summarize(mut values: Vec<f64>, tolerance: f64) -> DistanceSummary {
     values.sort_unstable_by(f64::total_cmp);
     let samples = values.len();
     let quantile = |q: f64| {

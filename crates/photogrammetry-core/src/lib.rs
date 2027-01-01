@@ -1,4 +1,5 @@
 //! Deterministic photo reconstruction. Algorithms use Rust std only; host owns codecs and UI.
+mod area_samples;
 pub mod bundle;
 pub mod calibration;
 pub mod camera;
@@ -8,12 +9,14 @@ pub mod evaluation;
 pub mod features;
 pub mod host_matching;
 mod matching;
+pub mod metrology;
 pub(crate) use math_core as math;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 mod model;
 mod pipeline;
 mod seeding;
+pub mod texture;
 /// Compute backend for the heavy stages. `Cpu` is the deterministic reference
 /// and the default; `Gpu` is opt-in and requires the `gpu` crate feature.
 pub use math_core::{Acceleration, Error, Result};

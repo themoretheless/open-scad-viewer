@@ -8,7 +8,13 @@ import { reproducibleCargo } from './reproducible-cargo.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const cargoTarget = resolve(root, 'crates/target')
 if (process.env.OSV_WASM_BROTLI_BUILT_IN_BATCH !== '1') buildWasmBrotli(root, cargoTarget)
-const reproducible = reproducibleCargo(root)
+// Without compiler panic locations the module is smaller and carries no paths of
+// the machine that built it. Messages for the user do not come from panics.
+const inherited = process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f') ?? process.env.RUSTFLAGS?.split(/\s+/u) ?? []
+const reproducible = reproducibleCargo(root, {
+  ...process.env,
+  CARGO_ENCODED_RUSTFLAGS: [...inherited.filter(Boolean), '-Zlocation-detail=none'].join('\x1f'),
+})
 const result = spawnSync(
   'cargo',
   [

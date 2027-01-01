@@ -112,8 +112,9 @@ const profiles = Object.freeze({
     ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb,
     version: 287,
     geometryChunkBytes: 9_880_000,
-    // Linux Node 20 packs about 5,600 bytes more than macOS.
-    totalAssetBytes: 18_920_000,
+    // Linux Node 20 packs about 5,600 bytes more than macOS. The closed body, texture and metrology
+    // of the photo panel added 212,000 bytes: the build is 19,121,491 bytes.
+    totalAssetBytes: 19_135_000,
     rawGeometryBytes: 25_165_000,
     namedJsChunkBytes: Object.freeze({
       ...profiles231.eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb.namedJsChunkBytes,

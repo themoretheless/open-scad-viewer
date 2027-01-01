@@ -1,5 +1,8 @@
 //! Shared photogrammetry host ABI core, consumed by the `photogrammetry-wasm`
 //! shell, which adds the `extern "C"` export surface.
+mod measure;
+#[cfg(test)]
+mod measure_tests;
 mod response;
 mod session;
 use photogrammetry_core::{Result, error as input};
@@ -12,6 +15,9 @@ fn field<T: for<'a> Deserialize<'a>>(v: &Value, key: &str) -> Result<T> {
 const LIMIT: usize = 32 * 1024 * 1024;
 const ITEM_LIMIT: usize = 4_000_000;
 const DEPTH_LIMIT: usize = 128;
+/// One mesh of a comparison, at the element limits of `metrology`.
+const MESH_LIMIT: usize = 24 * photogrammetry_core::metrology::MAX_MESH_VERTICES
+    + 12 * photogrammetry_core::metrology::MAX_MESH_TRIANGLES;
 const TRANSPORT_ERROR: &str =
     "Photo result exceeds transport limits; use fewer photos or lower depth resolution";
 
@@ -98,7 +104,15 @@ fn response_bytes(result: Result<Value>) -> Vec<u8> {
 }
 
 pub fn photo_alloc(len: usize) -> usize {
-    if len == 0 || len > LIMIT {
+    alloc(len, LIMIT)
+}
+/// Like photo_alloc, for the meshes of photo_compare, which may be larger than any
+/// other request.
+pub fn photo_mesh_alloc(len: usize) -> usize {
+    alloc(len, MESH_LIMIT)
+}
+fn alloc(len: usize, limit: usize) -> usize {
+    if len == 0 || len > limit {
         return 0;
     }
     // The JS host overwrites all `len` bytes through a fresh Uint8Array view
@@ -189,6 +203,9 @@ pub unsafe fn photo_add_calibrated(
 }
 
 /// Explicit bounded dense preset; photo_run(2, resolution) remains the legacy default.
+/// A surface too large for MGV1 comes as `geometry` with the pointer/length of a buffer
+/// (positions, triangles, colors) that the caller frees with photo_free; so does the body
+/// of photo_solid.
 pub fn photo_dense(resolution: usize, preset: u32) -> u64 {
     packed_bytes(session::dispatch_bytes(
         json!({"action": "dense", "resolution": resolution, "preset": preset}),
@@ -250,6 +267,63 @@ pub unsafe fn photo_dense_finish(ptr: usize, len: usize) -> u64 {
         .map(|c| f32::from_le_bytes(*c))
         .collect();
     packed_bytes(session::dense_finish_host(scores))
+}
+
+/// Closes the dense surface into a solid body, on a grid with this many cells along its
+/// longest side. `base`: 0 = no support, 1 = find the plane the object stood on. The
+/// body stays in the session for photo_solid_compact and photo_atlas.
+pub fn photo_solid(cells: usize, base: u32) -> u64 {
+    packed_bytes(session::solid_host(cells, base))
+}
+
+/// The closed body with at most this many triangles, still closed, two-manifold,
+/// outward oriented and free of crossings. An error when there is no such body.
+pub fn photo_solid_compact(max_triangles: usize) -> u64 {
+    packed_bytes(session::solid_compact_host(max_triangles))
+}
+
+/// Bakes the photos onto the closed body, or onto the dense surface without one. The
+/// response value carries the pointer/length of a GLB file, which the caller frees with
+/// photo_free, and the report. `max_side` is a power of two from 64 to 4096.
+pub fn photo_atlas(max_side: usize) -> u64 {
+    packed(session::atlas_host(max_side))
+}
+
+/// Takes over a caller's buffer; a null pointer is an empty one.
+unsafe fn take(ptr: usize, len: usize) -> Box<[u8]> {
+    if ptr == 0 {
+        return Box::default();
+    }
+    unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as *mut u8, len)) }
+}
+
+/// Distances between two meshes, after a fit if wanted; independent of the session.
+/// A mesh buffer holds the positions (three f64 per vertex) and then the triangles
+/// (three u32 each). The MGV1 options hold `surfaceVertices`, `referenceVertices`,
+/// `fit` and optionally `start` or `startPoints` and `tolerance`.
+/// # Safety
+/// Every ptr/len must reference a live caller-owned photo_alloc or photo_mesh_alloc
+/// buffer. This call takes over and frees all three on any outcome.
+pub unsafe fn photo_compare(
+    surface_ptr: usize,
+    surface_len: usize,
+    reference_ptr: usize,
+    reference_len: usize,
+    options_ptr: usize,
+    options_len: usize,
+) -> u64 {
+    let surface = unsafe { take(surface_ptr, surface_len) };
+    let reference = unsafe { take(reference_ptr, reference_len) };
+    let options = unsafe { take(options_ptr, options_len) };
+    packed(measure::compare(surface, reference, &options))
+}
+
+/// Scale from an MGV1 list of `{from, to, distance, deviation?}`.
+/// # Safety
+/// ptr/len must reference a live caller-owned photo_alloc buffer, which this call takes
+/// over and frees on any outcome.
+pub unsafe fn photo_scale(ptr: usize, len: usize) -> u64 {
+    packed(measure::scale(&unsafe { take(ptr, len) }))
 }
 
 /// Lens of the added photos of a printed chessboard with this many inner corners.

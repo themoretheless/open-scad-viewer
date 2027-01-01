@@ -1,0 +1,289 @@
+.photo-panel {
+  border-top: 1px solid var(--border, #333);
+  font-size: 12px;
+}
+.photo-panel summary {
+  cursor: pointer;
+  padding: 12px;
+  font-weight: 600;
+  display: list-item;
+}
+.photo-panel summary span {
+  float: right;
+  font-size: 10px;
+  opacity: 0.6;
+}
+.photo-panel .photo-content {
+  padding: 0 12px 12px;
+  display: grid;
+  gap: 10px;
+}
+.photo-panel .photo-content p {
+  margin: 0;
+  line-height: 1.5;
+}
+.photo-panel .muted {
+  opacity: 0.65;
+  font-size: 11px;
+}
+.photo-panel .photo-content button,
+.photo-panel .photo-content select,
+.photo-panel .photo-content input[type='number'] {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border, #555);
+  border-radius: 5px;
+  padding: 6px;
+}
+.photo-panel .photo-content button {
+  cursor: pointer;
+}
+.photo-panel .photo-content button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.photo-panel .photo-list {
+  display: grid;
+  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+}
+.photo-panel .photo-list article {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.photo-panel .photo-list img {
+  width: 64px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.photo-panel .photo-list article > div {
+  flex: 1;
+  min-width: 0;
+}
+.photo-panel .photo-list strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+}
+.photo-panel .photo-list input {
+  width: 65px;
+  padding: 3px !important;
+}
+.photo-panel .photo-list small {
+  opacity: 0.6;
+  margin-left: 5px;
+  font-size: 9px;
+}
+.photo-panel .photo-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.photo-panel .photo-viewport {
+  width: 100%;
+  height: 320px;
+  display: block;
+  touch-action: none;
+  background: #15181c;
+}
+.photo-panel .photo-error {
+  color: #e99;
+}
+.photo-panel .photo-stats {
+  font-weight: 600;
+}
+.photo-panel .photo-diagnostics {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.photo-panel .photo-diagnostics summary {
+  padding: 4px 0;
+}
+.photo-panel .photo-diagnostics ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.photo-panel .photo-calibration {
+  display: grid;
+  gap: 8px;
+}
+.photo-panel .photo-calibration select {
+  max-width: 100%;
+}
+.photo-panel .photo-calibration-assignment {
+  display: block;
+  margin-top: 4px;
+}
+.photo-panel .photo-calibration-assignment select {
+  max-width: 100%;
+  font-size: 10px;
+}
+.photo-panel .photo-content,
+.photo-viewer,
+.photo-part {
+  grid-template-columns: minmax(0, 1fr);
+}
+.photo-panel select {
+  max-width: 100%;
+}
+.photo-viewer,
+.photo-part {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.photo-part {
+  border-top: 1px solid var(--border, #555);
+  padding-top: 8px;
+}
+.photo-part legend {
+  float: left;
+  width: 100%;
+  font-weight: 600;
+}
+.photo-part label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.photo-panel .photo-part input[type='text'] {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border, #555);
+  border-radius: 5px;
+  padding: 6px;
+  width: 90px;
+}
+.photo-panel .photo-part input[aria-invalid='true'] {
+  border-color: #d66;
+}
+.photo-stage {
+  position: relative;
+}
+.photo-stage.picking canvas {
+  cursor: crosshair;
+}
+.photo-stage canvas:focus-visible {
+  outline: 2px solid var(--accent, #6af);
+  outline-offset: -2px;
+}
+.photo-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.photo-marks line {
+  stroke: #4df;
+  stroke-width: 1.5;
+}
+.photo-marks circle {
+  fill: #4df;
+  stroke: #000;
+}
+.photo-marks text {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 3;
+  paint-order: stroke;
+  font-size: 12px;
+  font-weight: 600;
+}
+.photo-marks .suspect line {
+  stroke: #f66;
+}
+.photo-marks .suspect circle {
+  fill: #f66;
+}
+.photo-cross {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+.photo-stage canvas:focus-visible ~ .photo-cross {
+  display: block;
+}
+.photo-legend span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin: 0 4px 0 8px;
+}
+.photo-legend span.seen {
+  margin-left: 0;
+  background: rgb(178 191 204);
+}
+.photo-legend span.filled {
+  background: rgb(242 128 38);
+}
+.photo-pairs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.photo-pairs li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.photo-doubt {
+  border-left: 3px solid #e90;
+  padding-left: 8px;
+}
+.photo-doubt ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.photo-good {
+  border-left: 3px solid #4b7;
+  padding-left: 8px;
+}
+.photo-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.photo-table caption {
+  text-align: left;
+  padding-bottom: 4px;
+}
+.photo-table th,
+.photo-table td {
+  padding: 4px;
+  text-align: right;
+  font-weight: 400;
+  border-top: 1px solid var(--border, #555);
+}
+.photo-table th[scope='row'] {
+  text-align: left;
+}
+.photo-table td,
+.photo-table th[scope='col'] {
+  white-space: nowrap;
+}

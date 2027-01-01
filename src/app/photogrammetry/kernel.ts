@@ -2,6 +2,25 @@ import type { PhotoCalibrationGroup, PhotoMeasuredInput } from './calibration'
 import { encodeBinary, type BinaryTripleHints } from '../../core/valueBinaryCodec'
 import { decodePacked, writeLinear } from '../../kernel/wasmHost'
 import type { WgslVariant } from '../../render/webgpuFeatures'
+import {
+  photoMeshBytes,
+  type PhotoCompareOptions,
+  type PhotoComparison,
+  type PhotoKnownDistance,
+  type PhotoMesh,
+  type PhotoScaleEstimate,
+} from './measure'
+import {
+  PHOTO_ATLAS_SIDE,
+  PHOTO_DOCUMENT_TRIANGLES,
+  PHOTO_SOLID_CELLS,
+  unpackFilled,
+  type PhotoAtlasReport,
+  type PhotoSolid,
+  type PhotoSolidBase,
+  type PhotoSolidReport,
+  type PhotoTexture,
+} from './solid'
 
 /** Geometry fields written by the Rust adapter as numeric triples decode into flat typed arrays. */
 const SURFACE_TRIPLES: BinaryTripleHints = { positions: 'f64', colors: 'u8', triangles: 'u32' }
@@ -176,7 +195,28 @@ interface Exports extends WebAssembly.Exports {
   photo_dense_finish(pointer: number, size: number): bigint
   photo_sparse_prepare(): bigint
   photo_sparse_finish(pointer: number, size: number): bigint
+  photo_solid(cells: number, base: number): bigint
+  photo_solid_compact(maxTriangles: number): bigint
+  photo_atlas(maxSide: number): bigint
+  photo_mesh_alloc(size: number): number
+  photo_compare(
+    surfacePointer: number,
+    surfaceSize: number,
+    referencePointer: number,
+    referenceSize: number,
+    optionsPointer: number,
+    optionsSize: number,
+  ): bigint
+  photo_scale(pointer: number, size: number): bigint
   photo_run(action: number, resolution: number): bigint
+}
+
+/** Positions (f64), triangles (u32) and colors (u8), one after another. */
+interface LargeGeometry {
+  ptr: number
+  len: number
+  vertices: number
+  triangles: number
 }
 
 type Response<T> = { ok: true; value: T } | { ok: false; message: string }
@@ -198,6 +238,29 @@ export class PhotogrammetryKernel {
     )
     if (!result.ok) throw new Error(result.message)
     return result.value
+  }
+
+  /** Copies a raw result out and releases its kernel buffer. */
+  private takePayload({ ptr, len }: { ptr: number; len: number }): Uint8Array<ArrayBuffer> {
+    const payload = new Uint8Array(len)
+    payload.set(new Uint8Array(this.wasm.memory.buffer, ptr, len))
+    this.wasm.photo_free(ptr, len)
+    return payload
+  }
+
+  /** A surface whose geometry may have come in a buffer of its own, being too large for the answer. */
+  private surface<T extends PhotoSurface>(packed: bigint): T {
+    const { geometry, ...rest } = this.response<T & { geometry?: LargeGeometry }>(packed)
+    if (!geometry) return rest as unknown as T
+    const { buffer } = this.takePayload(geometry)
+    const triangles = geometry.vertices * 24
+    const colors = triangles + geometry.triangles * 12
+    return {
+      ...rest,
+      positions: new Float64Array(buffer.slice(0, triangles)),
+      triangles: new Uint32Array(buffer.slice(triangles, colors)),
+      colors: new Uint8Array(buffer.slice(colors)),
+    } as unknown as T
   }
 
   add(image: PhotoPixels): number {
@@ -251,10 +314,10 @@ export class PhotogrammetryKernel {
   }
 
   dense(resolution = 128, preset: PhotoDensePreset = 'baseline'): PhotoSurface {
-    if (preset === 'baseline') return this.response<PhotoSurface>(this.wasm.photo_run(2, resolution))
-    if (preset === 'accurate') return this.response<PhotoSurface>(this.wasm.photo_dense(resolution, 3))
-    if (preset === 'slanted-plane') return this.response<PhotoSurface>(this.wasm.photo_dense(resolution, 1))
-    if (preset === 'dual-scale-volume') return this.response<PhotoSurface>(this.wasm.photo_dense(resolution, 2))
+    if (preset === 'baseline') return this.surface<PhotoSurface>(this.wasm.photo_run(2, resolution))
+    if (preset === 'accurate') return this.surface<PhotoSurface>(this.wasm.photo_dense(resolution, 3))
+    if (preset === 'slanted-plane') return this.surface<PhotoSurface>(this.wasm.photo_dense(resolution, 1))
+    if (preset === 'dual-scale-volume') return this.surface<PhotoSurface>(this.wasm.photo_dense(resolution, 2))
     throw new Error('Unknown dense reconstruction preset')
   }
 
@@ -285,12 +348,7 @@ export class PhotogrammetryKernel {
     )
     if (!decoded.ok) throw new Error(decoded.message)
     if (decoded.value === null) return null
-    const payloadPointer = decoded.value.ptr
-    const payloadSize = decoded.value.len
-    // Copy out before releasing the kernel buffer.
-    const payload = new Uint8Array(payloadSize)
-    payload.set(new Uint8Array(this.wasm.memory.buffer, payloadPointer, payloadSize))
-    this.wasm.photo_free(payloadPointer, payloadSize)
+    const payload = this.takePayload(decoded.value)
     return { payload, wgsl: decoded.value.wgsl, wgslVariants: decoded.value.wgslVariants }
   }
 
@@ -300,7 +358,7 @@ export class PhotogrammetryKernel {
     const pointer = writeLinear(this.wasm.memory, len => this.wasm.photo_alloc(len), bytes)
     if (!pointer) throw new Error('Score allocation failed')
     // photo_dense_finish consumes the buffer on any outcome; never freed here.
-    return this.response<PhotoSurface>(this.wasm.photo_dense_finish(pointer, bytes.length))
+    return this.surface<PhotoSurface>(this.wasm.photo_dense_finish(pointer, bytes.length))
   }
 
   /**
@@ -316,12 +374,7 @@ export class PhotogrammetryKernel {
     )
     if (!decoded.ok) throw new Error(decoded.message)
     if (decoded.value === null) return null
-    const payloadPointer = decoded.value.ptr
-    const payloadSize = decoded.value.len
-    // Copy out before releasing the kernel buffer.
-    const payload = new Uint8Array(payloadSize)
-    payload.set(new Uint8Array(this.wasm.memory.buffer, payloadPointer, payloadSize))
-    this.wasm.photo_free(payloadPointer, payloadSize)
+    const payload = this.takePayload(decoded.value)
     return { payload, wgsl: decoded.value.wgsl }
   }
 
@@ -331,6 +384,75 @@ export class PhotogrammetryKernel {
     if (!pointer) throw new Error('Match response allocation failed')
     // photo_sparse_finish consumes the buffer on any outcome; never freed here.
     return this.response<PhotoReconstruction>(this.wasm.photo_sparse_finish(pointer, matched.length))
+  }
+
+  /**
+   * Closes the dense surface into a solid body, which stays in the kernel for
+   * solidDocument() and texture(). Without a body the dense surface is kept.
+   */
+  solid(base: PhotoSolidBase = 'none', cells = PHOTO_SOLID_CELLS): PhotoSolid {
+    const { filled, ...solid } = this.surface<PhotoSurface & { filled: number[]; report: PhotoSolidReport }>(
+      this.wasm.photo_solid(cells, base === 'estimate' ? 1 : 0),
+    )
+    return { ...solid, filled: unpackFilled(filled, solid.positions.length / 3) }
+  }
+
+  /** Copy of the body with few triangles, still closed and valid; throws when there is none. */
+  solidDocument(maxTriangles = PHOTO_DOCUMENT_TRIANGLES): PhotoSurface {
+    return this.response<PhotoSurface>(this.wasm.photo_solid_compact(maxTriangles))
+  }
+
+  /** The photos baked onto the body, or onto the dense surface without one. */
+  texture(maxSide = PHOTO_ATLAS_SIDE): PhotoTexture {
+    const { ptr, len, ...texture } = this.response<{
+      ptr: number
+      len: number
+      source: 'solid' | 'dense'
+      width: number
+      height: number
+      report: PhotoAtlasReport
+    }>(this.wasm.photo_atlas(maxSide))
+    return { ...texture, glb: this.takePayload({ ptr, len }) }
+  }
+
+  /** Copies parts one after another into a new kernel buffer, which the next call consumes. */
+  private upload(parts: Uint8Array[], allocate: (size: number) => number): [pointer: number, size: number] {
+    const size = parts.reduce((sum, part) => sum + part.length, 0)
+    const pointer = allocate(size)
+    if (!pointer) throw new Error('The data is too large for the photo kernel')
+    let offset = pointer
+    for (const part of parts) {
+      new Uint8Array(this.wasm.memory.buffer, offset, part.length).set(part)
+      offset += part.length
+    }
+    return [pointer, size]
+  }
+
+  /** Distances between two meshes, after a fit if wanted. Needs no photos. */
+  compare(surface: PhotoMesh, reference: PhotoMesh, options: PhotoCompareOptions): PhotoComparison {
+    const packet = encodeBinary({
+      ...options,
+      surfaceVertices: surface.positions.length / 3,
+      referenceVertices: reference.positions.length / 3,
+    })
+    const sent: [number, number][] = []
+    try {
+      for (const mesh of [surface, reference]) {
+        sent.push(this.upload(photoMeshBytes(mesh), size => this.wasm.photo_mesh_alloc(size)))
+      }
+      sent.push(this.upload([packet], size => this.wasm.photo_alloc(size)))
+    } catch (error) {
+      for (const [pointer, size] of sent) this.wasm.photo_free(pointer, size)
+      throw error
+    }
+    const [a, b, c] = sent as [[number, number], [number, number], [number, number]]
+    return this.response<PhotoComparison>(this.wasm.photo_compare(...a, ...b, ...c))
+  }
+
+  /** Scale from measured lengths between marked points. Needs no photos. */
+  scale(distances: readonly PhotoKnownDistance[]): PhotoScaleEstimate {
+    const sent = this.upload([encodeBinary(distances)], size => this.wasm.photo_alloc(size))
+    return this.response<PhotoScaleEstimate>(this.wasm.photo_scale(...sent))
   }
 
   clear(): void {

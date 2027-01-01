@@ -381,7 +381,7 @@ fn add_image(
         s.images.push(image);
         s.calibrations.push(provenance);
         s.sparse = None;
-        s.dense = None;
+        s.drop_surfaces();
         s.diagnostics = None;
         Ok(s.images.len())
     })

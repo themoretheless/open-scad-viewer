@@ -7,7 +7,14 @@ import {
   type PhotoReconstruction,
   type PhotoSurface,
 } from '../app/photogrammetry/kernel'
-import type { PhotoTimings, PhotoWorkerEvent, PhotoWorkerRequest } from '../app/photogrammetry/workerProtocol'
+import type { PhotoComparison } from '../app/photogrammetry/measure'
+import type {
+  PhotoCompareRequest,
+  PhotoMeasureRequest,
+  PhotoTimings,
+  PhotoWorkerEvent,
+  PhotoWorkerRequest,
+} from '../app/photogrammetry/workerProtocol'
 import { activeGpuMemoryArchitecture } from '../render/webgpuCompute'
 
 const scope = self as unknown as { postMessage: (event: PhotoWorkerEvent, transfer: Transferable[]) => void }
@@ -42,11 +49,85 @@ function publishSurface(kernel: PhotogrammetryKernel, result: PhotoSurface): voi
   post({ type: 'surface', result }, transferList(result))
 }
 
-function reconstructSurface(kernel: PhotogrammetryKernel, resolution: number, preset?: PhotoDensePreset): void {
+function reconstructSurface(kernel: PhotogrammetryKernel, resolution: number, preset?: PhotoDensePreset): boolean {
   try {
     publishSurface(kernel, preset === undefined ? kernel.dense(resolution) : kernel.dense(resolution, preset))
+    return true
   } catch (error) {
     post({ type: 'warning', message: errorMessage(error) })
+    return false
+  }
+}
+
+/** Closing is optional: its failure keeps the dense surface, and a body without a small copy stays a body. */
+function closeSurface(kernel: PhotogrammetryKernel, options: NonNullable<PhotoWorkerRequest['solid']>): void {
+  post({ type: 'stage', stage: 'solid' })
+  try {
+    const result = kernel.solid(options.base, options.cells)
+    try {
+      result.documentSurface = kernel.solidDocument(options.documentTriangles)
+    } catch (error) {
+      post({ type: 'warning', stage: 'document', message: errorMessage(error) })
+    }
+    post({ type: 'solid', result }, [...transferList(result), result.filled.buffer as ArrayBuffer])
+  } catch (error) {
+    post({ type: 'warning', stage: 'solid', message: errorMessage(error) })
+  }
+}
+
+function bakeTexture(kernel: PhotogrammetryKernel, maxSide: number | undefined): void {
+  post({ type: 'stage', stage: 'texture' })
+  try {
+    const result = kernel.texture(maxSide)
+    post({ type: 'texture', result }, [result.glb.buffer])
+  } catch (error) {
+    post({ type: 'warning', stage: 'texture', message: errorMessage(error) })
+  }
+}
+
+/** Steps after the dense surface, each with its own time. */
+function finishSurface(kernel: PhotogrammetryKernel, data: PhotoWorkerRequest, timings: PhotoTimings): void {
+  if (data.solid) {
+    const start = performance.now()
+    closeSurface(kernel, data.solid)
+    timings.solidMs = performance.now() - start
+  }
+  if (data.texture) {
+    const start = performance.now()
+    bakeTexture(kernel, data.texture.maxSide)
+    timings.textureMs = performance.now() - start
+  }
+}
+
+/** A part alone fits in many places, so the whole finds the place and the part is measured there. */
+function compare(kernel: PhotogrammetryKernel, data: PhotoCompareRequest): PhotoComparison {
+  const { surface, part, reference, options } = data
+  const whole = kernel.compare(surface, reference, options)
+  if (!part) return whole
+  const { transform: start } = whole.fit
+  const { tolerance } = options
+  const measured = kernel.compare({ ...surface, triangles: part }, reference, {
+    fit: 'none',
+    start,
+    ...(tolerance === undefined ? {} : { tolerance }),
+  })
+  return { ...measured, fit: whole.fit }
+}
+
+/** Comparison and scale: one answer, without a photo session. */
+function measure(data: PhotoMeasureRequest): void {
+  const start = performance.now()
+  try {
+    post({ type: 'stage', stage: data.measure })
+    const kernel = new PhotogrammetryKernel(data.module)
+    if (data.measure === 'compare') {
+      post({ type: 'comparison', result: compare(kernel, data) })
+    } else {
+      post({ type: 'scale', result: kernel.scale(data.distances) })
+    }
+    post({ type: 'done', timings: { sparseMs: 0, denseMs: 0, measureMs: performance.now() - start } })
+  } catch (error) {
+    post({ type: 'error', message: errorMessage(error) })
   }
 }
 
@@ -89,8 +170,17 @@ async function reconstructSparseGpu(
   return reconstruction
 }
 
+/**
+ * A failed browser GPU step is named only when the processor then manages it: if that
+ * fails as well, the cause is in the photos and not in the graphics card.
+ */
+function reportGpuFault(step: 'matching' | 'sweep', fault: unknown): void {
+  if (fault !== undefined) post({ type: 'warning', message: `WebGPU ${step} unavailable: ${errorMessage(fault)}` })
+}
+
 // Returns the promise so tests (and careful hosts) can await the async GPU stretch.
-self.onmessage = (event: MessageEvent<PhotoWorkerRequest>) => run(event.data)
+self.onmessage = (event: MessageEvent<PhotoWorkerRequest | PhotoMeasureRequest>) =>
+  'measure' in event.data ? measure(event.data) : run(event.data)
 
 // The CPU path contains no awaits, so it still runs fully synchronously; the
 // WebGPU branch is the only asynchronous stretch.
@@ -113,8 +203,9 @@ async function run(data: PhotoWorkerRequest): Promise<void> {
     const sparseStart = performance.now()
     let sparse: PhotoReconstruction
     if (data.gpu) {
+      let fault: unknown
       const gpu = await reconstructSparseGpu(kernel, timings).catch(error => {
-        post({ type: 'warning', message: `WebGPU matching unavailable: ${errorMessage(error)}` })
+        fault = error
         return null
       })
       if (gpu) {
@@ -125,6 +216,7 @@ async function run(data: PhotoWorkerRequest): Promise<void> {
       } else {
         timings.sparsePath = 'cpu'
         sparse = kernel.sparse()
+        reportGpuFault('matching', fault)
       }
     } else {
       timings.sparsePath = 'cpu'
@@ -138,13 +230,15 @@ async function run(data: PhotoWorkerRequest): Promise<void> {
       const denseStart = performance.now()
       const gpuEligible =
         data.densePreset === undefined || data.densePreset === 'baseline' || data.densePreset === 'accurate'
+      let fault: unknown
       const gpu =
         data.gpu && gpuEligible
           ? await reconstructSurfaceGpu(kernel, data.resolution, data.densePreset, timings).catch(error => {
-              post({ type: 'warning', message: `WebGPU sweep unavailable: ${errorMessage(error)}` })
+              fault = error
               return false
             })
           : false
+      let built = gpu
       if (gpu) {
         timings.densePath = 'gpu'
         if (!timings.gpuMemoryArchitecture) {
@@ -153,9 +247,11 @@ async function run(data: PhotoWorkerRequest): Promise<void> {
         }
       } else {
         timings.densePath = 'cpu'
-        reconstructSurface(kernel, data.resolution, data.densePreset)
+        built = reconstructSurface(kernel, data.resolution, data.densePreset)
+        if (built) reportGpuFault('sweep', fault)
       }
       timings.denseMs = performance.now() - denseStart
+      if (built) finishSurface(kernel, data, timings)
     }
     post({ type: 'done', timings })
   } catch (error) {

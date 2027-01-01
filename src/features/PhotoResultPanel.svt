@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import {computed, ref, shallowRef, watch} from 'svet'
+import {photoErrorText, type PhotoText} from '../app/photogrammetry/errors'
+import {downloadPhoto, photoCanAppend, photoPly, photoScadSource} from '../app/photogrammetry/export'
+import type {PhotoReconstruction, PhotoSurface} from '../app/photogrammetry/kernel'
+import {photoNumber, photoPercent, photoSolidDoubts} from '../app/photogrammetry/messages'
+import {photoGlb, photoStl} from '../app/photogrammetry/modelFiles'
+import {camerasAround, placedSurface, unseenShare, type PhotoPlacement} from '../app/photogrammetry/placement'
+import type {PhotoSolid, PhotoTexture} from '../app/photogrammetry/solid'
+
+const props = defineProps<{ru: boolean; sparse: PhotoReconstruction | null; surface: PhotoSurface | null; solid: PhotoSolid | null; placement: PhotoPlacement | null; texture: PhotoTexture | null; scale: number | null; conflict: boolean; fewPhotos: boolean; canAppend: boolean; sourceBudget: number; busy: boolean}>()
+const emit = defineEmits<{append: [source: string]}>()
+const message = shallowRef<PhotoText | null>(null)
+/** What went into the document last, and how much room there was before. */
+const added = ref<{length: number; budget: number} | null>(null)
+/** An undo in the document gives the room back. */
+const inDocument = computed(() => !!added.value && props.sourceBudget < added.value.budget - added.value.length / 2)
+const body = computed(() => props.solid ?? props.surface)
+const appendable = computed(() => !!body.value && photoCanAppend(body.value.documentSurface ?? body.value))
+const doubts = computed(() => {
+  const {solid, placement, sparse} = props
+  if (!solid) return []
+  const around = !!placement && !!sparse && camerasAround(sparse.cameras, placement)
+  return photoSolidDoubts(solid.report, props.ru, {unseen: unseenShare(solid), around, fewPhotos: props.fewPhotos})
+})
+const sides = computed(() => props.placement?.size.map(side => photoNumber(side * (props.scale ?? 0), props.ru, 1)).join(' × '))
+watch([body, () => props.scale], () => { added.value = null })
+
+function save(name: string, type: string, make: () => string | Uint8Array) {
+  message.value = null
+  try {
+    downloadPhoto(name, type, make())
+  } catch (error) {
+    message.value = ru => `${ru ? 'Файл сделать не удалось.' : 'The file could not be made.'} ${photoErrorText(error, ru)}`
+  }
+}
+function savePly() {
+  const result = props.surface ?? props.sparse
+  if (result) save(props.surface ? 'photo-surface.ply' : 'photo-cloud.ply', 'application/octet-stream', () => photoPly(result))
+}
+function saveStl() {
+  const {solid, scale, placement} = props
+  if (solid && placement && scale !== null) save('photo-body.stl', 'model/stl', () => photoStl(placedSurface(solid, placement), scale))
+}
+function saveGlb() {
+  if (props.texture) save('photo-model.glb', 'model/gltf-binary', () => props.scale === null ? props.texture!.glb : photoGlb(props.texture!.glb, props.scale))
+}
+function append() {
+  const target = body.value, {placement, scale, sourceBudget: budget} = props
+  if (!props.canAppend || !target || !placement || scale === null || props.busy || inDocument.value) return
+  message.value = null
+  try {
+    const source = photoScadSource(placedSurface(target, placement), placement.size[0] * scale, budget)
+    added.value = {length: source.length, budget}
+    emit('append', source)
+  } catch (error) {
+    message.value = ru => photoErrorText(error, ru)
+  }
+}
+</script>
+<template>
+<section class="photo-part" :aria-label="ru?'Результат и файлы':'Result and files'">
+ <template v-if="solid">
+  <p>{{ru?'Достроено без фотографий':'Filled in without photos'}}: {{photoPercent(solid.report.filledShare,ru)}} {{ru?'поверхности':'of the surface'}}.
+   <template v-if="scale!==null">{{ru?'Объём':'Volume'}}: {{photoNumber(solid.report.volume*scale**3/1000,ru,1)}} {{ru?'см³':'cm³'}}. {{placement?.onTable?(ru?'Длина × ширина × высота':'Length × width × height'):ru?'Размер в файле STL по осям X, Y, Z':'Size in the STL file along X, Y, Z'}}: {{sides}} {{ru?'мм':'mm'}}.</template>
+   <template v-else>{{ru?'Объём и размер появятся, когда будет задан размер в миллиметрах.':'Volume and size appear once the size in millimetres is set.'}}</template></p>
+  <p v-if="conflict" class="photo-doubt" role="alert">{{ru?'Замеры размера противоречат друг другу. Объём, размеры и файлы могут быть неверны.':'The size distances contradict each other. The volume, the size and the files may be wrong.'}}</p>
+  <div v-if="doubts.length" class="photo-doubt" role="alert"><strong>{{ru?'Тело может быть неверным':'The body may be wrong'}}</strong><ul><li v-for="doubt in doubts" :key="doubt">{{doubt}}</li></ul></div>
+ </template>
+ <div class="photo-actions">
+  <button type="button" @click="savePly">{{ru?'Скачать цветной PLY':'Download colored PLY'}}</button>
+  <button v-if="solid" type="button" :disabled="scale===null" @click="saveStl">{{ru?'Скачать тело STL, мм':'Download body STL, mm'}}</button>
+  <button v-if="texture" type="button" @click="saveGlb">{{ru?'Скачать с текстурой GLB':'Download textured GLB'}}</button>
+  <button v-if="appendable" type="button" :disabled="!canAppend||scale===null||busy||inDocument" @click="append">{{ru?'Добавить тело в документ':'Add body to document'}}</button>
+ </div>
+ <p v-if="inDocument" class="photo-good" role="status">{{ru?'Тело добавлено в конец документа.':'The body was added at the end of the document.'}}</p>
+ <p v-if="scale===null&&(solid||appendable)" class="muted">{{solid?(ru?'Для STL и документа сначала задайте размер.':'Set the size first for the STL and the document.'):ru?'Для документа сначала задайте размер.':'Set the size first for the document.'}}</p>
+ <p v-if="scale===null&&texture" class="muted">{{ru?'GLB без размера будет в условных единицах.':'A GLB without a size has arbitrary units.'}}</p>
+ <p v-if="appendable&&!canAppend" class="muted">{{ru?'В документ на языке Rush тело добавить нельзя.':'The body cannot be added to a Rush document.'}}</p>
+ <p v-if="message" class="photo-error" role="alert">{{message(ru)}}</p>
+ <p class="muted">{{ru?'В PLY все восстановленные точки без масштаба.':'The PLY has all reconstructed points, without a scale.'}} <template v-if="surface?.triangles.length&&!solid&&!appendable">{{ru?'Поверхность незамкнута, для документа и печати включите «Замкнутое тело».':'The surface is open. For the document and for printing turn on "Closed body".'}}</template></p>
+</section>
+</template>

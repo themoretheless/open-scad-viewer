@@ -17,6 +17,8 @@ export const DIRECT_UI_SUITES = [
   'tests/mainModelingUi.test.ts',
   'tests/svgPanel.test.ts',
   'tests/gcodePanel.test.ts',
+  'tests/photogrammetryPanel.test.ts',
+  'tests/photoPanelFlow.test.ts',
   'tests/vrControls.test.ts',
   'tests/modalDialogUi.test.ts',
   'tests/draftConflictCopiesUi.test.ts',

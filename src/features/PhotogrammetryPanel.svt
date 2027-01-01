@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import {MAX_CALIBRATION_FILE_BYTES, parsePhotoCalibration, photoCalibrationExampleJson, type PhotoCalibrationDocument} from '../app/photogrammetry/calibration'
-import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'svet'
-import {WebGPURenderer} from '../render/webgpuRenderer'
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'svet'
 import {CHESSBOARD_PHOTO_SIDE, chessboardGroup, validChessboard, withCalibrationGroup} from '../app/photogrammetry/chessboard'
 import {decodePhoto, MAX_PHOTOS, photoSize, PhotoCollection, PhotoInputError, validPhotoFocal, type ImportedPhoto} from '../app/photogrammetry/input'
-import {downloadPhoto, photoCanAppend, PhotoExportError, photoPly, photoScadSource} from '../app/photogrammetry/export'
-import {PhotoPreview, type PhotoPreviewMode} from '../app/photogrammetry/preview'
+import {photoErrorText} from '../app/photogrammetry/errors'
+import {downloadPhoto} from '../app/photogrammetry/export'
+import {photoFewRegistered, photoNumber, photoStage} from '../app/photogrammetry/messages'
 import {compilePhotogrammetryKernel} from '../app/photogrammetry/module'
-import type {PhotoDensePreset, PhotoDiagnostics, PhotoPixels, PhotoReconstruction, PhotoSurface} from '../app/photogrammetry/kernel'
-import type {PhotoTimings, PhotoWorkerEvent, PhotoWorkerRequest} from '../app/photogrammetry/workerProtocol'
-import {photoRegistrationReason, photoReportJson, type PhotoReportInput} from '../app/photogrammetry/report'
+import type {PhotoDensePreset, PhotoPixels} from '../app/photogrammetry/kernel'
+import {photoPlacement} from '../app/photogrammetry/placement'
+import {photoDocumentTriangles} from '../app/photogrammetry/solid'
+import type {PhotoWorkerEvent} from '../app/photogrammetry/workerProtocol'
+import {photoRegistrationReason, photoReportJson} from '../app/photogrammetry/report'
 import {MAX_WORKSPACE_SOURCE_LENGTH} from '../app/workspaceDocument'
+import {usePhotoJob} from '../composables/usePhotoJob'
+import {usePhotoRun} from '../composables/usePhotoRun'
+import {usePhotoSize} from '../composables/usePhotoSize'
+import PhotoComparisonPanel from './PhotoComparisonPanel.svt'
+import PhotoResultPanel from './PhotoResultPanel.svt'
+import PhotoRunReport from './PhotoRunReport.svt'
+import PhotoSizePanel from './PhotoSizePanel.svt'
+import PhotoViewer from './PhotoViewer.svt'
 
 const props = defineProps<{locale: 'ru' | 'en'; canAppend: boolean; remainingSource: number}>()
 const emit = defineEmits<{append: [source: string]}>()
@@ -21,43 +31,44 @@ const calibrationDocument = shallowRef<PhotoCalibrationDocument | null>(null)
 const calibrationFiles = ref<HTMLInputElement | null>(null)
 const allCalibration = ref('')
 const calibrationGroups = computed(() => calibrationDocument.value?.groups ?? [])
-const busy = ref(false), importing = ref(false), message = ref(''), warning = ref(''), stage = ref('')
-const sparse = shallowRef<PhotoReconstruction | null>(null)
-const surface = shallowRef<PhotoSurface | null>(null)
-const result = computed(() => surface.value ?? sparse.value)
-const failureDiagnostics = shallowRef<PhotoDiagnostics | null>(null)
-const diagnostics = computed(() => sparse.value?.diagnostics ?? failureDiagnostics.value)
-const imageReports = computed(() => new Map(diagnostics.value?.images.map(image => [image.image, image])))
-const timings = shallowRef<PhotoTimings | null>(null)
-const runInputs = shallowRef<PhotoReportInput[]>([])
-let runSettings = {dense: true, resolution: 128, maxImageSide: 960, densePreset: 'baseline' as PhotoDensePreset}
-const densePreset = ref<PhotoDensePreset>('baseline')
-const dense = ref(true), resolution = ref(128), widthMm = ref<number | null>(null)
-watch(densePreset, preset => { if (preset === 'dual-scale-volume') resolution.value = 128 })
-const validWidth = computed(() => typeof widthMm.value === 'number' && Number.isFinite(widthMm.value) && widthMm.value > 0)
-const validFocals = computed(() => photos.value.every(photo => validPhotoFocal(photo.equivalent)))
-const solidCompatible = computed(() => {
-  const candidate = surface.value?.documentSurface ?? surface.value
-  return !!candidate && photoCanAppend(candidate)
+const importing = ref(false)
+const job = usePhotoJob()
+const {busy, stage, message, warnings} = job
+const {sparse, surface, solid, texture, comparison, timings, inputs: runInputs, settings: runSettings, diagnostics, outdated, ...work} = usePhotoRun(job, () => size.reset())
+const placement = computed(() => {
+  const body = solid.value ?? surface.value
+  return body && photoPlacement(body.positions, solid.value?.report.base)
 })
-const previewMode = ref<PhotoPreviewMode>('points')
+const size = usePhotoSize(() => placement.value, () => !ru.value)
+const clearResults = work.clear
+const result = computed(() => surface.value ?? sparse.value)
+const imageReports = computed(() => new Map(diagnostics.value?.images.map(image => [image.image, image])))
+const densePreset = ref<PhotoDensePreset>('baseline')
+const dense = ref(true), resolution = ref(128)
+const closed = ref(false), onTable = ref(true), textured = ref(false)
+const sourceBudget = computed(() => Math.min(MAX_WORKSPACE_SOURCE_LENGTH, props.remainingSource))
+watch(densePreset, preset => { if (preset === 'dual-scale-volume') resolution.value = 128 })
+const validFocals = computed(() => photos.value.every(photo => validPhotoFocal(photo.equivalent)))
+const marks = computed(() => [
+  ...size.pairs.value.map((pair, i) => ({label: String(i + 1), points: [pair.from, pair.to], suspect: pair.id === size.suspect.value})),
+  ...(size.start.value ? [{label: String(size.pairs.value.length + 1), points: [size.start.value]}] : []),
+  ...(size.span.value ? [size.span.value] : []),
+])
 const panel = ref<HTMLDetailsElement | null>(null)
-const canvas = ref<HTMLCanvasElement | null>(null)
-const viewportError = ref(''), files = ref<HTMLInputElement | null>(null)
-let worker: Worker | null = null
-let decodeAbort: AbortController | null = null
-let renderer: WebGPURenderer | null = null
-let preview: PhotoPreview | null = null
-let previewResult: PhotoSurface | null = null
-let generation = 0, viewGeneration = 0, disposed = false
+const files = ref<HTMLInputElement | null>(null)
+let disposed = false
 
-const status = computed(() => ({
-  decode: ru.value ? 'Подготовка фотографий' : 'Preparing photos',
-  calibration: ru.value ? 'Исправление оптики по измеренной калибровке' : 'Applying measured calibration',
-  chessboard: ru.value ? 'Измерение объектива по шахматке' : 'Measuring the lens from the chessboard',
-  cameras: ru.value ? 'Поиск деталей и восстановление камер' : 'Features and camera reconstruction',
-  depth: ru.value ? 'Восстановление глубины и поверхности' : 'Depth and surface reconstruction',
-}[stage.value] ?? stage.value))
+const status = computed(() => photoStage(stage.value, ru.value))
+const few = computed(() => sparse.value && photoFewRegistered(sparse.value.cameras.length, sparse.value.inputImages, ru.value))
+/** Only points came although more was asked for. */
+const noSurface = computed(() => {
+  if (busy.value || !sparse.value || !runSettings.value.dense || surface.value) return null
+  const more = !!runSettings.value.solidBase || runSettings.value.texture
+  return ru.value
+    ? `Поверхность построить не удалось, остались только точки.${more ? ' Без неё нельзя сделать тело и текстуру.' : ''}`
+    : `The surface could not be built, and only the points remain.${more ? ' The body and the texture need it.' : ''}`
+})
+const canRun = computed(() => photos.value.length >= 2 && !importing.value && validFocals.value)
 
 onMounted(() => {
   if (location.hash === '#photogrammetry' && panel.value) {
@@ -66,32 +77,7 @@ onMounted(() => {
   }
 })
 
-function inputMessage(error: unknown): string {
-  if (ru.value && error instanceof PhotoInputError) {
-    if (error.code === 'limit') return 'В этой версии можно добавить до 24 фотографий.'
-    if (error.code === 'size') return `${error.filename}: файл больше 40 МБ`
-    return 'Эквивалентное фокусное расстояние должно быть от 8 до 1000 мм.'
-  }
-  return error instanceof Error ? error.message : String(error)
-}
-
-function fitView() { renderer?.fitView() }
-function clearResults() {
-  viewportError.value = ''
-  sparse.value = null
-  surface.value = null
-  failureDiagnostics.value = null
-  timings.value = null
-  runInputs.value = []
-  message.value = ''
-  warning.value = ''
-  widthMm.value = null
-  renderer?.destroy()
-  renderer = null
-  preview = null
-  previewResult = null
-  viewGeneration++
-}
+function complain(error: unknown) { message.value = russian => photoErrorText(error, russian) }
 
 async function add(event: Event) {
   const input = event.target as HTMLInputElement
@@ -99,14 +85,14 @@ async function add(event: Event) {
   input.value = ''
   if (busy.value || importing.value || !selected.length) return
   importing.value = true
-  message.value = ''
+  message.value = null
   try {
     await collection.add(selected)
     if (disposed) return
     clearResults()
     photos.value = collection.entries
   } catch (error) {
-    if (!disposed) message.value = inputMessage(error)
+    if (!disposed) complain(error)
   } finally {
     importing.value = false
   }
@@ -122,13 +108,14 @@ function remove(index: number) {
 function updateFocal(index: number, event: Event) {
   if (busy.value || importing.value) return
   const input = event.target as HTMLInputElement
+  message.value = null
   try {
     collection.setFocal(index, input.valueAsNumber)
     photos.value = collection.entries
     clearResults()
   } catch (error) {
     input.value = String(photos.value[index]?.equivalent ?? 50)
-    message.value = inputMessage(error)
+    complain(error)
   }
 }
 
@@ -154,8 +141,9 @@ async function importCalibration(event: Event) {
   input.value = ''
   if (!file || busy.value || importing.value) return
   importing.value = true
+  message.value = null
   try {
-    if (file.size > MAX_CALIBRATION_FILE_BYTES) throw new Error(ru.value ? 'Файл калибровки больше 128 КБ.' : 'Calibration file exceeds 128 KiB.')
+    if (file.size > MAX_CALIBRATION_FILE_BYTES) throw new Error('Calibration file exceeds 128 KiB')
     const parsed = parsePhotoCalibration(await file.text())
     if (disposed) return
     // Replacing a manifest resets assignments; an id alone cannot identify unchanged measurements.
@@ -165,7 +153,7 @@ async function importCalibration(event: Event) {
     allCalibration.value = ''
     clearResults()
   } catch (error) {
-    if (!disposed) message.value = inputMessage(error)
+    if (!disposed) complain(error)
   } finally { importing.value = false }
 }
 function saveCalibrationExample() {
@@ -181,209 +169,76 @@ async function calibrateFromBoard(event: Event) {
   const selected = [...(input.files ?? [])]
   input.value = ''
   if (busy.value || importing.value || !boardValid.value || !selected.length) return
-  if (selected.length > MAX_PHOTOS) { message.value = inputMessage(new PhotoInputError('limit')); return }
+  if (selected.length > MAX_PHOTOS) { complain(new PhotoInputError('limit')); return }
   const board = {columns: boardColumns.value, rows: boardRows.value}
-  message.value = ''
-  warning.value = ''
-  busy.value = true
-  stage.value = 'chessboard'
-  const current = ++generation
-  const abort = new AbortController()
-  decodeAbort = abort
+  const current = job.begin('chessboard')
   try {
-    const modulePromise = compilePhotogrammetryKernel()
+    const compiling = compilePhotogrammetryKernel()
     const original = await photoSize(selected[0]!)
     const images: PhotoPixels[] = []
     for (const file of selected) {
-      images.push(await decodePhoto(file, 50, CHESSBOARD_PHOTO_SIDE, abort.signal))
-      if (current !== generation || disposed) return
+      images.push(await decodePhoto(file, 50, CHESSBOARD_PHOTO_SIDE, current.signal))
+      if (!current.active()) return
     }
-    const kernelModule = await modulePromise
-    if (current !== generation || disposed) return
-    const activeWorker = new Worker(new URL('../workers/photogrammetry.worker.ts', import.meta.url), {type: 'module'})
-    worker = activeWorker
-    const fail = (text: string) => {
-      if (current !== generation || disposed) return
-      message.value = text
-      finish()
+    const module = await compiling
+    if (!current.active()) return
+    const receive = (data: PhotoWorkerEvent) => {
+      if (data.type !== 'chessboard') return
+      const group = chessboardGroup(data.lens, original, board, new Date().toISOString().slice(0, 10))
+      // The measurement may replace a group of the same id.
+      photos.value.forEach((photo, index) => { if (photo.calibrationGroupId === group.id) collection.setCalibration(index) })
+      photos.value = collection.entries
+      clearResults()
+      calibrationDocument.value = withCalibrationGroup(calibrationDocument.value, group)
+      allCalibration.value = group.id
+      const used = data.lens.photoRms.filter(rms => rms !== null).length
+      job.warn(russian => russian
+        ? `Объектив измерен по ${used} из ${selected.length} снимков, ошибка углов ${photoNumber(data.lens.rms, true)} px. Примените группу к снимкам предмета.`
+        : `Lens measured from ${used} of ${selected.length} photos, corner error ${photoNumber(data.lens.rms, false)} px. Apply the group to photos of the subject.`)
     }
-    activeWorker.onerror = () => fail(ru.value ? 'Ошибка вычислительного процесса. Попробуйте меньше снимков.' : 'Compute worker failed. Try fewer photos.')
-    activeWorker.onmessage = (event: MessageEvent<PhotoWorkerEvent>) => {
-      if (current !== generation || disposed) return
-      const data = event.data
-      if (data.type === 'chessboard') {
-        const group = chessboardGroup(data.lens, original, board, new Date().toISOString().slice(0, 10))
-        // The measurement may replace a group of the same id.
-        photos.value.forEach((photo, index) => { if (photo.calibrationGroupId === group.id) collection.setCalibration(index) })
-        photos.value = collection.entries
-        clearResults()
-        calibrationDocument.value = withCalibrationGroup(calibrationDocument.value, group)
-        allCalibration.value = group.id
-        const used = data.lens.photoRms.filter(rms => rms !== null).length
-        warning.value = ru.value
-          ? `Объектив измерен по ${used} из ${selected.length} снимков, ошибка углов ${data.lens.rms.toFixed(2)} px. Примените группу к снимкам предмета.`
-          : `Lens measured from ${used} of ${selected.length} photos, corner error ${data.lens.rms.toFixed(2)} px. Apply the group to photos of the subject.`
-      }
-      if (data.type === 'error') fail(data.message)
-      if (data.type === 'done') finish()
-    }
-    const request: PhotoWorkerRequest = {module: kernelModule, images, dense: false, resolution: 0, chessboard: board}
-    activeWorker.postMessage(request, images.map(image => image.rgb.buffer))
-  } catch (error) {
-    if (current === generation && !disposed) {
-      message.value = inputMessage(error)
-      finish()
-    }
-  }
+    job.launch(current, {module, images, dense: false, resolution: 0, chessboard: board}, receive)
+  } catch (error) { job.failWith(current, error) }
 }
 function saveCalibration() {
   if (calibrationDocument.value) downloadPhoto('photo-calibration.json', 'application/json', JSON.stringify(calibrationDocument.value, null, 2) + '\n')
 }
 
-function releaseWorker() {
-  worker?.terminate()
-  worker = null
-  decodeAbort?.abort()
-  decodeAbort = null
-}
-function finish() {
-  busy.value = false
-  stage.value = ''
-  releaseWorker()
-}
 function stop() {
-  generation++
-  finish()
-  warning.value = ru.value ? 'Обработка остановлена. Уже полученный результат сохранён.' : 'Stopped. Existing results remain available.'
+  job.finish()
+  job.warn(russian => result.value
+    ? russian ? 'Обработка остановлена. Уже полученный результат сохранён.' : 'Stopped. Existing results remain available.'
+    : russian ? 'Обработка остановлена.' : 'Stopped.')
+}
+function run() {
+  if (busy.value || !canRun.value) return
+  const calibrations = photos.value.map(photo => calibrationGroups.value.find(group => group.id === photo.calibrationGroupId))
+  const preset = densePreset.value, texture = dense.value && textured.value
+  const solidBase = !dense.value || !closed.value ? null : onTable.value ? 'estimate' : 'none'
+  void work.run(photos.value, calibrations,
+    {dense: dense.value, resolution: Number(resolution.value), maxImageSide: 960, densePreset: preset, texture, solidBase},
+    {densePreset: preset, ...(texture ? {texture: {}} : {}),
+      ...(solidBase ? {solid: {base: solidBase, documentTriangles: photoDocumentTriangles(sourceBudget.value)}} : {})})
+}
+/** One button, so that the keyboard stays on it. A double click must not stop what it started. */
+function toggleRun(event?: MouseEvent) {
+  if (event && event.detail > 1) return
+  if (busy.value) stop()
+  else run()
 }
 
-async function run() {
-  if (busy.value || importing.value || photos.value.length < 2 || !validFocals.value) return
-  clearResults()
-  busy.value = true
-  stage.value = 'decode'
-  runSettings = {dense: dense.value, resolution: Number(resolution.value), maxImageSide: 960,
-    densePreset: densePreset.value}
-  const current = ++generation
-  const abort = new AbortController()
-  decodeAbort = abort
-  try {
-    // Compilation overlaps decoding; the compiled module is cloned into the disposable Worker.
-    const modulePromise = compilePhotogrammetryKernel()
-    const calibrations = photos.value.map(photo => {
-      const calibration = photo.calibrationGroupId
-        ? calibrationGroups.value.find(group => group.id === photo.calibrationGroupId) : undefined
-      if (photo.calibrationGroupId && !calibration) throw new Error('Assigned calibration group is missing')
-      return calibration
-    })
-    const images: PhotoPixels[] = new Array(photos.value.length)
-    let nextDecode = 0
-    const decodeLane = async () => {
-      while (nextDecode < photos.value.length) {
-        const image = nextDecode++
-        const photo = photos.value[image]!
-        const pixels = await decodePhoto(photo.file, photo.equivalent, runSettings.maxImageSide, abort.signal, calibrations[image])
-        if (current !== generation || disposed) return
-        images[image] = pixels
-        runInputs.value = [...runInputs.value, {image, name: photo.file.name, bytes: photo.file.size,
-          equivalent: photo.equivalent, width: pixels.width, height: pixels.height, focalPixels: pixels.focal,
-          ...(pixels.calibration ? {calibration: pixels.calibration} : {})}]
-          .sort((a, b) => a.image - b.image)
-      }
-    }
-    await Promise.all(Array.from({length: Math.min(4, images.length)}, decodeLane))
-    if (current !== generation || disposed) return
-    const kernelModule = await modulePromise
-    if (current !== generation || disposed) return
-    const activeWorker = new Worker(new URL('../workers/photogrammetry.worker.ts', import.meta.url), {type: 'module'})
-    worker = activeWorker
-    activeWorker.onerror = () => {
-      if (current !== generation || disposed) return
-      message.value = ru.value ? 'Ошибка вычислительного процесса. Попробуйте меньше снимков.' : 'Compute worker failed. Try fewer photos.'
-      finish()
-    }
-    activeWorker.onmessage = (event: MessageEvent<PhotoWorkerEvent>) => {
-      if (current !== generation || disposed) return
-      const data = event.data
-      if (data.type === 'stage') stage.value = data.stage
-      if (data.type === 'sparse') sparse.value = data.result
-      if (data.type === 'surface') surface.value = data.result
-      if (data.type === 'warning') warning.value = data.message
-      if (data.type === 'error') {
-        message.value = data.message
-        failureDiagnostics.value = data.diagnostics ?? null
-      }
-      if (data.type === 'done') timings.value = data.timings
-      if (data.type === 'done' || data.type === 'error') finish()
-    }
-    const request: PhotoWorkerRequest = {module: kernelModule, images, dense: runSettings.dense, resolution: runSettings.resolution, densePreset: runSettings.densePreset, gpu: true}
-    activeWorker.postMessage(request, images.map(image => image.rgb.buffer))
-  } catch (error) {
-    if (current === generation && !disposed) {
-      message.value = inputMessage(error)
-      finish()
-    }
-  }
-}
-
-watch([result, previewMode], async ([value]) => {
-  const version = ++viewGeneration
-  if (!value) return
-  await nextTick()
-  if (!canvas.value || disposed || version !== viewGeneration) return
-  const view = renderer ?? new WebGPURenderer()
-  try {
-    if (!renderer) {
-      const ok = await view.init(canvas.value)
-      if (disposed || version !== viewGeneration) { view.destroy(); return }
-      if (!ok) throw new Error('WebGPU initialization failed')
-      renderer = view
-    }
-    if (previewResult !== value) {
-      preview = new PhotoPreview(value, sparse.value?.cameras[0])
-      previewResult = value
-    }
-    view.setMeshes(preview!.meshes(previewMode.value))
-    view.setGridVisible(false)
-    const frame = preview!.frame(canvas.value.clientWidth / canvas.value.clientHeight)
-    if (frame) {
-      view.setPerspectiveFieldOfView(frame.fovY)
-      view.restoreCameraState(frame.camera)
-    } else view.fitView()
-  } catch {
-    view.destroy()
-    if (renderer === view) renderer = null
-    if (!disposed && version === viewGeneration) viewportError.value = ru.value
-      ? 'Просмотр WebGPU недоступен. Результат можно скачать.'
-      : 'WebGPU preview unavailable. Download remains available.'
-  }
-})
-
-function save() {
-  if (result.value) downloadPhoto(surface.value ? 'photo-surface.ply' : 'photo-cloud.ply', 'application/octet-stream', photoPly(result.value))
-}
 function saveReport() {
   downloadPhoto('photo-reconstruction-report.json', 'application/json', photoReportJson({
-    settings: runSettings, inputs: runInputs.value, sparse: diagnostics.value,
+    settings: runSettings.value, inputs: runInputs.value, sparse: diagnostics.value,
     dense: surface.value?.denseDiagnostics ?? null, timings: timings.value,
+    solid: solid.value?.report ?? null, texture: texture.value?.report ?? null,
+    size: size.record.value, comparison: comparison.value,
   }))
-}
-function append() {
-  if (!props.canAppend || !surface.value || !validWidth.value || busy.value) return
-  try {
-    emit('append', photoScadSource(surface.value, widthMm.value!, Math.min(MAX_WORKSPACE_SOURCE_LENGTH, props.remainingSource)))
-  } catch (error) {
-    message.value = ru.value && error instanceof PhotoExportError && error.code === 'budget'
-      ? 'Поверхность слишком велика для текста документа. Скачайте PLY.' : inputMessage(error)
-  }
 }
 
 onBeforeUnmount(() => {
   disposed = true
-  generation++
-  viewGeneration++
-  releaseWorker()
-  renderer?.destroy()
+  job.finish()
+  size.stop()
   collection.dispose()
 })
 </script>
@@ -418,40 +273,28 @@ onBeforeUnmount(() => {
   <div class="photo-list">
    <article v-for="(p,i) in photos" :key="p.url"><img :src="p.url" :alt="p.file.name"><div><strong :title="p.file.name">{{p.file.name}}</strong><label>{{ru?'Экв. мм':'Equiv. mm'}} <input type="number" min="8" max="1000" :value="p.equivalent" :disabled="busy||importing||!!p.calibrationGroupId" :aria-label="`${p.file.name} focal equivalent`" @change="updateFocal(i,$event)"></label><label v-if="calibrationGroups.length" class="photo-calibration-assignment">{{ru?'Калибровка':'Calibration'}} <select :value="p.calibrationGroupId??''" :disabled="busy||importing" :aria-label="`${p.file.name} calibration`" @change="updateCalibration(i,$event)"><option value="">{{ru?'По фокусному расстоянию':'Focal hint'}}</option><option v-for="group in calibrationGroups" :key="group.id" :value="group.id">{{group.label}}</option></select></label><small>{{p.calibrationGroupId?(ru?'Измеренная калибровка':'Measured calibration'):p.hint?'EXIF':ru?'Проверьте значение':'Verify value'}}</small><small v-if="imageReports.get(i)&&!imageReports.get(i)!.registered">{{photoRegistrationReason(imageReports.get(i)!.reason,ru)}}</small><small v-else-if="sparse&&!sparse.cameras.some(c=>c.image===i)">{{ru?'Вне модели':'Not registered'}}</small></div><button type="button" :disabled="busy||importing" :aria-label="`${ru?'Удалить':'Remove'} ${p.file.name}`" @click="remove(i)">×</button></article>
   </div>
-  <div class="photo-actions"><label><input v-model="dense" type="checkbox" :disabled="busy">{{ru?'Строить поверхность':'Build surface'}}</label><select v-model="resolution" :disabled="busy||!dense" :aria-label="ru?'Детализация':'Detail'"><option :value="128">{{ru?'Черновик':'Draft'}}</option><option :value="192" :disabled="densePreset==='dual-scale-volume'">{{ru?'Больше деталей':'More detail'}}</option></select><button v-if="!busy" type="button" :disabled="photos.length<2||importing||!validFocals" @click="run">{{ru?'Восстановить 3D':'Reconstruct 3D'}}</button><button v-else type="button" @click="stop">{{ru?'Остановить':'Stop'}}</button></div>
+  <div class="photo-actions"><label><input v-model="dense" type="checkbox" :disabled="busy">{{ru?'Строить поверхность':'Build surface'}}</label><select v-model="resolution" :disabled="busy||!dense" :aria-label="ru?'Детализация':'Detail'"><option :value="128">{{ru?'Черновик':'Draft'}}</option><option :value="192" :disabled="densePreset==='dual-scale-volume'">{{ru?'Больше деталей':'More detail'}}</option></select><button type="button" :disabled="!busy&&!canRun" @click="toggleRun">{{busy?(ru?'Остановить':'Stop'):ru?'Восстановить 3D':'Reconstruct 3D'}}</button></div>
   <label>{{ru?'Режим поверхности':'Surface mode'}} <select v-model="densePreset" :disabled="busy||!dense"><option value="baseline">{{ru?'Обычный':'Standard'}}</option><option value="accurate">{{ru?'Повышенная точность':'High accuracy'}}</option><option value="slanted-plane">{{ru?'Наклонные поверхности · эксперимент':'Slanted surfaces · experimental'}}</option><option value="dual-scale-volume">{{ru?'Общая поверхность · эксперимент':'Shared surface · experimental'}}</option></select></label>
+  <div class="photo-actions">
+   <label><input v-model="closed" type="checkbox" :disabled="busy||!dense">{{ru?'Замкнутое тело':'Closed body'}}</label>
+   <label><input v-model="onTable" type="checkbox" :disabled="busy||!dense||!closed">{{ru?'Предмет стоит на столе':'Object stands on a table'}}</label>
+   <label><input v-model="textured" type="checkbox" :disabled="busy||!dense">{{ru?'Текстура из фотографий':'Texture from photos'}}</label>
+  </div>
+  <p v-if="dense&&closed" class="muted">{{ru?'Места, которых нет на фотографиях, будут достроены гладко и показаны другим цветом. Снимайте и с малой высоты: сверху не виден низ округлых предметов, и тело получится обрезанным снизу.':'Places missing from the photos are filled in smoothly and shown in another colour. Take low photos too: the lower side of round objects is hidden from above, and the body would be cut off below.'}}</p>
   <p v-if="densePreset!=='baseline'&&densePreset!=='accurate'&&dense" class="muted">{{ru?'Экспериментальный режим: обработка может занять больше времени; возможны ошибки на границах поверхности.':'Experimental mode: processing may take longer; errors can occur along surface boundaries.'}}</p>
-  <p v-if="busy" role="status">{{status}}…</p><p v-if="message" class="photo-error" role="alert">{{message}}</p><p v-if="warning" role="status">{{warning}}</p>
-  <template v-if="result"><p class="photo-stats">{{ru?'Связано снимков':'Registered photos'}}: {{sparse?.cameras.length}} / {{sparse?.inputImages}} · {{(result.positions.length/3).toLocaleString()}} {{ru?'точек':'points'}} · {{(result.triangles.length/3).toLocaleString()}} {{ru?'треугольников':'triangles'}}</p><p v-if="sparse" class="muted">{{ru?'Ошибка обратной проекции':'Reprojection error'}}: {{sparse.reprojectionRmse.toFixed(2)}} px. {{ru?'Это не оценка точности в миллиметрах.':'This does not measure accuracy in millimetres.'}}</p><select v-model="previewMode" :aria-label="ru?'Вид результата':'Result view'"><option value="points">{{ru?'Цветное облако · до 6 000 точек в просмотре':'Colored cloud · up to 6,000 preview points'}}</option><option value="surface" :disabled="!surface?.triangles.length">{{ru?'Поверхность без текстуры':'Untextured surface'}}</option></select><canvas ref="canvas" class="photo-viewport" :aria-label="ru?'Реконструкция 3D':'3D reconstruction'"></canvas><p v-if="viewportError">{{viewportError}}</p><div class="photo-actions"><button type="button" @click="fitView">{{ru?'Показать целиком':'Fit view'}}</button><button type="button" @click="save">{{ru?'Скачать цветной PLY':'Download colored PLY'}}</button></div><p class="muted">{{ru?'Цветные точки и поверхность доступны отдельно. PLY содержит все восстановленные точки. Невидимые стороны не восстановлены, масштаб относительный.':'Colored points and surface are separate views. PLY contains all reconstructed points. Hidden sides are not reconstructed; scale is relative.'}}</p><p v-if="surface?.triangles.length&&!solidCompatible" class="muted">{{ru?'Поверхность незамкнута или имеет некорректные соединения. Добавление в твердотельный CAD недоступно; используйте просмотр и PLY.':'Surface is open or has invalid connections. Solid CAD insertion is unavailable; use the preview and PLY export.'}}</p><template v-if="surface?.triangles.length&&solidCompatible"><label>{{ru?'Известная полная ширина результата по X, мм':'Known full width of result along X, mm'}} <input v-model.number="widthMm" type="number" min="0.001" step="any"></label><button type="button" :disabled="!canAppend||!validWidth||busy" @click="append">{{ru?'Добавить упрощённую поверхность':'Add simplified surface'}}</button></template></template>
-  <details v-if="diagnostics||surface?.denseDiagnostics||runInputs.length" class="photo-diagnostics">
-   <summary>{{ru?'Отчёт обработки':'Processing report'}}</summary>
-   <template v-if="diagnostics?.calibrations?.some(entry=>entry.mode==='measured-brown')">
-    <p class="muted">{{ru?'Оптика исправлена по импортированным измерениям. Края с недопустимыми координатами исключены сужением поля зрения; автоматическая калибровка не выполнялась.':'Optics corrected using imported measurements. Invalid borders are excluded by narrowing the field of view; no automatic calibration was performed.'}}</p>
-    <ul><li v-for="entry in (diagnostics?.calibrations??[]).filter(entry=>entry.mode==='measured-brown')" :key="entry.image">{{photos[entry.image]?.file.name}} — {{entry.group?.label}}; {{ru?'масштаб поля зрения':'view zoom'}} ×{{entry.zoom?.toFixed(3)}}; {{entry.group?.source}}</li></ul>
-   </template>
-   <template v-if="diagnostics">
-    <p>{{ru?'Проверено начальных пар':'Seed pairs tested'}}: {{diagnostics.seedPairsTested}}. {{ru?'Вычислено сопоставлений пар':'Computed pair matches'}}: {{diagnostics.computedPairs}} / {{diagnostics.matchingRequests}} {{ru?'запросов (повторные берутся из кэша)':'requests (repeated requests use the cache)'}}.</p>
-    <ul><li v-for="entry in diagnostics.images" :key="entry.image">{{photos[entry.image]?.file.name??`#${entry.image+1}`}} — {{photoRegistrationReason(entry.reason,ru)}}; {{entry.features}} {{ru?'деталей':'features'}}, {{entry.acceptedObservations}} {{ru?'наблюдений':'observations'}}<template v-if="entry.poseCheck?.status==='inconsistent'">; {{ru?'положение расходится с другими снимками':'the position disagrees with the other photos'}}</template>.</li></ul>
-    <template v-if="diagnostics.selfCalibration"><p v-for="(lens,i) in diagnostics.selfCalibration.groups.filter(group=>group.applied)" :key="i">{{ru?'Объектив уточнён по снимкам':'Lens refined from the photos'}} ({{lens.images.length}}): {{ru?'фокус':'focal length'}} {{lens.initialFocal.toFixed(0)}} → {{lens.focal.toFixed(1)}}<template v-if="lens.focalDeviation!==null"> ± {{lens.focalDeviation.toFixed(1)}}</template> px, k1 {{lens.k1.toFixed(4)}}, k2 {{lens.k2.toFixed(4)}}.</p></template>
-    <p v-if="diagnostics.bundleRuns.length" class="muted">{{ru?'Совместная оптимизация: значение функции ошибки до → после. Это не оценка точности в миллиметрах.':'Joint optimization: objective value before → after. This does not measure millimetre accuracy.'}}</p>
-    <ul><li v-for="(bundle,i) in diagnostics.bundleRuns" :key="i">#{{i+1}}: {{bundle.initialCost.toFixed(2)}} → {{bundle.finalCost.toFixed(2)}}; {{bundle.acceptedSteps}} / {{bundle.iterations}} {{ru?'принятых шагов':'accepted steps'}}, {{bundle.observations}} {{ru?'наблюдений':'observations'}}.</li></ul>
-    <p v-for="(entry,i) in diagnostics.warnings" :key="i" class="muted">{{entry}}</p>
-   </template>
-   <p v-if="surface?.denseDiagnostics">{{ru?'Карты глубины':'Depth maps'}}: {{surface.denseDiagnostics.estimatedMaps}}. {{ru?'Согласованные измерения':'Consistent samples'}}: {{surface.denseDiagnostics.consistentSamples}} / {{surface.denseDiagnostics.photometricSamples}}. {{ru?'Объединено измерений':'Merged samples'}}: {{surface.denseDiagnostics.fusedSamples}}.</p>
-   <p v-if="surface?.denseDiagnostics?.preset">{{ru?'Режим поверхности':'Surface mode'}}: {{surface.denseDiagnostics.preset==='dual-scale-volume'?(ru?'общая поверхность, эксперимент':'shared surface, experimental'):surface.denseDiagnostics.preset==='slanted-plane'?(ru?'наклонные поверхности, эксперимент':'slanted surfaces, experimental'):surface.denseDiagnostics.preset==='accurate'?(ru?'повышенная точность':'high accuracy'):(ru?'обычный':'standard')}}.</p>
-   <p v-if="surface?.denseDiagnostics?.evaluatedHypotheses!==undefined" class="muted">{{ru?'Проверено вариантов глубины':'Depth hypotheses evaluated'}}: {{surface.denseDiagnostics.evaluatedHypotheses.toLocaleString()}} · {{ru?'сопоставлений участков':'source patches'}}: {{surface.denseDiagnostics.evaluatedSourcePatches?.toLocaleString()}} · {{ru?'выборок пикселей':'pixel samples'}}: {{surface.denseDiagnostics.sampledSourcePixels?.toLocaleString()}}.</p>
-   <p v-if="timings?.preparationMs!==undefined">{{ru?'Передача и исправление снимков':'Upload and photo correction'}}: {{(timings.preparationMs/1000).toFixed(2)}} s.</p>
-   <p v-if="timings">{{ru?'Камеры':'Cameras'}}: {{(timings.sparseMs/1000).toFixed(2)}} s · {{ru?'Глубина и поверхность':'Depth and surface'}}: {{(timings.denseMs/1000).toFixed(2)}} s.</p>
-   <p v-if="timings?.sparsePath==='gpu'" class="muted">{{ru?'Сопоставление на GPU':'GPU matching'}}: {{(timings.sparsePrepareMs!/1000).toFixed(2)}} + {{(timings.sparseMatchMs!/1000).toFixed(2)}} + {{(timings.sparseFinishMs!/1000).toFixed(2)}} s ({{ru?'подготовка, GPU, сборка':'prepare, GPU, finish'}})<template v-if="timings.gpuMemoryArchitecture"> · {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}</template>.</p>
-   <p v-if="timings?.densePath==='gpu'" class="muted">{{ru?'Глубина на GPU':'GPU depth sweep'}}: {{(timings.densePrepareMs!/1000).toFixed(2)}} + {{(timings.denseSweepMs!/1000).toFixed(2)}} + {{(timings.denseFinishMs!/1000).toFixed(2)}} s ({{ru?'подготовка, GPU, сборка':'prepare, GPU, finish'}})<template v-if="timings.gpuMemoryArchitecture&&timings.sparsePath!=='gpu'"> · {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}</template>.</p>
-   <p v-else-if="timings?.gpuMemoryArchitecture&&timings?.sparsePath!=='gpu'" class="muted">{{ru?'Память GPU':'GPU memory'}}: {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}.</p>
-   <button type="button" @click="saveReport">{{ru?'Скачать отчёт JSON':'Download JSON report'}}</button>
-  </details>
+  <p v-if="busy" role="status">{{status}}…</p><p v-if="message" class="photo-error" role="alert">{{message(ru)}}</p><p v-for="(text,i) in warnings" :key="i" role="status">{{text(ru)}}</p>
+  <p v-if="outdated&&message" role="status">{{ru?'Ниже результат прошлого запуска.':'The result below is from the earlier run.'}}</p>
+  <p v-if="noSurface" class="photo-doubt" role="alert">{{noSurface}}</p>
+  <template v-if="result"><p class="photo-stats">{{ru?'Связано снимков':'Registered photos'}}: {{sparse?.cameras.length}} / {{sparse?.inputImages}} · {{photoNumber(result.positions.length/3,ru,0)}} {{ru?'точек':'points'}} · {{photoNumber(result.triangles.length/3,ru,0)}} {{ru?'треугольников':'triangles'}}</p><p v-if="sparse" class="muted">{{ru?'Ошибка обратной проекции':'Reprojection error'}}: {{photoNumber(sparse.reprojectionRmse,ru)}} px. {{ru?'Это не оценка точности в миллиметрах.':'This does not measure accuracy in millimetres.'}}</p>
+   <p v-if="few" class="photo-doubt" role="alert">{{few}}</p>
+   <PhotoViewer :ru="ru" :sparse="sparse" :surface="surface" :solid="solid" :picking="size.picking.value" :marks="marks" @pick="size.pick" @cancel="size.togglePicking"/>
+   <PhotoSizePanel v-if="surface?.triangles.length" :ru="ru" :size="size" :disabled="busy"/>
+  </template>
+  <PhotoComparisonPanel :ru="ru" :surface="surface" :solid="solid" :scale="size.millimetresPerUnit.value" :disabled="busy" @result="comparison=$event"/>
+  <PhotoResultPanel v-if="result" :ru="ru" :sparse="sparse" :surface="surface" :solid="solid" :placement="placement" :texture="texture" :scale="size.millimetresPerUnit.value" :conflict="size.conflict.value" :few-photos="!!few" :can-append="canAppend" :source-budget="sourceBudget" :busy="busy" @append="emit('append',$event)"/>
+  <PhotoRunReport v-if="diagnostics||surface?.denseDiagnostics||runInputs.length" :ru="ru" :names="photos.map(photo=>photo.file.name)" :diagnostics="diagnostics" :dense="surface?.denseDiagnostics??null" :timings="timings" @save="saveReport"/>
   <p class="muted">{{ru?'Экспериментальная реконструкция: возможны пропуски, фон и разрывы. Поддерживаются JPG, PNG и WebP; обработка остаётся на устройстве.':'Experimental reconstruction: gaps, background, and discontinuities are possible. JPG, PNG, and WebP; processing stays on device.'}}</p>
  </div>
 </details>
 </template>
-<style scoped>
-.photo-panel{border-top:1px solid var(--border,#333);font-size:12px}.photo-panel summary{cursor:pointer;padding:12px;font-weight:600;display:list-item}.photo-panel summary span{float:right;font-size:10px;opacity:.6}.photo-content{padding:0 12px 12px;display:grid;gap:10px}.photo-content p{margin:0;line-height:1.5}.muted{opacity:.65;font-size:11px}.photo-content button,.photo-content select,.photo-content input[type=number]{font:inherit;color:inherit;background:transparent;border:1px solid var(--border,#555);border-radius:5px;padding:6px}.photo-content button{cursor:pointer}.photo-content button:disabled{opacity:.4;cursor:default}.photo-list{display:grid;gap:6px;max-height:240px;overflow:auto}.photo-list article{display:flex;gap:8px;align-items:center}.photo-list img{width:64px;height:48px;object-fit:cover;border-radius:4px}.photo-list article>div{flex:1;min-width:0}.photo-list strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}.photo-list input{width:65px;padding:3px!important}.photo-list small{opacity:.6;margin-left:5px;font-size:9px}.photo-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.photo-viewport{width:100%;height:320px;display:block;touch-action:none;background:#15181c}.photo-error{color:#e99}.photo-stats{font-weight:600}.photo-diagnostics{display:grid;gap:8px;overflow-wrap:anywhere}.photo-diagnostics summary{padding:4px 0}.photo-diagnostics ul{margin:0;padding-left:18px;display:grid;gap:4px}
-.photo-calibration{display:grid;gap:8px}.photo-calibration select{max-width:100%}.photo-calibration-assignment{display:block;margin-top:4px}.photo-calibration-assignment select{max-width:100%;font-size:10px}
-</style>
+<style src="./styles/photogrammetry.css"></style>

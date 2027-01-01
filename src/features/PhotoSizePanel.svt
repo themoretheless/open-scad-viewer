@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import {computed} from 'svet'
+import {photoErrorText} from '../app/photogrammetry/errors'
+import {photoNumber, photoStage} from '../app/photogrammetry/messages'
+import type {PhotoLength, PhotoSizeState} from '../composables/usePhotoSize'
+
+const props = defineProps<{ru: boolean; size: PhotoSizeState; disabled: boolean}>()
+const {method, known, pairs, start, picking, estimate, suspect, spread, conflict, onTable, working, error, millimetresPerUnit, togglePicking, setDistance, setKnown, removePair} = props.size
+const wrong = (length: PhotoLength) => length.text.trim() !== '' && length.value === null
+function complaint(length: PhotoLength): string {
+  if (!length.unclear) return props.ru ? 'Введите число больше нуля' : 'Enter a number above zero'
+  const text = length.text.trim()
+  return props.ru
+    ? `Непонятно, что значит ${text}. Напишите ${text.replace(',', '')} или ${text.replace(',', '.')}.`
+    : `${text} may mean two lengths. Write ${text.replace(',', '')} or ${text.replace(',', '.')}.`
+}
+/** Residuals come in the order of the pairs that have a distance. */
+const residuals = computed(() => {
+  const values = estimate.value?.residuals ?? []
+  const measured = pairs.value.filter(pair => pair.value !== null)
+  return new Map(measured.map((pair, i) => [pair.id, values[i]]))
+})
+const suspectNumber = computed(() => pairs.value.findIndex(pair => pair.id === suspect.value) + 1)
+const typed = (event: Event) => (event.target as HTMLInputElement).value
+</script>
+<template>
+<fieldset class="photo-part" :disabled="disabled">
+ <legend>{{ru?'Размер в миллиметрах':'Size in millimetres'}}</legend>
+ <p class="muted">{{ru?'Фотографии не знают настоящего размера. Отметьте на модели две точки и введите расстояние между ними на предмете. Берите расстояния подлиннее.':'Photos do not know the real size. Mark two points of the model and type the distance between them on the object. Long distances work best.'}}</p>
+ <label>{{ru?'Как задать размер':'How to set the size'}} <select v-model="method"><option value="distances">{{ru?'По расстояниям между точками':'From distances between points'}}</option><option value="width">{{onTable?(ru?'По длине предмета':'From the length of the object'):ru?'По полной ширине вдоль X':'From the full width along X'}}</option><option v-if="onTable" value="height">{{ru?'По высоте над столом':'From the height over the table'}}</option></select></label>
+ <template v-if="method==='distances'">
+  <ol v-if="pairs.length" class="photo-pairs">
+   <li v-for="(pair,i) in pairs" :key="pair.id" :class="{suspect:pair.id===suspect}">
+    <label>{{ru?'Замер':'Distance'}} {{i+1}}, {{ru?'мм':'mm'}} <input type="text" inputmode="decimal" :value="pair.text" :aria-invalid="wrong(pair)" @change="setDistance(pair.id,typed($event))"></label>
+    <small v-if="wrong(pair)">{{complaint(pair)}}</small>
+    <small v-else-if="spread!==null&&residuals.get(pair.id)!==undefined">{{ru?'расхождение':'off by'}} {{photoNumber(Math.abs(residuals.get(pair.id)!),ru)}} {{ru?'мм':'mm'}}</small>
+    <button type="button" :aria-label="`${ru?'Удалить замер':'Remove distance'} ${i+1}`" @click="removePair(pair.id)">×</button>
+   </li>
+  </ol>
+  <div class="photo-actions"><button type="button" :aria-pressed="picking" @click="togglePicking">{{picking?(ru?'Не отмечать':'Stop marking'):ru?'Отметить две точки':'Mark two points'}}</button><span v-if="picking" role="status">{{start?(ru?'Теперь вторая точка':'Now the second point'):ru?'Первая точка':'First point'}}</span></div>
+  <p v-if="working" role="status">{{photoStage('scale',ru)}}…</p>
+  <p v-if="error!==null" class="photo-error" role="alert">{{ru?'Масштаб найти не удалось.':'The scale could not be found.'}} {{photoErrorText(error,ru)}}</p>
+  <p v-if="conflict" class="photo-doubt" role="alert">{{ru?'Замеры противоречат друг другу, размеру верить нельзя. Проверьте точки и числа.':'The distances contradict each other, so the size cannot be trusted. Check the points and the numbers.'}}</p>
+  <p v-if="estimate" role="status">{{spread===null?(ru?'Масштаб найден по одному замеру. Проверить его нечем, добавьте ещё два или три.':'The scale comes from one distance. Nothing checks it, so add two or three more.'):`${ru?'Масштаб найден, разброс':'Scale found, spread'} ±${photoNumber(spread*100,ru)} %.`}}</p>
+  <p v-if="suspect!==null" class="photo-doubt" role="alert">{{ru?`Замер ${suspectNumber} не сходится с остальными. Проверьте точки и число.`:`Distance ${suspectNumber} disagrees with the others. Check its points and the number.`}}</p>
+ </template>
+ <template v-else>
+  <p class="muted">{{method==='height'?(ru?'Измерьте высоту предмета над столом. Она отмечена линией на модели.':'Measure the height of the object over the table. A line on the model shows it.'):onTable?(ru?'Измерьте самую длинную сторону предмета вдоль стола. Она отмечена линией на модели.':'Measure the longest side of the object along the table. A line on the model shows it.'):ru?'Ось X модели задаёт первый снимок. Нужная ширина отмечена линией на модели, вместе с фоном, если он попал в модель.':'The first photo sets the X axis of the model. A line on the model shows the width, including any background.'}}</p>
+  <label>{{method==='height'?(ru?'Известная высота, мм':'Known height, mm'):onTable?(ru?'Известная длина, мм':'Known length, mm'):ru?'Известная полная ширина результата по X, мм':'Known full width of result along X, mm'}} <input type="text" inputmode="decimal" :value="known.text" :aria-invalid="wrong(known)" @input="setKnown(typed($event))"></label>
+  <small v-if="wrong(known)">{{complaint(known)}}</small>
+ </template>
+ <p v-if="millimetresPerUnit===null" class="muted">{{ru?'Размер пока не задан.':'The size is not set yet.'}}</p>
+</fieldset>
+</template>

@@ -297,7 +297,12 @@ fn bin_range(
                 let bin_of = |z: f64| (1. / near - 1. / z) / inverse_span * last as f64;
                 let lo_bin = bin_of(range_lo).floor().max(0.) as usize;
                 let hi_bin = (bin_of(range_hi).ceil() as usize).min(last);
-                (lo_bin, hi_bin.max(lo_bin))
+                if lo_bin > last {
+                    // Wholly behind the swept depths, so it says nothing about them.
+                    (0, last)
+                } else {
+                    (lo_bin, hi_bin.max(lo_bin))
+                }
             }
         }
         _ => (0, last),

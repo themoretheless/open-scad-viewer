@@ -207,7 +207,7 @@ impl Session {
 
     pub(super) fn sparse(&mut self) -> Result<Vec<u8>> {
         self.sparse = None;
-        self.dense = None;
+        self.drop_surfaces();
         self.pending_matching = None;
         let options = self.sparse_options();
         let outcome =
@@ -221,7 +221,7 @@ impl Session {
     pub(super) fn sparse_prepare(&mut self) -> Result<Value> {
         self.pending_matching = None;
         self.sparse = None;
-        self.dense = None;
+        self.drop_surfaces();
         let options = self.sparse_options();
         let Some(mut plan) = photogrammetry_core::host_matching::prepare_host_matching(
             &self.images,
@@ -260,6 +260,19 @@ impl Session {
         self.accept(outcome)
     }
 
+    pub(super) fn drop_surfaces(&mut self) {
+        self.dense = None;
+        self.views = Vec::new();
+        self.solid = None;
+    }
+
+    fn keep_dense(&mut self, run: DenseReconstruction, options: &DenseOptions) -> Result<Vec<u8>> {
+        let diagnostics = dense_report_value(&run.diagnostics, options)?;
+        self.views = run.views;
+        self.solid = None;
+        response::large_surface(self.dense.insert(run.surface), &diagnostics)
+    }
+
     pub(super) fn dense(&mut self, side: usize, preset: u32) -> Result<Vec<u8>> {
         let mut options = browser_dense_options(side, preset)?;
         options.acceleration = self.acceleration;
@@ -273,9 +286,7 @@ impl Session {
             &options,
             |_, _, _| true,
         )?;
-        let diagnostics = dense_report_value(&run.diagnostics, &options)?;
-        self.dense = Some(run.surface);
-        response::surface(self.dense.as_ref().unwrap(), Some(&diagnostics))
+        self.keep_dense(run, &options)
     }
 
     /// Stage 1 of the browser WebGPU sweep: validates eligibility, keeps the
@@ -356,9 +367,7 @@ impl Session {
             &scores,
             &mut |_, _, _| true,
         )?;
-        let diagnostics = dense_report_value(&run.diagnostics, &options)?;
-        self.dense = Some(run.surface);
-        response::surface(self.dense.as_ref().unwrap(), Some(&diagnostics))
+        self.keep_dense(run, &options)
     }
 }
 

@@ -1,5 +1,9 @@
 import type { PhotoMeasuredInput } from './calibration'
 import type { PhotoDensePreset, PhotoDenseDiagnostics, PhotoDiagnostics } from './kernel'
+import type { PhotoComparison } from './measure'
+import type { PhotoReferenceUnit } from './reference'
+import type { PhotoSizeRecord } from './size'
+import type { PhotoAtlasReport, PhotoSolidBase, PhotoSolidReport } from './solid'
 import type { PhotoTimings } from './workerProtocol'
 
 export interface PhotoReportInput {
@@ -12,12 +16,34 @@ export interface PhotoReportInput {
   focalPixels: number
   calibration?: PhotoMeasuredInput
 }
+/** A comparison with a model the user gave. All lengths are in millimetres. */
+export interface PhotoComparisonRecord {
+  /** The size is in millimetres after the unit the user named for the file. */
+  reference: { name: string; triangles: number; size: readonly number[]; unit: PhotoReferenceUnit }
+  /** 'seen' is the body without the parts that were filled in. */
+  compared: 'solid' | 'seen' | 'dense'
+  /** Without a known size the scale was taken from the reference itself. */
+  scaleFromReference: boolean
+  toleranceMm: number
+  result: PhotoComparison
+}
 export interface PhotoRunReport {
-  settings: { dense: boolean; resolution: number; maxImageSide: number; densePreset?: PhotoDensePreset }
+  settings: {
+    dense: boolean
+    resolution: number
+    maxImageSide: number
+    densePreset?: PhotoDensePreset
+    solidBase?: PhotoSolidBase | null
+    texture?: boolean
+  }
   inputs: readonly PhotoReportInput[]
   sparse: PhotoDiagnostics | null
   dense: PhotoDenseDiagnostics | null
   timings: PhotoTimings | null
+  solid?: PhotoSolidReport | null
+  texture?: PhotoAtlasReport | null
+  size?: PhotoSizeRecord | null
+  comparison?: PhotoComparisonRecord | null
 }
 
 /** Metadata-only record: originals and pixel buffers are never included in this download. */

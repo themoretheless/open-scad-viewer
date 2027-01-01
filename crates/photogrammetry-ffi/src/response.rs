@@ -6,7 +6,13 @@
 use super::{
     DEPTH_LIMIT, ITEM_LIMIT, LIMIT, ResponseBudget, Result, TRANSPORT_ERROR, Value, input,
 };
-use photogrammetry_core::{Point, Reconstruction, dense::Surface};
+use photogrammetry_core::{
+    Point, Reconstruction,
+    dense::{
+        Surface,
+        closed::{ClosedSurface, Origin},
+    },
+};
 use value_codec::json;
 
 enum Field<'a> {
@@ -17,6 +23,8 @@ enum Field<'a> {
     Triangles(&'a [[u32; 3]]),
     PointPositions(&'a [Point]),
     PointColors(&'a [Point]),
+    /// Dense array of unsigned numbers (tag 10).
+    Words(&'a [u32]),
 }
 
 fn reserve_many(
@@ -93,6 +101,10 @@ impl Field<'_> {
                 float_budget(budget, depth, points.iter().map(|p| p.position))
             }
             Self::PointColors(points) => triples_budget(budget, depth, points.len(), 0),
+            Self::Words(words) => {
+                budget.reserve(depth, 5)?;
+                reserve_many(budget, depth, words.len(), words.len() * 4)
+            }
         }
     }
 
@@ -119,6 +131,10 @@ impl Field<'_> {
             Self::PointPositions(points) => float_triples(out, points.iter().map(|p| p.position)),
             Self::PointColors(points) => {
                 unsigned_triples(out, points.iter().map(|p| p.color.map(u64::from)))
+            }
+            Self::Words(words) => {
+                container(out, 10, words.len());
+                out.extend(words.iter().flat_map(|word| word.to_le_bytes()));
             }
         }
         Ok(())
@@ -178,7 +194,8 @@ fn encode(payload: Field<'_>) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(budget.bytes);
     bytes.extend_from_slice(b"MGV1");
     response.write(&mut bytes)?;
-    debug_assert_eq!(bytes.len(), budget.bytes);
+    // The shared encoder packs long number lists of the metadata tighter than budgeted.
+    debug_assert!(bytes.len() <= budget.bytes);
     Ok(bytes)
 }
 
@@ -203,6 +220,66 @@ pub(super) fn surface(mesh: &Surface, diagnostics: Option<&Value>) -> Result<Vec
     } else {
         encode(Field::Object(&fields))
     }
+}
+
+/// Like `surface`, for geometry that may be larger than MGV1 allows. It then goes into a
+/// buffer of its own, which the host frees: positions (f64), triangles (u32) and colors
+/// (u8), little endian. `geometry` tells where it is and how much it holds.
+pub(super) fn large_surface(mesh: &Surface, diagnostics: &Value) -> Result<Vec<u8>> {
+    surface(mesh, Some(diagnostics))
+        .or_else(|_| beside(mesh, ("denseDiagnostics", Field::Value(diagnostics)), None))
+}
+
+fn beside(
+    mesh: &Surface,
+    first: (&str, Field<'_>),
+    second: Option<(&str, Field<'_>)>,
+) -> Result<Vec<u8>> {
+    let mut block = Vec::with_capacity(27 * mesh.positions.len() + 12 * mesh.triangles.len());
+    block.extend(
+        mesh.positions
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes()),
+    );
+    block.extend(
+        mesh.triangles
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes()),
+    );
+    block.extend(mesh.colors.iter().flatten());
+    let size = block.len();
+    let ptr = Box::into_raw(block.into_boxed_slice()) as *mut u8 as usize;
+    let geometry = json!({
+        "ptr": ptr as f64,
+        "len": size as f64,
+        "vertices": mesh.positions.len(),
+        "triangles": mesh.triangles.len(),
+    });
+    let mut fields = vec![first, ("geometry", Field::Value(&geometry))];
+    fields.extend(second);
+    encode(Field::Object(&fields)).inspect_err(|_| unsafe { crate::photo_free(ptr, size) })
+}
+
+/// `filled` holds one bit per vertex, lowest first: set where no photo showed it.
+pub(super) fn solid(closed: &ClosedSurface, report: &Value) -> Result<Vec<u8>> {
+    let mut filled = vec![0u32; closed.vertex_origin.len().div_ceil(32)];
+    for (i, origin) in closed.vertex_origin.iter().enumerate() {
+        filled[i / 32] |= u32::from(*origin == Origin::Filled) << (i % 32);
+    }
+    let mesh = &closed.surface;
+    encode(Field::Object(&[
+        ("colors", Field::Colors(&mesh.colors)),
+        ("filled", Field::Words(&filled)),
+        ("positions", Field::Positions(&mesh.positions)),
+        ("report", Field::Value(report)),
+        ("triangles", Field::Triangles(&mesh.triangles)),
+    ]))
+    .or_else(|_| {
+        let report = ("report", Field::Value(report));
+        beside(mesh, ("filled", Field::Words(&filled)), Some(report))
+    })
 }
 
 pub(super) fn sparse(reconstruction: &Reconstruction, diagnostics: &Value) -> Result<Vec<u8>> {

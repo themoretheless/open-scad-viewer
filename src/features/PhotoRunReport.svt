@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import type {PhotoDenseDiagnostics, PhotoDiagnostics} from '../app/photogrammetry/kernel'
+import {photoErrorText} from '../app/photogrammetry/errors'
+import {photoNumber} from '../app/photogrammetry/messages'
+import {photoRegistrationReason} from '../app/photogrammetry/report'
+import type {PhotoTimings} from '../app/photogrammetry/workerProtocol'
+
+defineProps<{ru: boolean; names: readonly string[]; diagnostics: PhotoDiagnostics | null; dense: PhotoDenseDiagnostics | null; timings: PhotoTimings | null}>()
+const emit = defineEmits<{save: []}>()
+</script>
+<template>
+<details class="photo-diagnostics">
+ <summary>{{ru?'Отчёт обработки':'Processing report'}}</summary>
+ <template v-if="diagnostics?.calibrations?.some(entry=>entry.mode==='measured-brown')">
+  <p class="muted">{{ru?'Оптика исправлена по импортированным измерениям. Края с недопустимыми координатами исключены сужением поля зрения; автоматическая калибровка не выполнялась.':'Optics corrected using imported measurements. Invalid borders are excluded by narrowing the field of view; no automatic calibration was performed.'}}</p>
+  <ul><li v-for="entry in (diagnostics?.calibrations??[]).filter(entry=>entry.mode==='measured-brown')" :key="entry.image">{{names[entry.image]}} — {{entry.group?.label}}; {{ru?'масштаб поля зрения':'view zoom'}} ×{{photoNumber(entry.zoom??1,ru,3)}}; {{entry.group?.source}}</li></ul>
+ </template>
+ <template v-if="diagnostics">
+  <p>{{ru?'Проверено начальных пар':'Seed pairs tested'}}: {{diagnostics.seedPairsTested}}. {{ru?'Вычислено сопоставлений пар':'Computed pair matches'}}: {{diagnostics.computedPairs}} / {{diagnostics.matchingRequests}} {{ru?'запросов (повторные берутся из кэша)':'requests (repeated requests use the cache)'}}.</p>
+  <ul><li v-for="entry in diagnostics.images" :key="entry.image">{{names[entry.image]??`#${entry.image+1}`}} — {{photoRegistrationReason(entry.reason,ru)}}; {{entry.features}} {{ru?'деталей':'features'}}, {{entry.acceptedObservations}} {{ru?'наблюдений':'observations'}}<template v-if="entry.poseCheck?.status==='inconsistent'">; {{ru?'положение расходится с другими снимками':'the position disagrees with the other photos'}}</template>.</li></ul>
+  <template v-if="diagnostics.selfCalibration"><p v-for="(lens,i) in diagnostics.selfCalibration.groups.filter(group=>group.applied)" :key="i">{{ru?'Объектив уточнён по снимкам':'Lens refined from the photos'}} ({{lens.images.length}}): {{ru?'фокус':'focal length'}} {{photoNumber(lens.initialFocal,ru,0)}} → {{photoNumber(lens.focal,ru,1)}}<template v-if="lens.focalDeviation!==null"> ± {{photoNumber(lens.focalDeviation,ru,1)}}</template> px, k1 {{photoNumber(lens.k1,ru,4)}}, k2 {{photoNumber(lens.k2,ru,4)}}.</p></template>
+  <p v-if="diagnostics.bundleRuns.length" class="muted">{{ru?'Совместная оптимизация: значение функции ошибки до → после. Это не оценка точности в миллиметрах.':'Joint optimization: objective value before → after. This does not measure millimetre accuracy.'}}</p>
+  <ul><li v-for="(bundle,i) in diagnostics.bundleRuns" :key="i">#{{i+1}}: {{photoNumber(bundle.initialCost,ru,2)}} → {{photoNumber(bundle.finalCost,ru,2)}}; {{bundle.acceptedSteps}} / {{bundle.iterations}} {{ru?'принятых шагов':'accepted steps'}}, {{bundle.observations}} {{ru?'наблюдений':'observations'}}.</li></ul>
+  <p v-for="(entry,i) in diagnostics.warnings" :key="i" class="muted">{{photoErrorText(entry,ru)}}</p>
+ </template>
+ <p v-if="dense">{{ru?'Карты глубины':'Depth maps'}}: {{dense.estimatedMaps}}. {{ru?'Согласованные измерения':'Consistent samples'}}: {{dense.consistentSamples}} / {{dense.photometricSamples}}. {{ru?'Объединено измерений':'Merged samples'}}: {{dense.fusedSamples}}.</p>
+ <p v-if="dense?.preset">{{ru?'Режим поверхности':'Surface mode'}}: {{dense.preset==='dual-scale-volume'?(ru?'общая поверхность, эксперимент':'shared surface, experimental'):dense.preset==='slanted-plane'?(ru?'наклонные поверхности, эксперимент':'slanted surfaces, experimental'):dense.preset==='accurate'?(ru?'повышенная точность':'high accuracy'):(ru?'обычный':'standard')}}.</p>
+ <p v-if="dense?.evaluatedHypotheses!==undefined" class="muted">{{ru?'Проверено вариантов глубины':'Depth hypotheses evaluated'}}: {{photoNumber(dense.evaluatedHypotheses,ru)}} · {{ru?'сопоставлений участков':'source patches'}}: {{photoNumber(dense.evaluatedSourcePatches??0,ru)}} · {{ru?'выборок пикселей':'pixel samples'}}: {{photoNumber(dense.sampledSourcePixels??0,ru)}}.</p>
+ <p v-if="timings?.preparationMs!==undefined">{{ru?'Передача и исправление снимков':'Upload and photo correction'}}: {{photoNumber((timings.preparationMs/1000),ru,2)}} s.</p>
+ <p v-if="timings">{{ru?'Камеры':'Cameras'}}: {{photoNumber((timings.sparseMs/1000),ru,2)}} s · {{ru?'Глубина и поверхность':'Depth and surface'}}: {{photoNumber((timings.denseMs/1000),ru,2)}} s.</p>
+ <p v-if="timings?.solidMs!==undefined||timings?.textureMs!==undefined"><template v-if="timings?.solidMs!==undefined">{{ru?'Замыкание тела':'Closing the body'}}: {{photoNumber((timings.solidMs/1000),ru,2)}} s. </template><template v-if="timings?.textureMs!==undefined">{{ru?'Текстура':'Texture'}}: {{photoNumber((timings.textureMs/1000),ru,2)}} s.</template></p>
+ <p v-if="timings?.sparsePath==='gpu'" class="muted">{{ru?'Сопоставление на GPU':'GPU matching'}}: {{photoNumber((timings.sparsePrepareMs!/1000),ru,2)}} + {{photoNumber((timings.sparseMatchMs!/1000),ru,2)}} + {{photoNumber((timings.sparseFinishMs!/1000),ru,2)}} s ({{ru?'подготовка, GPU, сборка':'prepare, GPU, finish'}})<template v-if="timings.gpuMemoryArchitecture"> · {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}</template>.</p>
+ <p v-if="timings?.densePath==='gpu'" class="muted">{{ru?'Глубина на GPU':'GPU depth sweep'}}: {{photoNumber((timings.densePrepareMs!/1000),ru,2)}} + {{photoNumber((timings.denseSweepMs!/1000),ru,2)}} + {{photoNumber((timings.denseFinishMs!/1000),ru,2)}} s ({{ru?'подготовка, GPU, сборка':'prepare, GPU, finish'}})<template v-if="timings.gpuMemoryArchitecture&&timings.sparsePath!=='gpu'"> · {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}</template>.</p>
+ <p v-else-if="timings?.gpuMemoryArchitecture&&timings?.sparsePath!=='gpu'" class="muted">{{ru?'Память GPU':'GPU memory'}}: {{timings.gpuMemoryArchitecture==='uma'?'UMA':'dUMA'}}.</p>
+ <button type="button" @click="emit('save')">{{ru?'Скачать отчёт JSON':'Download JSON report'}}</button>
+</details>
+</template>

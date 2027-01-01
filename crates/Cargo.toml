@@ -124,6 +124,14 @@ debug = false
 [profile.test]
 debug = "line-tables-only"
 
+# Reconstruction tests run the same hot loops as the shipped module: without the
+# optimizer they take hours instead of minutes.
+[profile.test.package.photogrammetry-core]
+opt-level = 3
+
+[profile.test.package.photogrammetry-ffi]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = true

@@ -97,13 +97,13 @@ export function photoScadSource(surface: PhotoSurface, widthMm: number, sourceBu
   for (let i = 0; i < document.triangles.length; i += 3) {
     faces.push([document.triangles[i]!, document.triangles[i + 1]!, document.triangles[i + 2]!])
   }
-  const source = `// Photo reconstruction: observed surface scaled to a measured full X width.\npolyhedron(points=${JSON.stringify(points)}, faces=${JSON.stringify(faces)}, convexity=10);`
+  const source = `// Photo reconstruction: scaled to a measured size.\npolyhedron(points=${JSON.stringify(points)}, faces=${JSON.stringify(faces)}, convexity=10);`
   if (!Number.isFinite(sourceBudget) || source.length > sourceBudget) throw new PhotoExportError('budget')
   return source
 }
 
-export function downloadPhoto(name: string, type: string, content: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type }))
+export function downloadPhoto(name: string, type: string, content: string | Uint8Array): void {
+  const url = URL.createObjectURL(new Blob([content as BlobPart], { type }))
   try {
     const anchor = document.createElement('a')
     anchor.href = url

@@ -1,0 +1,139 @@
+<script setup lang="ts">
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'svet'
+import type {PhotoReconstruction, PhotoSurface} from '../app/photogrammetry/kernel'
+import {PhotoPreview, type PhotoPreviewMode} from '../app/photogrammetry/preview'
+import type {PhotoPoint} from '../app/photogrammetry/size'
+import type {PhotoSolid} from '../app/photogrammetry/solid'
+import {resolveKeyboardCameraStep} from '../render/keyboardCamera'
+import {WebGPURenderer} from '../render/webgpuRenderer'
+
+interface Mark {label: string; points: readonly PhotoPoint[]; suspect?: boolean}
+const props = defineProps<{ru: boolean; sparse: PhotoReconstruction | null; surface: PhotoSurface | null; solid: PhotoSolid | null; picking: boolean; marks: readonly Mark[]}>()
+const emit = defineEmits<{pick: [point: PhotoPoint]; cancel: []}>()
+const mode = ref<PhotoPreviewMode>('points')
+const shown = computed(() => mode.value === 'solid' && props.solid ? props.solid : props.surface ?? props.sparse)
+const canvas = ref<HTMLCanvasElement | null>(null)
+const failure = ref(false), missed = ref(false)
+const placed = shallowRef<{label: string; suspect: boolean; points: [number, number][]}[]>([])
+const previews = new Map<PhotoSurface, PhotoPreview>()
+let renderer: WebGPURenderer | null = null
+let preview: PhotoPreview | null = null
+let version = 0, disposed = false
+let down: [number, number] | null = null
+let sizes: ResizeObserver | null = null
+
+/** Marks are drawn over the canvas, where the camera of the view puts them. */
+function placeMarks() {
+  const view = renderer, current = preview
+  placed.value = !view || !current ? [] : props.marks.map(mark => ({
+    label: mark.label, suspect: !!mark.suspect,
+    points: mark.points.flatMap(point => {
+      const at = view.projectWorldPoint(current.toView(point))
+      return at ? [at] : []
+    }),
+  }))
+}
+function pickAt(x: number, y: number) {
+  const ray = renderer?.worldRay(x, y)
+  const point = ray && preview?.pick(mode.value, ray)
+  renderer?.clearSelection()
+  missed.value = !point
+  if (point) emit('pick', point)
+}
+function press(event: MouseEvent) { down = [event.clientX, event.clientY] }
+function fitView() { renderer?.fitView() }
+function click(event: MouseEvent) {
+  const moved = down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 4
+  if (props.picking && !moved) pickAt(event.clientX, event.clientY)
+}
+/** Arrows turn the model, Enter marks the point under the cross in the middle, Escape ends marking. */
+function key(event: KeyboardEvent) {
+  const step = resolveKeyboardCameraStep(event)
+  if (step) renderer?.applyKeyboardCameraStep(step)
+  else if (props.picking && event.key === 'Enter' && canvas.value) {
+    const box = canvas.value.getBoundingClientRect()
+    pickAt(box.left + box.width / 2, box.top + box.height / 2)
+  } else if (props.picking && event.key === 'Escape') emit('cancel')
+  else return
+  event.preventDefault()
+  event.stopPropagation()
+}
+watch(() => props.solid, solid => { mode.value = solid ? 'solid' : mode.value === 'solid' ? 'points' : mode.value }, {immediate: true})
+watch(() => props.picking, picking => {
+  missed.value = false
+  if (picking) canvas.value?.focus()
+})
+watch(() => props.marks, placeMarks)
+watch([shown, mode], async ([value]) => {
+  const turn = ++version
+  if (!value) return
+  await nextTick()
+  if (!canvas.value || disposed || turn !== version) return
+  const view = renderer ?? new WebGPURenderer()
+  try {
+    if (!renderer) {
+      const ok = await view.init(canvas.value)
+      if (disposed || turn !== version) { view.destroy(); return }
+      if (!ok) throw new Error('WebGPU initialization failed')
+      view.onCameraChange = placeMarks
+      renderer = view
+      failure.value = false
+    }
+    let next = previews.get(value)
+    if (!next) {
+      next = new PhotoPreview(value, props.sparse?.cameras[0])
+      previews.set(value, next)
+    }
+    preview = next
+    view.setMeshes(next.meshes(mode.value))
+    view.setGridVisible(false)
+    const frame = next.frame(canvas.value.clientWidth / canvas.value.clientHeight)
+    if (frame) {
+      view.setPerspectiveFieldOfView(frame.fovY)
+      view.restoreCameraState(frame.camera)
+    } else view.fitView()
+    placeMarks()
+  } catch {
+    view.destroy()
+    if (renderer === view) renderer = null
+    preview = null
+    if (!disposed && turn === version) failure.value = true
+  }
+}, {immediate: true})
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !canvas.value) return
+  sizes = new ResizeObserver(placeMarks)
+  sizes.observe(canvas.value)
+})
+onBeforeUnmount(() => {
+  disposed = true
+  sizes?.disconnect()
+  version++
+  renderer?.destroy()
+  renderer = null
+})
+</script>
+<template>
+<div class="photo-viewer">
+ <select v-model="mode" :aria-label="ru?'Вид результата':'Result view'">
+  <option value="points">{{ru?'Цветное облако · до 6 000 точек в просмотре':'Colored cloud · up to 6,000 preview points'}}</option>
+  <option value="surface" :disabled="!surface?.triangles.length">{{ru?'Поверхность без текстуры':'Untextured surface'}}</option>
+  <option value="solid" :disabled="!solid">{{ru?'Замкнутое тело':'Closed body'}}</option>
+ </select>
+ <div class="photo-stage" :class="{picking}">
+  <canvas ref="canvas" class="photo-viewport" tabindex="0" :aria-label="ru?'Реконструкция 3D. Стрелки поворачивают, плюс и минус меняют масштаб':'3D reconstruction. Arrows turn it, plus and minus zoom'" @pointerdown="press" @click="click" @keydown="key"></canvas>
+  <svg class="photo-marks" aria-hidden="true">
+   <g v-for="mark in placed" :key="mark.label" :class="{suspect:mark.suspect}">
+    <line v-if="mark.points.length===2" :x1="mark.points[0][0]" :y1="mark.points[0][1]" :x2="mark.points[1][0]" :y2="mark.points[1][1]"/>
+    <circle v-for="(at,i) in mark.points" :key="i" :cx="at[0]" :cy="at[1]" r="4"/>
+    <text v-if="mark.points.length" :x="mark.points[0][0]+7" :y="mark.points[0][1]-7">{{mark.label}}</text>
+   </g>
+  </svg>
+  <span v-if="picking" class="photo-cross" aria-hidden="true">+</span>
+ </div>
+ <p v-if="mode==='solid'&&solid" class="photo-legend"><span class="seen"></span>{{ru?'видно на фотографиях':'seen in photos'}} <span class="filled"></span>{{ru?'достроено, на фотографиях этого нет':'filled in, not in any photo'}}</p>
+ <p v-if="picking" role="status">{{missed?(ru?'Здесь модели нет. Нажмите на саму модель.':'There is no model here. Click the model itself.'):ru?'Нажмите на точку модели. С клавиатуры: наведите крест стрелками и нажмите Enter, Escape закончит отметку.':'Click a point of the model. With the keyboard: aim the cross with arrows and press Enter; Escape ends marking.'}}</p>
+ <p v-if="failure">{{ru?'Просмотр WebGPU недоступен. Результат можно скачать.':'WebGPU preview unavailable. Download remains available.'}}</p>
+ <div class="photo-actions"><button type="button" @click="fitView">{{ru?'Показать целиком':'Fit view'}}</button></div>
+</div>
+</template>

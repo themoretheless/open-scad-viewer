@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import {computed, onBeforeUnmount, ref, shallowRef, watch} from 'svet'
+import type {PhotoSurface} from '../app/photogrammetry/kernel'
+import type {PhotoDeviation} from '../app/photogrammetry/measure'
+import {photoErrorText, type PhotoText} from '../app/photogrammetry/errors'
+import {photoFitText, photoNumber, photoPercent, photoStage} from '../app/photogrammetry/messages'
+import {seenTriangles} from '../app/photogrammetry/placement'
+import {DOUBTFUL_REFERENCE_SIDE, readPhotoReference, REFERENCE_UNITS, type PhotoReference, type PhotoReferenceUnit} from '../app/photogrammetry/reference'
+import type {PhotoComparisonRecord} from '../app/photogrammetry/report'
+import {parseMillimetres, scaledPhotoMesh} from '../app/photogrammetry/size'
+import type {PhotoSolid} from '../app/photogrammetry/solid'
+import {measurePhoto} from '../composables/photoWorker'
+
+const props = defineProps<{ru: boolean; surface: PhotoSurface | null; solid: PhotoSolid | null; scale: number | null; disabled: boolean}>()
+const emit = defineEmits<{result: [record: PhotoComparisonRecord | null]}>()
+const files = ref<HTMLInputElement | null>(null)
+const reference = shallowRef<PhotoReference | null>(null)
+const record = shallowRef<PhotoComparisonRecord | null>(null)
+const toleranceText = ref('0.5'), unit = ref<PhotoReferenceUnit>('mm')
+/** The choice for a closed body; without one there is only the surface. */
+const choice = ref<'solid' | 'seen'>('solid')
+const subject = computed(() => props.solid ? choice.value : 'dense')
+const busy = ref(false), loading = ref(false), message = shallowRef<PhotoText | null>(null)
+const tolerance = computed(() => parseMillimetres(toleranceText.value, !props.ru))
+const mesh = computed(() => props.solid ?? props.surface)
+const sides = computed(() => reference.value?.size.map(side => side * REFERENCE_UNITS[unit.value]) ?? [])
+const small = computed(() => sides.value.length > 0 && Math.max(...sides.value) < DOUBTFUL_REFERENCE_SIDE)
+const format = (value: number) => photoNumber(value, props.ru, 3)
+const good = computed(() => record.value?.result.fit.status === 'reliable')
+let task: {stop(): void} | null = null
+let disposed = false
+
+const rows = computed(() => record.value ? [
+  {name: props.ru ? 'От модели до эталона' : 'Model to reference', of: record.value.result.surfaceToReference},
+  {name: props.ru ? 'От эталона до модели' : 'Reference to model', of: record.value.result.referenceToSurface},
+] : [])
+const within = (side: PhotoDeviation) => photoPercent(side.withinTolerance / side.samples, props.ru)
+
+function stop() {
+  task?.stop()
+  task = null
+  busy.value = false
+}
+/** Old numbers must not stand beside new inputs. */
+function clear() {
+  stop()
+  message.value = null
+  if (!record.value) return
+  record.value = null
+  emit('result', null)
+}
+watch([mesh, subject, unit, () => props.scale, reference, toleranceText], clear)
+
+async function load(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  message.value = null
+  loading.value = true
+  try {
+    const next = await readPhotoReference(file)
+    if (!disposed) reference.value = next
+  } catch (error) {
+    if (!disposed) message.value = ru => `${ru ? 'Файл STL прочитать не удалось.' : 'The STL file could not be read.'} ${photoErrorText(error, ru)}`
+  } finally { loading.value = false }
+}
+function compare() {
+  const target = mesh.value, against = reference.value, allowed = tolerance.value
+  if (!target?.triangles.length || !against || allowed === null || busy.value) return
+  clear()
+  busy.value = true
+  const scaleFromReference = props.scale === null
+  const compared = subject.value, unitOfFile = unit.value, size = sides.value
+  task = measurePhoto(
+    {
+      measure: 'compare', surface: scaledPhotoMesh(target, props.scale ?? 1),
+      ...(compared === 'seen' && props.solid ? {part: seenTriangles(props.solid)} : {}),
+      reference: scaledPhotoMesh(against.mesh, REFERENCE_UNITS[unitOfFile]),
+      options: {fit: scaleFromReference ? 'similarity' : 'rigid', tolerance: allowed},
+    },
+    result => {
+      busy.value = false
+      record.value = {
+        reference: {name: against.name, triangles: against.mesh.triangles.length / 3, size, unit: unitOfFile},
+        compared, scaleFromReference, toleranceMm: allowed, result,
+      }
+      emit('result', record.value)
+    },
+    text => {
+      busy.value = false
+      message.value = ru => `${ru ? 'Сравнить не удалось.' : 'The comparison failed.'} ${photoErrorText(text ?? '', ru)}`
+    },
+  )
+}
+onBeforeUnmount(() => {
+  disposed = true
+  stop()
+})
+</script>
+<template>
+<fieldset v-if="surface?.triangles.length" class="photo-part" :disabled="disabled">
+ <legend>{{ru?'Сравнение с эталоном':'Comparison with a reference'}}</legend>
+ <p class="muted">{{ru?'Эталон это файл STL. Числа показывают отличие от этого файла. Точность съёмки они подтверждают только тогда, когда сам предмет измерен и совпадает с файлом.':'The reference is an STL file. The numbers show the difference from that file. They prove the accuracy of the scan only if the object itself was measured and matches the file.'}}</p>
+ <input ref="files" type="file" accept=".stl,model/stl" hidden :aria-label="ru?'Файл эталона STL':'Reference STL file'" @change="load">
+ <div class="photo-actions">
+  <button type="button" :disabled="busy||loading" @click="files?.click()">{{ru?'Выбрать эталон STL':'Choose reference STL'}}</button>
+  <label>{{ru?'Единицы файла':'Units of the file'}} <select v-model="unit" :disabled="busy"><option value="mm">{{ru?'миллиметры':'millimetres'}}</option><option value="cm">{{ru?'сантиметры':'centimetres'}}</option><option value="m">{{ru?'метры':'metres'}}</option><option value="in">{{ru?'дюймы':'inches'}}</option></select></label>
+  <label>{{ru?'Допуск, мм':'Tolerance, mm'}} <input v-model="toleranceText" type="text" inputmode="decimal" :aria-invalid="tolerance===null"></label>
+  <small v-if="tolerance===null">{{ru?'Введите число больше нуля':'Enter a number above zero'}}</small>
+  <label v-if="solid">{{ru?'Что сравнить':'What to compare'}} <select v-model="choice"><option value="solid">{{ru?'Замкнутое тело':'Closed body'}}</option><option value="seen">{{ru?'Только то, что снято':'Only what was photographed'}}</option></select></label>
+ </div>
+ <p v-if="reference">{{reference.name}}: {{sides.map(format).join(' × ')}} {{ru?'мм':'mm'}}</p>
+ <p v-if="reference&&small" class="photo-doubt" role="alert">{{ru?'Эталон очень маленький. Проверьте единицы файла: от них зависят все числа.':'The reference is very small. Check the units of the file: all the numbers depend on them.'}}</p>
+ <p v-else class="muted">{{ru?'Файл STL не хранит единицы. Сверьте размер эталона с настоящим: от единиц зависят все числа.':'An STL file does not say its units. Check the size of the reference: all the numbers depend on the units.'}}</p>
+ <p v-if="!solid" class="muted">{{ru?'Вместе с предметом сравниваются стол и фон. Чтобы сравнить сам предмет, включите «Замкнутое тело».':'The table and the background are compared along with the object. To compare the object itself, turn on "Closed body".'}}</p>
+ <p v-else-if="choice==='solid'&&solid.report.filledShare>0" class="muted">{{ru?'Достроенные части тоже входят в сравнение. Чтобы проверить только снятое, выберите «Только то, что снято».':'Filled in parts are compared too. To check only the photographed parts, choose "Only what was photographed".'}}</p>
+ <p v-else-if="choice==='seen'" class="muted">{{ru?'Положение находится по всему телу, а отклонения считаются без достроенных частей. Во второй строке таблицы их не хватает.':'The whole body finds the position, and the deviations leave out the filled in parts. The second row of the table misses them.'}}</p>
+ <p v-if="scale===null" class="muted">{{ru?'Размер не задан, поэтому масштаб будет взят из эталона. Ошибку общего размера такое сравнение не покажет.':'The size is not set, so the scale will come from the reference. Such a comparison hides an error of the overall size.'}}</p>
+ <div class="photo-actions"><button type="button" :disabled="!busy&&(!reference||tolerance===null||loading)" @click="busy?stop():compare()">{{busy?(ru?'Остановить сравнение':'Stop comparison'):ru?'Сравнить':'Compare'}}</button><span v-if="busy" role="status">{{photoStage('compare',ru)}}…</span></div>
+ <p v-if="message" class="photo-error" role="alert">{{message(ru)}}</p>
+ <template v-if="record">
+  <p :class="good?'photo-good':'photo-doubt'" role="status">{{photoFitText(record.result.fit.status,ru)}}</p>
+  <table class="photo-table"><caption>{{ru?'Отклонения в миллиметрах':'Deviations in millimetres'}}</caption>
+   <thead><tr><th scope="col"></th><th scope="col">{{ru?'среднее':'mean'}}</th><th scope="col">p95</th><th scope="col">{{ru?'макс.':'max'}}</th><th scope="col">≤ {{format(record.toleranceMm)}}</th></tr></thead>
+   <tbody><tr v-for="row in rows" :key="row.name"><th scope="row">{{row.name}}</th><td>{{format(row.of.mean)}}</td><td>{{format(row.of.p95)}}</td><td>{{format(row.of.maximum)}}</td><td>{{within(row.of)}}</td></tr></tbody>
+  </table>
+  <p class="muted">{{ru?'Первая строка говорит, насколько модель лежит на эталоне. Вторая показывает, чего в модели не хватает. 95 % точек ближе значения p95.':'The first row tells how well the model lies on the reference. The second shows what the model lacks. 95 % of the points are closer than p95.'}}</p>
+ </template>
+</fieldset>
+</template>

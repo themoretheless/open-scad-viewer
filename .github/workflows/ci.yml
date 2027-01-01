@@ -569,10 +569,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Hosted Windows needs over three hours for one job, most of it in brep-core.
-        # Its two parts together run exactly the tests of the single macOS part.
+        # One job per system needs about three hours, most of it in brep-core.
+        # The two parts together run exactly the tests of the whole workspace.
         include:
-          - { os: macos-latest, part: all, packages: '--workspace', minutes: 150 }
+          - { os: macos-latest, part: brep-core, packages: '--package brep-core', minutes: 150 }
+          - { os: macos-latest, part: other-crates, packages: '--workspace --exclude brep-core', minutes: 150 }
           - { os: windows-latest, part: brep-core, packages: '--package brep-core', minutes: 240 }
           - { os: windows-latest, part: other-crates, packages: '--workspace --exclude brep-core', minutes: 150 }
     steps:

@@ -102,6 +102,67 @@ pub unsafe extern "C" fn photo_sparse_finish(ptr: usize, len: usize) -> u64 {
     unsafe { photogrammetry_ffi::photo_sparse_finish(ptr, len) }
 }
 
+/// Closes the dense surface into a solid body, on a grid with this many cells along its
+/// longest side. `base`: 0 = no support, 1 = find the plane the object stood on.
+#[unsafe(no_mangle)]
+pub extern "C" fn photo_solid(cells: usize, base: u32) -> u64 {
+    photogrammetry_ffi::photo_solid(cells, base)
+}
+
+/// The closed body with at most this many triangles, still closed and free of crossings.
+#[unsafe(no_mangle)]
+pub extern "C" fn photo_solid_compact(max_triangles: usize) -> u64 {
+    photogrammetry_ffi::photo_solid_compact(max_triangles)
+}
+
+/// Bakes the photos onto the closed body, or onto the dense surface without one; the
+/// response value carries the pointer/length of a GLB file, freed with photo_free.
+#[unsafe(no_mangle)]
+pub extern "C" fn photo_atlas(max_side: usize) -> u64 {
+    photogrammetry_ffi::photo_atlas(max_side)
+}
+
+/// Like photo_alloc, for the meshes of photo_compare.
+#[unsafe(no_mangle)]
+pub extern "C" fn photo_mesh_alloc(len: usize) -> usize {
+    photogrammetry_ffi::photo_mesh_alloc(len)
+}
+
+/// Distances between two meshes, independent of the session. A mesh buffer holds the
+/// positions (f64) and then the triangles (u32); the options are MGV1.
+/// # Safety
+/// Every ptr/len must reference a live caller-owned photo_alloc or photo_mesh_alloc
+/// buffer. This call takes over and frees all three on any outcome.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn photo_compare(
+    surface_ptr: usize,
+    surface_len: usize,
+    reference_ptr: usize,
+    reference_len: usize,
+    options_ptr: usize,
+    options_len: usize,
+) -> u64 {
+    unsafe {
+        photogrammetry_ffi::photo_compare(
+            surface_ptr,
+            surface_len,
+            reference_ptr,
+            reference_len,
+            options_ptr,
+            options_len,
+        )
+    }
+}
+
+/// Scale from an MGV1 list of known distances.
+/// # Safety
+/// ptr/len must reference a live caller-owned photo_alloc buffer, which this call takes
+/// over and frees on any outcome.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn photo_scale(ptr: usize, len: usize) -> u64 {
+    unsafe { photogrammetry_ffi::photo_scale(ptr, len) }
+}
+
 /// Runs in a disposable Worker, so cancellation releases the whole session.
 #[unsafe(no_mangle)]
 pub extern "C" fn photo_run(action: u32, resolution: usize) -> u64 {

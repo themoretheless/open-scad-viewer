@@ -138,6 +138,57 @@ fn oversized_geometry_is_rejected_before_allocating_an_intermediate_value_tree()
     assert_eq!(envelope["message"], json!(TRANSPORT_ERROR));
 }
 
+#[test]
+fn geometry_beyond_the_limits_goes_beside_the_response() {
+    let value = |bytes: &[u8]| value_codec::decode_binary(bytes).unwrap()["value"].clone();
+    let report = json!({"preset": "accurate"});
+    let small = Surface {
+        positions: vec![[1., 2., 3.]; 3],
+        colors: vec![[1, 2, 3]; 3],
+        triangles: vec![[0, 1, 2]],
+    };
+    let same = surface(&small, Some(&report)).unwrap();
+    assert_eq!(large_surface(&small, &report).unwrap(), same);
+
+    let n = 300_000u32;
+    let mesh = Surface {
+        positions: (0..n).map(|i| [f64::from(i), 0.5, -1.]).collect(),
+        colors: (0..n).map(|i| [i as u8, 7, 255]).collect(),
+        triangles: (0..2 * n).map(|i| [i % n, 1, 2]).collect(),
+    };
+    assert!(surface(&mesh, None).is_err());
+    let taken = |value: &Value| {
+        let of = |key: &str| value["geometry"][key].as_f64().unwrap() as usize;
+        assert_eq!((of("vertices"), of("triangles")), (300_000, 600_000));
+        unsafe { crate::take(of("ptr"), of("len")) }
+    };
+    let expected: Vec<u8> = (mesh.positions.iter().flatten())
+        .flat_map(|v| v.to_le_bytes())
+        .chain(
+            mesh.triangles
+                .iter()
+                .flatten()
+                .flat_map(|v| v.to_le_bytes()),
+        )
+        .chain(mesh.colors.iter().flatten().copied())
+        .collect();
+    let answer = value(&large_surface(&mesh, &report).unwrap());
+    assert_eq!(answer["denseDiagnostics"], report);
+    assert!(*taken(&answer) == *expected);
+
+    let mut origin = vec![Origin::Observed; n as usize];
+    origin[33] = Origin::Filled;
+    let closed = ClosedSurface {
+        surface: mesh,
+        vertex_origin: origin,
+        ..Default::default()
+    };
+    let answer = value(&solid(&closed, &report).unwrap());
+    assert_eq!(answer["report"], report);
+    assert_eq!(answer["filled"][1], json!(2));
+    assert!(*taken(&answer) == *expected);
+}
+
 // The ignored benchmark runs alone in a fresh process (one test thread). Tracking
 // is enabled only around serialization; process peak RSS is measured externally.
 mod allocation {

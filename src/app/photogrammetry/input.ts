@@ -82,18 +82,32 @@ interface ObjectUrls {
   revokeObjectURL(url: string): void
 }
 
+const INPUT_ERRORS = {
+  limit: () => `At most ${MAX_PHOTOS} photos are supported`,
+  size: (name: string) => `${name}: file exceeds 40 MiB`,
+  focal: () => 'Focal equivalent must be between 8 and 1000 mm',
+  format: (name: string) => `${name}: this browser cannot open the format. Save the photo as JPG`,
+  decode: (name: string) => `${name}: the photo cannot be opened. Save it as JPG again or remove it`,
+  small: (name: string) => `${name}: the photo is too small or narrow (minimum 48 pixels per side)`,
+  pixels: (name: string) => `${name}: the photo exceeds 50 megapixels`,
+}
+
 export class PhotoInputError extends Error {
   constructor(
-    readonly code: 'limit' | 'size' | 'focal',
+    readonly code: keyof typeof INPUT_ERRORS,
     readonly filename = '',
   ) {
-    super(
-      code === 'limit'
-        ? `At most ${MAX_PHOTOS} photos are supported`
-        : code === 'size'
-          ? `${filename}: file exceeds 40 MiB`
-          : 'Focal equivalent must be between 8 and 1000 mm',
-    )
+    super(INPUT_ERRORS[code](filename))
+  }
+}
+
+/** HEIC and its relatives open in some browsers only; better to hear it at once than at the run. */
+async function checkFormat(file: File, data: ArrayBuffer): Promise<void> {
+  if (data.byteLength < 12 || new DataView(data).getUint32(4) !== 0x66747970) return
+  try {
+    ;(await createImageBitmap(file)).close()
+  } catch {
+    throw new PhotoInputError('format', file.name)
   }
 }
 
@@ -133,6 +147,7 @@ export class PhotoCollection {
       for (let index = 0; index < files.length; index++) {
         const file = files[index]!
         const data = await reads[index]!
+        await checkFormat(file, data)
         if (this.disposed) throw new DOMException('Photo import was cancelled', 'AbortError')
         const focal = photoFocalHint(data)
         const hint = focal !== null && validPhotoFocal(focal)
@@ -171,9 +186,17 @@ export class PhotoCollection {
   }
 }
 
+async function openPhoto(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    throw new PhotoInputError('decode', file.name)
+  }
+}
+
 /** Size of a photo as shown, before any reduction. */
 export async function photoSize(file: File): Promise<{ width: number; height: number }> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const bitmap = await openPhoto(file)
   try {
     return { width: bitmap.width, height: bitmap.height }
   } finally {
@@ -192,16 +215,15 @@ export async function decodePhoto(
   if (!calibration && !validPhotoFocal(equivalent)) throw new PhotoInputError('focal')
   if (!Number.isInteger(maxSide) || maxSide < 48 || maxSide > 2048) throw new Error('Invalid photo resolution')
   signal?.throwIfAborted()
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const bitmap = await openPhoto(file)
   try {
     signal?.throwIfAborted()
-    if (bitmap.width * bitmap.height > 50_000_000) throw new Error('Photo exceeds 50 megapixels')
+    if (bitmap.width * bitmap.height > 50_000_000) throw new PhotoInputError('pixels', file.name)
     const measured = calibration ? measuredPhotoInput(calibration, bitmap.width, bitmap.height) : undefined
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
     const width = Math.round(bitmap.width * scale)
     const height = Math.round(bitmap.height * scale)
-    if (width < 48 || height < 48)
-      throw new Error('Photo is too small or narrow after resizing (minimum 48 pixels per side)')
+    if (width < 48 || height < 48) throw new PhotoInputError('small', file.name)
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height

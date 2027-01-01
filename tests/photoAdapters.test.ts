@@ -57,6 +57,31 @@ describe('photo input resource ownership', () => {
     expect(urls.revokeObjectURL.mock.calls).toEqual([['blob:photo-1'], ['blob:photo-0']])
   })
 
+  it('refuses a photo of an iPhone at once where the browser cannot open it', async () => {
+    const heic = new File([new Uint8Array([0, 0, 0, 24]), 'ftypheic', new Uint8Array(12)], 'IMG_1.heic')
+    const open = vi.fn().mockRejectedValue(new Error('The source image could not be decoded'))
+    vi.stubGlobal('createImageBitmap', open)
+    const photos = new PhotoCollection(objectUrls())
+    await expect(photos.add([imageFile(), heic])).rejects.toMatchObject({ code: 'format', filename: 'IMG_1.heic' })
+    expect(photos.entries).toEqual([])
+    // A browser that can open it may use it, and other files are not opened here.
+    const close = vi.fn()
+    open.mockResolvedValue({ close })
+    await photos.add([imageFile(), heic])
+    expect(photos.entries).toHaveLength(2)
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(close).toHaveBeenCalledOnce()
+    photos.dispose()
+  })
+
+  it('names the photo that cannot be opened', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('The source image could not be decoded')))
+    await expect(decodePhoto(imageFile('broken.jpg'), 50)).rejects.toMatchObject({
+      code: 'decode',
+      message: expect.stringContaining('broken.jpg'),
+    })
+  })
+
   it('does not create or publish a thumbnail after disposal during a file read', async () => {
     const urls = objectUrls()
     const photos = new PhotoCollection(urls)

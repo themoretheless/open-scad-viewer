@@ -337,4 +337,24 @@ describe('photogrammetry Worker failure isolation', () => {
     expect(events).toContainEqual({ type: 'warning', message: 'WebGPU matching unavailable: no adapter' })
     expect(terminalEvents()[0].type).toBe('done')
   })
+
+  it('does not blame the graphics card when the processor fails as well', async () => {
+    const gpuWarnings = () => events.filter(event => event.type === 'warning' && event.message.startsWith('WebGPU'))
+    kernel.densePrepare.mockReturnValue({ payload: new Uint8Array(4), wgsl: 'shader' })
+    gpuSweep.mockRejectedValue(new Error('no agreement'))
+    kernel.dense.mockImplementation(() => {
+      throw new Error('no agreement')
+    })
+    await run({ ...request, gpu: true })
+    expect(events).toContainEqual({ type: 'warning', message: 'no agreement' })
+    expect(gpuWarnings()).toEqual([])
+    kernel.sparsePrepare.mockReturnValue({ payload: new Uint8Array(4), wgsl: 'shader' })
+    gpuMatching.mockRejectedValue(new Error('too few'))
+    kernel.sparse.mockImplementation(() => {
+      throw new Error('too few')
+    })
+    await run({ ...request, gpu: true })
+    expect(terminalEvents().at(-1)).toMatchObject({ type: 'error', message: 'too few' })
+    expect(gpuWarnings()).toEqual([])
+  })
 })

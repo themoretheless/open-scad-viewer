@@ -1,6 +1,7 @@
 //! Bounded dense reconstruction: plane sweep, reciprocal depth consistency and
 //! normal-aware fusion of observed samples. Experimental shared-volume extraction
 //! allows bounded continuation within pixel footprints, without global hole filling.
+pub mod closed;
 mod consistency;
 mod estimation;
 mod fusion;
@@ -219,6 +220,54 @@ impl DenseDiagnostics {
 pub struct DenseReconstruction {
     pub surface: Surface,
     pub diagnostics: DenseDiagnostics,
+    /// What every view measured itself, for telling an opening from a part that failed
+    /// to match.
+    pub views: Vec<ViewDepth>,
+}
+
+/// Depths of one view that agree with other views. Pixel (x, y) lies at the image
+/// position (x, y) times `step`.
+#[derive(Clone, Debug, Default)]
+pub struct ViewDepth {
+    /// Index of the image and its camera.
+    pub image: usize,
+    pub width: usize,
+    pub height: usize,
+    pub step: f64,
+    /// Distance along the viewing axis; zero where nothing was confirmed.
+    pub depth: Vec<f32>,
+}
+fn view_depths(
+    maps: &[DepthMap],
+    patches: &[consistency::ObservedPatch],
+    sparse: &Reconstruction,
+) -> Vec<ViewDepth> {
+    let mut views = Vec::with_capacity(maps.len());
+    for (map, patch) in maps.iter().zip(patches) {
+        let Some(camera) = &sparse.cameras[map.image] else {
+            continue;
+        };
+        let mut depth = vec![0f32; map.depth.len()];
+        for sample in &patch.samples {
+            // Every sample was lifted from the centre of a pixel and projects back there.
+            let point = camera.camera_point(sample.position);
+            let Some(pixel) = camera.project_camera_point(point) else {
+                continue;
+            };
+            let [x, y] = pixel.map(|v| (v / map.step).round().max(0.) as usize);
+            if x < map.width && y < map.height {
+                depth[y * map.width + x] = point[2] as f32;
+            }
+        }
+        views.push(ViewDepth {
+            image: map.image,
+            width: map.width,
+            height: map.height,
+            step: map.step,
+            depth,
+        });
+    }
+    views
 }
 
 struct DepthMap {
@@ -417,6 +466,7 @@ fn finish_densify(
         &mut diagnostics,
         &mut progress,
     )?;
+    let views = view_depths(&maps, &patches, sparse);
     let surface = if options.shared_volume {
         volume::reconstruct(
             &patches,
@@ -450,6 +500,7 @@ fn finish_densify(
     Ok(DenseReconstruction {
         surface,
         diagnostics,
+        views,
     })
 }
 
