@@ -422,4 +422,9 @@ describe('shader variants', () => {
     expect(() => instancedObjectShader('fn nope() {}', 'V')).toThrow('Instanced shader contract changed')
     expect(() => instancedObjectShader(MESH_WGSL, 'EdgeV')).toThrow('Instanced shader contract changed')
   })
+
+  it('takes the matcap basis from the camera, not from a world axis chosen per pixel', () => {
+    expect(MESH_MATCAP_WGSL).toContain('vec3f(sc.vp[0].x, sc.vp[1].x, sc.vp[2].x)')
+    expect(MESH_MATCAP_WGSL).not.toContain('abs(V2.y)')
+  })
 })

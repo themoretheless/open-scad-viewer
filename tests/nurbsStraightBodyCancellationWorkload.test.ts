@@ -1,10 +1,13 @@
 import { readNativeGeometryData } from '../src/kernel/nativeGeometrySnapshot'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { compileRushFrontend } from '../src/language/rushFrontend'
 import { buildOwnNurbsAsync } from '../src/language/rushGraphNurbsKernel'
 import { readSweepBodyBoundaryViewportEvidence } from '../src/kernel/sweepViewportEvidence'
 import { inspectProgressiveSweepSolidAdmission } from '../src/kernel/sweepSolidAdmission'
+
+// About 10 s on a desktop and 25 to 39 s on a hosted runner.
+vi.setConfig({ testTimeout: 120_000 })
 
 it.each([
   { file: 'progressive-hollow-boundary.r', faces: 514 },

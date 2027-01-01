@@ -502,8 +502,10 @@ fn shadowFactor(wp: vec3f) -> f32 {
   let V2 = normalize(sc.eye.xyz - v.w);
   // Project the normal onto an orthonormal view basis: the 2D "material
   // capture" space, shared by the textured and procedural paths.
-  let upRef = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(V2.y) > 0.99);
-  let right = normalize(cross(upRef, V2));
+  // The camera's right axis is the first row of the view projection: one value
+  // for the frame, so the basis never jumps inside a flat face.
+  let camRight = vec3f(sc.vp[0].x, sc.vp[1].x, sc.vp[2].x);
+  let right = normalize(camRight - V2 * dot(camRight, V2));
   let camUp = cross(V2, right);
   let m = vec2f(dot(N, right), dot(N, camUp));
   let selected = mix(ob.color.rgb, sc.selectionColor, objectStyle().y * 0.48);
@@ -584,8 +586,10 @@ fn shadowFactor(wp: vec3f) -> f32 {
   let V2 = normalize(sc.eye.xyz - v.w);
   // Project the normal onto an orthonormal view basis: the 2D "material
   // capture" space, shared by the textured and procedural paths.
-  let upRef = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(V2.y) > 0.99);
-  let right = normalize(cross(upRef, V2));
+  // The camera's right axis is the first row of the view projection: one value
+  // for the frame, so the basis never jumps inside a flat face.
+  let camRight = vec3f(sc.vp[0].x, sc.vp[1].x, sc.vp[2].x);
+  let right = normalize(camRight - V2 * dot(camRight, V2));
   let camUp = cross(V2, right);
   let m = vec2f(dot(N, right), dot(N, camUp));
   let selected = mix(ob.color.rgb, sc.selectionColor, ob.style.y * 0.48);
