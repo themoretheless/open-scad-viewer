@@ -66,7 +66,7 @@ export function verifyPackedWasmChunk(source, expected, label, compression = 'br
     packed.toString('base64') !== literal
   )
     throw new Error(`${label}: invalid base64`)
-  if (packed.length <= 4 || packed.length - 4 > 8 * 1024 * 1024) throw new Error(`${label}: compressed size limit`)
+  if (packed.length <= 4 || packed.length - 4 > 9 * 1024 * 1024) throw new Error(`${label}: compressed size limit`)
   const word = packed.readUInt32LE(0),
     multiple = !!(word & 0x80000000),
     size = word & 0x7fffffff

@@ -222,10 +222,12 @@ fn lower_text(
             "mesh_to_sdf",
             "mesh_to_subdivision",
             "subdivision_tessellate",
+            "subdivision_to_brep",
             "mesh_to_nurbs",
             "mesh_fit_nurbs",
             "nurbs_patches_tessellate",
             "subdivision",
+            "subdivision_cage",
             "sdf_sphere",
             "sdf_box",
             "sdf_torus",
@@ -590,7 +592,7 @@ fn lower_text(
                 .contains(&key.as_str())
                 {
                     LENGTH
-                } else if ["angle", "pressure_angle", "helix_angle", "start_degrees", "sweep_degrees", "phase_degrees", "end_degrees", "phases_degrees", "major_phase_degrees", "minor_phase_degrees", "longitude_phase_degrees", "latitude_phase_degrees"].contains(&key.as_str()) {
+                } else if ["angle", "pressure_angle", "helix_angle", "start_degrees", "sweep_degrees", "phase_degrees", "end_degrees", "sharp_degrees", "phases_degrees", "major_phase_degrees", "minor_phase_degrees", "longitude_phase_degrees", "latitude_phase_degrees"].contains(&key.as_str()) {
                     ANGLE
                 } else {
                     SCALAR

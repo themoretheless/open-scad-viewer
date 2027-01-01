@@ -7,7 +7,7 @@
 //! `scripts/cut-step-outside.py` then cuts a box out of every changed part there, and
 //! `STEP_RETURNED_INPUT=<dir>` reads the results.
 use brep_core::direct_edit::{FaceShift, shift_faces};
-use brep_core::{Model, analysis::mass_properties};
+use brep_core::{Model, analysis::mass_properties, boolean, cuboid};
 use cad_step::{export_step_v9, import_step_geometry};
 use nurbs_core::analysis::analytic_recognition::{
     AnalyticPrimitive, recognize_analytic_surface as recognize,
@@ -195,4 +195,60 @@ fn what_another_kernel_has_cut_is_read_again() {
             assert!(wall(&got.model, at, to).is_some(), "{name}");
         }
     }
+}
+
+/// Another kernel keeps its curves on the faces and its vertices only within its own tolerance.
+#[test]
+fn vertices_beside_their_curves_do_not_close_the_file() {
+    let [ring, tube, _] = cases();
+    for (case, miss) in [
+        (&ring, 1e-6),
+        (&ring, 2e-4),
+        (&tube, 1e-6),
+        (&tube, 2e-5),
+        (&tube, 2e-4),
+    ] {
+        let part = import_step_geometry(case.text).unwrap().model;
+        let [low, high] = case.cut;
+        let block = cuboid(low, high).unwrap();
+        let cut = boolean(&part, &block, "difference").unwrap();
+        let text = export_step_v9(&cut).unwrap().0;
+        let moved = moved_vertices(&text, miss);
+        let got = import_step_geometry(&moved)
+            .unwrap_or_else(|e| panic!("{} {miss}: {}", case.name, e.message));
+        assert_eq!(got.model.faces.len(), cut.faces.len());
+        let (own, want) = (volume(&got.model), volume(&cut));
+        assert!(
+            (own - want).abs() < 1e-5 * want,
+            "{} {miss}: {own} instead of {want}",
+            case.name
+        );
+    }
+}
+
+/// The text without the names of our kernel, every vertex moved by a fixed distance.
+fn moved_vertices(text: &str, miss: f64) -> String {
+    let mut text: Vec<String> = text.lines().map(str::to_owned).collect();
+    let points: Vec<String> = (text.iter())
+        .filter_map(|line| line.split_once("=VERTEX_POINT(")?.1.rsplit_once(",#"))
+        .map(|(_, id)| format!("#{}=", id.trim_end_matches(");")))
+        .collect();
+    for (n, id) in points.iter().enumerate() {
+        let line = text.iter_mut().find(|line| line.starts_with(id)).unwrap();
+        let (head, rest) = line.split_once(",(").unwrap();
+        let mut at: Vec<f64> = (rest.trim_end_matches("));").split(','))
+            .map(|x| x.parse().unwrap())
+            .collect();
+        at[n % 3] += if n % 2 == 0 { miss } else { -miss };
+        *line = format!("{head},({:?},{:?},{:?}));", at[0], at[1], at[2]);
+    }
+    let measure = "LENGTH_MEASURE(";
+    let line = (text.iter_mut())
+        .find(|line| line.contains("=UNCERTAINTY_MEASURE_WITH_UNIT("))
+        .unwrap();
+    let (head, rest) = line.split_once(measure).unwrap();
+    *line = format!("{head}{measure}1.E-7{}", &rest[rest.find(')').unwrap()..]);
+    text.join("\n")
+        .replace("OSCAD_", "OTHER_")
+        .replace("osv-", "other-")
 }

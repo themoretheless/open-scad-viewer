@@ -6,6 +6,7 @@ import type { FrozenGraphRestoreOptions } from '../frozenGraphBody'
 import type { OffsetDeviationOptions } from '../nurbsOffsetDeviation'
 import type { SurfaceDeviationOptions } from '../surfaceDeviation'
 import type { SurfaceBlendOptions } from '../surfaceBlend'
+import type { SmoothBodyOptions } from '../smoothBody'
 import type { SourceGraphPreviewOptions } from '../sourceGraphG2Preview'
 import type { SolidMinkowskiOptions } from '../solidMinkowski'
 import type { createG2RunoutSurface } from '../geometricG2'
@@ -81,6 +82,7 @@ export type MainSolidJob =
   | { kind: 'offsetDeviation'; options: OffsetDeviationOptions }
   | { kind: 'surfaceDeviation'; options: SurfaceDeviationOptions }
   | { kind: 'surfaceBlend'; options: SurfaceBlendOptions }
+  | { kind: 'smoothBody'; options: SmoothBodyOptions }
   | { kind: 'profileBridgeChords'; options: ProfileBridgeChordOptions }
   | { kind: 'expressionShellInspect'; options: ExpressionInspectionOptions }
   | { kind: 'expressionShellRestore'; options: ExpressionShellOptions }
@@ -272,6 +274,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   offsetDeviation: true,
   surfaceDeviation: true,
   surfaceBlend: true,
+  smoothBody: true,
   offsetContactQualification: true,
   offsetEnvelopeFit: true,
   offsetEnvelope: true,

@@ -288,7 +288,7 @@ pub(super) fn finite_generator<'a>(
         surface.validate()?;
         return Ok(());
     }
-    let [(ty @ ("CYLINDRICAL_SURFACE" | "CONICAL_SURFACE"), args)] = parts.as_slice() else {
+    let [(ty @ ("CYLINDRICAL_SURFACE" | "CONICAL_SURFACE" | "SURFACE_OF_LINEAR_EXTRUSION"), args)] = parts.as_slice() else {
         return Ok(());
     };
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -308,6 +308,10 @@ pub(super) fn finite_generator<'a>(
     if !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return Err(refuse("Empty STEP axial trim extent"));
     }
-    *surface = analytic_surface_limits(entities, ty, args, scale, [lo, hi])?;
+    *surface = if *ty == "SURFACE_OF_LINEAR_EXTRUSION" {
+        swept::Swept::read(entities, ty, args, scale)?.surface([lo, hi])?
+    } else {
+        analytic_surface_limits(entities, ty, args, scale, [lo, hi])?
+    };
     Ok(())
 }

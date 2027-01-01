@@ -47,8 +47,25 @@ fn invert(a: [f64; 3], b: [f64; 3], d: [f64; 3]) -> Option<[f64; 2]> {
 /// apex). The remaining coordinate is geometrically free there and must follow
 /// the adjacent sample for a continuous UV lift.
 fn singular_chart_axis(s: &Surface, uv: &[f64]) -> Option<usize> {
-    let e = s.evaluate_across_seam(uv[0], uv[1]).ok()?;
-    let (du, dv) = e.first_derivatives()?;
+    let domains = domains(s);
+    // Beside a knot, where the chart has no derivative on it.
+    let beside = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]].map(|share: [f64; 2]| {
+        std::array::from_fn::<_, 2, _>(|k| {
+            let [low, high] = domains[k];
+            let step = share[k] * 1e-9 * (high - low);
+            uv[k]
+                + if uv[k] - low < high - uv[k] {
+                    step
+                } else {
+                    -step
+                }
+        })
+    });
+    let (du, dv) = beside.iter().find_map(|at| {
+        s.evaluate_across_seam(at[0], at[1])
+            .ok()?
+            .first_derivatives()
+    })?;
     let (aa, bb) = (dot(du, du), dot(dv, dv));
     let large = aa.max(bb);
     if !large.is_finite() || large <= 0. {
@@ -95,6 +112,22 @@ fn affine_candidate(c: &Curve, s: &Surface) -> Option<Curve> {
         })
         .collect::<Option<Vec<_>>>()?;
     Some(p)
+}
+
+/// Shares of the chart by which a curve may lie outside by rounding, its own or that of a
+/// file with twelve decimals.
+const TRACES: [f64; 2] = [1e-12, 1e-10];
+
+/// The same curve drawn towards the middle of the chart by a trace of its size.
+fn drawn_inward(p: &Curve, s: &Surface, trace: f64) -> Curve {
+    let mut p = p.clone();
+    for (k, [low, high]) in domains(s).into_iter().enumerate() {
+        let middle = (low + high) / 2.;
+        for pole in &mut p.control_points {
+            pole[k] -= (pole[k] - middle) * trace;
+        }
+    }
+    p
 }
 
 /// Closed charts repeat the same geometric boundary row twice; a parameter one
@@ -238,6 +271,26 @@ fn project_point(
     Ok(*seed)
 }
 
+/// The places of a coarse grid on the surface that lie nearest to a point.
+fn nearest_places(s: &Surface, domains: [[f64; 2]; 2], point: &[f64]) -> Result<Vec<[f64; 2]>> {
+    const CELLS: usize = 16;
+    const TRIED: usize = 4;
+    let mut places = Vec::with_capacity((CELLS + 1) * (CELLS + 1));
+    for i in 0..=CELLS {
+        for j in 0..=CELLS {
+            let at = [(0, i), (1, j)].map(|(k, step)| {
+                let [low, high] = domains[k];
+                (low + (high - low) * step as f64 / CELLS as f64).min(high)
+            });
+            let d = sub(point, &s.evaluate_validated(at[0], at[1])?.point);
+            places.push((dot(d, d), at));
+        }
+    }
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    places.truncate(TRIED);
+    Ok(places.into_iter().map(|(_, at)| at).collect())
+}
+
 /// Sample the source curve on its own clock and pull every sample back to the
 /// chart.  Closed axes are unwrapped and the whole traversal is shifted by
 /// whole periods, which preserves every lift.
@@ -307,72 +360,100 @@ fn sample_parameters(
         }
         values
     };
-    let first = c.evaluate_validated(parameters[0])?.point;
-    *evaluations += 1;
-    let mut seed = [
-        (domains[0][0] + domains[0][1]) * 0.5,
-        (domains[1][0] + domains[1][1]) * 0.5,
-    ];
-    let mut first_sample: Option<[f64; 2]> = None;
-    let mut best = f64::INFINITY;
-    let first_scale_sq = first.iter().map(|value| value * value).sum::<f64>().max(1.);
-    'starts: for u in starts(0) {
-        for v in starts(1) {
-            let mut trial = [u, v];
-            let projected = project_point(
-                s,
-                &first,
-                &mut trial,
-                domains,
-                periods,
-                limits.max_iterations,
-                evaluations,
-            )?;
-            let lifted = s.evaluate_across_seam(projected[0], projected[1])?.point;
-            let error = lifted
-                .iter()
-                .zip(&first)
-                .map(|(left, right)| (left - right) * (left - right))
-                .sum::<f64>()
-                .sqrt();
-            if error < best {
-                best = error;
-                seed = projected;
-                first_sample = Some(projected);
-                // Every start that reaches the same point is an equally
-                // valid inverse; once one is at machine precision, the
-                // remaining branches cannot improve the seed.
-                if error * error <= 1e-26 * first_scale_sq {
-                    break 'starts;
+    let mut project = |point: &[f64], seed: &mut [f64; 2]| {
+        project_point(
+            s,
+            point,
+            seed,
+            domains,
+            periods,
+            limits.max_iterations,
+            evaluations,
+        )
+    };
+    let miss = |at: [f64; 2], point: &[f64]| -> Result<f64> {
+        let d = sub(point, &s.evaluate_across_seam(at[0], at[1])?.point);
+        Ok(dot(d, d).sqrt())
+    };
+    // The best foot of one point over all starts.
+    let mut locate = |point: &[f64]| -> Result<[f64; 2]> {
+        let mut best = (
+            f64::INFINITY,
+            [
+                (domains[0][0] + domains[0][1]) * 0.5,
+                (domains[1][0] + domains[1][1]) * 0.5,
+            ],
+        );
+        // Every start that reaches the same point is an equally valid inverse; once one is at
+        // machine precision, the remaining branches cannot improve it.
+        let enough = 1e-13
+            * dot(
+                [point[0], point[1], point[2]],
+                [point[0], point[1], point[2]],
+            )
+            .max(1.)
+            .sqrt();
+        for u in starts(0) {
+            for v in starts(1) {
+                let at = project(point, &mut [u, v])?;
+                let error = miss(at, point)?;
+                if error < best.0 {
+                    best = (error, at);
+                }
+                if error <= enough {
+                    return Ok(at);
                 }
             }
         }
+        if best.0 > limits.tolerance {
+            // On a wavy surface the middle leads astray: start beside the point itself.
+            for at in nearest_places(s, domains, point)? {
+                let at = project(point, &mut { at })?;
+                let error = miss(at, point)?;
+                if error < best.0 {
+                    best = (error, at);
+                }
+                if error <= enough {
+                    return Ok(at);
+                }
+            }
+        }
+        Ok(best.1)
+    };
+    let point =
+        |index: usize| -> Result<Vec<f64>> { Ok(c.evaluate_validated(parameters[index])?.point) };
+    // At a pole every angle is the same point, so the walk starts where the angle is known.
+    let last = parameters.len() - 1;
+    let mut origin = 0;
+    let mut found = locate(&point(origin)?)?;
+    if last > 0 && singular_chart_axis(s, &found).is_some() {
+        for other in [last, last / 2] {
+            if other == 0 {
+                continue;
+            }
+            let at = locate(&point(other)?)?;
+            if singular_chart_axis(s, &at).is_none() {
+                (origin, found) = (other, at);
+                break;
+            }
+        }
     }
-    let mut uv = Vec::with_capacity(parameters.len());
-    for (index, &t) in parameters.iter().enumerate() {
-        let sample = if index == 0 {
-            first_sample.unwrap_or(seed)
-        } else {
-            let point = c.evaluate_validated(t)?.point;
-            *evaluations += 1;
-            project_point(
-                s,
-                &point,
-                &mut seed,
-                domains,
-                periods,
-                limits.max_iterations,
-                evaluations,
-            )?
-        };
-        uv.push(sample.to_vec());
+    let mut uv = vec![Vec::new(); parameters.len()];
+    uv[origin] = found.to_vec();
+    let mut seed = found;
+    for (index, place) in uv.iter_mut().enumerate().skip(origin + 1) {
+        *place = project(&point(index)?, &mut seed)?.to_vec();
     }
+    let mut seed = found;
+    for index in (0..origin).rev() {
+        uv[index] = project(&point(index)?, &mut seed)?.to_vec();
+    }
+    *evaluations += parameters.len();
     if uv.len() >= 2 {
         if let Some(axis) = singular_chart_axis(s, &uv[0]) {
             let value = uv[1][axis];
             uv[0][axis] = value;
         }
-        let last = uv.len() - 1;
         if let Some(axis) = singular_chart_axis(s, &uv[last]) {
             let value = uv[last - 1][axis];
             uv[last][axis] = value;
@@ -459,6 +540,67 @@ fn judge(c: &Curve, p: &Curve, s: &Surface, tolerance: f64, cells: usize) -> Res
 /// proposals and dyadic polylines. Every accepted pcurve passes the same full
 /// continuous original-surface verifier; samples never certify the result.
 /// Ambiguous projections, missing coverage or budget exhaustion remain unproven.
+/// Chart lines whose running coordinate is the parameter of the curve itself, or its mirror
+/// image: a rim of a swept surface has the clock of the profile, wherever its seam lies.
+/// Only lines that meet the curve at a few places are proposed.
+fn same_clock_lines(
+    c: &Curve,
+    s: &Surface,
+    limits: Limits,
+    evaluations: &mut usize,
+) -> Result<Vec<Curve>> {
+    let [a, b] = c.domain();
+    let charts = domains(s);
+    let periods = chart_periods(s, charts);
+    let mut lines = Vec::new();
+    for (axis, degree) in [s.degree_u, s.degree_v].into_iter().enumerate() {
+        let [first, last] = charts[axis];
+        let slack = 1e-12 * (last - first);
+        // On a closed axis a curve may run on across the seam, once round at most.
+        let beyond = periods[axis].unwrap_or(0.);
+        if degree < 2
+            || degree != c.degree
+            || a < first - slack
+            || b > last + beyond + slack
+            || b - a > last - first + slack
+        {
+            continue;
+        }
+        let places = sample_parameters(c, s, &[a + (b - a) * 0.375], limits, evaluations)?;
+        let across = places[0][1 - axis];
+        let low = a.max(first);
+        let high = if b <= last + slack { b.min(last) } else { b };
+        for ends in [[low, high], [high, low]] {
+            let mut line = Curve::from_polyline(
+                ends.map(|t| {
+                    if axis == 0 {
+                        vec![t, across]
+                    } else {
+                        vec![across, t]
+                    }
+                })
+                .to_vec(),
+            )?;
+            line.knots = vec![0., 0., 1., 1.];
+            line.validate()?;
+            let near = |share: f64| -> Result<bool> {
+                let uv = line.evaluate(share)?.point;
+                let on = s.evaluate_across_seam(uv[0], uv[1])?.point;
+                let d = sub(&c.evaluate(a + (b - a) * share)?.point, &on);
+                Ok(dot(d, d).sqrt() <= limits.tolerance)
+            };
+            // A place outside of the chart belongs to no such line.
+            let meets = [0., 0.2, 0.45, 0.7, 1.]
+                .into_iter()
+                .all(|share| near(share).unwrap_or(false));
+            if meets {
+                lines.push(line);
+            }
+        }
+    }
+    Ok(lines)
+}
+
 pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
     c.validate()?;
     s.validate()?;
@@ -522,6 +664,30 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
             }
             out.agreement = Some(proof);
         }
+        // A curve that touches the edge of the chart may lie outside by roundoff
+        // while its poles are far outside. The same curve is tried a trace smaller;
+        // the entire original curve must still pass the fresh lift.
+        for trace in TRACES {
+            if out.agreement_cells == limits.agreement_cells {
+                break;
+            }
+            let inward = drawn_inward(&p, s, trace);
+            let proof = judge(
+                c,
+                &inward,
+                s,
+                limits.tolerance,
+                (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(100000),
+            )?;
+            out.agreement_cells += proof.cells;
+            if proof.status == Status::WithinTolerance {
+                out.within_tolerance = true;
+                out.pcurve = Some(inward);
+                out.agreement = Some(proof);
+                return Ok(out);
+            }
+            out.agreement = Some(proof);
+        }
     }
     let (graphs, evaluations) = projected_graph::candidates(c, s)?;
     out.evaluations += evaluations;
@@ -548,6 +714,21 @@ pub fn project(c: &Curve, s: &Surface, limits: Limits) -> Result<Report> {
             limits.tolerance,
             (limits.agreement_cells.saturating_sub(out.agreement_cells)).min(4096),
         )?;
+        out.agreement_cells += proof.cells;
+        if proof.status == Status::WithinTolerance {
+            out.within_tolerance = true;
+            out.pcurve = Some(p);
+            out.agreement = Some(proof);
+            return Ok(out);
+        }
+        out.agreement = Some(proof);
+    }
+    for p in same_clock_lines(c, s, limits, &mut out.evaluations)? {
+        if out.agreement_cells == limits.agreement_cells {
+            return Ok(out);
+        }
+        let cells = limits.agreement_cells.saturating_sub(out.agreement_cells);
+        let proof = judge(c, &p, s, limits.tolerance, cells.min(4096))?;
         out.agreement_cells += proof.cells;
         if proof.status == Status::WithinTolerance {
             out.within_tolerance = true;

@@ -20,6 +20,7 @@ import {
 import { scalar, positive, vec2, vec3, model, rawModel, maxCells, index, data } from './primitives'
 import { faceInputs, faceOutputs, polygon } from './faceSchemas'
 import { healingInputs, healingOutputs } from './healingSchemas'
+import { subdivisionInputs, subdivisionOutputs } from './subdivisionSchemas'
 import { materialInputs, materialOutputs } from './materialSchemas'
 import { z } from 'zod/v4'
 const options = z
@@ -110,6 +111,7 @@ export const inputs = {
   brep_ridge_corner: ridgeInput,
   ...stepInputs,
   ...healingInputs,
+  ...subdivisionInputs,
   ...materialInputs,
   brep_support_contact: z.strictObject({
     first: model,
@@ -333,6 +335,7 @@ const trimRepairs = z.array(
       'rebuildPCurve',
       'coneApex',
       'sphereVertexLoop',
+      'ringVertexLoop',
       'spherePole',
       'alignAnalyticSeam',
       'ellipticCylinderSection',
@@ -341,6 +344,7 @@ const trimRepairs = z.array(
       'bandSeam',
       'refitEdge',
       'refitVertex',
+      'turnBound',
     ]),
     chartOrigin: scalar.nullable(),
     agreementCells: index,
@@ -404,6 +408,7 @@ export const outputs = {
   brep_ridge_corner: ridgeOutput,
   ...stepOutputs,
   ...healingOutputs,
+  ...subdivisionOutputs,
   ...materialOutputs,
   cad_parse_quantity: z.object({
     value: scalar,

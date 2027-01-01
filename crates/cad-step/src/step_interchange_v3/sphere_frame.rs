@@ -71,6 +71,22 @@ fn winding(ring: &[Vec3], z: Vec3) -> i64 {
     (total / tau).round() as i64
 }
 
+/// Whether the face to the left of the ring holds both poles of `z`: then the ring is a hole
+/// in the chart, and no loop bounds the rest of it.
+fn holds_both_poles(ring: &[Vec3], z: Vec3) -> bool {
+    let [x, y, _] = axes(z, ring[0]);
+    let longitude = |p: Vec3| dot(p, y).atan2(dot(p, x));
+    let tau = std::f64::consts::TAU;
+    let area: f64 = (0..ring.len())
+        .map(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            let step = longitude(q) - longitude(p);
+            -(step - tau * (step / tau).round()) * (dot(p, z) + dot(q, z)) / 2.
+        })
+        .sum();
+    area < 0. && winding(ring, z) == 0
+}
+
 /// Right-handed axes around `z` with the seam on the far side of `centre`.
 fn axes(z: Vec3, centre: Vec3) -> [Vec3; 3] {
     let along = dot(centre, z);
@@ -131,7 +147,8 @@ impl Placed {
 
 impl DirectBuilder<'_> {
     /// The same sphere with other poles, or nothing when this boundary offers no better chart.
-    /// With `only_at_poles` a boundary clear of the authored poles keeps the authored chart.
+    /// With `only_at_poles` a boundary clear of the authored poles keeps the authored chart,
+    /// unless the face holds both of them.
     pub(super) fn turned_sphere(
         &mut self,
         bounds: &[Value],
@@ -140,8 +157,15 @@ impl DirectBuilder<'_> {
         placement: usize,
         only_at_poles: bool,
     ) -> Result<Option<Surface>> {
-        let [bound] = bounds else { return Ok(None) };
-        let (_, bound) = call(self.entities, one_ref(bound, "sphere bound")?)?;
+        // A lone pole beside the real boundary says nothing.
+        let mut real = Vec::new();
+        for bound in bounds {
+            let (_, bound) = call(self.entities, one_ref(bound, "sphere bound")?)?;
+            if call(self.entities, one_ref(&bound[1], "sphere loop")?)?.0 != "VERTEX_LOOP" {
+                real.push(bound);
+            }
+        }
+        let [bound] = real.as_slice() else { return Ok(None) };
         let ("EDGE_LOOP", wire) = call(self.entities, one_ref(&bound[1], "sphere loop")?)? else {
             return Ok(None);
         };
@@ -159,7 +183,8 @@ impl DirectBuilder<'_> {
             ring.reverse();
         }
         let pole = sphere.axes[2];
-        if only_at_poles && ring.iter().all(|p| dot(*p, pole).abs() < POLE_CLEARANCE) {
+        let clear = ring.iter().all(|p| dot(*p, pole).abs() < POLE_CLEARANCE);
+        if only_at_poles && (ring.is_empty() || clear && !holds_both_poles(&ring, pole)) {
             return Ok(None);
         }
         Ok(frame(&ring).map(|new| sphere.turned(surface, new)))
@@ -210,6 +235,15 @@ mod tests {
         assert_eq!(winding(&ring, z), 0);
         assert!((x[0] + 1.).abs() < 1e-12);
         assert!((dot(cross(x, y), z) - 1.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_large_cap_beside_the_axis_holds_both_poles() {
+        for z in [[0., 0., 1.], [0., 0.6, 0.8]] {
+            assert!(holds_both_poles(&circle(0.2, -1.), z));
+            assert!(!holds_both_poles(&circle(0.2, 1.), z));
+        }
+        assert!(!holds_both_poles(&circle(0.2, -1.), [1., 0., 0.]));
     }
 
     #[test]

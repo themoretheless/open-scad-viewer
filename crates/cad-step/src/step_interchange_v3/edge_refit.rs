@@ -5,6 +5,10 @@ use super::*;
 /// How far a vertex may lie from an authored curve that is about to be replaced.
 pub(super) const REACH_MM: f64 = 0.1;
 
+/// Turns between seams and faces for a vertex at a seam, and the last step that ends them.
+const SEAM_TURNS: usize = 40;
+const SEAM_MET_MM: f64 = 1e-11;
+
 /// Share of a replaced curve over which its end bends to the vertex.
 const BEND: f64 = 0.15;
 
@@ -16,6 +20,8 @@ pub(super) struct Neighbours {
     surfaces: BTreeMap<usize, Option<Surface>>,
     /// Vertices moved onto the tip of a cone, where a direction needs the exact point.
     tips: BTreeSet<usize>,
+    /// Space curves of the seams that end at each vertex.
+    seams: BTreeMap<usize, BTreeSet<usize>>,
     /// Trims proven while an edge was checked: its curve lies on that surface as it stands.
     trims: BTreeMap<usize, Vec<(Surface, Curve)>>,
 }
@@ -41,8 +47,47 @@ impl Neighbours {
                 }
             }
         }
+        for (&edge, _) in found.edges.iter().filter(|(_, sides)| matches!(sides[..], [a, b] if a == b)) {
+            let ("EDGE_CURVE", [_, Value::Ref(start), Value::Ref(end), Value::Ref(curve), _]) = call(entities, edge)? else {
+                continue;
+            };
+            let curve = match call(entities, *curve) {
+                Ok(("SURFACE_CURVE" | "SEAM_CURVE", [_, Value::Ref(inner), ..])) => *inner,
+                _ => *curve,
+            };
+            for vertex in [start, end] {
+                found.seams.entry(*vertex).or_default().insert(curve);
+            }
+        }
         Ok(found)
     }
+}
+
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).fold(0_f64, |sum, (x, y)| sum.hypot(x - y))
+}
+
+/// The point of a line or circle beside `point`; the point itself for a curve of another form.
+pub(super) fn foot(entities: &BTreeMap<usize, Entity>, curve: usize, scale: f64, point: [f64; 3]) -> Result<[f64; 3]> {
+    let (origin, along) = match call(entities, curve) {
+        Ok(("LINE", [_, Value::Ref(from), Value::Ref(along)])) => {
+            (point3(entities, *from, scale)?, vector(entities, *along, 3, scale)?)
+        }
+        Ok(("CIRCLE", [_, Value::Ref(placement), radius])) => {
+            let (origin, x, y) = axis2(entities, *placement, 3, scale)?;
+            let part = |axis: &[f64]| (0..3).map(|k| (point[k] - origin[k]) * axis[k]).sum::<f64>();
+            let (a, b) = (part(&x), part(&y));
+            let share = number(radius, "CIRCLE radius")? * scale / a.hypot(b);
+            return Ok(if share.is_finite() {
+                std::array::from_fn(|k| origin[k] + share * (a * x[k] + b * y[k]))
+            } else {
+                point
+            });
+        }
+        _ => return Ok(point),
+    };
+    let t = (0..3).map(|k| (point[k] - origin[k]) * along[k]).sum::<f64>() / along.iter().map(|x| x * x).sum::<f64>();
+    Ok(std::array::from_fn(|k| origin[k] + t * along[k]))
 }
 
 impl DirectBuilder<'_> {
@@ -100,7 +145,7 @@ impl DirectBuilder<'_> {
         };
         for &sid in &around {
             if let Some(tip) = self.cone_tip(sid)?
-                && point.iter().zip(tip).fold(0_f64, |sum, (x, y)| sum.hypot(x - y)) <= self.tolerance_mm
+                && apart(point, tip) <= self.tolerance_mm
             {
                 if let Some(neighbours) = &mut self.neighbours {
                     neighbours.tips.insert(id);
@@ -114,10 +159,26 @@ impl DirectBuilder<'_> {
             let Some(surface) = self.carrier(sid, &beside)? else { return Ok(point) };
             surfaces.push(surface);
         }
-        let Some(settled) = nurbs_core::curve_pullback::settle_point(point, &surfaces, self.settle_limits())? else {
-            return Ok(point);
-        };
-        if point.iter().zip(settled).fold(0_f64, |sum, (x, y)| sum.hypot(x - y)) > REACH_MM {
+        let seams = self.neighbours.as_ref().and_then(|n| n.seams.get(&id)).cloned().unwrap_or_default();
+        let mut settled = point;
+        // A vertex beside a seam would lean the seam edge out of the chart of its face, so it
+        // goes in turns to the seams and to the faces until both agree.
+        for _ in 0..SEAM_TURNS {
+            let before = settled;
+            for &seam in &seams {
+                settled = foot(self.entities, seam, self.scale, settled)?;
+            }
+            let on_seams = settled;
+            match nurbs_core::curve_pullback::settle_point(settled, &surfaces, self.settle_limits())? {
+                Some(on_faces) => settled = on_faces,
+                None if on_seams == point => return Ok(point),
+                None => break,
+            }
+            if seams.is_empty() || apart(before, settled) <= SEAM_MET_MM {
+                break;
+            }
+        }
+        if apart(point, settled) > REACH_MM {
             return Ok(point);
         }
         self.note_refit(id, "refitVertex");

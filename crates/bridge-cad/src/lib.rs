@@ -35,6 +35,7 @@ mod spline_keys;
 mod spline_step;
 pub mod step_lod0;
 pub mod step_pmi;
+mod subdivision_body;
 mod wrap;
 
 /// Route only the tools authored in this domain. Intersection routing in the
@@ -47,6 +48,7 @@ pub fn dispatch(v: Value) -> Routed {
         "nurbs_extend_curve" | "nurbs_extend_surface" => editing::extend(&v),
         "nurbs_graph_clearance" => graph::clearance(&v),
         "brep_make_graph_solid" => graph::solid(&v),
+        "subdivision_to_brep" => subdivision_body::body(&v),
         "brep_make_primitive" => solids::primitive(&v),
         "brep_move_with_clearance" => solids::move_with_clearance(v),
         "brep_turn_with_clearance" => solids::turn_with_clearance(v),

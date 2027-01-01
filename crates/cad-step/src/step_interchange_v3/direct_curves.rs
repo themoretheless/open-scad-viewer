@@ -95,7 +95,7 @@ pub(crate) fn direct_bounded_curve(
             entities, &parts, geometry, start, end, closed, same_sense, scale, near,
         ),
         "ELLIPSE" => direct_ellipse_curve(entities, &parts, start, end, closed, same_sense, scale, near),
-        _ => direct_bspline_curve(entities, geometry, start, end, same_sense, scale, near),
+        _ => direct_bspline_curve(entities, geometry, start, end, closed, same_sense, scale, near),
     }
 }
 
@@ -141,17 +141,23 @@ fn direct_line_curve(
 /// A general direct B-spline is authored in edge orientation when same_sense is
 /// true; its clamped endpoints must be the edge vertices. Missing UV curves are
 /// reconstructed by certified pullback later.
+#[allow(clippy::too_many_arguments)]
 fn direct_bspline_curve(
     entities: &BTreeMap<usize, Entity>,
     geometry: usize,
     start: &[f64],
     end: &[f64],
+    one_vertex: bool,
     same_sense: bool,
     scale: f64,
     near: f64,
 ) -> Result<Curve> {
-    let basis = curve_v5(entities, geometry, 3, scale, true)?;
+    let mut basis = curve_v5(entities, geometry, 3, scale, true)?;
     let [a, b] = basis.domain();
+    if basis.periodic {
+        // An edge has a start and an end, also when it is a whole closed curve.
+        basis = basis.trim(a, b)?;
+    }
     let first = basis.evaluate(a)?.point;
     let last = basis.evaluate(b)?.point;
     let error = |p: &[f64], q: &[f64]| -> f64 {
@@ -164,18 +170,36 @@ fn direct_bspline_curve(
         .chain(&last)
         .fold(1.0_f64, |acc, value| acc.max(value.abs()));
     let limit = near.max(1e-9 * scale_ref);
-    if same_sense && error(&first, start) <= limit && error(&last, end) <= limit {
-        return Ok(basis);
-    }
-    if !same_sense && error(&first, end) <= limit && error(&last, start) <= limit {
-        return basis.reverse();
-    }
+    let one_place = one_vertex || error(start, end) <= 4. * f64::EPSILON * scale_ref;
     // The vertices may bound a part of a longer curve.
     let [from, to] = if same_sense { [start, end] } else { [end, start] };
-    if let (Some(from), Some(to)) = (parameter_near(&basis, from, limit)?, parameter_near(&basis, to, limit)?)
-        && to - from > 1e-9 * (b - a)
-    {
-        let part = basis.trim(from, to)?;
+    // On a closed curve two vertices near its start may bound a short arc or all but one, so
+    // there only the nearest places tell. One vertex at both ends takes the whole curve.
+    let miss = error(&first, from).max(error(&last, to));
+    if miss <= limit && (one_place || error(&first, &last) > 2. * miss.max(1e-9 * scale_ref)) {
+        return if same_sense { Ok(basis) } else { basis.reverse() };
+    }
+    if let (Some(mut from), Some(mut to)) = (parameter_near(&basis, from, limit)?, parameter_near(&basis, to, limit)?) {
+        let least = 1e-9 * (b - a);
+        let closed = error(&first, &last) <= limit;
+        let between = (to - from).abs();
+        if !one_place && (between <= least || closed && b - a - between <= least) {
+            return Err(refuse("AP242 direct EDGE_CURVE is too short a part of its B-spline curve"));
+        }
+        // The start of a closed curve is its end as well.
+        if closed && b - from <= least {
+            from = a;
+        }
+        if closed && to - a <= least {
+            to = b;
+        }
+        let part = if to - from > least {
+            basis.trim(from, to)?
+        } else if closed && (from - to > least || (from - to).abs() <= least) {
+            joined(&basis.trim(from, b)?, &basis.trim(a, to)?)?
+        } else {
+            return Err(refuse("AP242 direct EDGE_CURVE takes no part of its B-spline curve"));
+        };
         return if same_sense { Ok(part) } else { part.reverse() };
     }
     Err(refuse(
@@ -183,8 +207,25 @@ fn direct_bspline_curve(
     ))
 }
 
+/// Two parts of one closed curve that meet at its seam, one after the other.
+fn joined(before: &Curve, after: &Curve) -> Result<Curve> {
+    let (degree, split) = (before.degree, before.domain()[1]);
+    let shift = split - after.domain()[0];
+    // The weights at the seam may differ, a common factor changes nothing.
+    let weight = |c: &Curve, i: usize| c.weights.get(i).copied().unwrap_or(1.);
+    let factor = weight(before, before.control_points.len() - 1) / weight(after, 0);
+    let mut out = before.clone();
+    out.knots.truncate(before.knots.len() - 1);
+    out.knots.extend(after.knots[degree + 1..].iter().map(|t| t + shift));
+    out.control_points.extend_from_slice(&after.control_points[1..]);
+    out.weights = (0..before.control_points.len()).map(|i| weight(before, i)).collect();
+    out.weights.extend((1..after.control_points.len()).map(|i| factor * weight(after, i)));
+    out.validate()?;
+    Ok(out)
+}
+
 /// Parameter of the curve point nearest to `target`, if it is within `limit`.
-fn parameter_near(curve: &Curve, target: &[f64], limit: f64) -> Result<Option<f64>> {
+pub(super) fn parameter_near(curve: &Curve, target: &[f64], limit: f64) -> Result<Option<f64>> {
     const CELLS_PER_SPAN: usize = 16;
     let [a, b] = curve.domain();
     let miss = |t: f64| -> Result<f64> {
@@ -200,16 +241,20 @@ fn parameter_near(curve: &Curve, target: &[f64], limit: f64) -> Result<Option<f6
             best = (i, distance);
         }
     }
-    let (mut low, mut high) = (station(best.0.saturating_sub(1)), station((best.0 + 1).min(cells)));
-    for _ in 0..100 {
-        let [left, right] = [low + (high - low) / 3., high - (high - low) / 3.];
-        if miss(left)? <= miss(right)? { high = right } else { low = left }
-    }
     let mut nearest = (station(best.0), best.1);
-    for t in [low, high] {
-        let distance = miss(t)?;
-        if distance < nearest.1 {
-            nearest = (t, distance);
+    // The start of a closed curve is its end, and the point may lie beside either.
+    let other = if best.0 == 0 { cells } else if best.0 == cells { 0 } else { best.0 };
+    for i in [best.0, other] {
+        let (mut low, mut high) = (station(i.saturating_sub(1)), station((i + 1).min(cells)));
+        for _ in 0..100 {
+            let [left, right] = [low + (high - low) / 3., high - (high - low) / 3.];
+            if miss(left)? <= miss(right)? { high = right } else { low = left }
+        }
+        for t in [low, high] {
+            let distance = miss(t)?;
+            if distance < nearest.1 {
+                nearest = (t, distance);
+            }
         }
     }
     Ok((nearest.1 <= limit).then_some(nearest.0))
@@ -368,7 +413,7 @@ fn direct_ellipse_curve(
     direct_circle_arc(&origin, &x, &y, radii, first, last)
 }
 
-fn direct_project(c3: &Curve, surface: &Surface, tolerance_mm: f64) -> Result<nurbs_core::curve_pullback::Report> {
+fn direct_project(c3: &Curve, surface: &Surface, tolerance_mm: f64, cells: usize) -> Result<nurbs_core::curve_pullback::Report> {
     let report = nurbs_core::curve_pullback::project(
         c3,
         surface,
@@ -376,7 +421,7 @@ fn direct_project(c3: &Curve, surface: &Surface, tolerance_mm: f64) -> Result<nu
             tolerance: tolerance_mm.clamp(1e-10, 1e-2),
             max_segments: 256,
             max_iterations: 32,
-            agreement_cells: 100_000,
+            agreement_cells: cells,
         },
     )
     .map_err(|error| {
@@ -490,8 +535,24 @@ fn fold_periodic_pcurve(pcurve: &mut Curve, surface: &Surface) -> (bool, bool) {
     (shifted, did_snap)
 }
 
+/// Accuracy of a rebuilt curve on a face. A file that is less accurate itself is
+/// followed no closer than it allows, but only where this is out of reach.
+const CLOSE_MM: f64 = 1e-5;
+/// Work for one proof; the close try has a coarser one behind it and gives up earlier.
+const PROOF_CELLS: usize = 100_000;
+const CLOSE_CELLS: usize = 10_000;
+
 pub fn direct_edge_pcurve(c3: &Curve, surface: &Surface, reversed: bool, tolerance_mm: f64) -> Result<Curve> {
-    let mut projection = direct_project(c3, surface, tolerance_mm)?;
+    if tolerance_mm > CLOSE_MM
+        && let Ok(close) = edge_pcurve_within(c3, surface, reversed, CLOSE_MM, CLOSE_CELLS)
+    {
+        return Ok(close);
+    }
+    edge_pcurve_within(c3, surface, reversed, tolerance_mm, PROOF_CELLS)
+}
+
+fn edge_pcurve_within(c3: &Curve, surface: &Surface, reversed: bool, tolerance_mm: f64, cells: usize) -> Result<Curve> {
+    let mut projection = direct_project(c3, surface, tolerance_mm, cells)?;
     let mut used_chart = false;
     for piece in 0..4 {
         if projection.within_tolerance {
@@ -500,7 +561,7 @@ pub fn direct_edge_pcurve(c3: &Curve, surface: &Surface, reversed: bool, toleran
         let Some(chart) = direct_quarter_seed_chart(surface, piece) else {
             break;
         };
-        let alternative = direct_project(c3, &chart, tolerance_mm)?;
+        let alternative = direct_project(c3, &chart, tolerance_mm, cells)?;
         if alternative.within_tolerance {
             projection = alternative;
             used_chart = true;

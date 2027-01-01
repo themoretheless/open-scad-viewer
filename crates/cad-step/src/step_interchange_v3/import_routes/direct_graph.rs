@@ -40,7 +40,7 @@ impl DirectImportRoute<'_> {
             return uncertainty_mm(self.entities, linked);
         }
         let declared = coarse_uncertainty_mm(self.entities, linked)?;
-        Ok(declared.map(|value| if self.widened { units::widened_mm(value) } else { value }))
+        Ok(declared.map(|value| if self.wider > 1. { units::widened_mm(value, self.wider) } else { value }))
     }
 
     fn is_type(&self, id: usize, ty: &str) -> bool {
@@ -67,7 +67,7 @@ impl DirectImportRoute<'_> {
             interior_point_selectors: self.is_v9_or_later(),
             allow_open_shells: self.allow_open_shells(),
             preserve_authored_charts: self.capability == STEP_INTERCHANGE_V6_CAPABILITY,
-            widened: self.widened,
+            widened: self.wider > 1.,
             repair_pcurves: self.capability == STEP_INTERCHANGE_V10_CAPABILITY,
             ids: if !ap242_composition && self.authored_identity && !placement {
                 // Authored `/3`/`/4` identities replace content-derived ids.
@@ -581,7 +581,7 @@ impl DirectImportRoute<'_> {
             return Err(refuse("Selected placement graph contains no manifold B-rep occurrence"));
         }
         let mut aggregate = Model::empty(DEFAULT_STEP_TOLERANCE_MM)?;
-        let mut aggregate_tolerance = None::<f64>;
+        let mut accuracies = Vec::new();
         let mut aggregate_map = Vec::new();
         let mut repairs = Vec::new();
         let has_coincident_occurrences = occurrences.iter().any(|occurrence| occurrence.coincident);
@@ -590,7 +590,7 @@ impl DirectImportRoute<'_> {
             stage.step()?;
             let scale = length_scale(self.entities, &occurrence.linked, false)?;
             let tolerance_mm = self.tolerance(&occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
-            aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));
+            accuracies.push(tolerance_mm);
             let mut options = self.build_options(true);
             options.tolerance_mm = tolerance_mm;
             let (mut component, map, changes) = build_direct_roots(
@@ -609,11 +609,14 @@ impl DirectImportRoute<'_> {
             };
             append_direct_model(&mut aggregate, component, &map, &mut aggregate_map);
         }
-        aggregate.tolerance_mm = aggregate_tolerance.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+        accuracies.sort_by(f64::total_cmp);
+        accuracies.dedup();
+        aggregate.tolerance_mm = accuracies.last().copied().unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
         aggregate.rebuild_topology_ids();
         if has_coincident_occurrences {
             assign_occurrence_topology_ids(&mut aggregate, self.capability);
         }
+        settle_accuracy(&mut aggregate, &accuracies);
         Ok((aggregate, aggregate_map, repairs))
     }
 
@@ -728,5 +731,17 @@ impl DirectImportRoute<'_> {
         }
         let presentation = step_presentation::parse(self.entities, identity_map, &xde.body_products, xde.product_parents.clone(), self.shared)?;
         Ok(StepSemanticMetadata { presentation, xde, assembly })
+    }
+}
+
+/// The smallest accuracy stated in the file at which all bodies hold together. An exact body beside
+/// a coarse one keeps its accuracy when the coarse one is better than it states.
+fn settle_accuracy(model: &mut Model, accuracies: &[f64]) {
+    const CELLS: usize = 1_000_000;
+    for &accuracy in accuracies {
+        model.tolerance_mm = accuracy;
+        if accuracies.last() == Some(&accuracy) || model.validate_continuous(CELLS).is_ok() {
+            return;
+        }
     }
 }

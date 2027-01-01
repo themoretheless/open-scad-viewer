@@ -4,6 +4,8 @@ use super::*;
 
 /// Share of the chart by which a rebuilt curve may miss the side that is a point.
 const BESIDE: f64 = 1e-3;
+/// The same for a curve that the file draws on the face: it has to end on that side.
+const WRITTEN: f64 = 1e-9;
 
 impl DirectBuilder<'_> {
     pub(super) fn close_point_sides(&mut self, id: usize, wire: usize, s: &mut Surface) -> Result<()> {
@@ -24,13 +26,48 @@ impl DirectBuilder<'_> {
         Ok(())
     }
 
+    /// Coedges that end on a row of the chart that is one point, where the next one starts
+    /// elsewhere on the same row.
+    pub(super) fn point_rows(&self, wire: usize, s: &Surface) -> Result<Vec<usize>> {
+        let ring = &self.loops[wire].coedges;
+        let high = s.control_points[0].len() - 1;
+        let reach = self.tolerance_mm.clamp(1e-9, 1e-2);
+        let mut found = Vec::new();
+        for (i, left) in ring.iter().enumerate() {
+            let right = &ring[(i + 1) % ring.len()];
+            // A file of this kernel lists the side that is a point as an edge.
+            if self.edges[left.edge].degenerate || self.edges[right.edge].degenerate {
+                continue;
+            }
+            let v = self.edges[left.edge].vertices[usize::from(!left.reversed)];
+            if v != self.edges[right.edge].vertices[usize::from(right.reversed)] {
+                continue;
+            }
+            let point = self.vertices[v].point;
+            let (end, start) = (parameter_edges::uv(left, true)?, parameter_edges::uv(right, false)?);
+            for (row, value) in [(0, s.knots_v[s.degree_v]), (high, s.knots_v[high + 1])] {
+                let is_point = || {
+                    s.control_points.iter().all(|p| {
+                        p[row].iter().zip(point).fold(0_f64, |sum, (x, y)| sum.hypot(x - y)) <= reach
+                    })
+                };
+                if end[1] == value && start[1] == value && is_point() {
+                    found.push(i);
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Fill the gap behind coedge `i` when it runs along a side of the chart that is a point.
     fn close_point_side(&mut self, wire: usize, i: usize, s: &mut Surface) -> Result<bool> {
         let ring = &self.loops[wire].coedges;
         let j = (i + 1) % ring.len();
-        if i == j || !self.rebuilt_trims.contains(&ring[i].edge) || !self.rebuilt_trims.contains(&ring[j].edge) {
+        if i == j {
             return Ok(false);
         }
+        let rebuilt = [i, j].iter().all(|&k| self.rebuilt_trims.contains(&ring[k].edge));
+        let beside = if rebuilt { BESIDE } else { WRITTEN };
         let v = self.edges[ring[i].edge].vertices[usize::from(!ring[i].reversed)];
         if v != self.edges[ring[j].edge].vertices[usize::from(ring[j].reversed)] {
             return Ok(false);
@@ -43,11 +80,11 @@ impl DirectBuilder<'_> {
         for axis in 0..2 {
             let across = domain[axis][1] - domain[axis][0];
             let along = domain[1 - axis][1] - domain[1 - axis][0];
-            if (end[1 - axis] - start[1 - axis]).abs() <= BESIDE * along {
+            if (end[1 - axis] - start[1 - axis]).abs() <= beside * along {
                 continue;
             }
             for (side, value) in domain[axis].into_iter().enumerate() {
-                if [end, start].iter().any(|p| (p[axis] - value).abs() > BESIDE * across) {
+                if [end, start].iter().any(|p| (p[axis] - value).abs() > beside * across) {
                     continue;
                 }
                 let row = |k: usize| match (axis, side) {
@@ -75,7 +112,7 @@ impl DirectBuilder<'_> {
                 // The side is a corner of the chart when a neighbour runs along its end.
                 for p in [&mut end, &mut start] {
                     for border in domain[1 - axis] {
-                        if (p[1 - axis] - border).abs() <= BESIDE * along {
+                        if (p[1 - axis] - border).abs() <= beside * along {
                             p[1 - axis] = border;
                         }
                     }

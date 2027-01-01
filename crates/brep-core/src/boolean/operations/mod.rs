@@ -13,6 +13,7 @@ mod components;
 mod coincident_faces;
 pub use coincident_faces::*;
 mod seam_boolean;
+mod thin;
 pub use seam_boolean::{
     CertifiedSeamNormalizedBoolean, SeamNormalizedBooleanCertificate,
     certify_seam_normalized_boolean, verify_seam_normalized_boolean,

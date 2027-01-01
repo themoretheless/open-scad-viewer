@@ -115,9 +115,17 @@ fn headers_are_records_not_lines_or_substring_matches() {
     assert_eq!(import_step_geometry(&text).unwrap().protocol, "AP203");
 }
 #[test]
+fn a_pole_vertex_beside_its_sphere_goes_onto_it() {
+    let exact = import_step_geometry(SPHERE).unwrap();
+    let missed = import_step_geometry(&SPHERE.replacen("-5.))", "-4.999))", 1)).unwrap();
+    assert_eq!(missed.model.vertices, exact.model.vertices);
+    let widened = |i: &cad_step::StepGeometryImport| i.report.metadata_loss.iter().any(|m| m == "geometry.tolerance_widened");
+    assert!(widened(&missed) && !widened(&exact));
+}
+#[test]
 fn unknown_geometry_and_invalid_schema_or_trim_are_refused() {
     for (text, from, to) in [
-        (SPHERE, "-5.))", "-4.999))"),
+        (SPHERE, "-5.))", "-4.98))"),
         (
             SPHERE,
             "CONFIG_CONTROL_DESIGN",
@@ -147,7 +155,7 @@ fn unknown_geometry_and_invalid_schema_or_trim_are_refused() {
         (TORUS, "(#30,#42)", "(#30,#30)"),
         (CONE, "#32,0.,0.982793723247", "#32,-0.001,0.982793723247"),
         (OBLIQUE, "8.022837491738", "8.122837491738"),
-        (OBLIQUE, "2.454369260609", "2.464369260609"),
+        (OBLIQUE, "2.454369260609", "2.654369260609"),
     ] {
         let amended = text.replacen(from, to, 1);
         assert_ne!(amended, text, "No substitution for {from}");

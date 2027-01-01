@@ -7,6 +7,7 @@ import type { FrozenGraphBody, FrozenGraphDisplay } from '../frozenGraphBody'
 import type { OffsetDeviationReport } from '../nurbsOffsetDeviation'
 import type { SurfaceDeviation } from '../surfaceDeviation'
 import type { SurfaceBlend } from '../surfaceBlend'
+import type { SmoothBody } from '../smoothBody'
 import type { SourceGraphPreview } from '../sourceGraphG2Preview'
 import type { SolidMinkowskiResult } from '../solidMinkowski'
 import type { createG2RunoutSurface } from '../geometricG2'
@@ -89,6 +90,7 @@ export interface MainSolidResults {
   offsetDeviation: OffsetDeviationReport
   surfaceDeviation: SurfaceDeviation
   surfaceBlend: SurfaceBlend
+  smoothBody: SmoothBody
   profileBridgeChords: ProfileBridgeChordReport
   expressionShellInspect: ExpressionInspectionResult
   expressionShellRestore: ExpressionShellResult

@@ -15,6 +15,7 @@ vi.mock('../src/kernel/solidPreviewWorker', () => ({
   }),
 }))
 import SurfaceBlendPanel from '../src/components/SurfaceBlendPanel.svt'
+import SmoothBodyPanel from '../src/components/SmoothBodyPanel.svt'
 import SurfaceDeviationCheck from '../src/components/SurfaceDeviationCheck.svt'
 
 interface FakeNode {
@@ -178,6 +179,35 @@ it('creates a blend only when both seams are smooth and it does not fold', async
     await panel.settled()
     await panel.press('Create the blend')
     expect(created).toHaveBeenCalledExactlyOnceWith(patches)
+  } finally {
+    panel.app.unmount()
+  }
+})
+
+it('offers a smooth body with its measured accuracy, and explains a refusal', async () => {
+  const mesh = { positions: new Float64Array(9), indices: new Uint32Array([0, 1, 2]) }
+  const add = vi.fn(async () => true)
+  const panel = mounted(SmoothBodyPanel, () => ({ mesh, name: 'Part', active: true, ru: false, add }))
+  const accuracy = { levels: 5, replacedCorners: 8, samples: 9, distanceMm: 0.02, normalDegrees: 1, seamDegrees: 3 }
+  const brep = { faces: [1, 2, 3] }
+  try {
+    await panel.press('Smooth body from the mesh')
+    await panel.press('Calculate')
+    expect(state.tasks[0]!.job).toMatchObject({
+      kind: 'smoothBody',
+      options: { sharpDegrees: 180, maxDeviationMm: 0.01 },
+    })
+    state.tasks[0]!.reject(new Error('SMOOTH_BODY_OPEN: the mesh is not closed'))
+    await panel.settled()
+    expect(panel.text()).toContain('Close its holes first')
+    await panel.press('Calculate')
+    state.tasks[1]!.resolve({ brep, mesh, sharpEdges: 0, accuracy })
+    await panel.settled()
+    expect(panel.text()).toContain('Faces: 3')
+    expect(panel.text()).toContain('is not reached')
+    expect(panel.text()).toContain('more than 1°')
+    await panel.press('Create the body')
+    expect(add).toHaveBeenCalledWith({ brep, mesh }, 'Part (smooth)')
   } finally {
     panel.app.unmount()
   }

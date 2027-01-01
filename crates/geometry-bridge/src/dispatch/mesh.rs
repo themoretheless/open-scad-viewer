@@ -7,6 +7,7 @@ const OPS: &[&str] = &[
     "mesh_to_nurbs_brep",
     "mesh_to_sdf",
     "mesh_to_subdivision",
+    "mesh_to_cage",
     "mesh_to_nurbs",
     "mesh_spatial_lattice",
     "mesh_shell_adaptive",
@@ -53,6 +54,7 @@ fn handle(v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
         "mesh_picking" => mesh_picking::dispatch(v),
         "mesh_export_file" => mesh_export_file::dispatch(v),
+        "mesh_to_cage" => subdivision_body::from_mesh(&v),
         "mesh_to_nurbs_brep" => encode(reconstruction::nurbs_brep_from_mesh(&field(&v, "mesh")?)?),
         "mesh_to_sdf" => encode(sdf_core::Field::from_triangles(
             triangles_from_mesh(&reconstruction::valid_source(&field(&v, "mesh")?, 4096)?),

@@ -95,6 +95,7 @@ pub(crate) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 // A missing uncertainty context retains the historical kernel default. Present
 // contexts instead use their tightest valid measure, converted to millimetres.
 const DEFAULT_STEP_TOLERANCE_MM: f64 = 1e-7;
+const VERTEX_MISS: &str = "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end";
 /// What whoever watches the building of the bodies is told.
 const STAGE: &str = "STEP import";
 
@@ -868,39 +869,6 @@ fn implicit_surface_knots(form: &str, degree: usize, control_count: usize) -> Re
     }
 }
 
-fn linear_extrusion_surface(
-    entities: &BTreeMap<usize, Entity>,
-    args: &[Value],
-    scale: f64,
-) -> Result<Surface> {
-    if args.len() != 3 {
-        return Err(refuse("SURFACE_OF_LINEAR_EXTRUSION argument count mismatch"));
-    }
-    let basis_id = one_ref(&args[1], "extrusion basis curve")?;
-    let basis_parts = components(entities, basis_id)?;
-    if component(&basis_parts, "B_SPLINE_CURVE_WITH_KNOTS").is_none() {
-        return Err(refuse("Linear extrusion requires a bounded spline basis"));
-    }
-    let basis = curve_v5(entities, basis_id, 3, scale, false)?;
-    let axis = vector(entities, one_ref(&args[2], "extrusion vector")?, 3, scale)?;
-    // As for PLANE, retain a bounded chart for an unbounded STEP direction.
-    // The sweep preserves the basis knots and homogeneous weights in U.
-    const LIMIT: f64 = 1e6;
-    let control_points = basis.control_points.iter().map(|point| {
-        [-LIMIT, LIMIT].iter().map(|v| {
-            point.iter().zip(&axis).map(|(p, d)| p + v * d).collect()
-        }).collect()
-    }).collect();
-    let result = Surface {
-        degree_u: basis.degree, degree_v: 1, knots_u: basis.knots,
-        knots_v: vec![-LIMIT, -LIMIT, LIMIT, LIMIT], control_points,
-        weights: basis.weights.into_iter().map(|w| vec![w, w]).collect(),
-        periodic_u: basis.periodic, periodic_v: false,
-    };
-    result.validate()?;
-    Ok(result)
-}
-
 fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Result<Surface> {
     read_spline_surface(entities, id, scale, None, false)
 }
@@ -913,8 +881,8 @@ fn read_spline_surface(
 ) -> Result<Surface> {
     let geometric = set_tolerance.is_some() || retained;
     let parts = components(entities, id)?;
-    if let [("SURFACE_OF_LINEAR_EXTRUSION", args)] = parts.as_slice() {
-        return linear_extrusion_surface(entities, args, scale);
+    if let [(kind, args)] = parts.as_slice() && swept::is_swept(kind) {
+        return swept::Swept::read(entities, kind, args, scale)?.whole();
     }
     let knot_forms = [
         "B_SPLINE_SURFACE_WITH_KNOTS",
@@ -1054,6 +1022,9 @@ fn read_spline_surface(
         s.validate()?;
         s = s.trim([s.knots_u[du], s.knots_u[nu], s.knots_v[dv], s.knots_v[nv]])?;
     }
+    if retained {
+        spline_set::close_rounded_seams(&mut s);
+    }
     s.validate()?;
     if let Some(tol) = set_tolerance {
         spline_set::check_seams(&s, pu && !s.periodic_u, pv && !s.periodic_v, tol)?;
@@ -1062,6 +1033,7 @@ fn read_spline_surface(
 }
 
 mod units;
+mod swept;
 mod weld;
 mod sphere_frame;
 mod edge_refit;
@@ -1525,7 +1497,13 @@ impl<'a> DirectBuilder<'a> {
                     va == vb,
                     same_sense,
                     self.scale,
-                    if direct { self.edge_reach() } else { 0. },
+                    if direct {
+                        self.edge_reach()
+                    } else if self.interior_point_selectors {
+                        self.tolerance_mm
+                    } else {
+                        0.
+                    },
                 )
                 .map_err(|e| refuse(format!("EDGE_CURVE #{id} on surface #{surface_id}: {}", e.message)))?
             } else if self.ap242_composition {
@@ -1565,12 +1543,11 @@ impl<'a> DirectBuilder<'a> {
             };
             // An imported part keeps the accuracy of its source when it is written and read again.
             let near = if direct || self.interior_point_selectors { self.tolerance_mm.clamp(1e-7, 1e-2) * (1. + 1e-9) } else { 1e-7 };
-            if endpoint_error(&curve_start, &self.vertices[va]) > near
-                || endpoint_error(&curve_end, &self.vertices[vb]) > near
-            {
-                return Err(refuse(
-                    "EDGE_CURVE same_sense does not orient geometry from edge_start to edge_end",
-                ));
+            let miss = endpoint_error(&curve_start, &self.vertices[va]).max(endpoint_error(&curve_end, &self.vertices[vb]));
+            if miss > near {
+                return Err(refuse(format!(
+                    "{VERTEX_MISS}: #{id} misses its vertex by {miss:e} mm",
+                )));
             }
             // A closed edge may share its endpoint vertex while tracing a full
             // nonconstant curve. Only a constant control hull is a pole edge.
@@ -1690,6 +1667,7 @@ impl<'a> DirectBuilder<'a> {
             weld::join_loop(&mut coedges, &rebuilt, surface, self.tolerance_mm)?;
             if rebuilt.iter().all(|&rebuilt| rebuilt) {
                 weld::unroll_loop(&mut coedges, surface);
+                weld::settle_seam(&mut coedges, &self.edges, surface, self.tolerance_mm)?;
             }
         }
         let index = self.loops.len();
@@ -1730,6 +1708,9 @@ impl<'a> DirectBuilder<'a> {
                     boolean(&ba[2],"FACE_BOUND orientation")?;
                     outer=Some(self.sphere_chart(id,loop_id,vertex,surface)?);
                     whole_sphere=true;
+                } else if single_chart_bound && self.interior_point_selectors && surface.closed_u() && surface.closed_v() {
+                    boolean(&ba[2],"FACE_BOUND orientation")?;
+                    outer=Some(self.ring_chart(id,loop_id,vertex,surface)?);
                 }
                 // A point-only bound has no 2D area (typically a periodic-surface pole).
                 apex=true;
@@ -1822,7 +1803,16 @@ impl<'a> DirectBuilder<'a> {
             // A clamped closed spline can carry two shores on one
             // SEAM_CURVE. Their order need not follow the loop start.
             for wire in outer.into_iter().chain(holes.iter().copied()) {
-                parameter_edges::orient_seams(&mut self.loops[wire].coedges,&[])?;
+                let tips = self.point_rows(wire, &surface)?;
+                parameter_edges::orient_seams(&mut self.loops[wire].coedges,&tips)?;
+            }
+        }
+        // A rational spline is an entity of several parts and has no single name.
+        let spline = self.interior_point_selectors && (carrier.is_empty() || carrier.starts_with("B_SPLINE") || swept::is_swept(carrier));
+        if spline && (surface.closed_u() || surface.closed_v()) {
+            // The tip of a cone that another kernel wrote as a spline.
+            for wire in outer.into_iter().chain(holes.iter().copied()) {
+                self.close_point_sides(id, wire, &mut surface)?;
             }
         }
         let same_sense = boolean(&a[3], "ADVANCED_FACE same_sense")?;
@@ -1891,6 +1881,17 @@ impl<'a> DirectBuilder<'a> {
             )?;
             self.remaining_trim_work -= replay.work;
             self.trim_repairs.extend(replay.changes);
+        }
+        if self.interior_point_selectors && !self_authored && carrier != "SPHERICAL_SURFACE" && holes.is_empty()
+            && parameter_edges::runs_clockwise(&self.loops[outer], &surface)? {
+            // Some writers turn the only bound of a face around. Nothing else can be meant, and
+            // the neighbours of the face have to agree.
+            for coedge in &mut self.loops[outer].coedges {
+                coedge.pcurve = coedge.pcurve.reverse()?;
+                coedge.reversed = !coedge.reversed;
+            }
+            self.loops[outer].coedges.reverse();
+            self.note_refit(id, "turnBound");
         }
         let mirrored_in_place = self.ap242_composition
             && !preserve_authored_chart

@@ -191,6 +191,12 @@ impl DirectBuilder<'_> {
         Ok(repaired)
     }
 
+    /// How far a curve on a face may lie from its edge at the accuracy that the file declares,
+    /// with a trace for the roundoff of a miss of exactly that size.
+    pub(super) fn declared_agreement_mm(&self) -> f64 {
+        if self.interior_point_selectors { self.tolerance_mm.clamp(1e-5, 1e-2) * (1. + 1e-6) } else { 1e-5 }
+    }
+
     /// The check at the accuracy that the file declares, where it is coarser than the usual one.
     fn agrees_as_declared(
         &self,
@@ -208,7 +214,7 @@ impl DirectBuilder<'_> {
             edge.reversed,
             self.whole_domain_proofs,
             false,
-            self.tolerance_mm.clamp(1e-5, 1e-2),
+            self.declared_agreement_mm(),
         )
     }
 }

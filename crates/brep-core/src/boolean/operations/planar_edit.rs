@@ -461,6 +461,9 @@ pub fn shell_planar(model: &Model, openings: &[usize], thickness: f64) -> Result
     model_from_planes(&cavity_planes, model.tolerance_mm)?;
     let inner = model_from_planes(&planes, model.tolerance_mm)?;
     let mut out = boolean(model, &inner, "difference")?;
+    if out.bodies.is_empty() {
+        return Err(unsupported("The shell leaves no wall of the body"));
+    }
     out.inherit_topology_ids(&[model]);
     out.validate()?;
     Ok(out)

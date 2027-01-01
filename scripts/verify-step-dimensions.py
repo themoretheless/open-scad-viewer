@@ -10,9 +10,13 @@ from pathlib import Path
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TCollection import TCollection_ExtendedString
-from OCP.TDF import TDF_LabelSequence
 from OCP.TDocStd import TDocStd_Document
 from OCP.XCAFDoc import XCAFDoc_Dimension, XCAFDoc_DocumentTool
+
+try:
+    from OCP.collections import Sequence_TDF_Label as Labels
+except ImportError:
+    from OCP.TDF import TDF_LabelSequence as Labels
 
 # Nominal value, lower and upper deviation, faces on the two ends.
 EXPECTED = {
@@ -28,14 +32,14 @@ def dimension(path):
     assert reader.ReadFile(str(path)) == IFSelect_RetDone, f'{path.name} was not read'
     assert reader.Transfer(document), f'{path.name} was not transferred'
     tool = XCAFDoc_DocumentTool.DimTolTool_s(document.Main())
-    labels = TDF_LabelSequence()
+    labels = Labels()
     tool.GetDimensionLabels(labels)
     assert labels.Length() == 1, f'{path.name} has {labels.Length()} dimensions for OpenCascade'
     label = labels.Value(1)
-    found = XCAFDoc_Dimension()
-    assert label.FindAttribute(XCAFDoc_Dimension.GetID_s(), found), f'{path.name} has an empty dimension'
-    size = found.GetObject()
-    first, second = TDF_LabelSequence(), TDF_LabelSequence()
+    assert label.IsAttribute(XCAFDoc_Dimension.GetID_s()), f'{path.name} has an empty dimension'
+    # Set gives the attribute that is there; a copy from FindAttribute knows no label.
+    size = XCAFDoc_Dimension.Set_s(label).GetObject()
+    first, second = Labels(), Labels()
     tool.GetRefShapeLabel_s(label, first, second)
     # Releases of OpenCascade differ in the sign of the lower deviation.
     return size.GetValue(), abs(size.GetLowerTolValue()), size.GetUpperTolValue(), (first.Length(), second.Length())

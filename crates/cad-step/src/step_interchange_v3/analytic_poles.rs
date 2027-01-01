@@ -64,7 +64,7 @@ impl DirectBuilder<'_> {
                 let tolerance = self.tolerance_mm.clamp(1e-10, 1e-2);
                 verify_correspondence_within(&edge.curve, &c.pcurve, s, c.reversed, true, false, tolerance)?
             } else {
-                let tolerance = if self.interior_point_selectors { self.tolerance_mm.clamp(1e-5, 1e-2) } else { 1e-5 };
+                let tolerance = self.declared_agreement_mm();
                 verify_correspondence_within(&edge.curve, &c.pcurve, s, c.reversed, true, false, tolerance)?
             };
             self.remaining_trim_work = self
@@ -86,6 +86,47 @@ impl DirectBuilder<'_> {
     /// A sole VERTEX_LOOP at a pole is the conventional whole sphere.
     /// Both collapsed latitude edges are exact control rows. The meridian
     /// is shared by two opposite uses of the very same spatial edge.
+    /// The loop of a whole face that is closed both ways, such as a ring, and so has no edge
+    /// in the file: once round its chart, along one seam and the other.
+    pub(super) fn ring_chart(&mut self, id: usize, loop_id: usize, vertex_id: usize, s: &Surface) -> Result<usize> {
+        if self.vertex_map.contains_key(&vertex_id) {
+            return Err(refuse("Cannot move a shared VERTEX_LOOP"));
+        }
+        let vertex = self.vertex(vertex_id)?;
+        let corner = &s.control_points[0][0];
+        self.vertices[vertex].point = [corner[0], corner[1], corner[2]];
+        let along_u = Curve {
+            degree: s.degree_u,
+            knots: s.knots_u.clone(),
+            control_points: s.control_points.iter().map(|row| row[0].clone()).collect(),
+            weights: s.weights.iter().map(|row| row[0]).collect(),
+            periodic: false,
+        };
+        let along_v = Curve {
+            degree: s.degree_v,
+            knots: s.knots_v.clone(),
+            control_points: s.control_points[0].clone(),
+            weights: s.weights[0].clone(),
+            periodic: false,
+        };
+        let ([u0, u1], [v0, v1]) = (along_u.domain(), along_v.domain());
+        let first = self.edges.len();
+        for curve in [along_u, along_v] {
+            self.edges.push(Edge { degenerate: false, vertices: [vertex, vertex], curve });
+        }
+        let coedges = vec![
+            Coedge::new(first, false, trace([u0, v0], [u1, v0])?),
+            Coedge::new(first + 1, false, trace([u1, v0], [u1, v1])?),
+            Coedge::new(first, true, trace([u1, v1], [u0, v1])?),
+            Coedge::new(first + 1, true, trace([u0, v1], [u0, v0])?),
+        ];
+        let wire = self.loops.len();
+        self.loops.push(Loop { coedges });
+        self.loop_entity.push(loop_id);
+        self.record_chart(id, "ringVertexLoop", wire, s)?;
+        Ok(wire)
+    }
+
     pub(super) fn sphere_chart(
         &mut self,
         id: usize,
@@ -103,7 +144,8 @@ impl DirectBuilder<'_> {
         let existing = self.vertex_map.contains_key(&vertex_id);
         let supplied = self.vertex(vertex_id)?;
         let point = self.vertices[supplied].point;
-        let matches = |p: &[f64]| distance(p, &point) <= 1e-9;
+        let near = if self.neighbours.is_some() { self.tolerance_mm } else { 1e-9 };
+        let matches = |p: &[f64]| distance(p, &point) <= near;
         let other = self.vertices.len();
         let (a, b, opposite) = match (matches(&south.world), matches(&north.world)) {
             (true, false) => (supplied, other, north.world),

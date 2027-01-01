@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { sketchNodes } from '../app/directDimensions'
 import { useSurfaceBody } from './directModeler/useSurfaceBody'
+import { useReplacedBodies } from './directModeler/useReplacedBodies'
 import { useRetainedFaceSelection } from './directModeler/useRetainedFaceSelection'
 import { isTrackpadPan } from '../render/cameraGestures'
 import FormaRegion from '../components/FormaRegion.svt'
@@ -48,7 +49,7 @@ import solidLayout from '../../forma-studio/project/viewport/solid-workbench.jso
 import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
-  ExpressionShellCheck, SurfacePairChecks, SurfaceDeviationCheck, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, BodyCheckPanel, BodySeamsPanel, SurfaceMapPanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
+  ExpressionShellCheck, SurfacePairChecks, SurfaceDeviationCheck, SurfaceDistanceCheck, StepPmiPanel, DirectEditPanel, RetainedFeaturePanel, SurfaceBodyPanel, SurfaceInspectionPanel, SurfaceShapePanel, BodyCheckPanel, BodySeamsPanel, SmoothBodyPanel, SurfaceMapPanel, MaterialTextureControls, ShellOpeningControls, ProfileBridgeCheck,
   FrozenGraphBodyPanel, SourceGraphG2Preview, SourceBodyFailureNotice, CadDimensionOverlay,
   SolidGcodePanel, SolidLaserPanel, VrControls, SceneVirtualList,
   SketchDimensionPanel, ProfileIntersectionPresentation, CurvePointTrimControls, CurveOffsetPreview,
@@ -764,15 +765,13 @@ const selectedSurfacePair = computed(() => selectedIds.value.length === 2 && sel
 const profileBridgePanel=ref<InstanceType<typeof SurfacePairChecks>|null>(null)
 const frozenBodyPanel=ref<InstanceType<typeof FrozenGraphBodyPanel>|null>(null),frozenBodyDisplay=shallowRef<import('../kernel/frozenGraphBody').FrozenGraphDisplay|null>(null),frozenBodyEdge=ref<number|null>(null)
 function showFrozenBody(value:import('../kernel/frozenGraphBody').FrozenGraphDisplay|null){frozenBodyDisplay.value=value;if(value){mode.value='3d';if(!document.value.sketches.length)sketchPaneOpen.value=false;void nextTick(()=>fit('3d',false,true))}}
-const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,addMeshBody,featureDisplay,showFeature,saveFeature,directEditDisplay,showDirectEdit}=useSurfaceBody(document,commitInWorker,
+const {surfaceBodyDisplay,showSurfaceBody,addSurfaceBody,addMeshBody,addExactBody,featureDisplay,showFeature,saveFeature,directEditDisplay,showDirectEdit}=useSurfaceBody(document,commitInWorker,
   id=>{selection.value=id;extraSelection.value=[];mode.value='3d';sync();fit('3d',true)},
   ()=>{mode.value='3d';fit('3d')})
 /** The new body takes the place of the selected one, which is only hidden. */
-async function replaceWithMesh(mesh:DirectBody['mesh'],name:string){
-  const old=selection.value,done=await addMeshBody(mesh,name)
-  if(done)hiddenIds.value=[...hiddenIds.value,old]
-  return done
-}
+const inPlaceOfSelected=useReplacedBodies(document,selection,hiddenIds)
+const replaceWithMesh=(mesh:DirectBody['mesh'],name:string)=>inPlaceOfSelected(()=>addMeshBody(mesh,name))
+const replaceWithExact=(body:Required<Pick<DirectBody,'mesh'|'brep'>>,name:string)=>inPlaceOfSelected(()=>addExactBody(body,name))
 const surfaceAuditDisplay=shallowRef<import('../kernel/surfaceInspectionGuide').InspectionGuide|null>(null)
 const shapeDisplay=shallowRef<import('../kernel/surfaceShape').ShapeLines|null>(null)
 const shapeNeighbours=computed(()=>(document.value.surfaces??[]).filter(item=>item.id!==selection.value&&!hiddenIds.value.includes(item.id)).slice(0,64))

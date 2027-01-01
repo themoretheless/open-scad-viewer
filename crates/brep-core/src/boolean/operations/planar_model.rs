@@ -154,16 +154,7 @@ pub(crate) struct PlanarBoundary {
 }
 
 pub(crate) fn model_from_polygons(polygons: Vec<Vec<[f64; 3]>>, tolerance: f64) -> Result<Model> {
-    model_from_trimmed_polygons(
-        polygons
-            .into_iter()
-            .map(|outer| PlanarBoundary {
-                outer,
-                holes: vec![],
-            })
-            .collect(),
-        tolerance,
-    )
+    model_from_trimmed_polygons(without_holes(polygons), tolerance)
 }
 
 /// Largest face count a polygon-built result may carry.
@@ -204,6 +195,60 @@ pub(crate) fn model_from_trimmed_polygons(
         }
     })?;
     Ok(model)
+}
+
+/// The result of a Boolean from its faces, which is empty where the solids only touch.
+pub(super) fn model_from_cut_polygons(
+    mut polygons: Vec<PlanarBoundary>,
+    tolerance: f64,
+) -> Result<Model> {
+    normalize_all_rings(&mut polygons, tolerance);
+    drop_empty_pairs(&mut polygons, tolerance);
+    if polygons.is_empty() {
+        return Ok(empty_model(tolerance));
+    }
+    model_from_trimmed_polygons(polygons, tolerance)
+}
+
+/// Whether the faces enclose nothing at all.
+pub(super) fn only_empty_pairs(polygons: &[Vec<[f64; 3]>], tolerance: f64) -> bool {
+    let mut left = without_holes(polygons.to_vec());
+    drop_empty_pairs(&mut left, tolerance);
+    left.is_empty()
+}
+
+pub(super) fn without_holes(polygons: Vec<Vec<[f64; 3]>>) -> Vec<PlanarBoundary> {
+    let plain = |outer| PlanarBoundary {
+        outer,
+        holes: vec![],
+    };
+    polygons.into_iter().map(plain).collect()
+}
+
+/// Two faces with one outline that look away from each other hold nothing between them: this is
+/// what is left where two solids only touch.
+fn drop_empty_pairs(polygons: &mut Vec<PlanarBoundary>, tolerance: f64) {
+    let back_to_back = |p: &PlanarBoundary, q: &PlanarBoundary| {
+        let (p, q, n) = (&p.outer, &q.outer, p.outer.len());
+        n == q.len()
+            && (0..n).any(|k| {
+                (0..n).all(|i| close(p[i], q[(k + n - i) % n], tolerance * VERTEX_WELD_FACTOR))
+            })
+    };
+    let mut i = 0;
+    while i < polygons.len() {
+        let twin = (i + 1..polygons.len()).find(|&j| {
+            polygons[i].holes.is_empty()
+                && polygons[j].holes.is_empty()
+                && back_to_back(&polygons[i], &polygons[j])
+        });
+        if let Some(j) = twin {
+            polygons.remove(j);
+            polygons.remove(i);
+        } else {
+            i += 1;
+        }
+    }
 }
 
 fn normalize_all_rings(polygons: &mut [PlanarBoundary], tolerance: f64) {

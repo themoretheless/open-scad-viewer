@@ -11,12 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 bridge-codec = { workspace = true }
+brep-topology = { workspace = true, features = ["codec"] }
 cad-step = { workspace = true }
 brep-core = { workspace = true, features = ["codec"] }
 brep-intersect = { workspace = true, features = ["codec"] }
 nurbs-core = { workspace = true, features = ["codec"] }
 nurbs-intersect = { workspace = true, features = ["codec"] }
 math-core = { workspace = true }
+subdivision-core = { workspace = true, features = ["codec"] }
 mesh-topology = { workspace = true }
 polygon-core = { workspace = true, features = ["codec"] }
 mesh-query = { workspace = true }

@@ -577,7 +577,8 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
             holes: r[1..].iter().map(|h| points(h)).collect(),
         })
         .collect();
-    let mut result = model_from_trimmed_polygons(boundaries, tolerance)?;
+    // Pieces of one outline may turn out to lie back to back only now that they are joined.
+    let mut result = model_from_cut_polygons(boundaries, tolerance)?;
     result.inherit_topology_ids(&[model]);
     result.validate()?;
     let report = CoplanarMergeReport {

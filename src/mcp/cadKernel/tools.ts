@@ -59,6 +59,10 @@ const descriptions: Record<Name, [string, string]> = {
     'Recheck a sewn chain against the source model',
     'Use first for the original model and second for the sewn candidate. Supply dropped, links and cuts for one operation. Rechecks original and retained spatial curves, vertex merges, pcurves, orientations, tolerances and shell incidence.',
   ],
+  subdivision_to_brep: [
+    'Build a smooth solid from a control cage',
+    'The body follows the corners of the cage as a Catmull-Clark limit surface in bicubic faces; a closed cage gives a solid, an open one a sheet. Face corners run counter-clockwise seen from outside. Edges in sharpEdges, or whose faces turn by more than sharpDegrees, stay sharp; 180 keeps none. The surface is exact except beside vertices where other than four faces meet; accuracy reports the measured distance in mm and the turn at joints in degrees, and can stay above maxDeviationMm.',
+  ],
   brep_check_faces: [
     'Find faces of a solid that go through each other',
     'Looks at every two faces of each body that come near each other. meetings lists pairs that go through or lie on each other away from their common edges, each with a point in mm; at most 32 are named. undecided lists pairs for which work, the number of cells looked at for one pair, was not enough or whose surfaces are not supported. audit is the objection of the audit of a solid, null when there is none. Faces are zero-based indices. An empty list is a numerical check at the tolerance of the model, not a proof.',

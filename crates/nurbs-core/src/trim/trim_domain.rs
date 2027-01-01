@@ -307,6 +307,9 @@ impl Piece {
         })
     }
 }
+/// A plate with twenty holes of twenty-four straight sides still fits.
+const MAX_CURVES: usize = 1024;
+
 struct PreparedCurve {
     pieces: Vec<Piece>,
     loop_index: usize,
@@ -337,8 +340,8 @@ impl TrimDomain {
             "Trim-domain loops must be nonempty",
         )?;
         let total_curves = loops.iter().map(Vec::len).sum::<usize>();
-        if total_curves > 256 {
-            return Err(resource("Trim domain exceeds 256 curves"));
+        if total_curves > MAX_CURVES {
+            return Err(resource("Trim domain exceeds 1024 curves"));
         }
         let mut curves = Vec::with_capacity(total_curves);
         let mut joins = Vec::with_capacity(total_curves);

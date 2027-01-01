@@ -264,6 +264,7 @@ version = "0.1.0"
 dependencies = [
  "brep-core",
  "brep-intersect",
+ "brep-topology",
  "bridge-codec",
  "cad-step",
  "math-core",
@@ -275,6 +276,7 @@ dependencies = [
  "nurbs-intersect",
  "polygon-core",
  "sha2",
+ "subdivision-core",
  "value-codec",
 ]
 

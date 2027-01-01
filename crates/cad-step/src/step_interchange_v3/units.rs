@@ -166,9 +166,9 @@ pub(super) fn uncertainty_mm(
     context_uncertainty_mm(entities, reachable, true)
 }
 
-/// Tolerance for a file whose geometry misses its own declared accuracy by a little.
-pub(super) fn widened_mm(declared: f64) -> f64 {
-    (declared * 10.).min(MAX_TOLERANCE_MM)
+/// Tolerance for a file whose geometry misses its own declared accuracy.
+pub(super) fn widened_mm(declared: f64, times: f64) -> f64 {
+    (declared * times).min(MAX_TOLERANCE_MM)
 }
 
 /// As `uncertainty_mm`, but a file coarser than the kernel admits is held to the

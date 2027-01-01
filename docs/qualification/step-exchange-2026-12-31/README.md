@@ -26,6 +26,44 @@ The two others are wrong themselves:
 
 The app shows the result after an import: that the numbers agree, or both of them.
 
+## Files that miss their own accuracy
+
+A writer may state 1e-7 mm while its vertices lie further from its curves. Such a file is tried
+again with coarser tolerances, up to 0.01 mm and never coarser than a thousandth of the part.
+Every curve on a face is compared with the space curve of its edge at 36 places, and the way it
+takes between them is looked at too:
+
+- all agree within 0.001 mm, or within the accuracy that the file states if that is larger: the
+  curves on the faces are left out, the space curves decide, and the tolerance grows up to 0.01 mm.
+  The report says `geometry.surface_curves_rebuilt`;
+- one is off by more than that but by no more than 0.01 mm: the file has to open as it is written,
+  with the tolerance grown to cover the difference. The report says `geometry.tolerance_widened`.
+  If that fails and nothing is off by more than 0.003 mm, the curves on the faces are left out;
+- some could not be compared: the same, but only when a vertex misses its curve;
+- one runs further apart, the other way round, or out of its surface, or a vertex is more than 0.1 mm from
+  its curve: the file is refused and the edge is named.
+
+Tried with files that plain OpenCascade 8 writes: 74 of 76 bodies open, 34 did before. The files
+are cylinders, cones, balls and tori, cut and bored, also turned in space and with vertices moved
+by up to 0.009 mm. Still refused: edges on a `HYPERBOLA` (a cone cut along its axis).
+
+A seam that lies beside its surface by more than half of the tolerance needs a coarser one, so no
+strip of the face is lost. A face whose only bound is written the wrong way round is turned when
+its neighbours agree; the report says `turnBound`.
+
+Bodies written as splines throughout were tried too, whole and cut by planes: 192 of 210 files open
+with the volume that OpenCascade gives. `SURFACE_OF_LINEAR_EXTRUSION` and `SURFACE_OF_REVOLUTION`
+of a spline are read exactly; those of a line, a circle or an ellipse are refused.
+The importer closes the tip of a cone that is a spline, and reads edges that take a part of a closed
+spline, also across its start. Of 1366 prisms and turned bodies of closed splines with uniform and
+uneven knots, whole, cut and drilled, 1348 open; 898 of them have faces simple enough for an exact
+reference and all of those agree with it. Rebuilt curves on faces are
+accurate to 1e-5 mm wherever that is possible, not only to the tolerance of the file. Still
+refused: most balls written as splines, and balls with a hole that goes through beside the centre.
+A ring of a closed spline whose only face has no edge gets its two seams (`ringVertexLoop`). A file
+whose bodies state different accuracies opens with the finest of them at which every body holds
+together.
+
 ## Negative examples
 
 `crates/cad-step/src/tests/step_semantic_metadata.rs` and

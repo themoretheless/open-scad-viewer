@@ -194,7 +194,7 @@ export function packGeometryKernel(wasm, output, publicWasm) {
     header.writeUInt32LE(compressed.length + (streams[i].filtered ? 0x80000000 : 0), 9 + 8 * i)
   })
   const packed = Buffer.concat([header, ...streams.map(stream => stream.compressed)])
-  if (packed.length - 4 > 8 * 1024 * 1024) throw new Error('Geometry WASM exceeds compressed input limit')
+  if (packed.length - 4 > 9 * 1024 * 1024) throw new Error('Geometry WASM exceeds compressed input limit')
   const bytes = encodeSeptBase118(packed)
   writeFileSync(resolve(output, 'kernel_bg.wasm'), wasm)
   writeFileSync(resolve(publicWasm, 'geometry-kernel.wasm'), wasm)

@@ -22,6 +22,11 @@ solid validity. Refined patches retain original face IDs for selection.
 
 Reference: https://graphics.pixar.com/people/derose/publications/Geri/paper.pdf
 
+`Cage::limit_faces` gives the limit surface as bicubic spline faces with sharp edges and
+corners, measures how far the patches beside extraordinary vertices are from it and names
+the pieces that make one flat face. `Cage::from_triangles` makes a cage of the flat groups of a
+triangle mesh and names its steep edges. See docs/design/smooth-bodies-2026-12-31.md.
+
 `Cage::from_mesh` imports welded triangle topology. `reconstruct(mesh,iterations)`
 fits the control positions to original-vertex samples at one subdivision step,
 with backtracking and a separate sampled geometric-deviation report. This does

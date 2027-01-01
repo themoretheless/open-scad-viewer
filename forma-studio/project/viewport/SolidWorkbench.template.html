@@ -1013,6 +1013,7 @@
           <template #width><CadQuantityInput :unit="editorUnit" :model-value="selectedSlot.width" :locale="locale" :min=".02" :max="1000000" :aria-label="lengthLabel('Ширина выбранного паза, мм','Selected slot width, mm')" @update:model-value="value=>editSlot({width:value})" /></template>
         </FormaRegion>
       </section>
+      <SmoothBodyPanel v-if="selectedBody && selectedIds.length===1" :mesh="selectedBody.mesh" :name="selectedBody.name" :active="props.open&&!commandActive" :ru="ru" :add="replaceWithExact" />
       <section v-if="selectedBody" class="body-diagnostics" :aria-label="label('Измерения','Measurements')">
         <button @click="measurementOpen=!measurementOpen" :aria-pressed="measurementOpen">{{ label('Измерения','Measurements') }}</button>
         <template v-if="measurementOpen">

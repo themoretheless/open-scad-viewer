@@ -8,6 +8,9 @@ const MET: f64 = 1e-10;
 /// A larger share of the chart is a pole or a gap, not an inaccuracy.
 const LARGEST_SHARE: f64 = 1e-3;
 
+/// A seam that leans out of the chart by more is not a seam that was missed.
+const LARGEST_LEAN: f64 = 1e-2;
+
 struct Axis {
     low: f64,
     high: f64,
@@ -68,7 +71,12 @@ pub(super) fn unroll_loop(coedges: &mut [Coedge], surface: &Surface) {
     if gaps.len() > 1 {
         return;
     }
-    let first = gaps.first().map_or(0, |gap| gap + 1);
+    // A loop that goes round a tip runs down to it and back along one edge.
+    let turn = (0..n).find(|&i| {
+        let (here, next) = (&coedges[i], &coedges[(i + 1) % n]);
+        n > 2 && here.edge == next.edge && here.reversed != next.reversed
+    });
+    let first = gaps.first().copied().or(turn).map_or(0, |gap| gap + 1);
     for step in 1..n {
         let (before, at) = ((first + step - 1) % n, (first + step) % n);
         let end = coedges[before].pcurve.control_points[coedges[before].pcurve.control_points.len() - 1].clone();
@@ -97,6 +105,72 @@ pub(super) fn unroll_loop(coedges: &mut [Coedge], surface: &Surface) {
             }
         }
     }
+}
+
+/// Vertices beside the seam of a closed face lean its seam edge a little out of the chart.
+/// Everything as near to the seam as the furthest of it goes onto the seam, when the curves still
+/// follow their edges. Left as it is, a strip
+/// of the face would lie outside of the chart, so then the file needs a coarser tolerance.
+pub(super) fn settle_seam(coedges: &mut [Coedge], edges: &[Edge], surface: &Surface, tolerance_mm: f64) -> Result<()> {
+    // Only a face that closes along an edge has a seam there: the loop runs along that edge twice,
+    // one turn apart. Any other loop just crosses the seam, and a sector ends beside it.
+    let has_seam = |k: usize, span: f64| {
+        let place = |c: &Coedge| {
+            let points = &c.pcurve.control_points;
+            points.iter().map(|p| p[k]).sum::<f64>() / points.len() as f64
+        };
+        coedges.iter().enumerate().any(|(i, one)| {
+            let mut twins = coedges[..i].iter().filter(|other| other.edge == one.edge);
+            twins.any(|other| ((place(one) - place(other)).abs() - span).abs() <= LARGEST_LEAN * span)
+        })
+    };
+    let axes = axes(surface);
+    let seams = [0, 1].map(|k| axes[k].closed && has_seam(k, axes[k].high - axes[k].low));
+    for (k, axis) in axes.iter().enumerate().filter(|&(k, _)| seams[k]) {
+        let points = || coedges.iter().flat_map(|c| &c.pcurve.control_points);
+        let out = points().map(|p| (axis.low - p[k]).max(p[k] - axis.high)).fold(0_f64, f64::max);
+        let span = axis.high - axis.low;
+        if out == 0. || out > LARGEST_LEAN * span {
+            continue;
+        }
+        // A loop that starts beside the seam and goes round once ends as far behind it. It may
+        // stay there when its curves do not follow it onto the seam.
+        let (min, max) = points().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[k]), hi.max(p[k])));
+        let round = [min, max].iter().all(|end| points().filter(|p| (p[k] - end).abs() <= 1e-9 * span).count() > 1);
+        let whole_turn = round && (max - min - span).abs() <= 1e-9 * span;
+        let border = |x: f64| [axis.low, axis.high].into_iter().find(|b| (x - b).abs() <= 2. * out);
+        let mut settled = coedges.to_vec();
+        let mut proof = Ok(());
+        for coedge in &mut settled {
+            let mut moved = false;
+            for p in &mut coedge.pcurve.control_points {
+                if let Some(to) = border(p[k]) && p[k] != to {
+                    p[k] = to;
+                    moved = true;
+                }
+            }
+            if moved && proof.is_ok() {
+                proof = follows(coedge, &edges[coedge.edge].curve, surface, tolerance_mm);
+            }
+        }
+        match proof {
+            Ok(()) => coedges.clone_from_slice(&settled),
+            Err(_) if whole_turn => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// A curve on a face that was moved must still agree with its edge, as a written copy will be read.
+fn follows(coedge: &Coedge, edge: &Curve, surface: &Surface, tolerance_mm: f64) -> Result<()> {
+    const WORK: usize = 20_000;
+    let within = tolerance_mm * (1. - 1e-3);
+    let proof = nurbs_core::curve_surface_agreement::verify(edge, &coedge.pcurve, surface, coedge.reversed, within, WORK)?;
+    if proof.status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
+        return Err(refuse("a seam edge leaves its curve when it is laid onto the seam of its face"));
+    }
+    Ok(())
 }
 
 /// Move the ends of neighbouring curves to a common point. `rebuilt[i]` tells whether the

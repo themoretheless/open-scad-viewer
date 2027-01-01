@@ -101,6 +101,7 @@ pub(crate) fn execute_text_value(source: &str) -> Value {
                 "polygon_loft",
                 "triangle_mesh",
                 "subdivision",
+                "subdivision_cage",
                 "sdf_sphere",
                 "sdf_box",
                 "sdf_torus",

@@ -34,6 +34,7 @@ export interface CadTrimRepair {
     | 'rebuildPCurve'
     | 'coneApex'
     | 'sphereVertexLoop'
+    | 'ringVertexLoop'
     | 'spherePole'
     | 'alignAnalyticSeam'
     | 'ellipticCylinderSection'
@@ -44,6 +45,7 @@ export interface CadTrimRepair {
     /** The file missed its faces by more than it declares; the edge or vertex was computed again. */
     | 'refitEdge'
     | 'refitVertex'
+    | 'turnBound'
   chartOrigin: number | null
   agreementCells: number
 }

@@ -207,6 +207,19 @@ export const cadKernelFixtures: Record<string, ToolMatrixFixture> = {
   brep_close_gaps: fixture({ model: cuttingSheet, maxGapMm: 0.1, maxMoveMm: 0.4 }),
   brep_fill_holes: fixture({ model: cuttingSheet, join: 'best' }),
   brep_check_faces: fixture({ model: cuttingSheet }),
+  subdivision_to_brep: fixture({
+    cage: {
+      vertices: [0, 1, 2, 3, 4, 5, 6, 7].map(i => [(i & 1) * 10, ((i >> 1) & 1) * 10, (i >> 2) * 10]),
+      faces: [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+      ],
+    },
+  }),
   brep_verify_sewn_chain: {
     get validArgs() {
       return JSON.parse(readFileSync(new URL('../fixtures/cad-kernel/adjacent-sheets.json', import.meta.url), 'utf8'))

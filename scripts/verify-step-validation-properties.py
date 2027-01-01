@@ -10,17 +10,24 @@ import json
 import sys
 from pathlib import Path
 
+import OCP
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TCollection import TCollection_ExtendedString
-from OCP.TDF import TDF_LabelSequence
 from OCP.TDocStd import TDocStd_Document
 from OCP.XCAFDoc import XCAFDoc_Area, XCAFDoc_Centroid, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool, XCAFDoc_Volume
 
+try:
+    from OCP.collections import Sequence_TDF_Label as Labels
+except ImportError:
+    from OCP.TDF import TDF_LabelSequence as Labels
+
 RELATIVE = 1e-6
 UNITS = {'mm': 1.0, 'm': 1000.0, 'inch': 25.4}
+# From release 8 on the reader gives volume and area in millimetres, before in the unit of the file.
+CONVERTED = int(OCP.__version__.split('.')[0]) >= 8
 
 
 def attribute(label, kind):
@@ -34,7 +41,7 @@ def read(path):
     reader.SetPropsMode(True)
     assert reader.ReadFile(str(path)) == IFSelect_RetDone, f'{path.name} was not read'
     assert reader.Transfer(document), f'{path.name} was not transferred'
-    labels = TDF_LabelSequence()
+    labels = Labels()
     XCAFDoc_DocumentTool.ShapeTool_s(document.Main()).GetFreeShapes(labels)
     assert labels.Length() == 1, f'{path.name} has {labels.Length()} products'
     label = labels.Value(1)
@@ -52,7 +59,8 @@ def read(path):
 
 
 def differences(row, unit):
-    # The reader converts the point to millimetres and keeps the other numbers in the unit of the file.
+    # The reader always converts the point to millimetres.
+    unit = 1.0 if CONVERTED else unit
     stated, measured = row['stated'], row['measured']
     size = measured['area'] ** 0.5
     checks = dict(

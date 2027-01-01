@@ -179,7 +179,7 @@ import {
   meshToSubdivision,
   tessellateNurbsPatches,
 } from '../../kernel/geometry/reconstruction'
-import { tessellateSubdivision } from '../../kernel/geometry/subdivision'
+import { meshToCage, subdivisionToBrep, tessellateSubdivision } from '../../kernel/geometry/subdivision'
 
 import { buildNativePrimitive } from './buildNativePrimitive'
 import { createDirectEdits } from './directEdits'
@@ -3315,6 +3315,21 @@ export function createOwnNurbsResolver(
             const v = get(n.input)
             if (v.kind !== 'subdivision') throw new Error('Expected subdivision cage')
             result = { kind: 'mesh', data: tessellateSubdivision(v.data, n.levels) }
+            break
+          }
+          case 'subdivision_cage':
+            result = { kind: 'subdivision', data: { vertices: n.vertices, faces: n.faces } }
+            break
+          case 'subdivision_to_brep': {
+            const v = get(n.input)
+            if (v.kind !== 'subdivision' && v.kind !== 'mesh') throw new Error('Expected a subdivision cage or a mesh')
+            const cage = v.kind === 'mesh' ? meshToCage(v.data, 180).cage : v.data
+            const { model, accuracy, sharpEdges } = subdivisionToBrep(cage, {
+              sharpDegrees: n.sharp_degrees,
+              maxDeviationMm: n.max_deviation,
+            })
+            reconstructionReports[key] = { kind: 'smooth_limit_surface', sharpEdges, ...accuracy }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'mesh_to_nurbs':

@@ -45,6 +45,24 @@ pub(super) fn clamped(k: &[f64], p: usize) -> bool {
         && k[k.len() - p - 1] == k[k.len() - 1]
 }
 
+/// The two rims of a closed patch are one row of poles, apart by the rounding of the writer.
+pub(super) fn close_rounded_seams(s: &mut Surface) {
+    const ROUNDING_MM: f64 = 1e-9;
+    let near = |p: &[f64], q: &[f64]| p.iter().zip(q).fold(0_f64, |sum, (x, y)| sum.hypot(x - y)) <= ROUNDING_MM;
+    let alike = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs();
+    let (nu, nv) = (s.control_points.len(), s.control_points[0].len());
+    if (0..nv).all(|j| near(&s.control_points[0][j], &s.control_points[nu - 1][j]) && alike(s.weights[0][j], s.weights[nu - 1][j])) {
+        s.control_points[nu - 1] = s.control_points[0].clone();
+        s.weights[nu - 1] = s.weights[0].clone();
+    }
+    if (0..nu).all(|i| near(&s.control_points[i][0], &s.control_points[i][nv - 1]) && alike(s.weights[i][0], s.weights[i][nv - 1])) {
+        for (row, weights) in s.control_points.iter_mut().zip(&mut s.weights) {
+            row[nv - 1] = row[0].clone();
+            weights[nv - 1] = weights[0];
+        }
+    }
+}
+
 /// Active intervals of an already validated tensor-product basis.
 pub(crate) fn limits(s: &Surface) -> ([f64; 2], [f64; 2]) {
     (

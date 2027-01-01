@@ -15,6 +15,8 @@ pub struct Cage {
     pub vertices: Vec<Point>,
     pub faces: Vec<Vec<usize>>,
 }
+pub mod from_mesh;
+pub mod limit_faces;
 pub mod quad_surface;
 #[derive(Clone, Debug)]
 pub struct Refined {

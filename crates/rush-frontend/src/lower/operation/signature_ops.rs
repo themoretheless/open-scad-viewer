@@ -81,6 +81,7 @@ const MODIFIER_OPS: &[&str] = &[
     "mesh_to_sdf",
     "mesh_to_subdivision",
     "subdivision_tessellate",
+    "subdivision_to_brep",
     "mesh_to_nurbs",
     "mesh_fit_nurbs",
     "nurbs_patches_tessellate",

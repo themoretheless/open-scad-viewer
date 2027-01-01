@@ -35,6 +35,7 @@ import { validContactQualification } from '../nurbsOffsetContactQualification'
 import { validOffsetDeviation } from '../nurbsOffsetDeviation'
 import { validSurfaceDeviation } from '../surfaceDeviation'
 import { validSurfaceBlend } from '../surfaceBlend'
+import { validSmoothBody } from '../smoothBody'
 import { validEnvelopeFit } from '../nurbsOffsetEnvelopeFit'
 import { validProfileBridgeChordReport } from '../nurbsProfileBridgeChords'
 import { validBoundaryAgreement } from '../solidBoundaryAgreement'
@@ -151,6 +152,7 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   offsetDeviation: (job, value) => validOffsetDeviation(job.options, value),
   surfaceDeviation: (job, value) => validSurfaceDeviation(job.parts, value),
   surfaceBlend: (_job, value) => validSurfaceBlend(value),
+  smoothBody: (_job, value) => validSmoothBody(value),
   offsetContactTangent: (job, value) => validOffsetContact(job, value, mainSolidResult),
   offsetSourceBoundary: (job, value) => validOffsetContact(job, value, mainSolidResult),
   trimmedOffsetContactBand: (job, value) => validOffsetContact(job, value, mainSolidResult),

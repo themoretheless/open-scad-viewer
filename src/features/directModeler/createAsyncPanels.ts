@@ -16,6 +16,7 @@ const SurfaceBodyPanel = defineAsyncComponent(() => import('../../components/Sur
 const SurfaceInspectionPanel = defineAsyncComponent(() => import('../../components/SurfaceInspectionPanel.svt'))
 const SurfaceMapPanel = defineAsyncComponent(() => import('../../components/SurfaceMapPanel.svt'))
 const BodyCheckPanel = defineAsyncComponent(() => import('../../components/BodyCheckPanel.svt'))
+const SmoothBodyPanel = defineAsyncComponent(() => import('../../components/SmoothBodyPanel.svt'))
 const BodySeamsPanel = defineAsyncComponent(() => import('../../components/BodySeamsPanel.svt'))
 const SurfaceShapePanel = defineAsyncComponent(() => import('../../components/SurfaceShapePanel.svt'))
 const MaterialTextureControls = defineAsyncComponent(() => import('../../components/MaterialTextureControls.svt'))
@@ -69,6 +70,7 @@ const panels = {
   SurfaceInspectionPanel,
   BodyCheckPanel,
   BodySeamsPanel,
+  SmoothBodyPanel,
   SurfaceMapPanel,
   SurfaceShapePanel,
   MaterialTextureControls,

@@ -99,10 +99,6 @@ pub fn certify_graph_box_boolean(
             }
         }
     }
-    let boundary = crate::boundary_agreement::verify_with_exact(source, 100000, 1000000)?;
-    if !boundary.agreement.complete {
-        return Err(fail("graph/box original boundary agreement is unproved"));
-    }
     // Positive source weights and the exact convex-hull property exclude
     // every original point from the tool roof and everything above it.
     for f in &source.faces {
@@ -145,6 +141,11 @@ pub fn certify_graph_box_boolean(
     // Stronger than the pocket swept-volume exclusion: prevents another
     // source component above this face from being missed inside the tool.
     bounds::other_faces_avoid(source, source_face, &column, &mut work)?;
+    // The longest check comes last: a face that does not fit is refused without it.
+    let boundary = crate::boundary_agreement::verify_with_exact(source, 100000, 1000000)?;
+    if !boundary.agreement.complete {
+        return Err(fail("graph/box original boundary agreement is unproved"));
+    }
     let mut floor = upper.clone();
     for p in floor.control_points.iter_mut().flatten() {
         p[2] = b[2][0];

@@ -5,6 +5,7 @@ import { restoreFrozenGraphBody, displayFrozenGraphBody } from './frozenGraphBod
 import { inspectNurbsOffsetDeviation } from './nurbsOffsetDeviation'
 import { measureSurfaceDeviation } from './surfaceDeviation'
 import { blendSurfaces } from './surfaceBlend'
+import { smoothBody } from './smoothBody'
 import { createSourceGraphG2Preview } from './sourceGraphG2Preview'
 import { createG2RunoutSurface } from './geometricG2'
 import { executeDirectTransaction } from '../app/directTransactions'
@@ -272,6 +273,8 @@ async function execute(
       return measureSurfaceDeviation(job.options)
     case 'surfaceBlend':
       return blendSurfaces(job.options)
+    case 'smoothBody':
+      return smoothBody(job.options)
     case 'offsetDeviation':
       return inspectNurbsOffsetDeviation(job.options)
     case 'offsetContactBand':

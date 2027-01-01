@@ -70,6 +70,9 @@ pub(crate) fn model_from_planes(planes: &[Plane], tolerance: f64) -> Result<Mode
         });
         polygons.push(face);
     }
+    if only_empty_pairs(&polygons, tolerance) {
+        return Err(failed("Operation collapses the solid"));
+    }
     model_from_polygons(polygons, tolerance)
 }
 
@@ -210,7 +213,7 @@ pub(crate) fn convex_boolean(a: &Model, b: &Model, operation: &str) -> Result<Mo
     if polygons.is_empty() {
         return Model::empty(a.tolerance_mm.max(b.tolerance_mm));
     }
-    let mut result = model_from_polygons(polygons, tolerance)?;
+    let mut result = model_from_cut_polygons(without_holes(polygons), tolerance)?;
     result.inherit_topology_ids(&[a, b]);
     result.validate()?;
     Ok(result)
@@ -404,7 +407,7 @@ pub(crate) fn planar_boolean(a: &Model, b: &Model, operation: &str) -> Result<Mo
     if polygons.is_empty() {
         return Model::empty(a.tolerance_mm.max(b.tolerance_mm));
     }
-    let mut result = model_from_polygons(polygons, tolerance)?;
+    let mut result = model_from_cut_polygons(without_holes(polygons), tolerance)?;
     result.inherit_topology_ids(&[a, b]);
     result.validate()?;
     Ok(result)

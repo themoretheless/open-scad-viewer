@@ -140,6 +140,7 @@ describe('OpenSCAD MCP server', () => {
         'brep_close_gaps',
         'brep_fill_holes',
         'brep_check_faces',
+        'subdivision_to_brep',
         'brep_verify_sewn_chain',
         'cad_parse_quantity',
         'brep_inspect_defects',

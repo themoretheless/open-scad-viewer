@@ -261,8 +261,8 @@ impl Surface {
         let domain_v = [self.knots_v[self.degree_v], self.knots_v[self.control_points[0].len()]];
         let outside = |value: f64, domain: [f64; 2]| value < domain[0] || value > domain[1];
         self.evaluate_validated(
-            Self::wrapped_parameter(outside(u, domain_u) && self.closed_u(), u, domain_u),
-            Self::wrapped_parameter(outside(v, domain_v) && self.closed_v(), v, domain_v),
+            Self::wrapped_parameter(outside(u, domain_u) && (self.periodic_u || self.closed_u()), u, domain_u),
+            Self::wrapped_parameter(outside(v, domain_v) && (self.periodic_v || self.closed_v()), v, domain_v),
         )
     }
     pub fn evaluate_validated(&self, u: f64, v: f64) -> Result<Evaluation> {

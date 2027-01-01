@@ -68,7 +68,7 @@ function buildNurbsReport(
   const extendedGeometry = compiled.document.nodes.some(
     n =>
       n.op.startsWith('polygon_') ||
-      n.op === 'subdivision' ||
+      n.op.startsWith('subdivision') ||
       n.op === 'triangle_mesh' ||
       n.op.startsWith('mesh_to_') ||
       n.op === 'mesh_fit_nurbs' ||

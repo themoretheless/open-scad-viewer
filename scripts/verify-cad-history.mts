@@ -370,11 +370,12 @@ function checkPmi(run: Query) {
   assert.deepEqual(run(op, { action: 'read', text: placed.text }).report, placed.report)
   run(op, { action: 'annotate', text, tolerances: [{ ...flat, datums: parallel.datums }] }, false)
   run(op, { action: 'presentation', text: added.text, layouts: [layouts[1], layouts[1]], heightMm: 1 }, false)
-  const invalid = added.text.replace('#10,#499)', '#10,(#499,#490))')
-  const { report: ambiguous } = run(op, { action: 'read', text: invalid })
-  assert.equal(ambiguous.error.kind, 'DanglingFace')
-  assert.deepEqual(ambiguous.faceIds, plain.faceIds)
-  assert.equal(ambiguous.pmi, null)
+  const twoFaces = added.text.replace('#10,#499)', '#10,(#499,#490))')
+  const { report: both } = run(op, { action: 'read', text: twoFaces })
+  assert.deepEqual(both.faceIds, plain.faceIds)
+  // A requirement on two faces keeps both of them.
+  assert.equal(both.error, null)
+  assert.equal(both.pmi.tolerances[0].faceIds.length, 2)
 }
 
 function checkRidgeCorner(run: Query) {

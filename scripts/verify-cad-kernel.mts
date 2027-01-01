@@ -143,6 +143,7 @@ for (const name of [
   'brep_close_gaps',
   'brep_fill_holes',
   'brep_check_faces',
+  'subdivision_to_brep',
   'brep_verify_sewn_chain',
   'brep_qualify_closed',
   'brep_rebuild_material',
@@ -154,6 +155,7 @@ for (const name of [
   const answer = run(name, payload)
   if (name === 'brep_classify_point') assert.equal(answer.location, 'inside')
   if (name === 'brep_ray_material') assert(answer.segmentLengthMm[0] <= 4 && answer.segmentLengthMm[1] >= 4)
+  if (name === 'subdivision_to_brep') assert.deepEqual([answer.model.faces.length, answer.model.bodies.length], [6, 1])
   if (name === 'nurbs_analytic_section') assert.equal(answer.report.components.length, 4)
 }
 const partitionInput = inputs.brep_partition_face.parse(cadKernelFixtures.brep_partition_face.validArgs)

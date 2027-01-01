@@ -54,6 +54,7 @@ mod cad_profile_dimensions;
 mod cad_display;
 mod step_lod0;
 mod step_scene;
+mod subdivision_body;
 mod cad_draft;
 mod cad_edge_edit;
 mod cad_full_round_exact;

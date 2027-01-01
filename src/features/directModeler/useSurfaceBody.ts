@@ -34,6 +34,8 @@ export function useSurfaceBody(
     return addBody({ name, mesh, brep }, signal)
   }
   const addMeshBody = (mesh: DirectBody['mesh'], name: string) => addBody({ name, mesh }, new AbortController().signal)
+  const addExactBody = (body: Required<Pick<DirectBody, 'mesh' | 'brep'>>, name: string) =>
+    addBody({ name, mesh: body.mesh, brep: body.brep }, new AbortController().signal)
   async function addBody(body: Omit<DirectBody, 'id'>, signal: AbortSignal) {
     const base = document.value
     const id = crypto.randomUUID()
@@ -96,6 +98,7 @@ export function useSurfaceBody(
     showSurfaceBody,
     addSurfaceBody,
     addMeshBody,
+    addExactBody,
     featureDisplay,
     showFeature,
     saveFeature,

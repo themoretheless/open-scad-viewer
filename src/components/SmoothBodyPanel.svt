@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import {computed,ref,toRaw} from 'svet'
+import type {PolygonMesh} from '../kernel/geometry/polygon'
+import type {SmoothBody,SmoothBodyOptions} from '../kernel/smoothBody'
+import {useSmoothBody} from '../app/useSmoothBody'
+const props=defineProps<{mesh:PolygonMesh;name:string;active:boolean;ru:boolean;add:(body:Pick<SmoothBody,'mesh'|'brep'>,name:string)=>Promise<boolean>}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const opened=ref(false),keepSharp=ref(false),sharp=ref(60),deviation=ref(.01),saving=ref(false),refused=ref('')
+const goodAngle=computed(()=>!keepSharp.value||Number.isFinite(sharp.value)&&sharp.value>=0&&sharp.value<=180)
+const goodSize=computed(()=>Number.isFinite(deviation.value)&&deviation.value>=1e-6&&deviation.value<=10)
+const options=computed<SmoothBodyOptions|undefined>(()=>opened.value&&goodAngle.value&&goodSize.value
+ ?{mesh:toRaw(props.mesh),sharpDegrees:keepSharp.value?sharp.value:180,maxDeviationMm:deviation.value}:undefined)
+const {result,pending,error,run,cancel}=useSmoothBody(options,computed(()=>props.active&&opened.value))
+const reason=computed(()=>{
+ const text=error.value
+ if(!text)return ''
+ if(text.includes('SMOOTH_BODY_OPEN'))return label('Сетка не замкнута. Сначала закройте её отверстия.','The mesh is not closed. Close its holes first.')
+ if(text.includes('fold over themselves'))return label('Гладкие грани складываются: обычно скругление длинной стороны доходит до отверстия или внутреннего угла. Измените угол острых рёбер.','The smooth faces fold: usually the rounding of a long side reaches a hole or an inward corner. Change the angle of sharp edges.')
+ if(text.includes('runs across another outline'))return label('Край отверстия пересекает скруглённый контур детали. Отодвиньте отверстие от угла или оставьте этот угол острым.','The outline of a hole crosses the rounded outline of the part. Move the hole away from the corner, or keep that corner sharp.')
+ if(text.includes('faces inwards'))return label('Часть сетки вывернута наружу внутренней стороной или это полость. Такое тело не строится.','A part of the mesh faces inwards or is a cavity. Such a body is not built.')
+ if(text.includes('smooth body takes at most 2048'))return label('Тело получилось бы больше 2048 граней: каждая грань сетки не с четырьмя углами даёт столько граней, сколько у неё углов. Упростите сетку, примерно до 680 треугольников.','The body would have more than 2048 faces: a mesh face without four corners gives as many faces as it has corners. Simplify the mesh, to about 680 triangles.')
+ if(/12000|50000|budget/i.test(text))return label('Сетка слишком подробная: каркас держит до 12 000 граней. Упростите сетку.','The mesh is too detailed: a cage takes up to 12,000 faces. Simplify the mesh.')
+ if(/without area|degenerate|manifold|fan|control/i.test(text))return label('Сетка не годится для каркаса: у неё есть вырожденные треугольники или рёбра с лишними гранями. Сначала исправьте сетку.','The mesh cannot be a cage: it has triangles without area or edges with extra faces. Repair it first.')
+ return label('Гладкое тело не построено.','The smooth body was not built.')
+})
+const shown=(x:number)=>x<1e-9?'0':String(Number(x.toPrecision(2)))
+const far=computed(()=>!!result.value&&result.value.accuracy.distanceMm>deviation.value)
+const creased=computed(()=>!!result.value&&result.value.accuracy.seamDegrees>1)
+async function create(){
+ const r=result.value
+ if(!r||saving.value)return
+ saving.value=true;refused.value=''
+ try{if(await props.add({mesh:r.mesh,brep:r.brep},`${props.name} ${label('(гладкое)','(smooth)')}`))opened.value=false}
+ catch(cause){refused.value=cause instanceof Error?cause.message:String(cause)}
+ finally{saving.value=false}
+}
+</script>
+<template>
+ <section class="body-diagnostics smooth" data-testid="smooth-body" @keydown.esc.stop.prevent="cancel">
+  <button type="button" :aria-expanded="opened" @click="opened=!opened">{{ label('Гладкое тело по сетке','Smooth body from the mesh') }}</button>
+  <div v-if="opened">
+   <small>{{ label('Сетка становится каркасом: тело плавно следует её углам и получается меньше её. Плоские участки сетки берутся как одна грань.','The mesh becomes a cage: the body follows its corners smoothly and is smaller than it. Flat parts of the mesh are taken as one face.') }}</small>
+   <label><span>{{ label('Оставить острые рёбра','Keep sharp edges') }}</span><input v-model="keepSharp" type="checkbox"></label>
+   <label v-if="keepSharp">{{ label('Острые, если излом больше, °','Sharp above a turn of, °') }}<input v-model.number="sharp" type="number" min="0" max="180" step="5" :aria-invalid="!goodAngle"></label>
+   <label>{{ label('Отклонение, мм','Deviation, mm') }}<input v-model.number="deviation" type="number" min=".000001" max="10" step=".001" :aria-invalid="!goodSize"></label>
+   <small v-if="!goodAngle" role="alert">{{ label('Введите угол от 0 до 180.','Enter an angle from 0 to 180.') }}</small>
+   <small v-if="!goodSize" role="alert">{{ label('Введите отклонение от 0,000001 до 10 мм.','Enter a deviation from 0.000001 to 10 mm.') }}</small>
+   <button v-if="!pending" type="button" :disabled="!options||!active" @click="run">{{ label('Рассчитать','Calculate') }}</button>
+   <button v-else type="button" @click="cancel">{{ label('Отменить · Esc','Cancel · Esc') }}</button>
+   <p v-if="pending" role="status">{{ label('Строю гладкие грани…','Building the smooth faces…') }}</p>
+   <p v-if="reason" role="alert">{{ reason }}</p>
+   <template v-if="result">
+    <output data-testid="smooth-body-accuracy">{{ label('Граней: ','Faces: ') }}{{ result.brep.faces.length }}. <template v-if="result.accuracy.replacedCorners">{{ label('Измерено отклонение','Measured deviation') }} {{ shown(result.accuracy.distanceMm) }} {{ label('мм','mm') }}, {{ label('излом на стыках граней','turn at the joints of faces') }} {{ shown(result.accuracy.seamDegrees) }}°.</template><template v-else>{{ label('Поверхность точная.','The surface is exact.') }}</template></output>
+    <p v-if="far" role="alert">{{ label('Заданное отклонение не достигнуто: для этой сетки измеренное самое малое. Помогает меньше граней у одной вершины.','The deviation asked for is not reached: the measured one is the smallest for this mesh. Fewer faces at one vertex help.') }}</p>
+    <p v-if="creased" role="alert">{{ label('На стыках виден излом больше 1°. Уменьшите отклонение или число граней, сходящихся в одной вершине.','The joints turn by more than 1°. Lower the deviation, or let fewer faces meet at a vertex.') }}</p>
+    <button class="primary" type="button" :disabled="!active||saving" @click="create">{{ label('Создать тело','Create the body') }}</button>
+   </template>
+   <p v-if="refused" role="alert">{{ refused }}</p>
+   <small>{{ label('Исходное тело скрывается, а не удаляется.','The original body is hidden, not removed.') }}</small>
+  </div>
+ </section>
+</template>
+<style scoped>
+.smooth>div{display:grid;gap:6px;margin-top:6px}.smooth label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}.smooth input[type=number]{width:84px;min-width:0}.smooth small,.smooth output{display:block;color:var(--text-dim);font-size:12px}
+</style>

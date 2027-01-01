@@ -1,6 +1,11 @@
 use super::*;
 #[path = "import_routes/direct_graph.rs"]
 mod direct_graph;
+#[path = "import_routes/edges_only.rs"]
+mod edges_only;
+
+#[path = "import_routes/agreement.rs"]
+mod agreement;
 #[path = "import_routes/assembly_edit.rs"]
 mod assembly_edit;
 #[path = "import_routes/assembly_interference.rs"]
@@ -129,7 +134,7 @@ const REACHABLE_TYPES: &[&str] = &[
     "AXIS2_PLACEMENT_2D", "AXIS2_PLACEMENT_3D", "LINE", "CIRCLE", "ELLIPSE", "TRIMMED_CURVE",
     "B_SPLINE_CURVE_WITH_KNOTS", "PCURVE", "SURFACE_CURVE", "SEAM_CURVE", "DEFINITIONAL_REPRESENTATION",
     "PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE",
-    "B_SPLINE_SURFACE_WITH_KNOTS", "SURFACE_OF_LINEAR_EXTRUSION", "CURVE_BOUNDED_SURFACE", "GEOMETRIC_REPRESENTATION_CONTEXT",
+    "B_SPLINE_SURFACE_WITH_KNOTS", "SURFACE_OF_LINEAR_EXTRUSION", "SURFACE_OF_REVOLUTION", "AXIS1_PLACEMENT", "CURVE_BOUNDED_SURFACE", "GEOMETRIC_REPRESENTATION_CONTEXT",
     "GLOBAL_UNIT_ASSIGNED_CONTEXT", "SI_UNIT", "CONVERSION_BASED_UNIT",
     "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT", "UNCERTAINTY_MEASURE_WITH_UNIT", "LENGTH_MEASURE_WITH_UNIT",
     "PLANE_ANGLE_MEASURE_WITH_UNIT", "MEASURE_WITH_UNIT", "DIMENSIONAL_EXPONENTS",
@@ -168,8 +173,8 @@ struct DirectImportRoute<'a> {
     ap242_composition: bool,
     allow_degenerate: bool,
     authored_identity: bool,
-    /// Build with a coarser tolerance than the file declares.
-    widened: bool,
+    /// Build with this many times the tolerance that the file declares.
+    wider: f64,
     /// Build each repeated definition once, at its first placement.
     shared: bool,
 }
@@ -363,7 +368,7 @@ fn build_direct(
     let entities = parse(text)?;
     let authored_identity = has_authored_identity(&entities);
     let mut route = DirectImportRoute {
-        entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity, widened: false, shared,
+        entities: &entities, capability, analytic_surfaces, ap242_composition, allow_degenerate, authored_identity, wider: 1., shared,
     };
     let import = build_route(&route, include_semantic).or_else(|refusal| {
         // Writers miss the accuracy that they declare. One more try with a coarser tolerance
@@ -371,8 +376,51 @@ fn build_direct(
         if !route.is_v9_or_later() || authored_identity {
             return Err(refusal);
         }
-        route.widened = true;
-        build_route(&route, include_semantic).map_err(|_| refusal)
+        route.wider = 10.;
+        if let Ok(import) = build_route(&route, include_semantic) {
+            return Ok(import);
+        }
+        let bare = edges_only::without_surface_curves(&entities);
+        let mut loose = None;
+        let known = match bare.as_ref().map(|_| agreement::agreement(&entities)) {
+            // The first refusal may name a harmless place, this one cannot be mended.
+            Some(agreement::Agreement::Broken(place)) => {
+                return Err(refuse(format!("{}; {place}", refusal.message)));
+            }
+            Some(agreement::Agreement::Whole) => true,
+            Some(agreement::Agreement::Loose(place, distance)) => {
+                loose = Some((place, distance));
+                false
+            }
+            // A curve that was not compared may contradict its edge.
+            _ => refusal.message.starts_with(VERTEX_MISS),
+        };
+        let (bare, spare) = if known { (bare, None) } else { (None, bare) };
+        let edges_first = edges_only::steps(&entities, &edges_only::WIDER, 0.)
+            .into_iter()
+            .filter_map(|wider| Some((bare.as_ref()?, wider)));
+        // Computed curves cannot follow a seam that cuts a face; the written ones can.
+        let missed = loose.as_ref().map_or(0., |(_, distance)| *distance);
+        let as_written = edges_only::steps(&entities, &edges_only::WIDEST, missed)
+            .into_iter()
+            .map(|wider| (&entities, wider));
+        // What misses by no more than the widest tolerance may as well be left out in the end.
+        let edges_last = loose.as_ref().filter(|(_, distance)| *distance <= agreement::SPARED_MM).and_then(|_| {
+            Some((spare.as_ref()?, *edges_only::steps(&entities, &edges_only::WIDEST, missed).last()?))
+        });
+        for (from, wider) in edges_first.chain(as_written).chain(edges_last) {
+            let route = DirectImportRoute { entities: from, wider, ..route };
+            if let Ok(mut import) = build_route(&route, include_semantic) {
+                if !std::ptr::eq(from, &entities) {
+                    import.2.metadata_loss.push("geometry.surface_curves_rebuilt".into());
+                }
+                return Ok(import);
+            }
+        }
+        Err(match loose {
+            Some((place, _)) => refuse(format!("{}; {place}", refusal.message)),
+            None => refusal,
+        })
     })?;
     let (model, certificate, report, semantic, identity_map) = import;
     Ok((model, certificate, report, semantic, entities, identity_map))
@@ -424,7 +472,7 @@ fn build_route(route: &DirectImportRoute<'_>, include_semantic: bool) -> Result<
     if sheet_faces > 0 {
         metadata_loss.push(format!("geometry.sheet_faces_left_out:{sheet_faces}"));
     }
-    if route.widened {
+    if route.wider > 1. {
         metadata_loss.push("geometry.tolerance_widened".into());
     }
     let mut certificate_notes = route.certificate_notes();
@@ -452,7 +500,7 @@ fn build_route(route: &DirectImportRoute<'_>, include_semantic: bool) -> Result<
                 length_scale_to_mm,
                 declared_uncertainty_mm,
                 tolerance_mm,
-                source: if route.widened {
+                source: if route.wider > 1. {
                     "widened_uncertainty"
                 } else if declared_uncertainty_mm.is_some() {
                     "declared_uncertainty"

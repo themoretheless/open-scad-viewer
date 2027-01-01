@@ -175,6 +175,10 @@ pub(super) fn boolean_impl(
 
 /// The Boolean of solids with flat faces and straight edges.
 fn flat_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    super::thin::boolean(a, b, operation, flat_boolean_as_given)
+}
+
+fn flat_boolean_as_given(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     // Convex planar CSG is built directly from clipped boundary polygons,
     // independent of face orientation in world axes.
     if operation != "xor"

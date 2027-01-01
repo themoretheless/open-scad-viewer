@@ -326,6 +326,38 @@ fn enclosing_ring(rings: &[Vec<Curve>]) -> Result<Option<usize>> {
     Ok(None)
 }
 
+/// Whether a loop that closes within the chart leaves its face outside.
+pub(super) fn runs_clockwise(wire: &Loop, surface: &Surface) -> Result<bool> {
+    const STATIONS: usize = 16;
+    if !weld::is_continuous(&wire.coedges, surface) {
+        return Ok(false);
+    }
+    let mut ring = Vec::with_capacity(STATIONS * wire.coedges.len());
+    for coedge in &wire.coedges {
+        let [a, b] = coedge.pcurve.domain();
+        for i in 0..STATIONS {
+            let p = coedge.pcurve.evaluate(a + (b - a) * i as f64 / STATIONS as f64)?.point;
+            ring.push([p[0], p[1]]);
+        }
+    }
+    let spans = [
+        surface.knots_u[surface.control_points.len()] - surface.knots_u[surface.degree_u],
+        surface.knots_v[surface.control_points[0].len()] - surface.knots_v[surface.degree_v],
+    ];
+    // A loop around the whole chart does not close in it.
+    let end = uv(&wire.coedges[wire.coedges.len() - 1], true)?;
+    if (0..2).any(|k| (ring[0][k] - end[k]).abs() > 0.5 * spans[k]) {
+        return Ok(false);
+    }
+    let twice: f64 = (0..ring.len())
+        .map(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            (p[0] - ring[0][0]) * (q[1] - ring[0][1]) - (p[1] - ring[0][1]) * (q[0] - ring[0][0])
+        })
+        .sum();
+    Ok(twice < -1e-9 * spans[0] * spans[1])
+}
+
 /// The hole that really surrounds the loop named FACE_OUTER_BOUND, if the names are swapped.
 pub(super) fn misnamed_outer(wires: &[Loop], named: usize, holes: &[usize], surface: &Surface) -> Result<Option<usize>> {
     if surface.closed_u() || surface.closed_v() || surface.periodic_u || surface.periodic_v {
